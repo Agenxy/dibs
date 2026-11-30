@@ -28,7 +28,7 @@ type request struct {
 	receipt      chan core.Result
 	attempt      *SendAttempt
 	firstCheckIn *atomic.Bool
-	process      harnessenv.ClaudeProcess
+	process      harnessenv.SessionProcess
 	// prepaid: the op is one leg of a fan-out whose caller already paid the
 	// rate limit once for the whole of it (Broadcast).
 	prepaid bool
@@ -61,7 +61,7 @@ func (e *Engine) Do(ctx context.Context, op *core.Op) (core.Result, error) {
 	req := request{
 		op: op, reply: make(chan reply, 1), receipt: sendReceiptFrom(ctx), attempt: sendAttemptFrom(ctx),
 		prepaid:      fanoutPrepaid(ctx),
-		process:      claudeProcessFrom(ctx),
+		process:      sessionProcessFrom(ctx),
 		firstCheckIn: first,
 	}
 	if op != nil && op.Kind == core.OpPutBlob {
@@ -128,7 +128,7 @@ func (e *Engine) authRead(ctx context.Context, token string, now time.Time) (*co
 		return nil, refused
 	}
 	e.wakeIfSleeping(l, now)
-	if err := e.noteAuthenticatedContact(l, claudeProcessFrom(ctx), now); err != nil {
+	if err := e.noteAuthenticatedContact(l, sessionProcessFrom(ctx), now); err != nil {
 		return nil, core.Result{"error": err}
 	}
 	e.touchDurable(l, now)

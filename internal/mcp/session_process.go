@@ -25,8 +25,11 @@ func (s *Server) observeSessionProcess(ctx context.Context, params json.RawMessa
 	if pid != peer || metaHostless(params) || !slices.Contains(s.eng.SelfHostIDs(), resolveHostID(ctx, params)) {
 		return ctx
 	}
+	if process, ok := harnessenv.ChatGPTBridgeProcess(peer, start, clientThreadID(params)); ok {
+		return engine.WithSessionProcess(ctx, process)
+	}
 	if process, ok := harnessenv.ClaudeProcessForBridge(peer, start, metaSession(params)); ok {
-		return engine.WithClaudeProcess(ctx, process)
+		return engine.WithSessionProcess(ctx, process)
 	}
 	return ctx
 }

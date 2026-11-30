@@ -14,7 +14,7 @@ import (
 // report. Reuse the explicit read op: an acknowledgement here neither consumes
 // the envelope nor accepts work, and historical ack operations fold unchanged.
 func (e *Engine) handleParentOutcomeAck(
-	op *core.Op, actor *core.Agent, process harnessenv.ClaudeProcess, now time.Time,
+	op *core.Op, actor *core.Agent, process harnessenv.SessionProcess, now time.Time,
 ) (core.Result, error, bool) {
 	if actor == nil || op.Kind != core.OpAckMessage {
 		return nil, nil, false

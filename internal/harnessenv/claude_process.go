@@ -15,33 +15,34 @@ import (
 	"github.com/agenxy/dibs/internal/procinfo"
 )
 
-// ClaudeProcess is a session observed on this host, with the kernel's start
-// stamp for the parent rather than the bridge. It carries no agent authority.
-type ClaudeProcess struct {
-	Session string
-	PID     int
-	Start   int64
+// SessionProcess is a local process observation for a harness session.
+// The MCP call still has to authenticate the agent before the writer uses it.
+type SessionProcess struct {
+	Session       string
+	PID           int
+	Start         int64
+	ChatGPTBridge bool
 }
 
 // ClaudeProcessForBridge uses a kernel-authenticated local peer PID. The
 // caller must compare that PID to the claimed bridge PID before calling.
-func ClaudeProcessForBridge(peer int, bridgeStart, session string) (ClaudeProcess, bool) {
+func ClaudeProcessForBridge(peer int, bridgeStart, session string) (SessionProcess, bool) {
 	if peer <= 1 || bridgeStart == "" || !core.LooksLikeThreadID(session) {
-		return ClaudeProcess{}, false
+		return SessionProcess{}, false
 	}
 	bridge, err := procinfo.Inspect(peer)
 	if err != nil || bridge.PPID <= 1 || procinfo.Stamp(bridge.Start) != bridgeStart {
-		return ClaudeProcess{}, false
+		return SessionProcess{}, false
 	}
 	parent, err := procinfo.Inspect(bridge.PPID)
 	if err != nil || parent.Start.After(bridge.Start) || !claudeSidecarMatches(parent, session) {
-		return ClaudeProcess{}, false
+		return SessionProcess{}, false
 	}
 	bridgeLive, err := procinfo.SameProcess(bridge)
 	if err != nil || !bridgeLive {
-		return ClaudeProcess{}, false
+		return SessionProcess{}, false
 	}
-	return ClaudeProcess{Session: session, PID: parent.PID, Start: parent.Start.UnixMilli()}, true
+	return SessionProcess{Session: session, PID: parent.PID, Start: parent.Start.UnixMilli()}, true
 }
 
 func claudeSidecarMatches(parent procinfo.Process, session string) bool {

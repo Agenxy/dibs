@@ -16,7 +16,7 @@ import (
 // Resolve through the retained parent's entries, never a public event-ring
 // lookup: strangers and replacement identities must learn no parent serial.
 func (e *Engine) handleMilestoneEvent(
-	op *core.Op, actor *core.Agent, process harnessenv.ClaudeProcess, now time.Time,
+	op *core.Op, actor *core.Agent, process harnessenv.SessionProcess, now time.Time,
 ) (core.Result, error, bool) {
 	if actor == nil || (op.Kind != core.OpAckMessage && op.Kind != core.OpRespond) {
 		return nil, nil, false

@@ -404,12 +404,12 @@ func (e *Engine) boot(now time.Time) {
 func (e *Engine) exec(op *core.Op, now time.Time) (core.Result, error) {
 	// Internal registrations run on the writer and cannot probe or re-enter
 	// Do. Without an off-loop observation they refuse capacity honestly.
-	return e.execWithReceipt(op, now, nil, nil, false, &registerCapacityPlan{needed: true}, harnessenv.ClaudeProcess{})
+	return e.execWithReceipt(op, now, nil, nil, false, &registerCapacityPlan{needed: true}, harnessenv.SessionProcess{})
 }
 
 func (e *Engine) execWithReceipt(
 	op *core.Op, now time.Time, receipt chan core.Result, attempt *SendAttempt,
-	prepaid bool, capacity *registerCapacityPlan, process harnessenv.ClaudeProcess,
+	prepaid bool, capacity *registerCapacityPlan, process harnessenv.SessionProcess,
 ) (core.Result, error) {
 	admitted := beginSendStage(op, "admit")
 	defer admitted()
@@ -1029,7 +1029,7 @@ func (e *Engine) execWithReceipt(
 	}
 	if actor != nil {
 		if op.ReleaseSession {
-			process = harnessenv.ClaudeProcess{}
+			process = harnessenv.SessionProcess{}
 		}
 		if err := e.noteAuthenticatedContact(actor, process, now); err != nil {
 			return nil, err

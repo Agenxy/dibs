@@ -37,7 +37,8 @@ func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
 	app, codex := filepath.Join(appDir, "ChatGPT"), filepath.Join(appDir, "codex")
 	python := filepath.Join(root, "shell", "python3.13")
 	claude := filepath.Join(root, "shell", "claude")
-	for _, path := range []string{app, codex, python, claude} {
+	bridge := filepath.Join(root, "shell", "dibs")
+	for _, path := range []string{app, codex, python, claude, bridge} {
 		if err := os.WriteFile(path, image, 0o700); err != nil {
 			t.Fatal("setup:", err)
 		}
@@ -54,7 +55,7 @@ func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			args := []string{"--child", codex, "-c", "fixture=true", "app-server", "--child", python, "--child"}
 			args = append(args, tc.nested...)
-			args = append(args, binary)
+			args = append(args, bridge, "mcp-stdio")
 			checkAppShellOwner(t, app, args, tc.want)
 		})
 	}
@@ -87,5 +88,17 @@ func checkAppShellOwner(t *testing.T, app string, args []string, want bool) {
 	}
 	if got := AppShellThreadOwner(pid); got != want {
 		t.Fatalf("owner evidence %t, want %t", got, want)
+	}
+	const thread = "01a00000-1111-7000-8000-000000000001"
+	start := ProcessStart(pid)
+	if start == "" {
+		t.Fatal("setup: bridge start unavailable")
+	}
+	p, ok := ChatGPTBridgeProcess(pid, start, thread)
+	if ok != want || ok && (!p.ChatGPTBridge || p.PID != pid || p.Session != thread || p.Start <= 0) {
+		t.Errorf("bridge evidence %+v/%t, want match=%t", p, ok, want)
+	}
+	if _, ok := ChatGPTBridgeProcess(pid, "mismatched start", thread); ok {
+		t.Error("accepted a different incarnation of the bridge PID")
 	}
 }
