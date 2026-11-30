@@ -201,6 +201,33 @@ configure remedy. Other uncertain registration failures still require confirmed
 removal before manual restoration. No elapsed-minute promise is printed, and no
 launch constraint, signing requirement or OS permission is relaxed.
 
+### Unregister before replacing, measured 2026-11-30
+
+A live source install on macOS 27.0 (26A428) stopped the old daemon and
+unregistered its SMAppService job before replacing any installed files.
+`launchctl print` returned 113 and reported that the exact job was absent.
+The staged bundle was already signed. Its daemon's designated requirement
+matched the previous daemon, and its CDHash changed from `04556c2d…` to
+`2b28a331…`. The installer replaced the files, refreshed LaunchServices
+registration, and ran the existing `dibs configure --service` route.
+
+| ET | Observation |
+| --- | --- |
+| 12:42:54.213 | launchd removed the old job. |
+| 12:42:54.262 | The exact job was absent before the file swap. |
+| 12:42:55.053 | launchd accepted the replacement registration. |
+| 12:42:55.075 | First spawn, PID 63421, failed with `OS_REASON_CODESIGNING` and `c[5]p[1]m[1]e[0]`. |
+| 12:43:05.156 | The job reported `spawn failed` and `needs LWCR update`. |
+| 12:43:08.054 | A second configure invocation brought up supervised PID 80207. |
+
+Apple documents `c[5]` as a failing spawn constraint and `m[1]` as a
+constraint mismatch. The job's generated LWCR contains a `cdhash` allowlist.
+The logs omit the expected hash for the refused registration. This run
+establishes that unloading the old job before replacing the binary still
+allows the first spawn to fail. Keep the existing bounded recovery and its
+install output. The experiment used the existing signer and service commands
+without a kickstart or an admin or Keychain prompt.
+
 ## Access observations and acquisition
 
 A real bounded directory read is the access measurement and may itself request

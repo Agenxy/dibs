@@ -113,10 +113,15 @@ func TestConfigureAppServiceLoadedRefresh(t *testing.T) {
 			var result error
 			out := capturedUpgradeOutput(t, func() { result = serviceCommand(nil) })
 			<-oldStopped
-			if waits != 1 || strings.Count(out, "waiting 20 s before registering the service again") != 1 {
+			if waits != 1 || strings.Count(out, "waiting 20 s before registering the service again") != 1 ||
+				strings.Count(out, "first launch refused (OS_REASON_CODESIGNING)") != 1 {
 				t.Errorf("missing bounded, serving hold: waits=%d\n%s", waits, out)
 			}
+			recovered := strings.Count(out, "Dibs board verified after macOS service refresh")
 			if scenario == "retry-serves" || scenario == "native-takes-over" {
+				if recovered != 1 {
+					t.Errorf("missing successful refresh outcome:\n%s", out)
+				}
 				wantRegisters := 2
 				if scenario == "native-takes-over" {
 					wantRegisters = 1
@@ -130,6 +135,9 @@ func TestConfigureAppServiceLoadedRefresh(t *testing.T) {
 				default:
 				}
 			} else {
+				if recovered != 0 {
+					t.Errorf("failed refresh reported success:\n%s", out)
+				}
 				wantRegisters := 2
 				if scenario == "removal-refused" {
 					wantRegisters = 1
