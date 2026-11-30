@@ -121,6 +121,11 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	}
 	if wakeHarness(l) == "codex" {
 		out["finishing_hook"] = e.codexFinishingHookEvidence(l)
+		if work := e.stalledWorkAt(l, time.Now()); len(work.slots) > 0 {
+			out["stalled_work"] = core.Result{
+				"request_serials": work.requests, "declaration_count": len(work.slots) - len(work.requests),
+			}
+		}
 	}
 	if c := e.antigravityAccepted[l.ID]; !c.nextCheck.IsZero() && c.matches(e, l) {
 		out["contact_deferred"] = core.Result{"reason": "turn in progress", "next_check_at": c.nextCheck}

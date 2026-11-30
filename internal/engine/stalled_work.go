@@ -6,6 +6,7 @@ package engine
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -114,22 +115,27 @@ func (e *Engine) missingFinishForStalledWork(worker *core.Agent, wake dibsTurnRe
 }
 
 type stalledWork struct {
-	version uint64
-	slots   []core.Slot
-	oldest  time.Time
+	version  uint64
+	slots    []core.Slot
+	requests []uint64
+	oldest   time.Time
 }
 
 func (e *Engine) stalledWorkAt(worker *core.Agent, now time.Time) stalledWork {
 	var work stalledWork
 	for _, slot := range openOf(e.workSlots(worker, now, false)) {
 		work.version = max(work.version, slot.UpdatedSerial)
-		if at := e.declarationChangedAt(worker, slot); !at.IsZero() && now.Sub(at) >= workingWithin {
+		if at, request := e.workSlotAgeSource(worker, slot); !at.IsZero() && now.Sub(at) >= workingWithin {
 			work.slots = append(work.slots, slot)
+			if request != 0 {
+				work.requests = append(work.requests, request)
+			}
 			if work.oldest.IsZero() || at.Before(work.oldest) {
 				work.oldest = at
 			}
 		}
 	}
+	slices.Sort(work.requests)
 	return work
 }
 
@@ -157,7 +163,7 @@ func (e *Engine) reportStalledWork(worker *core.Agent, work stalledWork, coordin
 
 	op := &core.Op{
 		Kind: core.OpStalledWorkNotified, AgentID: reporter.ID, Token: reporter.Token,
-		To: coordinator, MsgType: core.MsgNotify, Body: stalledWorkBody(worker, work, now),
+		To: coordinator, MsgType: core.MsgNotify, Body: stalledWorkBody(worker, work, now, e.state.Limits.MaxBodyBytes),
 		StalledWorker: worker.ID, SessionID: wakeSessionOf(worker), StalledWorkerHost: e.remoteHostOf(worker),
 		DeclarationSerial: work.version, MailboxCapacity: true,
 	}
@@ -171,21 +177,43 @@ func (e *Engine) reportStalledWork(worker *core.Agent, work stalledWork, coordin
 	return err == nil
 }
 
-func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time) string {
+func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time, limit int) string {
 	var body strings.Builder
 	fmt.Fprintf(&body, "Declared work for %q is stalled. No finishing hook was observed for this session.", worker.Name)
 	for _, slot := range work.slots[:min(3, len(work.slots))] {
 		text := trimRunes(squashSpace(slot.Text, 180), 180)
 		fmt.Fprintf(&body, "\n%s: %q", slot.ID, text)
 	}
-	if len(work.slots) > 3 {
-		fmt.Fprintf(&body, "\n%d more stalled items are listed on the board.", len(work.slots)-3)
-	}
-	fmt.Fprintf(&body, "\nThe oldest stalled declaration is unchanged for %s.", now.Sub(work.oldest).Truncate(time.Minute))
-	fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) and review finishing_hook.", worker.ID)
+	fmt.Fprintf(&body, "\n%d stalled items (%d requests, %d declarations). Owed work also includes recent, queued and parked requests.",
+		len(work.slots), len(work.requests), len(work.slots)-len(work.requests))
+	fmt.Fprintf(&body, "\nThe oldest stalled item is unchanged for %s.", now.Sub(work.oldest).Truncate(time.Minute))
+	fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) for finishing_hook and the current stalled_work.request_serials.", worker.ID)
 	body.WriteString(" If the expected hook is confirmed missing, ask your person to run " +
 		"`dibs codex-hooks` on the agent's machine.")
-	return body.String()
+	return body.String() + stalledRequestLine(work.requests, limit-body.Len())
+}
+
+func stalledRequestLine(requests []uint64, room int) string {
+	if len(requests) == 0 {
+		return ""
+	}
+	var line strings.Builder
+	fmt.Fprintf(&line, "\nStalled request serials (%d): ", len(requests))
+	for i, serial := range requests {
+		if i > 0 {
+			line.WriteString(", ")
+		}
+		fmt.Fprint(&line, serial)
+		if line.Len()+1 > room {
+			const omission = "\nThe serial list exceeds the mail body limit."
+			if len(omission) <= room {
+				return omission
+			}
+			return ""
+		}
+	}
+	line.WriteByte('\n')
+	return line.String()
 }
 
 func (e *Engine) observeStalledWorkEvents(events []core.Event, now time.Time) {

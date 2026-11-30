@@ -230,7 +230,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "diagnose_wake", "description": "Inspect an agent's binding, last wake and local app evidence. " +
+			"name": "diagnose_wake", "description": "Inspect an agent's binding, last wake, local app evidence and current stale work. " +
 				"Coordinators only. Read-only.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
