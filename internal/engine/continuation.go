@@ -74,6 +74,10 @@ type dibsTurnRecord struct {
 	session, host                  string
 }
 
+func (r dibsTurnRecord) matches(created uint64, session, host string) bool {
+	return r.created == created && r.session == session && r.host == host
+}
+
 // noteDibsStartedTurn records the delivery used by continuation. For stall
 // reporting, a native steer cannot identify who started an already active
 // turn. A native start receipt or successful Codex queue command is evidence
@@ -82,7 +86,7 @@ func (e *Engine) noteDibsStartedTurn(agent string, plan wakePlan, started time.T
 	e.wakers.mu.Lock()
 	defer e.wakers.mu.Unlock()
 	record := e.wakers.dibsTurn[agent]
-	if record.created != plan.createdSerial || record.session != plan.session || record.host != plan.host {
+	if !record.matches(plan.createdSerial, plan.session, plan.host) {
 		record = dibsTurnRecord{created: plan.createdSerial, session: plan.session, host: plan.host}
 	}
 	record.at = time.Now()
@@ -108,7 +112,7 @@ func (e *Engine) noteFinishingHook(l *core.Agent, now time.Time) {
 	defer e.wakers.mu.Unlock()
 	record := e.wakers.dibsTurn[l.ID]
 	session, host := wakeSessionOf(l), e.remoteHostOf(l)
-	if record.created != l.CreatedSerial || record.session != session || record.host != host {
+	if !record.matches(l.CreatedSerial, session, host) {
 		record = dibsTurnRecord{created: l.CreatedSerial, session: session, host: host}
 	}
 	record.finishingHookAt = now

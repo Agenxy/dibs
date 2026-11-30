@@ -70,6 +70,10 @@ this condition. On a quiet board it waits for the next such event. A pending
 observation survives a daemon restart. Observations first made after restart
 require fresh wake evidence.
 
-The notice includes `dibs codex-hooks` to inspect that machine. Missing hook
-traffic cannot identify whether trust changed. The host's existing hook-trust
-monitor handles positive approval evidence and its separate operator notice.
+The notice points the coordinator to `diagnose_wake(agent:...)`. Its
+`finishing_hook` field compares the current binding's last observed Stop or
+SessionEnd with the latest Dibs wake offer. `not_observed` means the daemon
+has a wake offer and has seen no finishing hook since that offer. `unknown`
+means it lacks a comparable wake offer. Hook installation and approval
+require separate evidence. If an expected hook is confirmed missing, the
+person can inspect the harness on that machine with `dibs codex-hooks`.

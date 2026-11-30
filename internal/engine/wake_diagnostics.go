@@ -119,25 +119,58 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	if d, ok := e.currentWakeDiagnostic(target); ok {
 		out["last_attempt"] = d
 	}
+	if wakeHarness(l) == "codex" {
+		out["finishing_hook"] = e.codexFinishingHookEvidence(l)
+	}
 	if c := e.antigravityAccepted[l.ID]; !c.nextCheck.IsZero() && c.matches(e, l) {
 		out["contact_deferred"] = core.Result{"reason": "turn in progress", "next_check_at": c.nextCheck}
 	}
 	if alert, ok := e.closedClaudeBinding(l); ok && alert.appSession != "" {
 		out["app_session"] = alert.appSession
 	}
+	if contact := e.latestContactDiagnostic(l); contact != nil {
+		out["contact_escalation"] = contact
+	}
+	return out
+}
+
+func (e *Engine) latestContactDiagnostic(l *core.Agent) core.Result {
 	var latest *core.ContactEscalation
 	for _, c := range e.state.Contacts {
 		if c.Recipient == l.ID && c.Serial > l.CreatedSerial && (latest == nil || c.Serial > latest.Serial) {
 			latest = c
 		}
 	}
-	if latest != nil {
-		out["contact_escalation"] = core.Result{
-			"contact_serial": latest.Serial, "msg_serial": latest.OldestSerial, "state": e.contactPostingState(latest),
-			"reason": latest.Reason,
+	if latest == nil {
+		return nil
+	}
+	return core.Result{
+		"contact_serial": latest.Serial, "msg_serial": latest.OldestSerial, "state": e.contactPostingState(latest),
+		"reason": latest.Reason,
+	}
+}
+
+// Evidence from this daemon's current binding. A missing observation says
+// nothing about whether the harness installed, approved or enabled a hook.
+func (e *Engine) codexFinishingHookEvidence(l *core.Agent) core.Result {
+	e.wakers.mu.Lock()
+	record := e.wakers.dibsTurn[l.ID]
+	e.wakers.mu.Unlock()
+	result := core.Result{"state": "unknown"}
+	if !record.matches(l.CreatedSerial, wakeSessionOf(l), e.remoteHostOf(l)) {
+		return result
+	}
+	if !record.finishingHookAt.IsZero() {
+		result["last_observed_at"] = record.finishingHookAt
+	}
+	if !record.offeredAt.IsZero() {
+		result["wake_offered_at"] = record.offeredAt
+		result["state"] = "not_observed"
+		if !record.finishingHookAt.Before(record.offeredAt) {
+			result["state"] = "observed"
 		}
 	}
-	return out
+	return result
 }
 
 func (e *Engine) currentWakeDiagnostic(target wakeDiagnosticTarget) (wakeDiagnostic, bool) {

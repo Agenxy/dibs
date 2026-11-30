@@ -103,8 +103,7 @@ func (e *Engine) stalledWorkCoordinator(worker, observer string) string {
 }
 
 func (e *Engine) missingFinishForStalledWork(worker *core.Agent, wake dibsTurnRecord, now time.Time) bool {
-	if wake.session == "" || wake.created != worker.CreatedSerial || wake.session != wakeSessionOf(worker) ||
-		wake.host != e.remoteHostOf(worker) ||
+	if wake.session == "" || !wake.matches(worker.CreatedSerial, wakeSessionOf(worker), e.remoteHostOf(worker)) ||
 		wake.offeredAt.IsZero() || now.Sub(wake.offeredAt) < workingWithin ||
 		now.Sub(e.lastEvidenceOf(worker)) <= workingWithin || !wake.finishingHookAt.Before(wake.offeredAt) {
 		return false
@@ -183,7 +182,9 @@ func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time) string
 		fmt.Fprintf(&body, "\n%d more stalled items are listed on the board.", len(work.slots)-3)
 	}
 	fmt.Fprintf(&body, "\nThe oldest stalled declaration is unchanged for %s.", now.Sub(work.oldest).Truncate(time.Minute))
-	body.WriteString("\nRun `dibs codex-hooks` on that machine to inspect its current hook status.")
+	fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) and review finishing_hook.", worker.ID)
+	body.WriteString(" If the expected hook is confirmed missing, ask your person to run " +
+		"`dibs codex-hooks` on the agent's machine.")
 	return body.String()
 }
 
