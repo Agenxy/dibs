@@ -4,15 +4,76 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/testcodexipc"
 )
+
+func TestStalledWorkWaitsForCodexTurnToEnd(t *testing.T) {
+	f := newStalledWorkFixture(t, "idle", "blocked")
+	coordinator := f.coordinator(t)
+	request := f.stalledTestRequest(t, "approve")
+	sessions := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(sessions, "rollout-active-"+testcodexipc.Thread+".jsonl")
+	rollout, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rollout.Close() })
+	writeRow := func(kind string, at time.Time, payload map[string]any) {
+		t.Helper()
+		if err := json.NewEncoder(rollout).Encode(map[string]any{"type": kind, "timestamp": at, "payload": payload}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	check := start.Add(workingWithin + time.Minute)
+	writeRow("session_meta", start, map[string]any{"id": testcodexipc.Thread})
+	writeRow("event_msg", start, map[string]any{"type": "task_started", "turn_id": "long-turn"})
+	writeRow("response_item", check.Add(-time.Second), map[string]any{"type": "function_call_output"})
+	if err := os.Chtimes(path, check.Add(-time.Second), check.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	f.stalledTestCheckIn(t, coordinator, check)
+	r, err := f.e.query(f.ctx, func() core.Result {
+		e := f.e
+		worker := e.state.Agents["worker"]
+		e.wakers.mu.Lock()
+		e.wakers.noteAppBoardTurnLocked(worker.ID, nativeContactFence{
+			created: worker.CreatedSerial, session: wakeSessionOf(worker), thread: threadIDOf(worker),
+			queueEpoch: e.wakers.queueEpoch, commandEpoch: e.commandEpoch[worker.ID],
+		}, harnessenv.TurnActivity{State: harnessenv.TurnInProgress, ObservedAt: check})
+		e.wakers.mu.Unlock()
+		return core.Result{"held_or_sent": worker.StalledWorkNotice != nil}
+	})
+	if err != nil || r["held_or_sent"] != false {
+		t.Fatalf("a mid-turn request became a stalled episode: %v / %v", r, err)
+	}
+
+	finished := check.Add(time.Second)
+	writeRow("event_msg", finished, map[string]any{"type": "task_complete", "turn_id": "long-turn"})
+	if err := os.Chtimes(path, finished, finished); err != nil {
+		t.Fatal(err)
+	}
+	f.stalledTestCheckIn(t, coordinator, finished.Add(time.Second))
+	mail := f.stalledTestReadNotice(t, coordinator)
+	if !strings.Contains(mail.Body, fmt.Sprintf("Stalled request serials (1): %d\n", request)) {
+		t.Fatalf("the finished turn did not report the open request: %q", mail.Body)
+	}
+}
 
 func TestStalledWorkProgressStartsANewEpisode(t *testing.T) {
 	f := newStalledWorkFixture(t, "idle", "blocked")

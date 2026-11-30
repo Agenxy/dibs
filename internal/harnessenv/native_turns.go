@@ -72,6 +72,30 @@ func ObserveCodexTurnActivity(thread, turnID string, startedAt, observedAt time.
 	return activity
 }
 
+// RecentCodexRolloutActivity checks local evidence when the cached app
+// observation is missing or stale. A recent append can keep a long turn
+// active even after its start record has left the bounded tail.
+func RecentCodexRolloutActivity(thread string, now time.Time, within time.Duration) TurnActivity {
+	if !core.LooksLikeThreadID(thread) {
+		return TurnActivity{}
+	}
+	for _, path := range codexTurnRollouts(codexHome(), thread) {
+		info, err := os.Stat(path)
+		if err != nil || info.ModTime().After(now) || now.Sub(info.ModTime()) > within {
+			continue
+		}
+		tail := codexTurnTail(path, thread)
+		if last := bytes.LastIndexByte(tail, '\n'); last >= 0 {
+			state := latestCodexTurnState(tail[:last+1], "", time.Time{}, now)
+			if state == TurnUnknown {
+				state = TurnInProgress
+			}
+			return TurnActivity{State: state, ObservedAt: info.ModTime()}
+		}
+	}
+	return TurnActivity{}
+}
+
 func latestCodexTurnState(tail []byte, turnID string, startedAt, observedAt time.Time) string {
 	state := TurnUnknown
 	if tail[len(tail)-1] != '\n' {
@@ -89,7 +113,8 @@ func latestCodexTurnState(tail []byte, turnID string, startedAt, observedAt time
 			continue
 		}
 		state = TurnUnknown
-		if row.Payload.TurnID != turnID || row.Timestamp.Before(startedAt) || row.Timestamp.After(observedAt) {
+		if row.Payload.TurnID == "" || (turnID != "" && row.Payload.TurnID != turnID) ||
+			row.Timestamp.Before(startedAt) || row.Timestamp.After(observedAt) {
 			continue
 		}
 		if row.Payload.Type == "task_complete" {
