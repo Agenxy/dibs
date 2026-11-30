@@ -418,16 +418,24 @@ func (a *appServer) dibsHooks() ([]codexHook, error) {
 // person presses trust: `hooks.state.<key> = {trusted_hash}` upserted through
 // config/batchWrite, with the user config reloaded so the change is live.
 func (a *appServer) trust(hooks []codexHook) error {
+	return a.trustAtVersion(hooks, "")
+}
+
+func (a *appServer) trustAtVersion(hooks []codexHook, version string) error {
 	value := map[string]any{}
 	for _, h := range hooks {
 		value[h.Key] = map[string]any{"trusted_hash": h.CurrentHash}
 	}
-	return a.call("config/batchWrite", map[string]any{
+	params := map[string]any{
 		"edits": []map[string]any{{
 			"keyPath":       "hooks.state",
 			"value":         value,
 			"mergeStrategy": "upsert",
 		}},
 		"reloadUserConfig": true,
-	}, nil)
+	}
+	if version != "" {
+		params["expectedVersion"] = version
+	}
+	return a.call("config/batchWrite", params, nil)
 }

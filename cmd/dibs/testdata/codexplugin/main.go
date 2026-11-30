@@ -164,8 +164,9 @@ func serveHooks() {
 	scan := bufio.NewScanner(os.Stdin)
 	for scan.Scan() {
 		var req struct {
-			ID     *int   `json:"id"`
-			Method string `json:"method"`
+			ID     *int            `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
 		}
 		if err := json.Unmarshal(scan.Bytes(), &req); err != nil {
 			panic(err)
@@ -174,6 +175,13 @@ func serveHooks() {
 			continue
 		}
 		var result any = map[string]any{}
+		if os.Getenv("DIBS_TEST_APPROVAL_REFRESH") != "" {
+			result = approvalRefreshFixture(req.Method, req.Params)
+			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": result}); err != nil {
+				panic(err)
+			}
+			continue
+		}
 		if req.Method == "config/batchWrite" {
 			if err := os.WriteFile(filepath.Join(os.Getenv("CODEX_HOME"), "unexpected-trust-write"), []byte("written"), 0o600); err != nil {
 				panic(err)

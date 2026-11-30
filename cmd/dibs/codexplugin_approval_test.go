@@ -5,13 +5,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/agenxy/dibs/internal/plugins"
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
@@ -29,7 +33,7 @@ func TestPluginApprovalProbeReadsTheInstallerHome(t *testing.T) {
 	t.Setenv("DIBS_HOOK_FIXTURE_STATUS", "modified")
 	p := &codexPluginPlan{home: installedHome, bin: bin}
 	var out bytes.Buffer
-	p.reportHookApproval(&out)
+	p.reportHookApproval(&out, nil)
 	if !strings.Contains(out.String(), "dibs codex-hooks --trust") {
 		t.Errorf("probe omitted real approval result: %s", out.String())
 	}
@@ -38,5 +42,90 @@ func TestPluginApprovalProbeReadsTheInstallerHome(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(processHome, "hooks-listed")); !os.IsNotExist(err) {
 		t.Error("probe borrowed unrelated process-global Codex state")
+	}
+}
+
+func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "codex-fixture")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", bin, "./testdata/codexplugin").CombinedOutput(); err != nil {
+		t.Fatalf("fixture: %v %s", err, out)
+	}
+	testexec.PrepareExecutable(t, exec.Command(bin, "--version"))
+	t.Setenv("DIBS_TEST_APPROVAL_REFRESH", "1")
+	for _, tc := range []struct {
+		name, changedFile, before, after string
+		approved, carry                  bool
+	}{
+		{"skill documentation", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", true, true},
+		{"hook definition", "hooks.json", "Checking Dibs", "Reading Dibs", true, false},
+		{"MCP wiring", ".mcp.json", "fixture-dibs", "another-dibs", true, false},
+		{"unapproved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("CODEX_HOME", home)
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[plugins.\"dibs@dibs\"]\nenabled = true\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			files, version, err := plugins.CodexPayload("fixture-dibs", "old")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := codexPluginPlan{
+				home: home, bin: bin, version: version, files: files,
+				source: filepath.Join(home, "dibs-marketplace", version),
+			}
+			if err := p.install(io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			if tc.approved {
+				approvePluginFixture(t, p)
+			}
+			if tc.before == "" {
+				files[tc.changedFile] += tc.after
+			} else {
+				files[tc.changedFile] = strings.ReplaceAll(files[tc.changedFile], tc.before, tc.after)
+			}
+			version, err = plugins.StampCodex(files, "new")
+			if err != nil || p.version == version {
+				t.Fatalf("restamp did not change bundle: %v", err)
+			}
+			p.version, p.source = version, filepath.Join(home, "dibs-marketplace", version)
+			var out bytes.Buffer
+			if err := p.install(&out); err != nil {
+				t.Fatal(err)
+			}
+			want := "need re-trust"
+			if tc.carry {
+				want = "carried forward prior Dibs hook approval for stop"
+			}
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("install report does not contain %q: %s", want, out.String())
+			}
+		})
+	}
+}
+
+func approvePluginFixture(t *testing.T, p codexPluginPlan) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	app, err := startAppServerForHome(ctx, p.bin, p.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.close()
+	hooks, err := app.dibsHooks()
+	if err != nil || len(hooks) != 1 || hooks[0].TrustStatus != "untrusted" {
+		t.Fatalf("fixture's initial hook: %v / %v", hooks, err)
+	}
+	if err := app.trust(hooks); err != nil {
+		t.Fatal(err)
+	}
+	if hooks, err := app.dibsHooks(); err != nil || len(hooks) != 1 || hooks[0].TrustStatus != "trusted" {
+		t.Fatalf("fixture did not record prior approval: %v / %v", hooks, err)
 	}
 }

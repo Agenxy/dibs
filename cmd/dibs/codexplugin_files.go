@@ -98,6 +98,7 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 			retErr = errors.Join(retErr, rollback())
 		}
 	}()
+	previousApproval := p.previousHookApproval()
 	b, err := runCodexPlugin(p.bin, p.args())
 	if err != nil {
 		return fmt.Errorf("codex plugin installer failed: %w (%s); run %s",
@@ -113,7 +114,7 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	_ = os.Remove(filepath.Join(parent, "refresh-failed")) // #nosec G703 -- own diagnostic marker
 	_, _ = fmt.Fprintf(out, "Codex plugin verified at %s. New chats/genuine app refreshes can load it; "+
 		"running chats retain their tool list. Hook approval is separate.\n", p.version)
-	p.reportHookApproval(out)
+	p.reportHookApproval(out, previousApproval)
 	return nil
 }
 
