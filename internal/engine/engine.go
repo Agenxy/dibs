@@ -429,7 +429,8 @@ func (e *Engine) execWithReceipt(
 			Hint: "use check_in to see the board's current work",
 		}
 	}
-	if op.Kind == core.OpContactDiagnosed || op.Kind == core.OpContactJoin {
+	if op.Kind == core.OpContactDiagnosed || op.Kind == core.OpContactJoin ||
+		op.Kind == core.OpAntigravityApprovalContact || op.Kind == core.OpAntigravityApprovalCleared {
 		return nil, &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own native app diagnosis",
 			Hint: "read the contact alert to inspect the diagnosis",

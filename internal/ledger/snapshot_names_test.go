@@ -61,7 +61,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Antigravity wake enrollment adds only Agent.AntigravityBindingSerial.
 	// Removing it restores 4c79f8fd8ce73852. Older rows have no app attestation.
 	// Stalled work adds an agent notice receipt and its five fields.
-	const want = "sha256:479c433bdaef3fd8"
+	// Antigravity approval adds the step receipt and its three fields.
+	const want = "sha256:19cbce12b82151c2"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

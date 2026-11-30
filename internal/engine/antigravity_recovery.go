@@ -132,24 +132,27 @@ func (e *Engine) antigravityContactCurrent(plan wakePlan, agent string, c antigr
 		cwdOf(l) == plan.cwd && e.originalNativeWakeOwed(plan, agent)
 }
 
-func (e *Engine) applyAntigravityContactObservation(plan wakePlan, agent string, state antigravity.ConversationState) {
+func (e *Engine) applyAntigravityContactObservation(
+	plan wakePlan, agent string, observed antigravity.ConversationObservation,
+) {
 	c, ok := e.antigravityAccepted[agent]
 	if !ok || !c.nextCheck.IsZero() || !e.antigravityContactCurrent(plan, agent, c) {
 		return
 	}
-	if state == antigravity.ConversationBusy {
+	if observed.State == antigravity.ConversationBusy {
+		e.clearAntigravityApproval(agent, c.session, observed, time.Now())
 		c.nextCheck = time.Now().Add(antigravityContactRecheck)
 		e.antigravityAccepted[agent] = c
 		return
 	}
-	var reason core.ContactReason
-	if state == antigravity.ConversationApproval {
-		reason = core.ContactAntigravityApproval
-	}
-	e.escalateUnreadAntigravityAcceptance(agent, c, reason)
+	e.escalateUnreadAntigravityAcceptance(agent, c, observed)
 }
 
-func (e *Engine) escalateUnreadAntigravityAcceptance(agent string, c antigravityAcceptance, reason core.ContactReason) {
+func (e *Engine) escalateUnreadAntigravityAcceptance(
+	agent string, c antigravityAcceptance, observed antigravity.ConversationObservation,
+) {
+	now := time.Now()
+	e.clearAntigravityApproval(agent, c.session, observed, now)
 	l := e.state.Agents[agent]
 	ids := make([]uint64, 0, len(c.items))
 	for id := range c.items {
@@ -158,19 +161,40 @@ func (e *Engine) escalateUnreadAntigravityAcceptance(agent string, c antigravity
 	slices.Sort(ids)
 	for _, id := range ids {
 		m := e.state.Messages[id]
-		if unreadAntigravityContact(m) && e.mailBelongsTo(m, l) && m.ContactEscalatedAt == 0 {
-			op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: id}
-			if reason != "" {
-				op.Kind, op.ContactReason, op.AgentID = core.OpContactDiagnosed, reason, agent
-			}
-			if e.state.Admit(op) == nil {
-				if _, err := e.applyAndLedger(op, time.Now()); err != nil {
-					slog.Error("could not record unread Antigravity acceptance contact", "agent", agent, "err", err)
-				}
-			}
+		if !unreadAntigravityContact(m) || !e.mailBelongsTo(m, l) {
+			continue
 		}
+		op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: id}
+		if observed.State == antigravity.ConversationApproval {
+			op.Kind, op.SessionID, op.AntigravityStep = core.OpAntigravityApprovalContact, c.session, observed.ApprovalStep
+		} else if m.ContactEscalatedAt != 0 {
+			continue
+		}
+		e.recordAntigravityContact(op, agent, now)
 	}
 	delete(e.antigravityAccepted, agent)
+}
+
+func (e *Engine) clearAntigravityApproval(
+	agent, conversation string, observed antigravity.ConversationObservation, now time.Time,
+) {
+	if !observed.Stable {
+		return
+	}
+	prior := e.state.LatestAntigravityApproval(agent, conversation)
+	if prior == nil || !prior.Approval.ClearedAt.IsZero() ||
+		observed.State == antigravity.ConversationApproval && prior.Approval.Step == observed.ApprovalStep {
+		return
+	}
+	e.recordAntigravityContact(&core.Op{Kind: core.OpAntigravityApprovalCleared, ContactSerial: prior.Serial}, agent, now)
+}
+
+func (e *Engine) recordAntigravityContact(op *core.Op, agent string, now time.Time) {
+	if e.state.Admit(op) == nil {
+		if _, err := e.applyAndLedger(op, now); err != nil {
+			slog.Error("could not record Antigravity conversation contact", "agent", agent, "err", err)
+		}
+	}
 }
 
 // The existing sweep rechecks held contacts off the writer. A recheck never
@@ -197,7 +221,7 @@ func (e *Engine) reconsiderAntigravityContacts(now time.Time) {
 }
 
 func (e *Engine) finishAntigravityContactCheck(
-	agent string, check *antigravityContactCheck, state antigravity.ConversationState,
+	agent string, check *antigravityContactCheck, observed antigravity.ConversationObservation,
 ) {
 	c := e.antigravityAccepted[agent]
 	if c.check != check || !c.matches(e, e.state.Agents[agent]) {
@@ -205,9 +229,14 @@ func (e *Engine) finishAntigravityContactCheck(
 	}
 	c.check = nil
 	e.antigravityAccepted[agent] = c
-	if !check.superseded && state == antigravity.ConversationQuiet {
-		e.escalateUnreadAntigravityAcceptance(agent, c, "")
+	if check.superseded {
+		return
 	}
+	if observed.State == antigravity.ConversationQuiet || observed.State == antigravity.ConversationApproval {
+		e.escalateUnreadAntigravityAcceptance(agent, c, observed)
+		return
+	}
+	e.clearAntigravityApproval(agent, c.session, observed, time.Now())
 }
 
 func (e *Engine) observeAntigravityHub(ctx context.Context, epoch string) {
