@@ -42,14 +42,18 @@ const codexHooksHelp = `dibs codex-hooks [--trust | --json]
 Lists the Dibs hooks as Codex sees them: event, source, and whether Codex has
 trusted them, which since Codex 0.153 decides whether they run at all.
 
-  --trust    record trust for the Dibs hooks, the way Codex's own /hooks does,
-             so mail is delivered at Codex's lifecycle boundaries
+  --trust    save approval for the Dibs hooks in the Codex user config
   --json     read-only hook approval and shipped-content report for diagnostics
 
 Reads and writes ~/.codex/config.toml through Codex's app-server protocol; the
 binary is found on PATH, in the usual install directories, or inside the
 ChatGPT app. Trusts nothing that is not a Dibs hook.
+
+` + codexHookReloadNotice + `
 `
+
+const codexHookReloadNotice = "Already-loaded ChatGPT threads may keep stale hooks " +
+	"until the app reloads their hook configuration."
 
 func codexHooksCmd(args []string) error {
 	trust := false
@@ -201,10 +205,9 @@ func sortHooks(hooks []codexHook) (pending, disabled []codexHook) {
 	return pending, disabled
 }
 
-// reportTrusted says what a fully trusted set of hooks will actually do,
-// which is not the same question as whether it is trusted: Codex has a
-// separate switch per hook, and `--trust` cannot touch it.
+// reportTrusted describes the saved configuration read by the private app-server.
 func reportTrusted(out io.Writer, hooks, disabled []codexHook) {
+	defer func() { _, _ = fmt.Fprintln(out, codexHookReloadNotice) }()
 	if len(disabled) == 0 {
 		live := 0
 		for _, h := range hooks {
@@ -212,7 +215,7 @@ func reportTrusted(out io.Writer, hooks, disabled []codexHook) {
 				live++
 			}
 		}
-		_, _ = fmt.Fprintf(out, "all %d approved and on: Codex reports the Dibs hooks enabled\n", live)
+		_, _ = fmt.Fprintf(out, "all %d approved and on in the saved Codex configuration\n", live)
 		return
 	}
 	names := make([]string, 0, len(disabled))
@@ -416,7 +419,7 @@ func (a *appServer) dibsHooks() ([]codexHook, error) {
 
 // trust records each hook's current hash, which is what the TUI writes when a
 // person presses trust: `hooks.state.<key> = {trusted_hash}` upserted through
-// config/batchWrite, with the user config reloaded so the change is live.
+// config/batchWrite. Reload applies only to this private app-server process.
 func (a *appServer) trust(hooks []codexHook) error {
 	return a.trustAtVersion(hooks, "")
 }

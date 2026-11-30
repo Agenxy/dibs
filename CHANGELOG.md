@@ -42,6 +42,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- `dibs codex-hooks --trust` and plugin install report saved hook approval.
+  Already-loaded ChatGPT threads keep stale hooks until the app reloads
+  their hook configuration.
 - Verified Codex plugin refreshes preserve prior approval for unchanged Dibs
   hooks when the manifest and MCP wiring match. Changed hook definitions
   still require review.

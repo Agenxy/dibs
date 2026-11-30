@@ -473,3 +473,28 @@ incarnation, whether or not IPC answered (`appReturnReady`, 30 seconds).
 After that a refused socket is the build, and mail takes the background queue
 route (`codex queue`, then `open -g` on the wake URL). That route confirms a
 queued item, not a turn: the turn runs when the app dispatches the queue.
+
+## Hook approval on an already-running app (2026-11-30)
+
+ChatGPT 26.1120.50957 (bundle 30866,
+`app.asar` SHA-256
+`c6488597167abbbeff5a2422cdbe63f7466143b9770a224c9bc6ac2168631f13`)
+retains the no-router architecture. A connect to the existing
+`~/.codex/ipc/ipc.sock` returned `ECONNREFUSED` while the app was running.
+The archive's JS and MJS entries contain no `thread-owner-discovery` or
+`thread-follower-{start,steer}-turn` method. `config/batchWrite` and
+`config/read` still appear in the app's own host and renderer bundles.
+The running bundled app-server uses its default stdio transport. The
+bundled CLI help identifies that default, and the process has no TCP
+listener. The native delivery route therefore supplies no callable
+`config/*` endpoint for this build.
+
+`dibs codex-hooks --trust` and the installer's verified approval
+carry-forward use a separate app-server. They can write and check the
+saved approval. `reloadUserConfig: true` refreshes configuration in the
+process that receives the write. Already-loaded ChatGPT threads may keep
+their prior hook configuration until the app refreshes them. A Stop
+receipt from a thread loaded before the trust repair is the execution
+check. The passive Dibs log check found one unmatched SessionStart and no
+Stop receipts after the 12:24 UTC repair, as of this measurement. No app,
+window, existing thread or approval state was changed in this check.
