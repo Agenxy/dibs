@@ -42,6 +42,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Verified Codex plugin refreshes preserve prior approval for unchanged Dibs
+  hooks when the manifest and MCP wiring match. Changed hook definitions
+  still require review.
 - A recipient’s progress report resets the request’s stall age. Coordinator
   notices list stalled request serials, and `diagnose_wake` shows the current
   set alongside the finishing-hook evidence. An unknown hook status explains

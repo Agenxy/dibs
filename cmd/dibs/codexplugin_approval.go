@@ -10,10 +10,9 @@ import (
 	"time"
 )
 
-// Read approval through the same Codex and home used by this installer. Never
-// transfer trust to changed bytes, and never roll back a verified install just
-// because a separate read-only approval probe is unavailable.
-func (p *codexPluginPlan) reportHookApproval(out io.Writer) {
+// Ask the same Codex and home used by the installer. Keep a verified install
+// usable even when the separate approval query or write is unavailable.
+func (p *codexPluginPlan) reportHookApproval(out io.Writer, previous []codexHook) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	app, err := startAppServerForHome(ctx, p.bin, p.home)
@@ -27,6 +26,9 @@ func (p *codexPluginPlan) reportHookApproval(out io.Writer) {
 		_, _ = fmt.Fprintln(out, "Codex hook approval is unverified: the hook list is unavailable or empty. "+
 			"Run `dibs codex-hooks` to inspect it.")
 		return
+	}
+	if len(previous) > 0 {
+		hooks = p.preserveHookApproval(out, app, previous, hooks)
 	}
 	pending, disabled := sortHooks(hooks)
 	switch {

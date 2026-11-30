@@ -30,9 +30,9 @@ prints how to remove that source if you choose this binary's plugin instead.
 
 New chats and genuine app refreshes can load the changed definition. Running
 chats keep their existing tool list until they end or the app refreshes it.
-Unchanged contents keep their approved bytes and skip reinstallation. Genuine
-content changes require a person's review; the verified receipt prints the
-dibs codex-hooks --trust corrective when Codex reports untrusted/modified hooks.
+Unchanged contents skip reinstallation. A verified refresh can preserve prior
+approval for unchanged hooks with matching MCP wiring. The installer reports
+hooks that still need review with dibs codex-hooks --trust or Codex /hooks.
 
   --dry-run     print the version and installer command; change nothing
   --codex PATH  use this Codex executable instead of the discovered one
