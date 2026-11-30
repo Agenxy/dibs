@@ -39,6 +39,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Declining an approved ordinary request now explains how its recipient can
+  close superseded work and how its sender can withdraw the request.
 - An authenticated check-in or agent lifecycle event now surfaces stalled
   Codex declarations to a coordinator when Dibs offered a wake and observed
   no finishing hook. The notice names the work and survives replay and mail

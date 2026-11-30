@@ -49,6 +49,35 @@ func TestARequestApprovedAndDeliveredIsReportedDone(t *testing.T) {
 	}
 }
 
+func TestDecliningAnApprovedRequestNamesHowToCloseIt(t *testing.T) {
+	s, serial := approvedRequest(t)
+	decline := Op{Kind: OpRespond, Token: "tw", MsgSerial: serial, Disposition: "decline"}
+	if err := s.Admit(&decline); err != nil {
+		t.Fatalf("decline admission: %v", err)
+	}
+	before := s.Serial
+	_, events, err := s.Apply(&decline, t0)
+	var fault *Error
+	if !errors.As(err, &fault) || fault.Code != "E_MSG_FINAL" ||
+		!strings.Contains(fault.Hint, `disposition:"done", body:`) ||
+		!strings.Contains(fault.Hint, "sender can withdraw") ||
+		!strings.Contains(fault.Hint, `disposition:"withdraw"`) {
+		t.Fatalf("decline must name both ways to close an approved request: %+v", fault)
+	}
+	if s.Serial != before || events != nil || !s.Messages[serial].Owed(t0) {
+		t.Fatal("a refused decline changed the approved obligation")
+	}
+	mustApply(t, s, &Op{
+		Kind: OpRespond, Token: "tw", MsgSerial: serial, Disposition: "done",
+		Body: "Superseded by later work. This work was not done.",
+	}, t0)
+	_, _, err = s.Apply(&decline, t0)
+	if !errors.As(err, &fault) || fault.Code != "E_MSG_FINAL" ||
+		!strings.HasPrefix(fault.Hint, "this one is finished: nothing remains to close.") {
+		t.Fatalf("a closed request must keep the finished hint: %+v", fault)
+	}
+}
+
 func TestDoneIsOnlyForARequest(t *testing.T) {
 	s := NewState("n1", DefaultLimits())
 	reg(t, s, "lead", "tl", t0)
