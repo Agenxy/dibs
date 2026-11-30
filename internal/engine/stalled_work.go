@@ -184,10 +184,12 @@ func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time, limit 
 		text := trimRunes(squashSpace(slot.Text, 180), 180)
 		fmt.Fprintf(&body, "\n%s: %q", slot.ID, text)
 	}
-	fmt.Fprintf(&body, "\n%d stalled items (%d requests, %d declarations). Owed work also includes recent, queued and parked requests.",
+	fmt.Fprintf(&body, "\n%d stalled items (%d requests, %d declarations).",
 		len(work.slots), len(work.requests), len(work.slots)-len(work.requests))
+	body.WriteString(" Owed work also includes recent, queued and parked requests.")
 	fmt.Fprintf(&body, "\nThe oldest stalled item is unchanged for %s.", now.Sub(work.oldest).Truncate(time.Minute))
-	fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) for finishing_hook and the current stalled_work.request_serials.", worker.ID)
+	fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) for finishing_hook and the current stalled_work.request_serials.",
+		worker.ID)
 	body.WriteString(" If the expected hook is confirmed missing, ask your person to run " +
 		"`dibs codex-hooks` on the agent's machine.")
 	return body.String() + stalledRequestLine(work.requests, limit-body.Len())
