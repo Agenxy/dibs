@@ -53,9 +53,6 @@ func (e *Engine) stalledWorkCandidate(worker *core.Agent, now time.Time) (stalle
 	e.wakers.mu.Lock()
 	wake, turn := e.wakers.dibsTurn[worker.ID], e.boardTurnOf(worker)
 	e.wakers.mu.Unlock()
-	if turn.State == harnessenv.TurnInProgress && now.Sub(turn.ObservedAt) <= workingWithin {
-		return stalledWork{}, false
-	}
 	prior := worker.StalledWorkNotice
 	fresh := e.missingFinishForStalledWork(worker, wake, now)
 	pending := e.pendingStalledWork(worker, wake, prior, now)
@@ -64,6 +61,18 @@ func (e *Engine) stalledWorkCandidate(worker *core.Agent, now time.Time) (stalle
 	}
 	work := e.stalledWorkAt(worker, now)
 	if prior != nil && !stalledWorkVersionEligible(prior, work.version, pending, fresh) {
+		return stalledWork{}, false
+	}
+	if len(work.slots) == 0 {
+		return stalledWork{}, false
+	}
+	if e.queueWakeEligible(worker) {
+		rollout := harnessenv.RecentCodexRolloutActivity(threadIDOf(worker), now, workingWithin)
+		if rollout.ObservedAt.After(turn.ObservedAt) {
+			turn = rollout
+		}
+	}
+	if turn.State == harnessenv.TurnInProgress && now.Sub(turn.ObservedAt) <= workingWithin {
 		return stalledWork{}, false
 	}
 	return work, fresh
@@ -190,8 +199,12 @@ func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time, limit 
 	fmt.Fprintf(&body, "\nThe oldest stalled item is unchanged for %s.", now.Sub(work.oldest).Truncate(time.Minute))
 	fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) for finishing_hook and the current stalled_work.request_serials.",
 		worker.ID)
-	body.WriteString(" If the expected hook is confirmed missing, ask your person to run " +
-		"`dibs codex-hooks` on the agent's machine.")
+	body.WriteString(" On the agent's machine, a coordinator can check saved approval with " +
+		"`DIBS_ADMIN=1 dibs codex-hooks --json`. If the hooks are untrusted on disk, " +
+		"run `DIBS_ADMIN=1 dibs codex-hooks --trust` there. If disk trust is fine and " +
+		"finishing_hook is not_observed, the loaded ChatGPT thread can keep stale hooks " +
+		"until the app reloads them. The agent clears the stalled item by reporting " +
+		"progress or completion, or by parking it.")
 	return body.String() + stalledRequestLine(work.requests, limit-body.Len())
 }
 

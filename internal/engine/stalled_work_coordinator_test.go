@@ -174,9 +174,12 @@ func (f stalledWorkFixture) requireStalledWorkHint(t *testing.T, token string) {
 		t.Fatalf("read stalled work notice: %v / %v", result, err)
 	}
 	if !strings.Contains(mail.Body, `Call diagnose_wake(agent:"worker")`) ||
-		!strings.Contains(mail.Body, "ask your person to run `dibs codex-hooks`") ||
-		strings.Contains(mail.Body, "Run `dibs codex-hooks`") {
-		t.Fatalf("the coordinator must get a callable diagnosis and a conditional person step: %q", mail.Body)
+		!strings.Contains(mail.Body, "If the hooks are untrusted on disk, run `DIBS_ADMIN=1 dibs codex-hooks --trust` there") ||
+		!strings.Contains(mail.Body, "If disk trust is fine and finishing_hook is not_observed") ||
+		!strings.Contains(mail.Body, "until the app reloads them") ||
+		!strings.Contains(mail.Body, "by reporting progress or completion, or by parking it") ||
+		strings.Contains(mail.Body, "ask your person") {
+		t.Fatalf("the coordinator must get conditional hook guidance: %q", mail.Body)
 	}
 }
 

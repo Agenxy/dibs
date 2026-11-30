@@ -42,6 +42,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Stalled-work notices defer while the bound Codex app thread has recent
+  turn activity. The coordinator guidance distinguishes saved hook trust
+  from the finishing hook in an already-loaded thread.
 - `dibs codex-hooks --trust` and plugin install report saved hook approval.
   Already-loaded ChatGPT threads keep stale hooks until the app reloads
   their hook configuration.
