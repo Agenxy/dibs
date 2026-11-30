@@ -7,8 +7,34 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/procinfo"
 )
+
+// ChatGPTBridgeProcess observes the local stdio bridge itself. The shared
+// app-server process cannot establish the life of an individual MCP bridge.
+func ChatGPTBridgeProcess(peer int, start, thread string) (SessionProcess, bool) {
+	if peer <= 1 || start == "" || !core.LooksLikeThreadID(thread) {
+		return SessionProcess{}, false
+	}
+	bridge, err := procinfo.Inspect(peer)
+	if err != nil || procinfo.Stamp(bridge.Start) != start {
+		return SessionProcess{}, false
+	}
+	path, err := procinfo.Path(peer)
+	if err != nil || filepath.Base(path) != "dibs" {
+		return SessionProcess{}, false
+	}
+	args, err := procinfo.Command(peer)
+	if err != nil || len(args) != 2 || args[1] != "mcp-stdio" || !AppShellThreadOwner(peer) {
+		return SessionProcess{}, false
+	}
+	same, err := procinfo.SameProcess(bridge)
+	if err != nil || !same {
+		return SessionProcess{}, false
+	}
+	return SessionProcess{Session: thread, PID: peer, Start: bridge.Start.UnixMilli(), ChatGPTBridge: true}, true
+}
 
 // AppShellThreadOwner reports whether a bridge is reached from the local
 // app-server through shell tooling alone. A descendant harness inherits

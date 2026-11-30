@@ -31,7 +31,7 @@ func recordedProcess(l *core.Agent) processActivation {
 // even when its old harness PID is gone. Subscription machinery uses
 // authObserve and does not enter here. The seen stamps in boot and in exec's
 // register/resume result path deliberately do not create authenticated contact.
-func (e *Engine) noteAuthenticatedContact(l *core.Agent, process harnessenv.ClaudeProcess, now time.Time) error {
+func (e *Engine) noteAuthenticatedContact(l *core.Agent, process harnessenv.SessionProcess, now time.Time) error {
 	if err := e.refreshAuthenticatedProcess(l, process, now); err != nil {
 		return err
 	}

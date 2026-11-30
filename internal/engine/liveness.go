@@ -171,7 +171,7 @@ func hasParentPlaceholder(id string) bool {
 // refreshCheckInProcess records a replacement only when an authenticated
 // check-in names a session the agent already holds and the local harness
 // advertises that exact session in a verified, running process.
-func (e *Engine) refreshCheckInProcess(op *core.Op, l *core.Agent, process harnessenv.ClaudeProcess) {
+func (e *Engine) refreshCheckInProcess(op *core.Op, l *core.Agent, process harnessenv.SessionProcess) {
 	if op.Kind != core.OpAckBoard || op.SessionGuessed {
 		return
 	}
