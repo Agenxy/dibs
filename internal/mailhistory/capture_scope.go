@@ -41,7 +41,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpRegister, core.OpRelease, core.OpRelocate,
 		core.OpRelocateByHuman, core.OpResume, core.OpRevokePermission,
 		core.OpSetRestartSetting, core.OpSetFullBoardSetting, core.OpSetDesktopApprovalSetting,
-		core.OpSetSlot, core.OpSpaceAck,
+		core.OpSetSlot, core.OpStalledWorkObserved, core.OpSpaceAck,
 		core.OpSpaceAdmit, core.OpSpaceAnnounce, core.OpSpaceClose,
 		core.OpSpaceEvict, core.OpSpaceExclusive, core.OpSpaceForceRelease,
 		core.OpSpaceJoin, core.OpSpaceLeave, core.OpSpaceMerge,

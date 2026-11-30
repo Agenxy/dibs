@@ -653,6 +653,8 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpContactNotified":           {core.OpContactNotified, "contact_notified"},
 		"OpContactResolved":           {core.OpContactResolved, "contact_resolved"},
 		"OpStallNotified":             {core.OpStallNotified, "stall_notified"},
+		"OpStalledWorkObserved":       {core.OpStalledWorkObserved, "stalled_work_observed"},
+		"OpStalledWorkNotified":       {core.OpStalledWorkNotified, "stalled_work_notified"},
 		"OpFinishedWakeNotified":      {core.OpFinishedWakeNotified, "finished_wake_notified"},
 		"OpFinishedWakeBatchNotified": {core.OpFinishedWakeBatchNotified, "finished_wake_batch_notified"},
 		"OpAckBoard":                  {core.OpAckBoard, "check_in"},
