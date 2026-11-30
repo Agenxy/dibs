@@ -21,6 +21,21 @@ type snapshotFeature struct {
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name: "antigravity-approval-episode/v1",
+		fields: []string{
+			"core.ContactEscalation.Approval", "core.AntigravityApproval.Conversation",
+			"core.AntigravityApproval.Step", "core.AntigravityApproval.ClearedAt",
+		},
+		present: func(st *core.State) bool {
+			for _, contact := range st.Contacts {
+				if contact != nil && contact.Approval != nil {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: "stalled-work-notice/v1",
 		fields: []string{
 			"core.Agent.StalledWorkNotice", "core.StalledWorkNotice.DeclarationSerial",

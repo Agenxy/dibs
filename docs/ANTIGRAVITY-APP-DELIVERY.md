@@ -43,6 +43,16 @@ actionable. The observed cause is recorded as `antigravity_command_approval`
 in the contact escalation and in `diagnose_wake.contact_escalation.reason`.
 Approval and rejection stay in the Antigravity conversation.
 
+A confirmed waiting command gives Dibs its step index. Unread mail behind
+the same step in the same agent and conversation joins one posted contact
+and updates its summary. A posted contact stays eligible for the same-step
+join even after the recipient reads earlier mail. A different waiting step
+or a stable observation that the step cleared starts a new episode. A
+fresh observation of the same still-waiting step can post one reminder
+24 hours after the previous posting receipt. A day gives a long-running
+blocker a chance to resurface without turning successive mail into alerts.
+The reminder is driven by the next confirmed observation.
+
 A running, generating, or queued tail step, or a nonempty WAL updated within
 three minutes, defers contact. `diagnose_wake.contact_deferred` reports the
 turn in progress and the next scheduled check. The existing daemon sweep
