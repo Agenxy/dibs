@@ -39,6 +39,7 @@ func (p *codexPluginPlan) reportHookApproval(out io.Writer, previous []codexHook
 		_, _ = fmt.Fprintf(out, "Codex reports %d of %d Dibs hooks switched off. Enable them in `/hooks`; "+
 			"`dibs codex-hooks --trust` cannot change that switch.\n", len(disabled), len(hooks))
 	default:
-		_, _ = fmt.Fprintf(out, "Codex reports all %d Dibs hooks approved and on.\n", len(hooks))
+		_, _ = fmt.Fprintf(out, "Saved Codex configuration reports all %d Dibs hooks approved and on.\n", len(hooks))
 	}
+	_, _ = fmt.Fprintln(out, codexHookReloadNotice)
 }

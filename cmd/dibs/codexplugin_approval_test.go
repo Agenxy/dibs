@@ -105,6 +105,9 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 			if !strings.Contains(out.String(), want) {
 				t.Fatalf("install report does not contain %q: %s", want, out.String())
 			}
+			if tc.carry && !strings.Contains(out.String(), "Already-loaded ChatGPT threads may keep stale hooks") {
+				t.Fatalf("install report omitted the existing-thread reload boundary: %s", out.String())
+			}
 		})
 	}
 }
