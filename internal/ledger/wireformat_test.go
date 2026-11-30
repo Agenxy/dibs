@@ -112,7 +112,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// Three additive decisions: new send capacity, bulk FYI prefix, contact reason.
 		"mailbox_capacity": true, "notify_through_serial": true, "contact_mailbox_full": true,
 		// The contact_diagnosed op adds its evidence class. Old contacts omit it.
-		"contact_reason":   true,
+		"contact_reason": true, "antigravity_step": true,
 		"notify_announced": true, "notify_consumption": true,
 		// Atomic daemon stall notice and its request watermark, additive only.
 		"declaration_serial": true, "stalled_worker": true, "stalled_worker_host": true,
@@ -496,7 +496,7 @@ const (
 	// Recovery adds three op tags and one Message tag; no historical key changed.
 	// required_features is additive; all earlier tags remain frozen.
 	// Adds only displaced, full_board_policy and capacity_human; all prior tags stay frozen.
-	frozenOpFingerprint       = "sha256:46d5c7ef1bb57c3d"
+	frozenOpFingerprint       = "sha256:ca08cec13b3c77f0"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -693,9 +693,13 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		// A hand-maintained list somebody must remember is exactly as good as the
 		// memory, which is why the completeness check below now enumerates the
 		// package rather than trusting this. Found by the pre-release review.
-		"OpActivityCheckpoint":    {core.OpActivityCheckpoint, "activity_checkpoint"},
-		"OpBindSession":           {core.OpBindSession, "bind_session"},
-		"OpAntigravityBinding":    {core.OpAntigravityBinding, "antigravity_binding"},
+		"OpActivityCheckpoint": {core.OpActivityCheckpoint, "activity_checkpoint"},
+		"OpBindSession":        {core.OpBindSession, "bind_session"},
+		"OpAntigravityBinding": {core.OpAntigravityBinding, "antigravity_binding"},
+
+		"OpAntigravityApprovalContact": {core.OpAntigravityApprovalContact, "antigravity_approval_contact"},
+		"OpAntigravityApprovalCleared": {core.OpAntigravityApprovalCleared, "antigravity_approval_cleared"},
+
 		"OpRefreshSessionProcess": {core.OpRefreshSessionProcess, "refresh_session_process"},
 		"OpRespond":               {core.OpRespond, "respond"},
 		"OpAckMessage":            {core.OpAckMessage, "ack"},

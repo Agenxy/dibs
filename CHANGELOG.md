@@ -39,6 +39,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Antigravity command approval contacts now group unread mail by the
+  waiting step. A confirmed change re-arms contact, and a still-waiting
+  step can resurface once per day when observed again.
 - An authenticated check-in or agent lifecycle event now surfaces stalled
   Codex declarations to a coordinator when Dibs offered a wake and observed
   no finishing hook. The notice names the work and survives replay and mail

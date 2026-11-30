@@ -98,6 +98,8 @@ func (s *State) Admit(op *Op) error {
 
 func (s *State) admitContact(op *Op) error {
 	switch op.Kind {
+	case OpAntigravityApprovalContact, OpAntigravityApprovalCleared:
+		return s.admitAntigravityApprovalContact(op)
 	case OpContactJoin:
 		return s.admitContactJoin(op)
 	case OpContactEscalate, OpContactDiagnosed:

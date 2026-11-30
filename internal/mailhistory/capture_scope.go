@@ -28,11 +28,13 @@ func scopeOf(kind string) (mailScope, bool) {
 		return scopeFull, true
 	case core.OpAckBoard, core.OpRespond, core.OpQueueUpdate, core.OpWithdrawMessage:
 		return scopeMailbox, true
-	case core.OpAckMessage, core.OpOutcomeRead, core.OpContactEscalate, core.OpContactDiagnosed, core.OpContactJoin:
+	case core.OpAckMessage, core.OpOutcomeRead, core.OpContactEscalate, core.OpContactDiagnosed, core.OpContactJoin,
+		core.OpAntigravityApprovalContact:
 		return scopePoint, true
 	case core.OpMarkDelivered:
 		return scopeListed, true
-	case core.OpActivityCheckpoint, core.OpAntigravityBinding, core.OpAppRestartObserved,
+	case core.OpActivityCheckpoint, core.OpAntigravityBinding, core.OpAntigravityApprovalCleared,
+		core.OpAppRestartObserved,
 		core.OpBindSession, core.OpRefreshSessionProcess,
 		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot,
 		core.OpContactNotified, core.OpContactResolved, core.OpForceRelease,
