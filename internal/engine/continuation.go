@@ -104,9 +104,9 @@ func (w *wakers) storeDibsTurn(agent string, record dibsTurnRecord) {
 	w.dibsTurn[agent] = record
 }
 
-func (e *Engine) noteFinishingHook(l *core.Agent, now time.Time) {
+func (e *Engine) noteFinishingHook(l *core.Agent, now time.Time) bool {
 	if wakeHarness(l) != "codex" {
-		return
+		return false
 	}
 	e.wakers.mu.Lock()
 	defer e.wakers.mu.Unlock()
@@ -117,6 +117,7 @@ func (e *Engine) noteFinishingHook(l *core.Agent, now time.Time) {
 	}
 	record.finishingHookAt = now
 	e.wakers.storeDibsTurn(l.ID, record)
+	return true
 }
 
 // notePersonPrompted forgets that: a person is in the conversation now.
