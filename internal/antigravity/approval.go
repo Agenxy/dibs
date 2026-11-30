@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,14 @@ const (
 	ConversationQuiet    ConversationState = "quiet"
 )
 
+// ConversationObservation carries only journal metadata. Stable indicates
+// that the state was read from a consistent database snapshot.
+type ConversationObservation struct {
+	State        ConversationState
+	ApprovalStep uint64
+	Stable       bool
+}
+
 const recentWALWindow = 3 * time.Minute
 
 // A pending step (1) can follow a waiting command. Running (2), generating
@@ -38,7 +47,7 @@ const conversationQuery = `
 SELECT coalesce((
   SELECT CASE
     WHEN status IN (2, 8, 11) THEN 'busy'
-    WHEN step_type = 132 AND status = 9 THEN 'approval'
+    WHEN step_type = 132 AND status = 9 THEN 'approval:' || idx
     WHEN status = 3 THEN 'quiet'
     ELSE ''
   END
@@ -49,29 +58,29 @@ SELECT coalesce((
 
 // ObserveConversation uses recent WAL activity or an immutable database
 // snapshot. The app's agentapi metadata does not expose step state.
-func ObserveConversation(ctx context.Context, conversation string) ConversationState {
+func ObserveConversation(ctx context.Context, conversation string) ConversationObservation {
 	if !core.LooksLikeThreadID(conversation) {
-		return ConversationUnknown
+		return ConversationObservation{}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ConversationUnknown
+		return ConversationObservation{}
 	}
 	path := filepath.Join(home, ".gemini", "antigravity", "conversations", conversation+".db")
 	before, err := os.Lstat(path)
 	if err != nil || !before.Mode().IsRegular() {
-		return ConversationUnknown
+		return ConversationObservation{}
 	}
 	if recentConversationWAL(path, time.Now()) {
-		return ConversationBusy
+		return ConversationObservation{State: ConversationBusy}
 	}
 	if !quietConversationDatabase(path) {
-		return ConversationUnknown
+		return ConversationObservation{}
 	}
 	return readConversationSnapshot(ctx, path, before)
 }
 
-func readConversationSnapshot(ctx context.Context, path string, before fs.FileInfo) ConversationState {
+func readConversationSnapshot(ctx context.Context, path string, before fs.FileInfo) ConversationObservation {
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&immutable=1"}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -82,18 +91,24 @@ func readConversationSnapshot(ctx context.Context, path string, before fs.FileIn
 	cmd.WaitDelay = 100 * time.Millisecond
 	output, err := cmd.Output()
 	if recentConversationWAL(path, time.Now()) {
-		return ConversationBusy
+		return ConversationObservation{State: ConversationBusy}
 	}
 	if err != nil || !sameConversationSnapshot(path, before) {
-		return ConversationUnknown
+		return ConversationObservation{}
 	}
-	state := ConversationState(strings.TrimSpace(string(output)))
-	switch state {
-	case ConversationBusy, ConversationApproval, ConversationQuiet:
-		return state
-	default:
-		return ConversationUnknown
+	value := strings.TrimSpace(string(output))
+	if step, ok := strings.CutPrefix(value, "approval:"); ok {
+		idx, err := strconv.ParseUint(step, 10, 64)
+		if err == nil {
+			return ConversationObservation{State: ConversationApproval, ApprovalStep: idx, Stable: true}
+		}
+		return ConversationObservation{}
 	}
+	state := ConversationState(value)
+	if state == ConversationBusy || state == ConversationQuiet {
+		return ConversationObservation{State: state, Stable: true}
+	}
+	return ConversationObservation{}
 }
 
 func recentConversationWAL(path string, now time.Time) bool {

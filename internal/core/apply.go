@@ -141,6 +141,10 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyMarkDelivered(op, now)
 	case OpContactJoin:
 		return s.applyContactJoin(op, now)
+	case OpAntigravityApprovalContact:
+		return s.applyAntigravityApprovalContact(op, now)
+	case OpAntigravityApprovalCleared:
+		return s.applyAntigravityApprovalCleared(op, now)
 	case OpStalledWorkObserved:
 		return s.applyStalledWorkObserved(op, now)
 	case OpContactEscalate, OpContactDiagnosed:
@@ -172,7 +176,6 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	case OpRelocateByHuman:
 		return s.applyRelocate(nil, op, now)
 	}
-
 	// Actor ops. Live path: token. Replay path: recorded Agent (engine blanks
 	// Agent on ingress, so it cannot be forged).
 	l := s.AgentByToken(op.Token)

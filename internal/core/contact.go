@@ -37,12 +37,15 @@ type ContactEscalation struct {
 	WindowStart  time.Time     `json:"window_start"`
 	NotifiedAt   time.Time     `json:"notified_at,omitzero"`
 	ResolvedAt   time.Time     `json:"resolved_at,omitzero"`
+
+	// Approval metadata stays in the fold and snapshot.
+	Approval *AntigravityApproval `json:"-"`
 }
 
 func (s *State) latestContact(recipient string) *ContactEscalation {
 	var latest *ContactEscalation
 	for _, c := range s.Contacts {
-		if c.Recipient == recipient && (latest == nil || c.Serial > latest.Serial) {
+		if c.Approval == nil && c.Recipient == recipient && (latest == nil || c.Serial > latest.Serial) {
 			latest = c
 		}
 	}
@@ -84,31 +87,15 @@ func (s *State) applyContactEscalate(op *Op, now time.Time) (Result, []Event, er
 			Reason: reason, MailboxFull: op.ContactMailboxFull, Serial: s.Serial + 1,
 			Recipient: m.To, OldestSerial: m.Serial, HighWater: m.Serial, Count: 1, WindowStart: now,
 		}
-		if s.Contacts == nil {
-			s.Contacts = map[uint64]*ContactEscalation{}
-		}
-		s.Contacts[c.Serial] = c
-		coordinator := ""
-		for _, id := range sortedKeys(s.Agents) {
-			l := s.Agents[id]
-			if id != m.To && !l.Retired() && l.IsCoordinator() {
-				coordinator = id
-				break
-			}
-		}
-		ev := []Event{{Type: "contact.escalated", Agent: m.To, To: coordinator, Data: map[string]any{
-			"contact_serial": c.Serial, "msg_serial": m.Serial,
-		}}}
-		if op.ContactMailboxFull {
-			ev[0].Data["mailbox_full"] = true
-		}
-		s.finish(&ev, now)
-		m.ContactEscalatedAt = c.Serial
-		return Result{"ok": true, "contact_serial": c.Serial, "coalesced": false}, ev, nil
+		return s.recordNewContact(c, m, nil, now)
 	}
 	if c.Reason == "" {
 		c.Reason = reason
 	}
+	return s.extendContact(c, m, now)
+}
+
+func (s *State) extendContact(c *ContactEscalation, m *Message, now time.Time) (Result, []Event, error) {
 	c.Count++
 	if m.Serial < c.OldestSerial {
 		c.OldestSerial = m.Serial
@@ -122,6 +109,39 @@ func (s *State) applyContactEscalate(op *Op, now time.Time) (Result, []Event, er
 	var ev []Event
 	s.finish(&ev, now)
 	return Result{"ok": true, "contact_serial": c.Serial, "coalesced": true}, ev, nil
+}
+
+func (s *State) recordNewContact(
+	c *ContactEscalation, m *Message, previous *ContactEscalation, now time.Time,
+) (Result, []Event, error) {
+	if s.Contacts == nil {
+		s.Contacts = map[uint64]*ContactEscalation{}
+	}
+	s.Contacts[c.Serial] = c
+	coordinator := ""
+	for _, id := range sortedKeys(s.Agents) {
+		l := s.Agents[id]
+		if id != m.To && !l.Retired() && l.IsCoordinator() {
+			coordinator = id
+			break
+		}
+	}
+	ev := []Event{{Type: "contact.escalated", Agent: m.To, To: coordinator, Data: map[string]any{
+		"contact_serial": c.Serial, "msg_serial": m.Serial,
+	}}}
+	if c.MailboxFull {
+		ev[0].Data["mailbox_full"] = true
+	}
+	if previous != nil && previous.ResolvedAt.IsZero() {
+		previous.ResolvedAt = now
+		ev = append(ev, Event{
+			Type: "contact.resolved", Agent: previous.Recipient,
+			Data: map[string]any{"contact_serial": previous.Serial},
+		})
+	}
+	s.finish(&ev, now)
+	m.ContactEscalatedAt = c.Serial
+	return Result{"ok": true, "contact_serial": c.Serial, "coalesced": false}, ev, nil
 }
 
 func (s *State) applyContactNotified(op *Op, now time.Time) (Result, []Event, error) {
