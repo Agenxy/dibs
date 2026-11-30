@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/logs"
 )
 
@@ -125,5 +126,74 @@ func assertDebugHookFields(t *testing.T, ring *logs.Ring, event string) {
 	}
 	if !found["agent"] || !found["queued"] {
 		t.Fatalf("debug diagnosis must identify both omitted fields and hook event after redaction: %v", ring.Tail(0))
+	}
+}
+
+func TestCodexHookReceiptIsVisibleAtInfoThroughMCP(t *testing.T) {
+	for _, version := range []string{"2026-07-28", "2025-11-25"} {
+		t.Run(version, func(t *testing.T) {
+			assertCodexHookReceipts(t, version)
+		})
+	}
+}
+
+func assertCodexHookReceipts(t *testing.T, version string) {
+	t.Helper()
+	srv, eng, _ := restartableQueueServer(t, t.TempDir())
+	call := func(name string, args map[string]any) map[string]any {
+		t.Helper()
+		out := toolCallOn(t, srv, version, name, args)
+		if out["error"] != nil || out["code"] != nil {
+			t.Fatalf("%s: %v", name, out)
+		}
+		return out
+	}
+	const previous = "019bbfa3-5814-7021-92e4-7cc74061aa10"
+	const current = "019bbfa3-5814-7021-92e4-7cc74061aa11"
+	const unmatched = "019bbfa3-5814-7021-92e4-7cc74061aa12"
+	// The bridge states a thread alias alongside its synthetic session ID.
+	// An explicit bind changes the primary ID and leaves that alias held.
+	reg, err := eng.Do(t.Context(), &core.Op{
+		Kind: core.OpRegister, Name: "hook-worker", Nonce: "hook-receipt-fixture",
+		Agent: &core.AgentInfo{Harness: "codex"}, SessionID: "host-65001", SessionAlias: previous,
+	})
+	actor, _ := reg["agent_id"].(string)
+	token, _ := reg["token"].(string)
+	if err != nil || actor == "" || token == "" {
+		t.Fatalf("registration did not return an actor and a token: %v", err)
+	}
+	if res := call("bind_session", map[string]any{"token": token, "session_id": current}); res["session_id"] != current {
+		t.Fatalf("bind_session did not return %s: %v", current, res)
+	}
+	log := strictHookLogRing(t, slog.LevelInfo)
+	cases := []struct{ session, event, attribution, agent, binding string }{
+		{current, "Stop", "recorded", actor, current},
+		{previous, "Stop", "previous_session", actor, current},
+		{unmatched, "Stop", "unmatched_session", "", ""},
+		{current, "SubagentStop", "not_finishing_event", actor, current},
+		{current, "", "not_finishing_event", actor, current},
+	}
+	for _, tc := range cases {
+		call("hook_poll", map[string]any{"session_id": tc.session, "event": tc.event, "strict_output": "true"})
+	}
+	var found int
+	for _, rec := range log.Tail(0) {
+		if rec.Msg != "Codex hook receipt" {
+			continue
+		}
+		if found >= len(cases) {
+			t.Fatalf("extra hook receipt: %+v", rec)
+		}
+		want := cases[found]
+		found++
+		agent, _ := rec.Attrs["agent"].(string)
+		binding, _ := rec.Attrs["binding_session_id"].(string)
+		if rec.Time.IsZero() || rec.Level != "INFO" || rec.Attrs["session_id"] != want.session || rec.Attrs["event"] != want.event ||
+			rec.Attrs["attribution"] != want.attribution || agent != want.agent || binding != want.binding {
+			t.Fatalf("hook receipt %d = %+v, want %+v", found, rec, want)
+		}
+	}
+	if found != len(cases) {
+		t.Fatalf("got %d INFO receipts, want %d: %v", found, len(cases), log.Tail(0))
 	}
 }

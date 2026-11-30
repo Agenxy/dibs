@@ -190,10 +190,11 @@ func hookWakeTerms(unreadWakes, announced, notices, waiting int, someoneWaiting 
 // launch a second activation on it. The subscription and routing paths already
 // measure a thread against the current session; this one did not. Found by the
 // pre-release review, round sixty-four.
-func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) {
+func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) bool {
 	if l == nil || !l.SessionIsCurrent(sessionID) {
-		return
+		return false
 	}
+	var finishingRecorded bool
 	state := StateForEvent(event)
 	if event == "PreToolUse" || event == "PostToolUse" {
 		state = "running"
@@ -205,7 +206,7 @@ func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) {
 		}
 		e.turnEnded[l.ID] = time.Now()
 		if event == "Stop" || event == "SessionEnd" {
-			e.noteFinishingHook(l, e.turnEnded[l.ID])
+			finishingRecorded = e.noteFinishingHook(l, e.turnEnded[l.ID])
 		}
 		e.noteSocketIdle(l, e.turnEnded[l.ID])
 		if event == "Stop" {
@@ -245,6 +246,7 @@ func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) {
 		// Waiting for a permission response is still the current turn.
 		e.noteSocketBusy(l, time.Now())
 	}
+	return finishingRecorded
 }
 
 // HookPoll answers a harness lifecycle hook: "is there anything this session
@@ -299,9 +301,9 @@ func (e *Engine) HookPollFrom(
 		// declines to use, which is the defect this whole change is about.
 		e.noteHookAlive(l)
 		e.noteHookFor("poll", l, cwd, host)
-		e.noteTurnState(l, sessionID, event)
+		finishingRecorded := e.noteTurnState(l, sessionID, event)
 		e.noteBoardHook(l, sessionID, event)
-		e.logHookResolution(sessionID, cwd, event, host, l)
+		e.logHookResolution(sessionID, cwd, event, host, l, strict, finishingRecorded)
 		if l == nil {
 			// A session that resolves to nobody may still BE somebody, returning.
 			//
@@ -1374,11 +1376,17 @@ func (e *Engine) markWoken(keys []string, now time.Time) {
 // Operator-only, in the daemon's own log, which already redacts tokens, nonces
 // and message bodies. No mail, no counts, nothing about what is waiting.
 //
-// The unresolved case is INFO and only when this directory has agents. A
+// The existing non-Codex unresolved case is INFO only when this directory has agents. A
 // session in a directory nobody has ever coordinated from resolving to nobody
 // is the ordinary case and would drown the signal; a session in a directory
 // that HAS agents, resolving to none of them, is the fault.
-func (e *Engine) logHookResolution(sessionID, cwd, event, host string, l *core.Agent) {
+func (e *Engine) logHookResolution(sessionID, cwd, event, host string, l *core.Agent, strict, finishingRecorded bool) {
+	// The shipped Codex hooks set strict_output. Observe their arrivals even
+	// when the session lookup fails, without inferring a binding from cwd.
+	if l != nil && wakeHarness(l) == "codex" || l == nil && strict {
+		e.logCodexHookReceipt(sessionID, event, host, l, finishingRecorded)
+		return
+	}
 	if sessionID == "" {
 		return
 	}
@@ -1402,6 +1410,31 @@ func (e *Engine) logHookResolution(sessionID, cwd, event, host string, l *core.A
 	slog.Info("hook resolved to NOBODY in a directory that has agents: "+
 		"the wake path is reaching no one for this session",
 		"session_id", sessionID, "event", event, "cwd", cwd)
+}
+
+// The daemon's log timestamp records arrival. Attribute only what the hook
+// path recorded, and omit mail, arguments other than lifecycle metadata, and cwd.
+func (e *Engine) logCodexHookReceipt(sessionID, event, host string, l *core.Agent, finishingRecorded bool) {
+	limit := e.state.Limits.MaxIDBytes
+	attrs := []slog.Attr{
+		slog.String("session_id", trimRunes(sessionID, limit)),
+		slog.String("event", trimRunes(event, limit)),
+		slog.String("host", trimRunes(host, limit)),
+	}
+	attribution := "unmatched_session"
+	if l != nil {
+		attrs = append(attrs, slog.String("agent", l.ID), slog.String("binding_session_id", wakeSessionOf(l)))
+		switch {
+		case finishingRecorded:
+			attribution = "recorded"
+		case !l.SessionIsCurrent(sessionID):
+			attribution = "previous_session"
+		default:
+			attribution = "not_finishing_event"
+		}
+	}
+	slog.LogAttrs(context.Background(), slog.LevelInfo, "Codex hook receipt",
+		append(attrs, slog.String("attribution", attribution))...)
 }
 
 // reattachHint tells an unresolved session that an agent of its own may be
