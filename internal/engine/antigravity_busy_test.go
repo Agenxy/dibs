@@ -104,7 +104,6 @@ func testAntigravityBusyTurn(t *testing.T, db string, wal, read bool) {
 	f.send(t, "second")
 	deferral := f.requireDeferral(t)
 	f.recheck(t, deferral)
-	waitWakeDone(t, f.e, "worker")
 	deferral = f.requireDeferral(t)
 	if read {
 		if inbox, err := f.e.Inbox(f.ctx, f.worker); err != nil || inbox["error"] != nil {
@@ -144,8 +143,44 @@ func (f busyAntigravityFixture) recheck(t *testing.T, deferral core.Result) {
 	if !ok || next.IsZero() {
 		t.Fatal("deferred contact has no bounded recheck")
 	}
-	if _, err := f.e.query(f.ctx, func() core.Result { f.e.sweep(next.Add(time.Millisecond)); return nil }); err != nil {
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	defer cancel()
+	result, err := f.e.query(ctx, func() core.Result {
+		f.e.sweep(next.Add(time.Millisecond))
+		cohort, held := f.e.antigravityAccepted["worker"]
+		return core.Result{"held": held, "check": cohort.check}
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if result["held"] == false {
+		return // an intervening inbox read already settled the contact
+	}
+	check, _ := result["check"].(*antigravityContactCheck)
+	if check == nil {
+		t.Fatal("sweep did not start a recheck for the deferred contact")
+	}
+
+	// A contact recheck is independent of the delivery wake's running flag.
+	// Wait for this observation to reach the writer before editing the journal
+	// or advancing to the next due time.
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		result, err := f.e.query(ctx, func() core.Result {
+			return core.Result{"finished": f.e.antigravityAccepted["worker"].check != check}
+		})
+		if err != nil {
+			t.Fatalf("waiting for Antigravity contact recheck: %v", err)
+		}
+		if result["finished"] == true {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal("the scheduled Antigravity contact recheck did not finish")
+		}
 	}
 }
 
@@ -156,7 +191,6 @@ func (f busyAntigravityFixture) recheckStaleJournal(t *testing.T, db string, def
 		t.Fatal(err)
 	}
 	f.recheck(t, deferral)
-	waitWakeDone(t, f.e, "worker")
 	return f.requireDeferral(t)
 }
 
