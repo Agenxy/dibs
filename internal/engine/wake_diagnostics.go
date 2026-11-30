@@ -161,19 +161,23 @@ func (e *Engine) codexFinishingHookEvidence(l *core.Agent) core.Result {
 	e.wakers.mu.Lock()
 	record := e.wakers.dibsTurn[l.ID]
 	e.wakers.mu.Unlock()
-	result := core.Result{"state": "unknown"}
 	if !record.matches(l.CreatedSerial, wakeSessionOf(l), e.remoteHostOf(l)) {
-		return result
+		record = dibsTurnRecord{}
 	}
+	result := core.Result{}
 	if !record.finishingHookAt.IsZero() {
 		result["last_observed_at"] = record.finishingHookAt
 	}
-	if !record.offeredAt.IsZero() {
-		result["wake_offered_at"] = record.offeredAt
-		result["state"] = "not_observed"
-		if !record.finishingHookAt.Before(record.offeredAt) {
-			result["state"] = "observed"
-		}
+	if record.offeredAt.IsZero() {
+		result["state"] = "unknown"
+		result["reason"] = "No wake offer is on record for the current binding. " +
+			"A daemon restart clears this in-memory evidence."
+		return result
+	}
+	result["wake_offered_at"] = record.offeredAt
+	result["state"] = "not_observed"
+	if !record.finishingHookAt.Before(record.offeredAt) {
+		result["state"] = "observed"
 	}
 	return result
 }
