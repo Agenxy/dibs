@@ -27,6 +27,19 @@ func messageDispositionHint(m *Message) string {
 	return dispositionHint(m.Type, m.Serial)
 }
 
+// Approval closes the verdict on a plain request while leaving its work open.
+// A typed approval has already performed its effect.
+func finalResponseHint(m *Message) string {
+	if m.Type == MsgRequest && m.State == MsgStateApproved && withdrawalEligibility(m) == nil {
+		return fmt.Sprintf("this request is approved. Close it with "+
+			"respond(msg_serial:%d, disposition:\"done\", body:\"explain why the work was superseded or remains undone\"). "+
+			"The sender can withdraw it with respond(msg_serial:%d, disposition:\"withdraw\").", m.Serial, m.Serial)
+	}
+	return "this one is finished: nothing remains to close. To say it anyway, send() a new " +
+		"message to that agent; if they are gone, check_in for who is on the board " +
+		"now"
+}
+
 // dispositionHint names what THIS message takes, so the error for a wrong one
 // is a call that works.
 //

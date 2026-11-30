@@ -1661,18 +1661,7 @@ func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, 
 	lateAnswer := m.Type == MsgQuestion && m.State == MsgStateExpiredSilent && op.Disposition == "answer"
 	startingQueued := m.State == MsgStateQueued && (op.Disposition == "approve" || op.Disposition == "decline")
 	if m.Terminal() && !lateAnswer && !startingQueued {
-		// A hint, like every other error here.
-		//
-		// This one had none, and it is the error an agent hits precisely when it
-		// has come back late to something it missed: the moment it most needs
-		// telling what to do instead. This verdict is genuinely closed, but saying
-		// so and stopping leaves a returning agent with an answer and nowhere to
-		// put it.
-		return nil, nil, errf("E_MSG_FINAL",
-			"this one is finished: nothing remains to close. To say it anyway, send() a new "+
-				"message to that agent; if they are gone, check_in for who is on the board "+
-				"now",
-			"message %d already %s", m.Serial, m.State)
+		return nil, nil, errf("E_MSG_FINAL", finalResponseHint(m), "message %d already %s", m.Serial, m.State)
 	}
 	if len(op.Body) > s.Limits.MaxBodyBytes {
 		return nil, nil, errTooLarge("response body", s.Limits.MaxBodyBytes)

@@ -38,6 +38,8 @@ func TestCheckInSurfacesAStalledCodexDeclarationToTheCoordinator(t *testing.T) {
 	if !hasStalledWorkMail(r) {
 		t.Fatalf("coordinator did not receive the stalled declaration from check_in: %v", r)
 	}
+	f.requireStalledWorkHint(t, coordinator)
+	f.requireFinishingHook(t, coordinator, "not_observed")
 	r = f.checkIn(t, coordinator)
 	if hasStalledWorkMail(r) {
 		t.Fatalf("the same stalled declaration was announced twice: %v", r)
@@ -95,6 +97,7 @@ func TestStalledWorkUsesOnlyTheCurrentSession(t *testing.T) {
 	if got := f.checkIn(t, coordinator); hasStalledWorkMail(got) {
 		t.Fatal("an offer to the previous session was used as evidence for the replacement")
 	}
+	f.requireFinishingHook(t, coordinator, "unknown")
 }
 
 func TestStalledWorkUsesARealFinishingHook(t *testing.T) {
@@ -126,6 +129,7 @@ func TestStalledWorkUsesARealFinishingHook(t *testing.T) {
 	if got := f.checkIn(t, coordinator); hasStalledWorkMail(got) {
 		t.Fatal("a finishing hook covered the old wake")
 	}
+	f.requireFinishingHook(t, coordinator, "observed")
 }
 
 const stalledFixtureWork = "finish the approved compatibility patch"
@@ -149,6 +153,56 @@ func newStalledWorkFixture(t *testing.T, mode, waiting string) stalledWorkFixtur
 	awaitNative(t, app, 1)
 	waitWakeDone(t, e, "worker")
 	return stalledWorkFixture{e: e, ctx: ctx, worker: worker, sender: sender}
+}
+
+func (f stalledWorkFixture) requireStalledWorkHint(t *testing.T, token string) {
+	t.Helper()
+	receipt, err := f.e.query(f.ctx, func() core.Result {
+		notice := f.e.state.Agents["worker"].StalledWorkNotice
+		if notice == nil {
+			return nil
+		}
+		return core.Result{"serial": notice.NoticeSerial}
+	})
+	id, _ := receipt["serial"].(uint64)
+	if err != nil || id == 0 {
+		t.Fatalf("stalled work notice receipt: %v / %v", receipt, err)
+	}
+	result, err := f.e.ReadMail(f.ctx, token, id, true)
+	mail, _ := result["message"].(*core.Message)
+	if err != nil || mail == nil {
+		t.Fatalf("read stalled work notice: %v / %v", result, err)
+	}
+	if !strings.Contains(mail.Body, `Call diagnose_wake(agent:"worker")`) ||
+		!strings.Contains(mail.Body, "ask your person to run `dibs codex-hooks`") ||
+		strings.Contains(mail.Body, "Run `dibs codex-hooks`") {
+		t.Fatalf("the coordinator must get a callable diagnosis and a conditional person step: %q", mail.Body)
+	}
+}
+
+func (f stalledWorkFixture) requireFinishingHook(t *testing.T, token, want string) {
+	t.Helper()
+	result, err := f.e.DiagnoseWake(f.ctx, token, "worker")
+	hook, _ := result["finishing_hook"].(core.Result)
+	if err != nil || hook["state"] != want {
+		t.Fatalf("finishing hook = %v, want %s: %v", hook, want, err)
+	}
+	offered, _ := hook["wake_offered_at"].(time.Time)
+	last, _ := hook["last_observed_at"].(time.Time)
+	switch want {
+	case "unknown":
+		if !offered.IsZero() || !last.IsZero() {
+			t.Fatalf("unknown binding inherited a previous session's evidence: %v", hook)
+		}
+	case "not_observed":
+		if offered.IsZero() || !last.IsZero() {
+			t.Fatalf("expected only a wake offer: %v", hook)
+		}
+	case "observed":
+		if offered.IsZero() || !last.After(offered) {
+			t.Fatalf("expected a hook after the offer: %v", hook)
+		}
+	}
 }
 
 func (f stalledWorkFixture) checkIn(t *testing.T, token string) core.Result {
