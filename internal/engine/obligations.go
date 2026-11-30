@@ -47,8 +47,8 @@ func (e *Engine) obligationsOf(agent string, now time.Time) []*core.Message {
 
 // workSlotsOf is everything the agent is committed to: its declarations, and
 // each open obligation as a declaration in its own words would read. The
-// obligation's version is its serial, so a new approval is progress and
-// reporting one done removes it.
+// obligation's version advances when its recipient reports progress.
+// Reporting one done removes it.
 func (e *Engine) workSlotsOf(l *core.Agent, now time.Time) []core.Slot {
 	return e.workSlots(l, now, true)
 }
@@ -75,7 +75,7 @@ func (e *Engine) workSlots(l *core.Agent, now time.Time, quote bool) []core.Slot
 		owed := core.Slot{
 			ID:            fmt.Sprintf("request %d", m.Serial),
 			Text:          text,
-			UpdatedSerial: m.Serial,
+			UpdatedSerial: requestSlotActivity(m).serial,
 		}
 		if parked == nil {
 			parked = parkedSerials(slots)

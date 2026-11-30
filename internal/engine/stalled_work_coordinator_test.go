@@ -191,6 +191,10 @@ func (f stalledWorkFixture) requireFinishingHook(t *testing.T, token, want strin
 	last, _ := hook["last_observed_at"].(time.Time)
 	switch want {
 	case "unknown":
+		reason, _ := hook["reason"].(string)
+		if !strings.Contains(reason, "current binding") || !strings.Contains(reason, "restart") {
+			t.Fatalf("unknown evidence must explain its binding and restart limits: %v", hook)
+		}
 		if !offered.IsZero() || !last.IsZero() {
 			t.Fatalf("unknown binding inherited a previous session's evidence: %v", hook)
 		}

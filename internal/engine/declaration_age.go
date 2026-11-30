@@ -4,6 +4,8 @@
 package engine
 
 import (
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -57,18 +59,51 @@ func (e *Engine) observeDeclarationTime(ev core.Event) {
 }
 
 func (e *Engine) declarationChangedAt(l *core.Agent, s core.Slot) time.Time {
+	at, _ := e.workSlotAgeSource(l, s)
+	return at
+}
+
+// The second result is the request serial for a synthetic slot, or zero for a declaration.
+func (e *Engine) workSlotAgeSource(l *core.Agent, s core.Slot) (time.Time, uint64) {
 	if rec := e.declarationTimes[l.ID][s.ID]; rec.serial == s.UpdatedSerial {
-		return rec.at
+		return rec.at, 0
 	}
-	// Approved requests are synthetic declarations; their approval time is
-	// already recorded. An embedder supplying no replay events gets unknown age,
-	// rather than a timestamp invented from its boot or last heartbeat.
-	for _, m := range e.obligationsOf(l.ID, time.Now()) {
-		if s.UpdatedSerial == m.Serial {
-			return m.TerminalAt.Round(0)
+	if m := e.owedRequestForSlot(l, s); m != nil {
+		return requestSlotActivity(m).at, m.Serial
+	}
+	return time.Time{}, 0
+}
+
+// The request already records both when it was approved and each recipient
+// report. Sender reviews do not represent work by the recipient.
+func requestSlotActivity(m *core.Message) declarationTime {
+	for i := len(m.Progress) - 1; i >= 0; i-- {
+		if p := m.Progress[i]; p.Review == "" {
+			return declarationTime{serial: p.Serial, at: p.At.Round(0)}
 		}
 	}
-	return time.Time{}
+	return declarationTime{serial: m.Serial, at: m.TerminalAt.Round(0)}
+}
+
+// Resolve only synthetic slots, even if a real declaration uses the same ID.
+func (e *Engine) owedRequestForSlot(l *core.Agent, slot core.Slot) *core.Message {
+	digits, synthetic := strings.CutPrefix(slot.ID, "request ")
+	if !synthetic {
+		return nil
+	}
+	if real, ok := l.Slots[slot.ID]; ok && real.UpdatedSerial == slot.UpdatedSerial {
+		return nil
+	}
+	serial, err := strconv.ParseUint(digits, 10, 64)
+	if err != nil {
+		return nil
+	}
+	m := e.state.Messages[serial]
+	if m == nil || m.To != l.ID || m.Type != core.MsgRequest || m.State != core.MsgStateApproved ||
+		requestSlotActivity(m).serial != slot.UpdatedSerial {
+		return nil
+	}
+	return m
 }
 
 func declarationAge(at, now time.Time) int64 {

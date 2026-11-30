@@ -39,6 +39,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- A recipient’s progress report resets the request’s stall age. Coordinator
+  notices list stalled request serials, and `diagnose_wake` shows the current
+  set alongside the finishing-hook evidence. An unknown hook status explains
+  that the daemon clears the current binding’s evidence on restart.
 - Declining an approved ordinary request now explains how its recipient can
   close superseded work and how its sender can withdraw the request.
 - Antigravity command approval contacts now group unread mail by the
