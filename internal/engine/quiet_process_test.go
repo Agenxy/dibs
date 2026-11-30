@@ -114,3 +114,57 @@ func TestAQuietAgentWithNoStartTimeIsStillJudgedByTheClock(t *testing.T) {
 		return core.Result{}
 	})
 }
+
+// A restarted daemon must keep the same running process active even when
+// its durable coordination checkpoint predates the restart grace window.
+func TestBootPreservesQuietVerifiedLocalProcess(t *testing.T) {
+	now := time.Now()
+	limits := core.DefaultLimits()
+	st := core.NewState("restart", limits)
+	old := now.Add(-limits.IdleTTL - time.Minute)
+	const start = int64(1_700_000_000_123)
+	tests := []struct {
+		name      string
+		pid       int
+		procStart int64
+		host      string
+		want      core.AgentStatus
+	}{
+		{name: "running", pid: 515151, procStart: start, want: core.StatusActive},
+		{name: "reused", pid: 515152, procStart: start, want: core.StatusDormant},
+		{name: "exited", pid: 515153, procStart: start, want: core.StatusDormant},
+		{name: "unverified", pid: 515154, want: core.StatusDormant},
+		{name: "foreign", pid: 515155, procStart: start, host: "another-host.invalid", want: core.StatusDormant},
+	}
+	for _, tc := range tests {
+		_, _, err := st.Apply(&core.Op{
+			Kind: core.OpRegister, Name: tc.name, NewToken: "token-" + tc.name,
+			PID: tc.pid, ProcStart: tc.procStart, AgentKind: core.KindPersistent, Nonce: "nonce-" + tc.name,
+			Agent: &core.AgentInfo{Host: tc.host},
+		}, old)
+		if err != nil {
+			t.Fatalf("register %s: %v", tc.name, err)
+		}
+	}
+	prober := &startProber{started: map[int]int64{
+		515151: start, 515152: start + 1, 515154: start, 515155: start,
+	}}
+	e := New(st, &memLedger{}, prober)
+
+	e.boot(now)
+
+	for _, tc := range tests {
+		if got := st.Agents[tc.name].Status; got != tc.want {
+			t.Errorf("after boot, %s is %s, want %s", tc.name, got, tc.want)
+		}
+	}
+	if at, source := e.lastEvidenceWithSource(st.Agents["running"]); !at.Equal(old) || source != "ledger_activity" {
+		t.Errorf("process verification fabricated coordination: %s (%s)", at, source)
+	}
+
+	delete(prober.started, 515151)
+	e.sweep(now.Add(time.Second))
+	if got := st.Agents["running"].StaleReason; got != "process_exited" {
+		t.Errorf("first sweep after actual exit: reason %q, want process_exited", got)
+	}
+}

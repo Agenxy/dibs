@@ -42,6 +42,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Daemon restarts keep quiet local agents active when their registered PID
+  and process start time still match the running process.
 - Stalled-work notices defer while the bound Codex app thread has recent
   turn activity. The coordinator guidance distinguishes saved hook trust
   from the finishing hook in an already-loaded thread.

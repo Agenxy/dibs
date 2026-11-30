@@ -908,13 +908,15 @@ app observation. This view is derived and board reads do not probe harnesses.
   2.5 min, only while active-but-quiet, and satisfying the §2 invariant (a ledgered
   op with a defined replayable-state change). Every ledgered op with the agent as
   actor also updates the field, so checkpoints fill only the ephemeral gaps.
-- **Restart grace, cumulatively bounded**: at boot, an agent gets grace to
-  `boot + TTL` **only if its `last_coordination_at` is within one TTL**; otherwise
-  the boot sweep immediately ledgers its `stale`/`dormant` transition: healed, if
-  the agent is in fact alive, by its next call's `wake`. A crash-looping
-  daemon cannot keep an abandoned agent active: the abandoned agent makes no calls,
-  so `last_coordination_at` ages past TTL and the first boot after that transitions
-  it. Incoming mail and other agents' activity are irrelevant by construction (§6).
+- **Restart grace, cumulatively bounded**: at boot, an active agent whose
+  registered local process is still alive with the same start time stays active.
+  Process verification does not advance coordination clocks. Other agents get
+  grace to `boot + TTL` **only if their `last_coordination_at` is within one TTL**.
+  Otherwise the boot sweep immediately ledgers their `stale`/`dormant` transition,
+  which a later call's `wake` can heal. Without process evidence, a crash-looping
+  daemon cannot keep an abandoned agent active. Its `last_coordination_at` ages
+  past TTL and the first boot after that transitions it. Incoming mail and other
+  agents' activity are irrelevant by construction (§6).
   Grace is bounded by evidence, not by boot count.
 - **Lifecycles**:
   - ephemeral: `active → stale` (lease lapse or process death; claims released;

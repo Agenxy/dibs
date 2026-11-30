@@ -358,9 +358,8 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 	return e
 }
 
-// boot applies SPEC §7's evidence rule: grace to boot+TTL only for agents whose
-// durable coordination checkpoint is within one TTL; the rest transition now,
-// ledgered, healed later by wake if the agent lives.
+// boot preserves active agents whose registered local process is still running.
+// For other agents, SPEC §7 bounds restart grace by the durable checkpoint.
 func (e *Engine) boot(now time.Time) {
 	e.initializeReaderFeatures(now)
 	e.initializeReviewRead(now)
@@ -387,9 +386,12 @@ func (e *Engine) boot(now time.Time) {
 				e.bootGrace = map[string]bootEvidence{}
 			}
 			e.bootGrace[id] = bootEvidence{at: now, created: l.CreatedSerial}
-		} else {
-			op.StaleAgents = append(op.StaleAgents, id)
+			continue
 		}
+		if l.ProcStart != 0 && e.prober != nil && e.ownsHost(l) && e.prober.Alive(l.PID) && e.sameProcess(l) {
+			continue // the same process survived the daemon restart
+		}
+		op.StaleAgents = append(op.StaleAgents, id)
 	}
 	if len(op.StaleAgents) > 0 {
 		_, _ = e.applyAndLedger(op, now)
