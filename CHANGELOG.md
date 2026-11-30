@@ -42,8 +42,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
-- macOS install output names a first-launch code-signing refusal and reports
-  when the board is verified after the existing service refresh.
 - Stalled-work notices defer while the bound Codex app thread has recent
   turn activity. The coordinator guidance distinguishes saved hook trust
   from the finishing hook in an already-loaded thread.
@@ -57,6 +55,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   notices list stalled request serials, and `diagnose_wake` shows the current
   set alongside the finishing-hook evidence. An unknown hook status explains
   that the daemon clears the current binding’s evidence on restart.
+- macOS install output names a first-launch code-signing refusal and reports
+  when the board is verified after the existing service refresh.
 - Declining an approved ordinary request now explains how its recipient can
   close superseded work and how its sender can withdraw the request.
 - Antigravity command approval contacts now group unread mail by the
