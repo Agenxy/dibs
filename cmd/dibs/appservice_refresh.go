@@ -28,14 +28,15 @@ func (tx *appCutover) refreshNativeService(first error) error {
 		return errors.Join(first, fmt.Errorf("starting the board during native refresh: %w", err))
 	}
 	tx.nativeRefresh, tx.manualServing, tx.retainFailed = true, true, true
-	fmt.Fprintf(os.Stderr, "macOS refused the new build's first launch; the board is serving meanwhile; "+
-		"waiting %.0f s before registering the service again\n", appServiceRefreshResidence.Seconds())
+	say("Dibs service first launch refused (OS_REASON_CODESIGNING). The board is serving "+
+		"from a temporary daemon, waiting %.0f s before registering the service again.",
+		appServiceRefreshResidence.Seconds())
 	waitForAppServiceRefresh(appServiceRefreshResidence)
 	// Re-read the registry after the hold: the old plan's PID belonged to the
 	// daemon stopped before registration, not the board now serving this dir.
 	if observeAppServiceLaunch().owns(runningDaemon(tx.p.dir).pid) {
 		tx.p.launchFailure = nil
-		return tx.p.doConfirm(tx.p.dir)
+		return tx.confirmNativeRefresh()
 	}
 	if err := tx.p.doStop(tx.p.dir); err != nil {
 		return errors.Join(first, err)
@@ -48,10 +49,18 @@ func (tx *appCutover) refreshNativeService(first error) error {
 	if err := tx.p.startAppService(); err != nil {
 		return errors.Join(first, err)
 	}
-	if err := tx.p.doConfirm(tx.p.dir); err != nil {
+	if err := tx.confirmNativeRefresh(); err != nil {
 		tx.retainFailed = errors.Is(err, errAppServiceLaunchRefused)
 		return errors.Join(first, err)
 	}
+	return nil
+}
+
+func (tx *appCutover) confirmNativeRefresh() error {
+	if err := tx.p.doConfirm(tx.p.dir); err != nil {
+		return err
+	}
+	say("Dibs board verified after macOS service refresh.")
 	return nil
 }
 
