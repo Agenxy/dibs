@@ -43,13 +43,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - Idle ChatGPT app agents are no longer marked `process_exited` while the app
-  and their thread are still running. An authenticated call now refreshes the
-  agent's recorded process only from a bridge the app-server started as an MCP
-  server: its direct child, in the app-server's own session. A `dibs mcp-stdio`
-  that a shell tool started, which Codex places in a new session, still
-  identifies the thread but is no longer recorded as its process. Rows that
-  already hold such a PID are corrected by their next call through the app's
-  own bridge.
+  and their thread are still running. An authenticated call through any
+  bridge the ChatGPT app-server owns, its own MCP bridge or one a shell tool
+  in the thread started, now records the app-server itself as the agent's
+  process, since that is what lives as long as the thread. A short-lived
+  shell-started bridge is never recorded, and an agent that only ever calls
+  through one is no longer left holding a dead PID. Quitting the app is
+  still an exit.
 - Daemon restarts keep quiet local agents active when their registered PID
   and process start time still match the running process.
 - Stalled-work notices defer while the bound Codex app thread has recent
