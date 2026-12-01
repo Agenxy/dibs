@@ -11,19 +11,26 @@ import (
 	"github.com/agenxy/dibs/internal/procinfo"
 )
 
-// ChatGPTBridgeProcess observes the local stdio bridge itself. The shared
-// app-server process cannot establish the life of an individual MCP bridge.
+// ChatGPTBridgeProcess identifies the process whose life is the thread's life:
+// the local app-server that owns the calling bridge, not the bridge itself.
 //
-// ONLY A BRIDGE THE APP STARTED STANDS FOR THE THREAD. A shell tool in the
-// thread can start `dibs mcp-stdio` too, and that bridge carries the thread's
-// id (it inherits CODEX_THREAD_ID, and stampLocalBridgeSurface forwards it),
-// so it is a fair witness of WHO is calling. It is no witness of how long the
-// thread lives: it is a child of one command and exits with it, seconds later.
-// Recording its PID handed the sweep a process that was already gone, and an
-// idle agent was marked process_exited exactly one IdleTTL after its last
-// call, with the app, its thread and its own native bridge all still running.
-// The app's own bridges are children of the app-server and live as long as it
-// does, so those are the only ones whose PID is evidence of the thread.
+// THE BRIDGE PID WAS THE WRONG NOUN, TWICE. Recording the calling bridge's PID
+// (#696) let a short-lived `dibs mcp-stdio` that a shell tool started stand
+// for the thread: it inherits CODEX_THREAD_ID, and it exits with its command,
+// so the sweep found the PID gone and marked an idle agent process_exited one
+// IdleTTL after its last call. Narrowing that to the app's own bridges (#697)
+// was correct and not sufficient: an agent that reaches Dibs only through
+// shell-started bridges and hooks never made a call that qualified, so its
+// dead PID was never corrected and it kept flapping. Measured 2026-11-30:
+// gpt-agenxy-procurement, swept at 22:13:40, 45 minutes after its last call,
+// with no refresh since the install.
+//
+// Every bridge that may speak for a thread, native or shell-started, is
+// reached from one app-server (AppShellThreadOwner), and that app-server lives
+// exactly as long as the app. So it is the process recorded: any verified call
+// keeps the row pointing at it, a call through a short-lived bridge records
+// nothing short-lived, and quitting the app is still an exit. Several agents
+// share it, which is the truth: their threads live in one process.
 func ChatGPTBridgeProcess(peer int, start, thread string) (SessionProcess, bool) {
 	if peer <= 1 || start == "" || !core.LooksLikeThreadID(thread) {
 		return SessionProcess{}, false
@@ -37,39 +44,17 @@ func ChatGPTBridgeProcess(peer int, start, thread string) (SessionProcess, bool)
 		return SessionProcess{}, false
 	}
 	args, err := procinfo.Command(peer)
-	if err != nil || len(args) != 2 || args[1] != "mcp-stdio" || !appNativeBridge(bridge) {
+	if err != nil || len(args) != 2 || args[1] != "mcp-stdio" {
 		return SessionProcess{}, false
 	}
-	same, err := procinfo.SameProcess(bridge)
-	if err != nil || !same {
+	if same, err := procinfo.SameProcess(bridge); err != nil || !same {
 		return SessionProcess{}, false
 	}
-	return SessionProcess{Session: thread, PID: peer, Start: bridge.Start.UnixMilli(), ChatGPTBridge: true}, true
-}
-
-// appNativeBridge reports whether the app-server itself started this bridge
-// as an MCP server.
-//
-// THE DIRECT PARENT IS NOT ENOUGH. Codex starts a shell tool with setsid, and
-// a shell given one command replaces itself with it, so `dibs mcp-stdio` run
-// from a tool can sit directly under the app-server too. What a tool cannot
-// share is the app-server's session: every tool launch gets a new one, while
-// an MCP server is only put in a process group of its own and stays in the
-// app-server's session (codex-rs spawn.rs detach_from_tty versus the stdio
-// server launcher; measured 2026-11-30 on ChatGPT 0.158, where every app
-// bridge reported the app-server's session). An unreadable session is no
-// evidence.
-func appNativeBridge(bridge procinfo.Process) bool {
-	parent, path, ok := observedShellParent(bridge)
-	if !ok || filepath.Base(path) != "codex" || !localAppServerProcess(parent, path) {
-		return false
+	server, ok := appServerOwner(bridge)
+	if !ok {
+		return SessionProcess{}, false
 	}
-	own, err := procinfo.SessionID(bridge.PID)
-	if err != nil {
-		return false
-	}
-	server, err := procinfo.SessionID(parent.PID)
-	return err == nil && own == server && own != bridge.PID
+	return SessionProcess{Session: thread, PID: server.PID, Start: server.Start.UnixMilli(), ChatGPTBridge: true}, true
 }
 
 // AppShellThreadOwner reports whether a bridge is reached from the local
@@ -81,21 +66,28 @@ func AppShellThreadOwner(pid int) bool {
 	if err != nil {
 		return false
 	}
+	_, ok := appServerOwner(child)
+	return ok
+}
+
+// appServerOwner walks from a process through shell tooling alone to the
+// local app-server, and returns that app-server.
+func appServerOwner(child procinfo.Process) (procinfo.Process, bool) {
 	for range 6 {
 		parent, path, ok := observedShellParent(child)
 		if !ok {
-			return false
+			return procinfo.Process{}, false
 		}
 		name := filepath.Base(path)
 		if name == "codex" {
-			return localAppServerProcess(parent, path)
+			return parent, localAppServerProcess(parent, path)
 		}
 		if !appShellTool(name) {
-			return false
+			return procinfo.Process{}, false
 		}
 		child = parent
 	}
-	return false
+	return procinfo.Process{}, false
 }
 
 func observedShellParent(child procinfo.Process) (procinfo.Process, string, bool) {

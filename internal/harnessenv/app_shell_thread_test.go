@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/procinfo"
 )
 
 func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
@@ -43,17 +44,16 @@ func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
 			t.Fatal("setup:", err)
 		}
 	}
-	// owner: the bridge may speak for the thread (identity).
-	// native: its PID is evidence of the thread's life (liveness). A bridge a
-	// shell tool started is the first and never the second: it exits with the
-	// command that started it, and recording its PID marked idle agents
+	// owner: the bridge may speak for the thread, and the liveness evidence
+	// it yields is the APP-SERVER, never the bridge. A bridge a shell tool
+	// started exits with its command, and recording its PID marked idle agents
 	// process_exited one IdleTTL after their last call.
 	for _, tc := range []struct {
-		name                string
-		shell, nested       []string
-		tool, owner, native bool
+		name          string
+		shell, nested []string
+		tool, owner   bool
 	}{
-		{name: "the app-server's own bridge", owner: true, native: true},
+		{name: "the app-server's own bridge", owner: true},
 		// A tool whose shell exec'd the bridge: same direct parent as a
 		// native bridge, but in the session setsid gave the tool.
 		{name: "tool command replaced by the bridge", tool: true, owner: true},
@@ -74,12 +74,12 @@ func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
 			args = append(args, tc.shell...)
 			args = append(args, tc.nested...)
 			args = append(args, bridge, "mcp-stdio")
-			checkAppShellOwner(t, app, args, tc.owner, tc.native)
+			checkAppShellOwner(t, app, args, tc.owner)
 		})
 	}
 }
 
-func checkAppShellOwner(t *testing.T, app string, args []string, want, native bool) {
+func checkAppShellOwner(t *testing.T, app string, args []string, want bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -113,10 +113,32 @@ func checkAppShellOwner(t *testing.T, app string, args []string, want, native bo
 		t.Fatal("setup: bridge start unavailable")
 	}
 	p, ok := ChatGPTBridgeProcess(pid, start, thread)
-	if ok != native || ok && (!p.ChatGPTBridge || p.PID != pid || p.Session != thread || p.Start <= 0) {
-		t.Errorf("bridge liveness evidence %+v/%t, want match=%t", p, ok, native)
+	if ok != want {
+		t.Fatalf("bridge liveness evidence %+v/%t, want match=%t", p, ok, want)
+	}
+	if ok {
+		server := codexAncestor(t, pid)
+		if !p.ChatGPTBridge || p.Session != thread || p.PID != server.PID || p.Start != server.Start.UnixMilli() {
+			t.Errorf("liveness evidence %+v, want the app-server %d, never the bridge %d", p, server.PID, pid)
+		}
 	}
 	if _, ok := ChatGPTBridgeProcess(pid, "mismatched start", thread); ok {
 		t.Error("accepted a different incarnation of the bridge PID")
 	}
+}
+
+func codexAncestor(t *testing.T, pid int) procinfo.Process {
+	t.Helper()
+	for range 8 {
+		row, err := procinfo.Inspect(pid)
+		if err != nil {
+			t.Fatal("setup: inspect ancestor:", err)
+		}
+		if path, err := procinfo.Path(row.PID); err == nil && filepath.Base(path) == "codex" {
+			return row
+		}
+		pid = row.PPID
+	}
+	t.Fatal("setup: no codex ancestor")
+	return procinfo.Process{}
 }
