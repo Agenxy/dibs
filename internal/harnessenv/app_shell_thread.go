@@ -13,6 +13,17 @@ import (
 
 // ChatGPTBridgeProcess observes the local stdio bridge itself. The shared
 // app-server process cannot establish the life of an individual MCP bridge.
+//
+// ONLY A BRIDGE THE APP STARTED STANDS FOR THE THREAD. A shell tool in the
+// thread can start `dibs mcp-stdio` too, and that bridge carries the thread's
+// id (it inherits CODEX_THREAD_ID, and stampLocalBridgeSurface forwards it),
+// so it is a fair witness of WHO is calling. It is no witness of how long the
+// thread lives: it is a child of one command and exits with it, seconds later.
+// Recording its PID handed the sweep a process that was already gone, and an
+// idle agent was marked process_exited exactly one IdleTTL after its last
+// call, with the app, its thread and its own native bridge all still running.
+// The app's own bridges are children of the app-server and live as long as it
+// does, so those are the only ones whose PID is evidence of the thread.
 func ChatGPTBridgeProcess(peer int, start, thread string) (SessionProcess, bool) {
 	if peer <= 1 || start == "" || !core.LooksLikeThreadID(thread) {
 		return SessionProcess{}, false
@@ -26,7 +37,7 @@ func ChatGPTBridgeProcess(peer int, start, thread string) (SessionProcess, bool)
 		return SessionProcess{}, false
 	}
 	args, err := procinfo.Command(peer)
-	if err != nil || len(args) != 2 || args[1] != "mcp-stdio" || !AppShellThreadOwner(peer) {
+	if err != nil || len(args) != 2 || args[1] != "mcp-stdio" || !appNativeBridge(bridge) {
 		return SessionProcess{}, false
 	}
 	same, err := procinfo.SameProcess(bridge)
@@ -34,6 +45,31 @@ func ChatGPTBridgeProcess(peer int, start, thread string) (SessionProcess, bool)
 		return SessionProcess{}, false
 	}
 	return SessionProcess{Session: thread, PID: peer, Start: bridge.Start.UnixMilli(), ChatGPTBridge: true}, true
+}
+
+// appNativeBridge reports whether the app-server itself started this bridge
+// as an MCP server.
+//
+// THE DIRECT PARENT IS NOT ENOUGH. Codex starts a shell tool with setsid, and
+// a shell given one command replaces itself with it, so `dibs mcp-stdio` run
+// from a tool can sit directly under the app-server too. What a tool cannot
+// share is the app-server's session: every tool launch gets a new one, while
+// an MCP server is only put in a process group of its own and stays in the
+// app-server's session (codex-rs spawn.rs detach_from_tty versus the stdio
+// server launcher; measured 2026-11-30 on ChatGPT 0.158, where every app
+// bridge reported the app-server's session). An unreadable session is no
+// evidence.
+func appNativeBridge(bridge procinfo.Process) bool {
+	parent, path, ok := observedShellParent(bridge)
+	if !ok || filepath.Base(path) != "codex" || !localAppServerProcess(parent, path) {
+		return false
+	}
+	own, err := procinfo.SessionID(bridge.PID)
+	if err != nil {
+		return false
+	}
+	server, err := procinfo.SessionID(parent.PID)
+	return err == nil && own == server && own != bridge.PID
 }
 
 // AppShellThreadOwner reports whether a bridge is reached from the local
