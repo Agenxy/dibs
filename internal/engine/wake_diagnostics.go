@@ -121,9 +121,10 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	}
 	if wakeHarness(l) == "codex" {
 		out["finishing_hook"] = e.codexFinishingHookEvidence(l)
-		if work := e.stalledWorkAt(l, time.Now()); len(work.slots) > 0 {
+		now := time.Now()
+		if work := e.stalledWorkAt(l, e.obligationsOf(l.ID, now), now); len(work.slots) > 0 {
 			out["stalled_work"] = core.Result{
-				"request_serials": work.requests, "declaration_count": len(work.slots) - len(work.requests),
+				"request_serials": work.requestSerials(), "declaration_count": len(work.slots) - len(work.requests),
 			}
 		}
 	}
