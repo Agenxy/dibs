@@ -50,17 +50,17 @@ func (e *Engine) obligationsOf(agent string, now time.Time) []*core.Message {
 // obligation's version advances when its recipient reports progress.
 // Reporting one done removes it.
 func (e *Engine) workSlotsOf(l *core.Agent, now time.Time) []core.Slot {
-	return e.workSlots(l, now, true)
+	return workSlots(l, e.obligationsOf(l.ID, now), true)
 }
 
 // workSlots is workSlotsOf, and with quote false the owed requests carry a
 // fixed text instead of a quote of their body: for a caller that reads only
 // which slots are open (open means not waiting and with text), which is what
 // the board's `work` word needs for every row on every read.
-func (e *Engine) workSlots(l *core.Agent, now time.Time, quote bool) []core.Slot {
+func workSlots(l *core.Agent, obligations []*core.Message, quote bool) []core.Slot {
 	slots := slotsOf(l)
 	var parked map[uint64]core.Slot
-	for _, m := range e.obligationsOf(l.ID, now) {
+	for _, m := range obligations {
 		if m.State == core.MsgStateQueued {
 			continue
 		} // accepted for later, not working

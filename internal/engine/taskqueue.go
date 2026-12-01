@@ -18,14 +18,22 @@ func owedCall(m *core.Message) string {
 }
 
 func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
+	obligations := e.obligationsOf(agent, now)
+	var stalled map[uint64]int64
+	if worker := e.state.Agents[agent]; len(obligations) > 0 && worker != nil && wakeHarness(worker) == "codex" {
+		stalled = e.stalledWorkAt(worker, obligations, now).requests
+	}
 	var out []core.Result
-	for _, m := range e.obligationsOf(agent, now) {
+	for _, m := range obligations {
 		r := core.Result{
 			"msg_serial": m.Serial, "from": m.From, "from_name": e.agentName(m.From),
 			"state": m.State, "completion": owedCall(m),
 		}
 		if m.State == core.MsgStateQueued {
 			r["start"] = fmt.Sprintf("when you choose to start: respond(msg_serial:%d, disposition:\"approve\")", m.Serial)
+		}
+		if age, ok := stalled[m.Serial]; ok {
+			r["stalled"], r["unchanged_for_s"] = true, age
 		}
 		out = append(out, r)
 	}

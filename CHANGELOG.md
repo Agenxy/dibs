@@ -42,6 +42,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Codex agents can see which of their owed requests meet the stalled-work
+  notice's criteria. `check_in` and `inbox` mark those requests with
+  `stalled: true` and `unchanged_for_s`.
 - Idle ChatGPT app agents are no longer marked `process_exited` while the app
   and their thread are still running. An authenticated call through any
   bridge the ChatGPT app-server owns, its own MCP bridge or one a shell tool

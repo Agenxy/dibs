@@ -151,6 +151,64 @@ func TestDiagnoseWakeListsCurrentStaleRequests(t *testing.T) {
 	}
 }
 
+func TestCheckInMarksTheSameStalledRequestsAsTheCoordinatorNotice(t *testing.T) {
+	f := newStalledWorkFixture(t, "idle", "blocked")
+	coordinator := f.coordinator(t)
+	old := f.stalledTestRequest(t, "approve")
+	queued := f.stalledTestRequest(t, "queue")
+	parked := f.stalledTestRequest(t, "approve")
+	contactReplayDo(t, f.e, f.ctx, &core.Op{
+		Kind: core.OpSetSlot, Token: f.worker, SlotID: "s1", Text: stalledFixtureWork,
+		Waiting: "CI", Refs: []string{fmt.Sprintf("request:%d", parked)},
+	})
+	checkAt := time.Now().Add(workingWithin + time.Minute)
+	f.stalledTestCheckIn(t, coordinator, checkAt)
+	notice := f.stalledTestReadNotice(t, coordinator)
+	wantLine := fmt.Sprintf("\nStalled request serials (1): %d\n", old)
+	if !strings.Contains(notice.Body, wantLine) {
+		t.Fatalf("coordinator notice should report only #%d: %q", old, notice.Body)
+	}
+
+	result := f.stalledTestCheckIn(t, f.worker, checkAt)
+	owed, _ := result["owed_work"].([]core.Result)
+	if len(owed) != 3 {
+		t.Fatalf("check_in should show the three owed requests: %v", owed)
+	}
+	var stalled []uint64
+	for _, row := range owed {
+		serial := row["msg_serial"].(uint64)
+		if row["stalled"] != true {
+			if row["unchanged_for_s"] != nil {
+				t.Errorf("an unmarked request has a stall age: %v", row)
+			}
+			continue
+		}
+		stalled = append(stalled, serial)
+		if age, ok := row["unchanged_for_s"].(int64); !ok || age < int64(workingWithin/time.Second) {
+			t.Errorf("stalled request #%d has invalid age %v", serial, row["unchanged_for_s"])
+		}
+	}
+	if !slices.Equal(stalled, []uint64{old}) {
+		t.Fatalf("check_in marks %v, notice lists #%d. Queued #%d and parked #%d are still owed", stalled, old, queued, parked)
+	}
+
+	progressAt := checkAt.Add(time.Minute)
+	f.stalledTestOpAt(t, progressAt, &core.Op{
+		Kind: core.OpRespond, Token: f.worker, MsgSerial: old, Disposition: "progress", Milestone: 1, Body: "finished the setup",
+	})
+	result = f.stalledTestCheckIn(t, f.worker, progressAt.Add(workingWithin-time.Second))
+	owed, _ = result["owed_work"].([]core.Result)
+	findOld := func(row core.Result) bool { return row["msg_serial"] == old }
+	if i := slices.IndexFunc(owed, findOld); i < 0 || owed[i]["stalled"] != nil || owed[i]["unchanged_for_s"] != nil {
+		t.Fatalf("recent progress should clear #%d's stall marker and age, while leaving it owed: %v", old, owed)
+	}
+	result = f.stalledTestCheckIn(t, f.worker, progressAt.Add(workingWithin))
+	owed, _ = result["owed_work"].([]core.Result)
+	if i := slices.IndexFunc(owed, findOld); i < 0 || owed[i]["stalled"] != true || owed[i]["unchanged_for_s"] != int64(workingWithin/time.Second) {
+		t.Fatalf("#%d should be stalled exactly one threshold after progress: %v", old, owed)
+	}
+}
+
 func (f stalledWorkFixture) stalledTestRequest(t *testing.T, disposition string) uint64 {
 	t.Helper()
 	result := contactReplayDo(t, f.e, f.ctx, &core.Op{
@@ -171,14 +229,14 @@ func (f stalledWorkFixture) stalledTestRequest(t *testing.T, disposition string)
 	return serial
 }
 
-func (f stalledWorkFixture) stalledTestCheckIn(t *testing.T, token string, now time.Time) {
+func (f stalledWorkFixture) stalledTestCheckIn(t *testing.T, token string, now time.Time) core.Result {
 	t.Helper()
-	f.stalledTestOpAt(t, now, &core.Op{Kind: core.OpAckBoard, Token: token, MailboxPage: true})
+	return f.stalledTestOpAt(t, now, &core.Op{Kind: core.OpAckBoard, Token: token, MailboxPage: true})
 }
 
 // Advance the clock at the writer. Approval and progress use normal ingress,
 // and the coordinator's check-in performs the real stalled-work observation.
-func (f stalledWorkFixture) stalledTestOpAt(t *testing.T, now time.Time, op *core.Op) {
+func (f stalledWorkFixture) stalledTestOpAt(t *testing.T, now time.Time, op *core.Op) core.Result {
 	t.Helper()
 	result, err := f.e.query(f.ctx, func() core.Result {
 		result, err := f.e.exec(op, now)
@@ -190,6 +248,7 @@ func (f stalledWorkFixture) stalledTestOpAt(t *testing.T, now time.Time, op *cor
 	if err != nil || result["error"] != nil || result["ok"] != true {
 		t.Fatalf("%s at %s: %v / %v", op.Kind, now, result, err)
 	}
+	return result
 }
 
 func (f stalledWorkFixture) stalledTestReadNotice(t *testing.T, token string) *core.Message {

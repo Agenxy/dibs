@@ -6,6 +6,7 @@ package engine
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -59,7 +60,7 @@ func (e *Engine) stalledWorkCandidate(worker *core.Agent, now time.Time) (stalle
 	if !fresh && !pending {
 		return stalledWork{}, false
 	}
-	work := e.stalledWorkAt(worker, now)
+	work := e.stalledWorkAt(worker, e.obligationsOf(worker.ID, now), now)
 	if prior != nil && !stalledWorkVersionEligible(prior, work.version, pending, fresh) {
 		return stalledWork{}, false
 	}
@@ -126,25 +127,31 @@ func (e *Engine) missingFinishForStalledWork(worker *core.Agent, wake dibsTurnRe
 type stalledWork struct {
 	version  uint64
 	slots    []core.Slot
-	requests []uint64
+	requests map[uint64]int64 // request serial to seconds since recipient activity
 	oldest   time.Time
 }
 
-func (e *Engine) stalledWorkAt(worker *core.Agent, now time.Time) stalledWork {
+func (w stalledWork) requestSerials() []uint64 {
+	return slices.Sorted(maps.Keys(w.requests))
+}
+
+func (e *Engine) stalledWorkAt(worker *core.Agent, obligations []*core.Message, now time.Time) stalledWork {
 	var work stalledWork
-	for _, slot := range openOf(e.workSlots(worker, now, false)) {
+	for _, slot := range openOf(workSlots(worker, obligations, false)) {
 		work.version = max(work.version, slot.UpdatedSerial)
 		if at, request := e.workSlotAgeSource(worker, slot); !at.IsZero() && now.Sub(at) >= workingWithin {
 			work.slots = append(work.slots, slot)
 			if request != 0 {
-				work.requests = append(work.requests, request)
+				if work.requests == nil {
+					work.requests = make(map[uint64]int64)
+				}
+				work.requests[request] = declarationAge(at, now)
 			}
 			if work.oldest.IsZero() || at.Before(work.oldest) {
 				work.oldest = at
 			}
 		}
 	}
-	slices.Sort(work.requests)
 	return work
 }
 
@@ -205,7 +212,7 @@ func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time, limit 
 		"finishing_hook is not_observed, the loaded ChatGPT thread can keep stale hooks " +
 		"until the app reloads them. The agent clears the stalled item by reporting " +
 		"progress or completion, or by parking it.")
-	return body.String() + stalledRequestLine(work.requests, limit-body.Len())
+	return body.String() + stalledRequestLine(work.requestSerials(), limit-body.Len())
 }
 
 func stalledRequestLine(requests []uint64, room int) string {
