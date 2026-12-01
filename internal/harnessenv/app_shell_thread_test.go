@@ -49,11 +49,14 @@ func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
 	// command that started it, and recording its PID marked idle agents
 	// process_exited one IdleTTL after their last call.
 	for _, tc := range []struct {
-		name          string
-		shell, nested []string
-		owner, native bool
+		name                string
+		shell, nested       []string
+		tool, owner, native bool
 	}{
 		{name: "the app-server's own bridge", owner: true, native: true},
+		// A tool whose shell exec'd the bridge: same direct parent as a
+		// native bridge, but in the session setsid gave the tool.
+		{name: "tool command replaced by the bridge", tool: true, owner: true},
 		{name: "direct Python shell", shell: []string{python, "--child"}, owner: true},
 		{name: "Claude below the shell", shell: []string{python, "--child"}, nested: []string{claude, "--child"}},
 		{
@@ -63,7 +66,11 @@ func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := []string{"--child", codex, "-c", "fixture=true", "app-server", "--child"}
+			launch := "--child"
+			if tc.tool {
+				launch = "--tool-child"
+			}
+			args := []string{"--child", codex, "-c", "fixture=true", "app-server", launch}
 			args = append(args, tc.shell...)
 			args = append(args, tc.nested...)
 			args = append(args, bridge, "mcp-stdio")

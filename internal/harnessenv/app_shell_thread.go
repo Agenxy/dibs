@@ -47,11 +47,29 @@ func ChatGPTBridgeProcess(peer int, start, thread string) (SessionProcess, bool)
 	return SessionProcess{Session: thread, PID: peer, Start: bridge.Start.UnixMilli(), ChatGPTBridge: true}, true
 }
 
-// appNativeBridge reports whether the app-server itself started this bridge:
-// its direct parent is the local app-server, with no shell tool between them.
+// appNativeBridge reports whether the app-server itself started this bridge
+// as an MCP server.
+//
+// THE DIRECT PARENT IS NOT ENOUGH. Codex starts a shell tool with setsid, and
+// a shell given one command replaces itself with it, so `dibs mcp-stdio` run
+// from a tool can sit directly under the app-server too. What a tool cannot
+// share is the app-server's session: every tool launch gets a new one, while
+// an MCP server is only put in a process group of its own and stays in the
+// app-server's session (codex-rs spawn.rs detach_from_tty versus the stdio
+// server launcher; measured 2026-11-30 on ChatGPT 0.158, where every app
+// bridge reported the app-server's session). An unreadable session is no
+// evidence.
 func appNativeBridge(bridge procinfo.Process) bool {
 	parent, path, ok := observedShellParent(bridge)
-	return ok && filepath.Base(path) == "codex" && localAppServerProcess(parent, path)
+	if !ok || filepath.Base(path) != "codex" || !localAppServerProcess(parent, path) {
+		return false
+	}
+	own, err := procinfo.SessionID(bridge.PID)
+	if err != nil {
+		return false
+	}
+	server, err := procinfo.SessionID(parent.PID)
+	return err == nil && own == server && own != bridge.PID
 }
 
 // AppShellThreadOwner reports whether a bridge is reached from the local
