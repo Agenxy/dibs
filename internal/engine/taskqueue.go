@@ -33,9 +33,10 @@ func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
 			"msg_serial": m.Serial, "from": m.From, "from_name": e.agentName(m.From),
 			"state": m.State, "completion": owedCall(m),
 		}
-		if m.State == core.MsgStateQueued {
+		switch m.State {
+		case core.MsgStateQueued:
 			r["start"] = fmt.Sprintf("when you choose to start: respond(msg_serial:%d, disposition:\"approve\")", m.Serial)
-		} else if m.State == core.MsgStateApproved {
+		case core.MsgStateApproved:
 			r["park"] = parkRequestCall(m.Serial)
 		}
 		if age, ok := stalled[m.Serial]; ok {
