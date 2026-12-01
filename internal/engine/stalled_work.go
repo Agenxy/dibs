@@ -212,7 +212,15 @@ func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time, limit 
 		"finishing_hook is not_observed, the loaded ChatGPT thread can keep stale hooks " +
 		"until the app reloads them. The agent clears the stalled item by reporting " +
 		"progress or completion, or by parking it.")
-	return body.String() + stalledRequestLine(work.requestSerials(), limit-body.Len())
+	requests := work.requestSerials()
+	line := stalledRequestLine(requests, limit-body.Len())
+	if len(requests) > 0 {
+		hint := fmt.Sprintf(" To park request #%d, the worker can call `%s`.", requests[0], parkRequestCall(requests[0]))
+		if body.Len()+len(line)+len(hint) <= limit {
+			body.WriteString(hint)
+		}
+	}
+	return body.String() + line
 }
 
 func stalledRequestLine(requests []uint64, room int) string {
