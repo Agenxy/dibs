@@ -43,25 +43,36 @@ func TestAppShellThreadOwnerRejectsNestedHarnesses(t *testing.T) {
 			t.Fatal("setup:", err)
 		}
 	}
+	// owner: the bridge may speak for the thread (identity).
+	// native: its PID is evidence of the thread's life (liveness). A bridge a
+	// shell tool started is the first and never the second: it exits with the
+	// command that started it, and recording its PID marked idle agents
+	// process_exited one IdleTTL after their last call.
 	for _, tc := range []struct {
-		name   string
-		nested []string
-		want   bool
+		name          string
+		shell, nested []string
+		owner, native bool
 	}{
-		{name: "direct Python shell", want: true},
-		{name: "Claude below the shell", nested: []string{claude, "--child"}},
-		{name: "bundled Codex exec below the shell", nested: []string{codex, "exec", "app-server", "--child"}},
+		{name: "the app-server's own bridge", owner: true, native: true},
+		{name: "direct Python shell", shell: []string{python, "--child"}, owner: true},
+		{name: "Claude below the shell", shell: []string{python, "--child"}, nested: []string{claude, "--child"}},
+		{
+			name:   "bundled Codex exec below the shell",
+			shell:  []string{python, "--child"},
+			nested: []string{codex, "exec", "app-server", "--child"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := []string{"--child", codex, "-c", "fixture=true", "app-server", "--child", python, "--child"}
+			args := []string{"--child", codex, "-c", "fixture=true", "app-server", "--child"}
+			args = append(args, tc.shell...)
 			args = append(args, tc.nested...)
 			args = append(args, bridge, "mcp-stdio")
-			checkAppShellOwner(t, app, args, tc.want)
+			checkAppShellOwner(t, app, args, tc.owner, tc.native)
 		})
 	}
 }
 
-func checkAppShellOwner(t *testing.T, app string, args []string, want bool) {
+func checkAppShellOwner(t *testing.T, app string, args []string, want, native bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -95,8 +106,8 @@ func checkAppShellOwner(t *testing.T, app string, args []string, want bool) {
 		t.Fatal("setup: bridge start unavailable")
 	}
 	p, ok := ChatGPTBridgeProcess(pid, start, thread)
-	if ok != want || ok && (!p.ChatGPTBridge || p.PID != pid || p.Session != thread || p.Start <= 0) {
-		t.Errorf("bridge evidence %+v/%t, want match=%t", p, ok, want)
+	if ok != native || ok && (!p.ChatGPTBridge || p.PID != pid || p.Session != thread || p.Start <= 0) {
+		t.Errorf("bridge liveness evidence %+v/%t, want match=%t", p, ok, native)
 	}
 	if _, ok := ChatGPTBridgeProcess(pid, "mismatched start", thread); ok {
 		t.Error("accepted a different incarnation of the bridge PID")
