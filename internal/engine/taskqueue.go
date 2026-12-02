@@ -17,6 +17,10 @@ func owedCall(m *core.Message) string {
 		"report steps with disposition:\"progress\"", m.Serial)
 }
 
+func parkRequestCall(serial uint64) string {
+	return fmt.Sprintf(`declare(text:"Request #%d", waiting:"<what it waits on>", refs:["request:%d"])`, serial, serial)
+}
+
 func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
 	obligations := e.obligationsOf(agent, now)
 	var stalled map[uint64]int64
@@ -29,8 +33,11 @@ func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
 			"msg_serial": m.Serial, "from": m.From, "from_name": e.agentName(m.From),
 			"state": m.State, "completion": owedCall(m),
 		}
-		if m.State == core.MsgStateQueued {
+		switch m.State {
+		case core.MsgStateQueued:
 			r["start"] = fmt.Sprintf("when you choose to start: respond(msg_serial:%d, disposition:\"approve\")", m.Serial)
+		case core.MsgStateApproved:
+			r["park"] = parkRequestCall(m.Serial)
 		}
 		if age, ok := stalled[m.Serial]; ok {
 			r["stalled"], r["unchanged_for_s"] = true, age

@@ -209,6 +209,57 @@ func TestCheckInMarksTheSameStalledRequestsAsTheCoordinatorNotice(t *testing.T) 
 	}
 }
 
+func TestOwedWorkParkHintParksAStalledRequest(t *testing.T) {
+	f := newStalledWorkFixture(t, "idle", "blocked")
+	coordinator := f.coordinator(t)
+	approved := f.stalledTestRequest(t, "approve")
+	queued := f.stalledTestRequest(t, "queue")
+	checkAt := time.Now().Add(workingWithin + time.Minute)
+	f.stalledTestCheckIn(t, coordinator, checkAt)
+	notice := f.stalledTestReadNotice(t, coordinator)
+	owed := func(serial uint64, at time.Time) core.Result {
+		t.Helper()
+		result := f.stalledTestCheckIn(t, f.worker, at)
+		rows, _ := result["owed_work"].([]core.Result)
+		for _, row := range rows {
+			if row["msg_serial"] == serial {
+				return row
+			}
+		}
+		t.Fatalf("request #%d missing from owed_work: %v", serial, rows)
+		return nil
+	}
+	row := owed(approved, checkAt)
+	if row["stalled"] != true {
+		t.Fatalf("approved request must start stalled: %v", row)
+	}
+	if row := owed(queued, checkAt); row["park"] != nil {
+		t.Fatalf("queued request must not advertise parking: %v", row)
+	}
+	hint, _ := row["park"].(string)
+	if hint == "" {
+		t.Fatalf("approved stalled request missing its park call: %v", row)
+	}
+	if !strings.Contains(notice.Body, "`"+hint+"`") {
+		t.Fatalf("coordinator notice must give the worker the same park call %q: %q", hint, notice.Body)
+	}
+	var label, waiting, ref string
+	if _, err := fmt.Sscanf(hint, "declare(text:%q, waiting:%q, refs:[%q])", &label, &waiting, &ref); err != nil {
+		t.Fatalf("invalid declare call %q: %v", hint, err)
+	}
+	if waiting != "<what it waits on>" {
+		t.Fatalf("park hint must show where the worker supplies a reason: %q", hint)
+	}
+	parkAt := checkAt.Add(time.Second)
+	f.stalledTestOpAt(t, parkAt, &core.Op{
+		Kind: core.OpSetSlot, Token: f.worker, Text: label, Waiting: "CI", Refs: []string{ref},
+	})
+	row = owed(approved, parkAt)
+	if row["state"] != core.MsgStateApproved || row["stalled"] != nil || row["unchanged_for_s"] != nil || row["park"] != hint {
+		t.Fatalf("following %q should park the request and leave it approved and owed: %v", hint, row)
+	}
+}
+
 func (f stalledWorkFixture) stalledTestRequest(t *testing.T, disposition string) uint64 {
 	t.Helper()
 	result := contactReplayDo(t, f.e, f.ctx, &core.Op{

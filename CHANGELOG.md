@@ -42,6 +42,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Approved requests in `owed_work` and coordinator stalled-work notices show
+  the `declare` call for parking a request, including its `request:<serial>` ref.
 - Codex agents can see which of their owed requests meet the stalled-work
   notice's criteria. `check_in` and `inbox` mark those requests with
   `stalled: true` and `unchanged_for_s`.
