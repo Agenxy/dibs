@@ -999,7 +999,7 @@ For **expecting types** (question/request), `acked` is non-terminal: the message
 still awaits a response. For **non-expecting types** (notify/handoff), `ack`
 is the natural end of life: `acked` is terminal *and counts as consumed* (the ack is
 the consumption, §below). `pending` and `delivered` are non-terminal for all types.
-Capacity counts non-terminal messages except announced FYIs, plus accepted queue debt; displacement targets notifies in
+Capacity counts unread non-terminal mail. Accepted work uses a separate budget; displacement targets notifies in
 `pending`/`delivered`; `displaced` is a mailbox-eviction outcome, distinct from any
 response outcome.
 
@@ -1116,9 +1116,13 @@ recipient's `respond` (responding proves receipt). GC eligibility requires
   "seen on wake" is guaranteed; beyond them, loss is explicit and detectable.
 - Every read returns the current `serial` as the caller's cursor.
 
-**Backpressure**: the mailbox cap counts non-terminal mail except announced
-FYIs, plus accepted queued/approved request debt. Recorded recipient delivery also counts as presentation, including retained
-legacy delivery receipts; adopted mail cannot inherit its prior recipient's receipt.
+**Backpressure**: the mailbox cap counts unread questions, requests and
+handoffs, plus notifies the recipient has yet to see. Recorded recipient delivery
+and acknowledgement release the unread slot. Adopted mail cannot inherit its
+prior recipient's receipt. Queued or approved durable work stays owed and
+uses `MaxAcceptedDebt`, default 1024, independently of incoming mail.
+At 80% of accepted capacity, `check_in` and the board show the accepted
+budget and Dibs alerts the worker and coordinator.
 Announced FYIs remain readable
 and displaceable but reserve no admission slot. At capacity **any send type** may
 displace the oldest pending/delivered notify that counts toward capacity; removing
@@ -1128,15 +1132,15 @@ a separate bound equal to `MaxMailboxDepth`: a new notify replaces the oldest
 retained FYI when that bound is reached, even below admission capacity. This
 bounds resident mail without making announced FYIs block asks.
 
-The writer records `mailbox_capacity:true` on new sends. Unmarked historical ops
-retain their original count and notify-only displacement fold on replay. New
-capacity validation lives in Admit. A refusal because asks still fill the box
+The writer records `mailbox_unread_only:true` for split-budget sends and
+acceptance. Earlier `mailbox_capacity:true` sends retain their previous count
+and displacement fold; earlier unmarked sends retain notify-only displacement.
+New capacity validation lives in Admit. A refusal because asks still fill the box
 raises the existing metadata-only human contact alert for the recipient, using
 an existing blocking ask as its source, never the refused body. Repeated refusals
 against the same blocker share that alert; no send retry queue or timer is added.
 The sender's hint names `send(to:coordinator,...)` and `send(to:human,...)`.
-The alert resolves when capacity becomes available, rather than on merely
-presenting its source ask.
+The alert resolves when capacity becomes available, including when delivery frees an unread slot.
 
 At `ceil(0.8 * MaxMailboxDepth)` (205 of the default 256), `check_in`, the board
 row (including the compact agent roster) and doctor show `mailbox_capacity`
@@ -1823,7 +1827,8 @@ unacknowledged announcement not yet due does not justify a placeholder wake.
 | live agent seats / persistent seats (excluding the human) | 64 / 64 (the persistent ceiling follows `max_agents` when only that is set lower) | `E_AGENT_LIMIT` |
 | slots per agent | 32 | `E_SLOT_LIMIT` |
 | claims per agent / global | 32 / 256 | `E_CLAIM_LIMIT` |
-| mailbox admission depth (pending mail except announced FYIs, plus accepted debt) | 256 | §8 backpressure; separate retained-FYI bound 256 |
+| unread mailbox depth | 256 | §8 admission backpressure; separate retained-FYI bound 256 |
+| accepted work debt | 1024 | §8 warning at 80%; accepting new work at the ceiling returns `E_ACCEPTED_DEBT_FULL` |
 | terminal messages retained | 128 per agent, then GC'd (ledger keeps history) | pruned oldest-first |
 | archived agents retained in state | 7 days, then GC'd (with nonces + dedup records); addressable and wakeable throughout | pruned |
 | message/slot body | 32 KiB | `E_TOO_LARGE` |

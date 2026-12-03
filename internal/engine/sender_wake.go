@@ -129,19 +129,19 @@ type senderQueueProbe struct {
 func (e *Engine) observeSenderWake(
 	ctx context.Context, agent string, watch *senderWakeWatch, turn harnessenv.WakeTurn,
 ) {
-	var probe senderQueueProbe
-	_, _ = e.query(ctx, func() core.Result {
+	res, err := e.query(ctx, func() core.Result {
 		l := e.state.Agents[agent]
 		if e.senderWakeWatches[agent] != watch || !e.acceptedContactMatches(watch.fence, l) {
 			return nil
 		}
 		now := time.Now()
 		watch.turn = turn
-		probe = e.updateSenderWakeWatch(l, watch, now)
+		probe := e.updateSenderWakeWatch(l, watch, now)
 		e.considerAcceptedContact(agent, now)
-		return nil
+		return core.Result{"probe": probe}
 	})
-	if len(probe.ids) == 0 {
+	probe, _ := res["probe"].(senderQueueProbe)
+	if err != nil || len(probe.ids) == 0 {
 		return
 	}
 	state := wakeexec.ObserveSenderQueueWake(ctx, probe.binary, watch.fence.thread, probe.queued)

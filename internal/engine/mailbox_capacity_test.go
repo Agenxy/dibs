@@ -158,21 +158,18 @@ func TestMailboxBulkAckOnlyOwnAnnouncedFYIsThroughPrefix(t *testing.T) {
 	}
 }
 
-func TestMailboxNearCapacityVisibleOnCheckInAndBoard(t *testing.T) {
+func TestMailboxUnreadCapacityWarningClearsWhenCheckInReadsMail(t *testing.T) {
 	e, ctx, apply := capacityFixture(t, 5)
 	for range 4 {
 		apply(&core.Op{Kind: core.OpSendMessage, Token: "sender-token", To: "reader", MsgType: core.MsgRequest, Body: "work"})
 	}
-	r, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: "reader-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r["mailbox_capacity"] == nil {
-		t.Errorf("check_in lacks capacity warning: %v", r)
-	}
 	b, err := e.Board(ctx)
 	if err != nil || !strings.Contains(fmt.Sprint(b), "mailbox_capacity") {
-		t.Fatalf("board lacks capacity warning: %v %v", b, err)
+		t.Fatalf("board lacks unread capacity warning before the recipient reads: %v %v", b, err)
+	}
+	r, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: "reader-token"})
+	if err != nil || r["mailbox_capacity"] != nil {
+		t.Fatalf("check_in should release unread capacity for the mail it returned: %v / %v", r, err)
 	}
 }
 
@@ -209,7 +206,7 @@ func TestMailboxBulkAckUsesSingleRateUnit(t *testing.T) {
 	}
 }
 
-func TestMailboxContactStaysOnReadAndResolvesWhenSpaceFreed(t *testing.T) {
+func TestMailboxContactResolvesWhenReadingFreesSpace(t *testing.T) {
 	e, ctx, apply := capacityFixture(t, 2)
 	var source uint64
 	for range 2 {
@@ -226,23 +223,6 @@ func TestMailboxContactStaysOnReadAndResolvesWhenSpaceFreed(t *testing.T) {
 		}
 	}
 	if _, err := e.GetMessage(ctx, "reader-token", source); err != nil {
-		t.Fatal(err)
-	}
-	r, err := e.query(ctx, func() core.Result {
-		open := 0
-		for _, c := range e.state.Contacts {
-			if c.ResolvedAt.IsZero() {
-				open++
-			}
-		}
-		return core.Result{"open": open}
-	})
-	if err != nil || r["open"] != 1 {
-		t.Fatalf("read resolved a full mailbox or repeated refusal duplicated contact: %v %v", r, err)
-	}
-	if _, err := e.Do(ctx, &core.Op{
-		Kind: core.OpRespond, Token: "reader-token", MsgSerial: source, Disposition: "decline",
-	}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := e.Board(ctx)

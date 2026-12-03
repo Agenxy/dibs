@@ -183,7 +183,7 @@ func (s *State) QueuePosition(m *Message) int {
 	return 0
 }
 
-// AcceptedDebtCount counts durable accepted work against the existing mailbox bound.
+// AcceptedDebtCount counts durable accepted work in a recipient’s mailbox.
 func (s *State) AcceptedDebtCount(agent string) int {
 	n := 0
 	for _, m := range s.MailTo(agent) {
@@ -207,7 +207,7 @@ func (s *State) applyQueue(l *Agent, m *Message, op *Op, now time.Time) (Result,
 			questionResponseHint(m, "queue accepts ordinary requests; approve grants or adoption"),
 			"not queueable work")
 	}
-	if s.AcceptedDebtCount(l.ID) >= s.Limits.MaxMailboxDepth {
+	if !op.MailboxUnreadOnly && s.AcceptedDebtCount(l.ID) >= s.Limits.MaxMailboxDepth {
 		return nil, nil, errf("E_MAILBOX_FULL", "complete or decline owed work before accepting more",
 			"accepted work capacity reached")
 	}

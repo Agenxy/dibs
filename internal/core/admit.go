@@ -75,7 +75,7 @@ func (s *State) Admit(op *Op) error {
 	if err := s.admitOutcomeRead(op); err != nil {
 		return err
 	}
-	if err := s.admitMailboxCapacity(op); err != nil {
+	if err := s.admitMailboxBudget(op); err != nil {
 		return err
 	}
 	if err := s.admitBulkFYI(op); err != nil {
@@ -108,8 +108,7 @@ func (s *State) admitContact(op *Op) error {
 		}
 		m := s.Messages[op.MsgSerial]
 		if op.ContactMailboxFull {
-			if m == nil || m.Type == MsgNotify || m.Terminal() && !m.DurableDebt() ||
-				!s.capacityMail(m, m.To) || s.MailboxCapacity(m.To).Depth < s.Limits.MaxMailboxDepth {
+			if !s.validMailboxContactSource(op, m) {
 				return errf("E_BAD_CONTACT", "record mailbox contact only for a full recipient and its blocking ask",
 					"invalid full-mailbox contact")
 			}

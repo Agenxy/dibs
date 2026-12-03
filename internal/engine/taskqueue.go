@@ -133,11 +133,9 @@ func (e *Engine) prepareQueueDebt(op *core.Op) error {
 		m := e.state.Messages[op.MsgSerial]
 		op.QueueDebt = m != nil && m.Type == core.MsgRequest && m.Grant == "" && m.Adopt == "" &&
 			!m.RetiresIdentity() && m.From != m.To
-		if op.QueueDebt && !m.QueueDebt && e.state.AcceptedDebtCount(m.To) >= e.state.Limits.MaxMailboxDepth {
-			return &core.Error{
-				Code: "E_MAILBOX_FULL", Msg: "accepted work capacity reached",
-				Hint: "complete or decline owed work before accepting more",
-			}
+		if op.QueueDebt {
+			op.MailboxUnreadOnly = true
+			return e.state.Admit(op)
 		}
 	}
 	if op.Kind == core.OpSendMessage {

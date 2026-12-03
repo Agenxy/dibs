@@ -149,7 +149,7 @@ var snapshotFeatures = []snapshotFeature{
 // They need no reader feature, which would only make that reader refuse a
 // snapshot it can read correctly. TestLoadedSnapshotKeepsTheConfiguredLimits
 // is what makes the claim true; a field belongs here only while it holds.
-var configuredSnapshotFields = []string{"core.Limits.BlobMaxAge"}
+var configuredSnapshotFields = []string{"core.Limits.BlobMaxAge", "core.Limits.MaxAcceptedDebt"}
 
 func requiredSnapshotFeatures(st *core.State) []string {
 	var names []string
@@ -192,7 +192,7 @@ func validateSnapshotFeatures(h SnapshotHeader) error {
 		}
 		seen[name] = true
 		declared := slices.ContainsFunc(snapshotFeatures, func(f snapshotFeature) bool { return f.name == name })
-		if !core.SupportsV17Feature(name) && !declared {
+		if !core.SupportsV17Feature(name) && name != core.FeatureUnreadMailbox && !declared {
 			return fmt.Errorf("snapshot requires feature %q; upgrade dibd before opening this board", name)
 		}
 	}

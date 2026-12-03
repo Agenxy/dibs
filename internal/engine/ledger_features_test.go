@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -138,7 +139,9 @@ func TestRecoveryWriterAlwaysFencesAndWarnsOnBackstop(t *testing.T) {
 				feature = i
 			}
 		}
-		if marker < 0 || feature < 0 || !reflect.DeepEqual(e.state.RequiredFeatures, e.state.FeatureData()) {
+		wantFeatures := append(e.state.FeatureData(), core.FeatureUnreadMailbox)
+		sort.Strings(wantFeatures)
+		if marker < 0 || feature < 0 || !reflect.DeepEqual(e.state.RequiredFeatures, wantFeatures) {
 			t.Error("completed recovery append has unfenced feature data")
 		}
 		warned := strings.Contains(captured.String(), "level=WARN msg=\"ledger reader requirement backstop\" op=send")

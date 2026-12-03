@@ -91,7 +91,8 @@ func (s *State) applyFinishedWakeNotified(actor *Agent, op *Op, now time.Time) (
 		}
 	}
 	result, events, err := s.applySend(actor, &Op{
-		To: op.To, MsgType: MsgNotify, Body: op.Body, MailboxCapacity: op.MailboxCapacity,
+		To: op.To, MsgType: MsgNotify, Body: op.Body,
+		MailboxCapacity: op.MailboxCapacity, MailboxUnreadOnly: op.MailboxUnreadOnly,
 	}, now)
 	if err == nil {
 		receipt, _ := result["msg_serial"].(uint64)

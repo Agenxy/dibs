@@ -15,7 +15,7 @@ func (e *Engine) prepareMailboxCapacity(op *core.Op, now time.Time) error {
 	if op.Kind != core.OpSendMessage {
 		return nil
 	}
-	op.MailboxCapacity = true
+	op.MailboxCapacity, op.MailboxUnreadOnly = true, true
 	err := e.state.Admit(op)
 	if errors.Is(err, core.ErrMailboxFull) {
 		e.escalateMailboxFull(op.To, now)
@@ -28,7 +28,7 @@ func (e *Engine) prepareMailboxCapacity(op *core.Op, now time.Time) error {
 func (e *Engine) escalateMailboxFull(recipient string, now time.Time) {
 	var source *core.Message
 	for _, m := range e.state.MailTo(recipient) {
-		if m.To != recipient || m.Type == core.MsgNotify || m.Terminal() && !m.DurableDebt() {
+		if m.Type == core.MsgNotify || !e.state.UnreadMailboxMail(m, recipient) {
 			continue
 		}
 		if !e.mailBelongsTo(m, e.state.Agents[recipient]) {
@@ -42,7 +42,9 @@ func (e *Engine) escalateMailboxFull(recipient string, now time.Time) {
 		return
 	}
 	previousContact := source.ContactEscalatedAt
-	op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: source.Serial, ContactMailboxFull: true}
+	op := &core.Op{
+		Kind: core.OpContactEscalate, MsgSerial: source.Serial, ContactMailboxFull: true, MailboxUnreadOnly: true,
+	}
 	if err := e.state.Admit(op); err != nil {
 		slog.Error("could not admit mailbox contact alert", "err", err)
 		return

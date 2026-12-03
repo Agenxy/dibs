@@ -239,9 +239,9 @@ func (l *Ledger) Replay(st *core.State) (int, error) {
 			// A requirement is a reader-format boundary, like the snapshot
 			// header. Do not confuse recognizing it with re-running today's
 			// admission policy or adding a retroactive rule to core.Apply.
-			if rec.Op.Kind == core.OpRequireV17Features {
+			if core.ReaderRequirement(rec.Op.Kind) {
 				for _, feature := range rec.Op.RequiredFeatures {
-					if !core.SupportsV17Feature(feature) {
+					if !core.SupportsReaderRequirement(rec.Op.Kind, feature) {
 						return n, fmt.Errorf("ledger serial %d requires unsupported reader feature %q; upgrade dibd",
 							rec.S, feature)
 					}

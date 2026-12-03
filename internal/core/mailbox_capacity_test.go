@@ -26,6 +26,12 @@ func TestBoardCapacityCountsStayWithTheirRecipient(t *testing.T) {
 		}, t0)["msg_serial"].(uint64)
 		mustApply(t, s, &Op{Kind: OpActivityCheckpoint, Token: "token-other", NotifyAnnounced: []uint64{id}}, t0)
 	}
+	for range 4 {
+		mustApply(t, s, &Op{
+			Kind: OpSendMessage, Token: "token-sender", To: "reader", MsgType: MsgRequest, Body: "unread",
+			MailboxCapacity: true, MailboxUnreadOnly: true,
+		}, t0)
+	}
 	rows := s.Board()["agents"].([]map[string]any)
 	for _, row := range rows {
 		if row["id"] == "reader" {

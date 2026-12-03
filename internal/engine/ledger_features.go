@@ -79,10 +79,19 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 		(op.SettingValue == "true") != e.state.DesktopApproval.Enabled {
 		features = append(features, core.FeatureDesktopApproval)
 	}
+	if op.MailboxUnreadOnly {
+		if err := e.requireReaderVersion(core.OpRequireV19Features, []string{core.FeatureUnreadMailbox}, now); err != nil {
+			return err
+		}
+	}
 	return e.requireReaderFeatures(features, now)
 }
 
 func (e *Engine) requireReaderFeatures(features []string, now time.Time) error {
+	return e.requireReaderVersion(core.OpRequireV17Features, features, now)
+}
+
+func (e *Engine) requireReaderVersion(kind string, features []string, now time.Time) error {
 	var missing []string
 	for _, feature := range features {
 		if !slices.Contains(e.state.RequiredFeatures, feature) {
@@ -93,7 +102,7 @@ func (e *Engine) requireReaderFeatures(features []string, now time.Time) error {
 		return nil
 	}
 	sort.Strings(missing)
-	op := &core.Op{Kind: core.OpRequireV17Features, RequiredFeatures: missing}
+	op := &core.Op{Kind: kind, RequiredFeatures: missing}
 	// Old folds authenticate before diagnosing an unknown actor op. Recording
 	// a retained non-closed actor makes their error name the version-bearing
 	// kind. The current marker neither acts as that agent nor touches it.

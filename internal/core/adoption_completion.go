@@ -111,7 +111,7 @@ func (s *State) releaseAdoptedContacts(from, into *Agent) []Event {
 
 func (s *State) contactStillNeeded(c *ContactEscalation) bool {
 	if c.MailboxFull {
-		return s.MailboxCapacity(c.Recipient).Depth >= s.Limits.MaxMailboxDepth
+		return s.legacyMailboxDepth(c.Recipient) >= s.Limits.MaxMailboxDepth
 	}
 	for _, m := range s.MailTo(c.Recipient) {
 		if m.To == c.Recipient && m.State == MsgStatePending && m.ContactEscalatedAt == c.Serial {

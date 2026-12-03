@@ -5,15 +5,19 @@ package core
 
 import "time"
 
-// MailboxCapacity is metadata only. Accepted requests remain capacity debt even
-// after their approval is terminal; announced FYIs remain readable separately.
+const defaultAcceptedDebtLimit = 1024
+
+// MailboxCapacity describes the unread admission budget and the separate
+// accepted-work limit. Announced FYIs remain readable.
 type MailboxCapacity struct {
-	Depth         int    `json:"depth"`
-	Limit         int    `json:"limit"`
-	AcceptedDebt  int    `json:"accepted_debt"`
-	AnnouncedFYIs int    `json:"announced_fyis"`
-	NearCapacity  bool   `json:"near_capacity"`
-	Hint          string `json:"hint,omitempty"`
+	Depth                int    `json:"depth"`
+	Limit                int    `json:"limit"`
+	AcceptedDebt         int    `json:"accepted_debt"`
+	AcceptedLimit        int    `json:"accepted_limit"`
+	NearAcceptedCapacity bool   `json:"near_accepted_capacity"`
+	AnnouncedFYIs        int    `json:"announced_fyis"`
+	NearCapacity         bool   `json:"near_capacity"`
+	Hint                 string `json:"hint,omitempty"`
 }
 
 // MailboxCapacity counts current admission debt and separately retained FYIs.
@@ -37,7 +41,7 @@ func (s *State) mailboxCapacityWarnings() map[string]MailboxCapacity {
 	}
 	for id, c := range counts {
 		c = s.finishMailboxCapacity(c)
-		if c.NearCapacity {
+		if c.NearCapacity || c.NearAcceptedCapacity {
 			counts[id] = c
 		} else {
 			delete(counts, id)
@@ -47,16 +51,16 @@ func (s *State) mailboxCapacityWarnings() map[string]MailboxCapacity {
 }
 
 func (s *State) countMailboxCapacity(c *MailboxCapacity, m *Message) {
-	if m.acceptedQueueDebt() {
-		c.AcceptedDebt++
-		c.Depth++
-	}
-	if !s.capacityMail(m, m.To) || m.Terminal() {
+	if !s.capacityMail(m, m.To) {
 		return
 	}
-	if m.FYIPresented() {
+	if m.acceptedQueueDebt() {
+		c.AcceptedDebt++
+	}
+	if !m.Terminal() && m.FYIPresented() {
 		c.AnnouncedFYIs++
-	} else {
+	}
+	if s.UnreadMailboxMail(m, m.To) {
 		c.Depth++
 	}
 }
@@ -65,11 +69,52 @@ func (s *State) finishMailboxCapacity(c MailboxCapacity) MailboxCapacity {
 	c.Limit = s.Limits.MaxMailboxDepth
 	// ceil(80%): one fifth of the admission budget remains for new handoffs.
 	c.NearCapacity = c.Limit > 0 && c.Depth >= c.Limit-c.Limit/5
+	c.AcceptedLimit = s.Limits.AcceptedDebtLimit()
+	c.NearAcceptedCapacity = c.AcceptedDebt >= c.AcceptedLimit-c.AcceptedLimit/5
 	if c.NearCapacity {
-		c.Hint = "call inbox() for pending asks; respond(done|decline) to finish accepted work; " +
-			"ack(notify_through_serial:N) consumes announced FYIs only"
+		c.Hint = "call inbox() or check_in() to read outstanding mail"
+	}
+	if c.NearAcceptedCapacity {
+		if c.Hint != "" {
+			c.Hint += ". "
+		}
+		c.Hint += "call check_in() for owed_work and respond(done) on completed requests"
 	}
 	return c
+}
+
+// AcceptedDebtLimit supplies the default for configurations and snapshots
+// from before the accepted-work limit existed.
+func (l Limits) AcceptedDebtLimit() int {
+	if l.MaxAcceptedDebt > 0 {
+		return l.MaxAcceptedDebt
+	}
+	return defaultAcceptedDebtLimit
+}
+
+// UnreadMailboxMail uses recipient-specific delivery and ack evidence. Mail
+// transferred from another mailbox does not inherit that recipient's read.
+func (s *State) UnreadMailboxMail(m *Message, agent string) bool {
+	if m == nil || m.Terminal() || !s.capacityMail(m, agent) {
+		return false
+	}
+	if m.Type == MsgNotify {
+		return !m.FYIPresented()
+	}
+	at := max(m.AdoptedAt, 1)
+	return m.DeliveredAt < at && m.AckedAt < at
+}
+
+// Legacy recorded capacity sends retain their former displacement rule. This
+// count deliberately includes accepted debt and already-presented asks.
+func (s *State) legacyMailboxDepth(agent string) int {
+	n := 0
+	for _, m := range s.MailTo(agent) {
+		if m.To == agent && (m.acceptedQueueDebt() || (s.capacityMail(m, agent) && !m.Terminal() && !m.FYIPresented())) {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *State) capacityMail(m *Message, agent string) bool {
@@ -84,7 +129,13 @@ func (m *Message) FYIPresented() bool {
 }
 
 func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
-	full := s.MailboxCapacity(op.To).Depth >= s.Limits.MaxMailboxDepth
+	var depth int
+	if op.MailboxUnreadOnly {
+		depth = s.MailboxCapacity(op.To).Depth
+	} else {
+		depth = s.legacyMailboxDepth(op.To)
+	}
+	full := depth >= s.Limits.MaxMailboxDepth
 	var oldest *Message
 	fyis := 0
 	for _, m := range s.Messages {
@@ -108,6 +159,35 @@ func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
 		return oldest, false
 	}
 	return nil, false
+}
+
+func (s *State) validMailboxContactSource(op *Op, m *Message) bool {
+	if m == nil || m.Type == MsgNotify {
+		return false
+	}
+	if op.MailboxUnreadOnly {
+		return s.UnreadMailboxMail(m, m.To) && s.MailboxCapacity(m.To).Depth >= s.Limits.MaxMailboxDepth
+	}
+	return (!m.Terminal() || m.DurableDebt()) && s.capacityMail(m, m.To) &&
+		s.legacyMailboxDepth(m.To) >= s.Limits.MaxMailboxDepth
+}
+
+func (s *State) admitMailboxBudget(op *Op) error {
+	if !op.MailboxUnreadOnly || op.MailboxCapacity {
+		return s.admitMailboxCapacity(op)
+	}
+	switch op.Kind {
+	case OpContactEscalate:
+		if op.ContactMailboxFull {
+			return nil // checked with the source ask in admitContact
+		}
+	case OpRespond:
+		if op.QueueDebt && (op.Disposition == "queue" || op.Disposition == "approve") {
+			return s.admitAcceptedDebt(op)
+		}
+	}
+	return errf("E_BAD_ARG", "record the unread budget on a capacity send or acceptance",
+		"invalid mailbox policy carrier")
 }
 
 func (s *State) admitMailboxCapacity(op *Op) error {
@@ -134,6 +214,18 @@ func (s *State) admitMailboxCapacity(op *Op) error {
 		return ErrMailboxFull
 	}
 	return nil
+}
+
+func (s *State) admitAcceptedDebt(op *Op) error {
+	m, actor := s.Messages[op.MsgSerial], s.AgentByToken(op.Token)
+	// Preserve ordinary errors for a missing, unauthorised or already-terminal
+	// ask. Starting an existing queued request does not consume another slot.
+	if m == nil || actor == nil || m.To != actor.ID || m.Terminal() ||
+		s.AcceptedDebtCount(actor.ID) < s.Limits.AcceptedDebtLimit() {
+		return nil
+	}
+	return errf("E_ACCEPTED_DEBT_FULL", "call check_in() for owed_work and respond(done) on completed requests",
+		"accepted work reached its limit")
 }
 
 func (s *State) admitBulkFYI(op *Op) error {
