@@ -88,14 +88,19 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 	if !isQueuingArgv(cmd.argv) && !isQueuingArgv(cmd.fallback) {
 		return nil
 	}
-	v := core.Result{
-		"admission": "unconfirmed", "pending": "unknown", "thread_state": "unknown", "age_source": "unknown",
-	}
 	r, found := e.wakers.queueObserved[agent.ID]
 	if !found || r.createdSerial != agent.CreatedSerial || r.thread != threadIDOf(agent) {
-		return v
+		return core.Result{"admission": "unconfirmed", "pending": "unknown", "thread_state": "unknown", "age_source": "unknown"}
 	}
-	o := r.observation
+	v := queueWakeDetails(r.observation, now)
+	if r.observation.Pending == "pending" && now.Sub(r.observation.At) >= queueObservationFreshFor {
+		v["pending"] = "stale"
+	}
+	return v
+}
+
+func queueWakeDetails(o wakeexec.QueueObservation, now time.Time) core.Result {
+	v := core.Result{"thread_state": "unknown", "age_source": "unknown"}
 	if o.ThreadState != "" {
 		v["thread_state"] = o.ThreadState
 	}
@@ -107,9 +112,6 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 	}
 	v["admission"], v["pending"] = o.Admission, o.Pending
 	v["observed_at"], v["observation_age_seconds"] = o.At, elapsedSeconds(o.At, now)
-	if o.Pending == "pending" && now.Sub(o.At) >= queueObservationFreshFor {
-		v["pending"] = "stale"
-	}
 	if !o.IssuedAt.IsZero() {
 		v["issued_at"] = o.IssuedAt
 		v["wake_age_seconds"], v["age_source"] = elapsedSeconds(o.IssuedAt, now), o.AgeSource
@@ -131,7 +133,7 @@ func (e *Engine) queueWakeEligible(agent *core.Agent) bool {
 // outcome (including cold fallback) explicitly historical, but do not let an
 // older queue observation describe the route this send is about to attempt.
 func (e *Engine) sendQueueWakeView(agent *core.Agent, message *core.Message, now time.Time) core.Result {
-	if view := e.senderWakeView(agent, message); view != nil {
+	if view := e.senderWakeView(agent, message, now); view != nil {
 		return view
 	}
 	v := e.queueWakeView(agent, now)

@@ -36,6 +36,7 @@ type senderWakeWatch struct {
 
 type senderWakeReceipt struct {
 	offered, queued, started, behind time.Time
+	queueObservation                 *wakeexec.QueueObservation
 	turnID, probeBinary              string
 	retained, delayed                bool
 	checkedTurn                      string
@@ -365,26 +366,33 @@ func (e *Engine) noteQueuedSenderWake(plan wakePlan, o wakeexec.QueueObservation
 	_, _ = e.query(e.wakeContext, func() core.Result {
 		e.noteSenderWake(plan, senderWakeReceipt{
 			offered: offered, queued: o.IssuedAt, retained: o.Admission == "retained", probeBinary: o.ProbeBinary,
+			queueObservation: &o,
 		})
 		e.noteRetainedSenderWake(plan, o, turn)
 		return nil
 	})
 }
 
-func (r senderWakeReceipt) view(delay time.Duration) core.Result {
+func (r senderWakeReceipt) view(delay time.Duration, now time.Time) core.Result {
 	outcome := r.description(delay)
 	if outcome == "" {
 		return nil
 	}
-	v := core.Result{"scope": "message", "outcome": outcome}
+	v := core.Result{"thread_state": "unknown"}
+	if o := r.queueObservation; o != nil {
+		v = queueWakeDetails(*o, now)
+	}
+	v["scope"], v["outcome"] = "message", outcome
 	if r.retained {
-		v["admission"] = "retained"
 		if !r.queued.IsZero() {
 			v["covered_by_queued_wake_at"] = r.queued.UTC()
 		}
 	}
 	if !r.started.IsZero() {
 		v["turn_started_at"] = r.started.UTC()
+		if r.queueObservation != nil {
+			v["pending"] = "unknown"
+		}
 	}
 	if !r.behind.IsZero() {
 		v["queued_behind_turn_since"] = r.behind.UTC()
@@ -415,14 +423,14 @@ func (e *Engine) noteRetainedSenderWake(plan wakePlan, o wakeexec.QueueObservati
 	}
 }
 
-func (e *Engine) senderWakeView(l *core.Agent, m *core.Message) core.Result {
+func (e *Engine) senderWakeView(l *core.Agent, m *core.Message, now time.Time) core.Result {
 	if l == nil || m == nil || m.To != l.ID {
 		return nil
 	}
 	watch := e.senderWakeWatches[l.ID]
 	if watch != nil && e.acceptedContactMatches(watch.fence, l) {
 		if receipt := watch.items[m.Serial]; receipt != nil {
-			return receipt.view(e.senderWakeDelay())
+			return receipt.view(e.senderWakeDelay(), now)
 		}
 	}
 	return nil
