@@ -1615,13 +1615,6 @@ func (s *State) finishSend(
 	return res, evs, nil
 }
 
-// oldestDisplaceableNotify picks the notify a full mailbox gives up for a new
-// one. ONLY FROM THE MAIL THAT COUNTS: capacity excludes a previous occupant's
-// mail below the watermark, and this picked from all of it, so a notify to a
-// full mailbox displaced an invisible predecessor notify, freed no counted
-// slot, and landed anyway. With capacity two the replacement held three, and
-// every further predecessor notify allowed one more. Found by the pre-release
-// review, round twenty-six.
 func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, error) {
 	if err := s.checkMergeAdoptionRecords(op); err != nil {
 		return nil, nil, err
