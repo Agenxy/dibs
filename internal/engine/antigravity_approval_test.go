@@ -4,16 +4,13 @@
 package engine
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/core"
-	"github.com/agenxy/dibs/internal/humanask"
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
@@ -25,16 +22,16 @@ func TestAntigravityContactReportsCommandApproval(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, steps, reason string
-		hotJournal          bool
+		hotJournal, unknown bool
 	}{
-		{"waiting-with-pending-tail", "(1,132,9),(2,132,1)", "antigravity_command_approval", false},
-		{"command-completed", "(1,132,9),(2,132,3)", "", false},
-		{"non-command-waiting", "(1,132,9),(2,15,9)", "", false},
-		{"ambiguous-journal", "(1,132,9)", "", true},
+		{"waiting-with-pending-tail", "(1,132,9),(2,132,1)", "antigravity_command_approval", false, false},
+		{"command-completed", "(1,132,9),(2,132,3)", "", false, false},
+		{"non-command-waiting", "(1,132,9),(2,15,9)", "", false, true},
+		{"ambiguous-journal", "(1,132,9)", "", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeAntigravityApprovalConversation(t, tc.steps, tc.hotJournal)
-			testAntigravityApprovalContact(t, tc.reason)
+			testAntigravityApprovalContact(t, tc.reason, tc.unknown)
 		})
 	}
 }
@@ -68,48 +65,20 @@ func writeAntigravityApprovalConversation(t *testing.T, steps string, hotJournal
 	return db
 }
 
-func testAntigravityApprovalContact(t *testing.T, reason string) {
+func testAntigravityApprovalContact(t *testing.T, reason string, unknown bool) {
 	t.Helper()
-	accepted := make(chan struct{}, 2)
-	originalPrepare := prepareAntigravity
-	prepareAntigravity = func(context.Context, string, string) (func(context.Context, string) error, error) {
-		return func(context.Context, string) error { accepted <- struct{}{}; return nil }, nil
-	}
-	t.Cleanup(func() { prepareAntigravity = originalPrepare })
-	e := New(core.NewState("approval-contact", core.DefaultLimits()), &memLedger{}, deadProber{})
-	posted := make(chan humanask.Message, 1)
-	e.SetHumanNotifier(firstContactDesktop{detailed: true, posted: posted})
-	ctx, cancel := context.WithCancel(t.Context())
-	go e.Run(ctx)
-	t.Cleanup(func() { cancel(); <-e.Done() })
-	worker := contactReplayDo(t, e, ctx, &core.Op{
-		Kind: core.OpRegister, Name: "worker", AgentKind: core.KindPersistent, SessionAlias: approvalTestConversation,
-		Agent: &core.AgentInfo{Harness: antigravity.Client, HostID: e.HostID()},
-	})["token"].(string)
-	e.BindAntigravity(ctx, worker, approvalTestConversation)
-	sender := registerAgent(t, e, "sender")
-	if grant, err := e.GrantRole(ctx, "sender", core.RoleCoordinator); err != nil || grant["error"] != nil {
-		t.Fatalf("setup coordinator: %v / %v", grant, err)
-	}
-	sleepAntigravitySendRecipient(t, e, ctx)
-	send := func(body string) uint64 {
-		t.Helper()
-		serial := contactReplayDo(t, e, ctx, &core.Op{
-			Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgRequest,
-			RequestPriority: "high", Body: body,
-		})["msg_serial"].(uint64)
-		select {
-		case <-accepted:
-		case <-time.After(5 * time.Second):
-			t.Fatal("setup: Antigravity did not accept the notice")
+	f := newBusyAntigravityFixture(t)
+	first := f.send(t, "private first request")
+	f.send(t, "private second request")
+	if reason == "" {
+		f.recheck(t, f.requireContactDeferral(t, 0))
+		if unknown {
+			f.requireContactDeferral(t, 0)
+			return
 		}
-		waitWakeDone(t, e, "worker")
-		return serial
 	}
-	first := send("private first request")
-	send("private second request")
 	select {
-	case m := <-posted:
+	case m := <-f.posted:
 		if m.Contact == nil || m.Contact.Message != first || m.Body != "" ||
 			!strings.Contains(m.Contact.OpenHint, approvalTestConversation) {
 			t.Fatal("posted contact did not identify the original unread request")
@@ -121,7 +90,7 @@ func testAntigravityApprovalContact(t *testing.T, reason string) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("contact notice was not posted")
 	}
-	diagnostic, err := e.DiagnoseWake(ctx, sender, "worker")
+	diagnostic, err := f.e.DiagnoseWake(f.ctx, f.sender, "worker")
 	escalation, _ := diagnostic["contact_escalation"].(core.Result)
 	if err != nil || escalation["msg_serial"] != first || escalation["reason"] != core.ContactReason(reason) {
 		t.Errorf("diagnose_wake did not record the observed cause %q: %v / %v", reason, diagnostic, err)

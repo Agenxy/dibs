@@ -102,9 +102,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   expiry without repeating for the same declaration version. The notice
   points coordinators to the current binding's finishing-hook evidence in
   `diagnose_wake`.
-- Antigravity notices accepted during a running turn defer human contact.
-  Dibs rechecks the conversation and alerts only for mail still unread after
-  observed completion.
+- Antigravity runs desktop workspace preflights one at a time. A local deadline
+  retries the same unread wake once, and inconclusive checks leave contact deferred.
+- An accepted Antigravity wake with unread mail can prompt a human alert after
+  two minutes of grace and a confirmed quiet observation. Unknown observations
+  leave the contact deferred for the existing sweep.
 - Antigravity contact alerts name a command awaiting approval when Dibs can
   confirm the conversation's waiting state. `diagnose_wake` reports the
   reason alongside the contact receipt.

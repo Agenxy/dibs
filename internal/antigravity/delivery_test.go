@@ -4,12 +4,15 @@
 package antigravity
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenxy/dibs/internal/procexec"
 )
@@ -32,6 +35,9 @@ func agentAPI() int {
 	}
 	var response map[string]any
 	switch {
+	case len(os.Args) == 3 && os.Args[2] == "fixture-block":
+		<-time.After(time.Second)
+		return 3
 	case len(os.Args) == 4 && os.Args[2] == "get-conversation-metadata" && os.Args[3] == testConversation:
 		response = map[string]any{"conversationMetadata": map[string]any{"metadata": map[string]any{}}}
 	case len(os.Args) == 6 && os.Args[2] == "send-message" && os.Args[3] == "--title=Dibs" && os.Args[4] == testConversation:
@@ -47,6 +53,15 @@ func agentAPI() int {
 		return 4
 	}
 	return 0
+}
+
+func TestAgentAPITimeoutPreservesDeadlineCause(t *testing.T) {
+	d := descriptor{HTTPPort: 38199, Token: "fixture-token"}
+	var reply struct{}
+	err := call(t.Context(), 30*time.Millisecond, os.Args[0], d, &reply, "fixture-block")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("local agentapi timeout returned %v", err)
+	}
 }
 
 func TestAntigravityNativeCommandUsesExactTargetAndReceipt(t *testing.T) {
