@@ -24,6 +24,14 @@ import (
 
 const timeout = 3 * time.Second
 
+// A fresh metadata subprocess on the Pro took 1.171s even against an
+// already-running hub. Give the serialized preflight room for a cold hub
+// without increasing the bounds on submission or conversation observation.
+const workspaceTimeout = 8 * time.Second
+
+// ErrPreflightUnknown means the local command did not produce usable evidence.
+var ErrPreflightUnknown = errors.New("workspace verification is inconclusive")
+
 type descriptor struct {
 	PID      int    `json:"pid"`
 	HTTPPort int    `json:"httpPort"`
@@ -118,11 +126,14 @@ func verifyWorkspace(ctx context.Context, exe string, d descriptor, conversation
 			} `json:"conversationMetadata"`
 		} `json:"response"`
 	}
-	if err := call(ctx, exe, d, &reply, "get-conversation-metadata", conversation); err != nil {
-		return err
+	if err := call(ctx, workspaceTimeout, exe, d, &reply, "get-conversation-metadata", conversation); err != nil {
+		return fmt.Errorf("%w: %w", ErrPreflightUnknown, err)
 	}
 	meta := reply.Response.Conversation.Metadata
-	if meta == nil || !workspaceMatches(cwd, meta.WorkspaceURIs) {
+	if meta == nil {
+		return ErrPreflightUnknown
+	}
+	if !workspaceMatches(cwd, meta.WorkspaceURIs) {
 		return errors.New("the Antigravity did not confirm the conversation workspace")
 	}
 	return nil
@@ -215,7 +226,7 @@ func deliver(ctx context.Context, exe string, d descriptor, conversation, notice
 			} `json:"sendMessage"`
 		} `json:"response"`
 	}
-	err := call(ctx, exe, d, &reply, "send-message", "--title=Dibs", conversation, notice)
+	err := call(ctx, timeout, exe, d, &reply, "send-message", "--title=Dibs", conversation, notice)
 	if err != nil {
 		return err
 	}
@@ -225,8 +236,8 @@ func deliver(ctx context.Context, exe string, d descriptor, conversation, notice
 	return nil
 }
 
-func call(ctx context.Context, exe string, d descriptor, reply any, arguments ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+func call(ctx context.Context, limit time.Duration, exe string, d descriptor, reply any, arguments ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	// #nosec G204 G702 -- the installed application binary, fixed RPC verbs, validated conversation, factual notice.
 	cmd := procexec.Command(ctx, exe, append([]string{"agentapi"}, arguments...)...)
@@ -238,6 +249,9 @@ func call(ctx context.Context, exe string, d descriptor, reply any, arguments ..
 	var output replyBuffer
 	cmd.Stdout = &output
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		return fmt.Errorf("the Antigravity agentapi failed: %w", err)
 	}
 	if json.Unmarshal(output.Bytes(), reply) != nil {

@@ -99,9 +99,11 @@ func TestAntigravityApprovalClearingRearmsAndPreservesOtherCauses(t *testing.T) 
 	approval := f.requireApprovalPost(t, first)
 	updateApprovalFixture(t, f, db, "UPDATE steps SET status=3 WHERE idx=747")
 	third := f.send(t, "next delivery after completion")
+	f.recheck(t, f.requireContactDeferral(t, 0))
 	other := f.requireApprovalPost(t, second)
 	updateApprovalFixture(t, f, db, "UPDATE steps SET status=9 WHERE idx=747")
 	f.send(t, "next delivery after approval returns")
+	f.recheck(t, f.requireContactDeferral(t, other))
 	rearmed := f.requireApprovalPost(t, third)
 	result, err := f.e.query(f.ctx, func() core.Result {
 		original := f.e.state.Contacts[approval]

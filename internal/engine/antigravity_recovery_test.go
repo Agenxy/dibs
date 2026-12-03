@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,9 @@ import (
 )
 
 func TestNewAntigravityWakeEscalatesUnreadEarlierAcceptance(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sqlite3"); os.IsNotExist(err) {
+		t.Skip("system sqlite3 is unavailable")
+	}
 	for _, tc := range []struct {
 		name     string
 		kind     string
@@ -97,7 +101,7 @@ func TestAntigravityHubReturnFencesInFlightAcceptance(t *testing.T) {
 	waitWakeDone(t, e, "worker")
 	_, err := e.query(ctx, func() core.Result {
 		cohort := e.antigravityAccepted["worker"]
-		if cohort.epoch != "replacement-hub" || !cohort.items[serial] {
+		if cohort.epoch != "replacement-hub" || cohort.items[serial].IsZero() {
 			t.Error("old receipt displaced the new incarnation's acceptance cohort")
 		}
 		if m := e.state.Messages[serial]; m.DeliveredAt != 0 || m.ContactEscalatedAt != 0 {
@@ -112,27 +116,14 @@ func TestAntigravityHubReturnFencesInFlightAcceptance(t *testing.T) {
 
 func testAntigravityEarlierAcceptance(t *testing.T, kind string, priority string, contact bool) {
 	t.Helper()
-	const conversation = "01a10520-0000-7000-8000-000000000095"
-	accepted := make(chan struct{}, 2)
-	previous := prepareAntigravity
-	prepareAntigravity = func(context.Context, string, string) (func(context.Context, string) error, error) {
-		return func(context.Context, string) error { accepted <- struct{}{}; return nil }, nil
-	}
-	t.Cleanup(func() { prepareAntigravity = previous })
-	e := New(core.NewState("test", core.DefaultLimits()), &memLedger{}, deadProber{})
-	ctx, cancel := context.WithCancel(t.Context())
-	go e.Run(ctx)
-	t.Cleanup(func() { cancel(); <-e.Done() })
-	worker := contactReplayDo(t, e, ctx, &core.Op{
-		Kind: core.OpRegister, Name: "worker", AgentKind: core.KindPersistent,
-		SessionAlias: conversation, Agent: &core.AgentInfo{Harness: antigravity.Client, HostID: e.HostID()},
-	})["token"].(string)
-	e.BindAntigravity(ctx, worker, conversation)
-	sender := registerAgent(t, e, "sender")
-	sleepAntigravitySendRecipient(t, e, ctx)
-	first := contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: kind, RequestPriority: priority, Body: "first"})["msg_serial"].(uint64)
+	writeAntigravityApprovalConversation(t, "(1,132,3)", false)
+	f := newBusyAntigravityFixture(t)
+	e, ctx := f.e, f.ctx
+	first := contactReplayDo(t, e, ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: f.sender, To: "worker", MsgType: kind, RequestPriority: priority, Body: "first",
+	})["msg_serial"].(uint64)
 	select {
-	case <-accepted:
+	case <-f.accepted:
 	case <-time.After(5 * time.Second):
 		t.Fatal("setup: first notice was not accepted")
 	}
@@ -147,13 +138,10 @@ func testAntigravityEarlierAcceptance(t *testing.T, kind string, priority string
 	if err != nil {
 		t.Fatal(err)
 	}
-	contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgQuestion, Body: "second"})
-	select {
-	case <-accepted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("setup: a second wake was not accepted")
+	f.send(t, "second")
+	if contact {
+		f.recheck(t, f.requireContactDeferral(t, 0))
 	}
-	waitWakeDone(t, e, "worker")
 	_, err = e.query(ctx, func() core.Result {
 		m := e.state.Messages[first]
 		if got := m.ContactEscalatedAt != 0; got != contact {
@@ -161,7 +149,7 @@ func testAntigravityEarlierAcceptance(t *testing.T, kind string, priority string
 		}
 		if m.ContactEscalatedAt != 0 {
 			n, _ := e.contactNotice(e.state.Contacts[m.ContactEscalatedAt])
-			if n.Contact == nil || !strings.Contains(n.Contact.OpenHint, conversation) {
+			if n.Contact == nil || !strings.Contains(n.Contact.OpenHint, approvalTestConversation) {
 				t.Error("contact omitted original conversation")
 			}
 		}

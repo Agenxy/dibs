@@ -129,7 +129,7 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 		}
 	}
 	if c := e.antigravityAccepted[l.ID]; !c.nextCheck.IsZero() && c.matches(e, l) {
-		out["contact_deferred"] = core.Result{"reason": "turn in progress", "next_check_at": c.nextCheck}
+		out["contact_deferred"] = c.diagnostic()
 	}
 	if alert, ok := e.closedClaudeBinding(l); ok && alert.appSession != "" {
 		out["app_session"] = alert.appSession

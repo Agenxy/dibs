@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 )
 
 var prepareAntigravity = antigravity.Prepare
+
+// Prepare requires one verified local desktop hub. Bound preflights to one
+// subprocess for that hub, even when a restart makes many agents wake at once.
+var antigravityPreflight = make(chan struct{}, 1)
 
 func antigravityHarness(l *core.Agent) bool {
 	harness := wakeHarness(l)
@@ -134,26 +139,34 @@ func (e *Engine) runAntigravityWake(plan *wakePlan, agent string) bool {
 	// The descriptor, its credentials and the exact conversation are checked
 	// outside the writer. Recheck the receiving incarnation and the original
 	// mail after that I/O so a move or read can settle the plan before delivery.
-	submit, err := prepareAntigravity(ctx, plan.thread, plan.cwd)
+	submit, err := e.prepareAntigravityNotice(ctx, *plan, agent)
+	// Completion of the timed-out read-only preflight allows one fresh
+	// verification of the same plan. Submission is never retried here.
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		submit, err = e.prepareAntigravityNotice(ctx, *plan, agent)
+	}
 	if err != nil {
 		plan.commandOutcome.NoRetry = true
 		plan.nativeOutcome = &wakeexec.NativeOutcome{Disposition: "not_sent"}
-		slog.Warn("Antigravity wake refused before submission", "agent", agent, "err", err,
-			"hint", err.Error())
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+			errors.Is(err, antigravity.ErrPreflightUnknown) {
+			slog.Debug("Antigravity preflight did not establish reachability", "agent", agent, "err", err)
+			return false
+		}
+		slog.Warn("Antigravity wake refused before submission", "agent", agent, "err", err, "hint", err.Error())
 		e.contactAntigravityRefusal(*plan, agent)
 		return false
 	}
-	res, err := e.query(ctx, func() core.Result {
-		l := e.state.Agents[agent]
-		binding := e.antigravityBinding(l)
-		return core.Result{"owed": binding == plan.antigravity && l.CurrentSession == plan.thread &&
-			plan.cwd == cwdOf(l) && e.originalNativeWakeOwed(*plan, agent)}
-	})
+	if submit == nil {
+		settleWakePlan(plan)
+		return true
+	}
+	owed, err := e.antigravityWakeOwed(ctx, *plan, agent)
 	if err != nil {
 		plan.commandOutcome.NoRetry = true
 		return false
 	}
-	if res["owed"] != true {
+	if !owed {
 		settleWakePlan(plan)
 		return true
 	}
@@ -165,6 +178,32 @@ func (e *Engine) runAntigravityWake(plan *wakePlan, agent string) bool {
 	plan.commandOutcome = wakeexec.CommandOutcome{OK: true}
 	slog.Info("Antigravity app accepted a wake notice", "agent", agent)
 	return true
+}
+
+// Waiting for the hub slot happens off the writer. The wait or a prior
+// preflight may outlive the mail or its binding, so fence each new probe.
+func (e *Engine) prepareAntigravityNotice(
+	ctx context.Context, plan wakePlan, agent string,
+) (func(context.Context, string) error, error) {
+	select {
+	case antigravityPreflight <- struct{}{}:
+		defer func() { <-antigravityPreflight }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if owed, err := e.antigravityWakeOwed(ctx, plan, agent); !owed {
+		return nil, err
+	}
+	return prepareAntigravity(ctx, plan.thread, plan.cwd)
+}
+
+func (e *Engine) antigravityWakeOwed(ctx context.Context, plan wakePlan, agent string) (bool, error) {
+	res, err := e.query(ctx, func() core.Result {
+		l := e.state.Agents[agent]
+		return core.Result{"owed": l != nil && e.antigravityBinding(l) == plan.antigravity &&
+			l.CurrentSession == plan.thread && plan.cwd == cwdOf(l) && e.originalNativeWakeOwed(plan, agent)}
+	})
+	return res["owed"] == true, err
 }
 
 // A configured route is not a reachable route after its actual preflight

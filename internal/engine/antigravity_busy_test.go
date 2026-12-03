@@ -122,6 +122,9 @@ func testAntigravityBusyTurn(t *testing.T, db string, wal, read bool) {
 		}
 		return
 	}
+	// Completion during the grace defers the alert to the earliest
+	// accepted unread message's deadline.
+	f.recheck(t, f.requireContactDeferral(t, 0))
 	select {
 	case m := <-f.posted:
 		if m.Contact == nil || m.Contact.Message != first {
@@ -191,7 +194,7 @@ func (f busyAntigravityFixture) recheckStaleJournal(t *testing.T, db string, def
 		t.Fatal(err)
 	}
 	f.recheck(t, deferral)
-	return f.requireDeferral(t)
+	return f.requireContactDeferral(t, 0)
 }
 
 func (f busyAntigravityFixture) requireDeferral(t *testing.T) core.Result {

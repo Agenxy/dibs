@@ -49,16 +49,33 @@ func (e *Engine) startAntigravityWatch(ctx context.Context) {
 type antigravityAcceptance struct {
 	created, binding    uint64
 	session, cwd, epoch string
-	items               map[uint64]bool
+	items               map[uint64]time.Time
+	observed            antigravity.ConversationState
 	nextCheck           time.Time
 	check               *antigravityContactCheck
 }
 
-const antigravityContactRecheck = 30 * time.Second
+const (
+	antigravityContactRecheck = 30 * time.Second
+	antigravityQuietGrace     = 2 * time.Minute
+)
 
 // The writer owns the check token. A new acceptance invalidates its result
 // while still reserving the existing worker until that check completes.
 type antigravityContactCheck struct{ superseded bool }
+
+func (c antigravityAcceptance) diagnostic() core.Result {
+	reason := "conversation state unknown"
+	switch c.observed {
+	case antigravity.ConversationBusy:
+		reason = "turn in progress"
+	case antigravity.ConversationQuiet:
+		reason = "waiting for unread mail grace"
+	case antigravity.ConversationApproval, antigravity.ConversationUnknown:
+		// Only stable approval evidence can page.
+	}
+	return core.Result{"reason": reason, "next_check_at": c.nextCheck}
+}
 
 func unreadAntigravityContact(m *core.Message) bool {
 	return m != nil && m.State == core.MsgStatePending && !m.Consumed && m.ContactEligible()
@@ -78,7 +95,7 @@ func (e *Engine) noteAntigravityAccepted(p wakePlan) {
 	l := e.state.Agents[p.agent]
 	c := antigravityAcceptance{
 		created: p.createdSerial, binding: p.antigravity, session: p.session, cwd: p.cwd,
-		epoch: p.commandEpoch, items: map[uint64]bool{},
+		epoch: p.commandEpoch, items: map[uint64]time.Time{},
 	}
 	if !c.matches(e, l) {
 		return
@@ -87,9 +104,10 @@ func (e *Engine) noteAntigravityAccepted(p wakePlan) {
 	for _, key := range p.commandKeys {
 		keys[key] = true
 	}
+	accepted := time.Now()
 	for _, m := range e.state.Inbox(p.agent) {
 		if unreadAntigravityContact(m) && e.mailBelongsTo(m, l) && keys["mail:"+noticeKey(l.ID, m.Serial)] {
-			c.items[m.Serial] = true
+			c.items[m.Serial] = accepted
 		}
 	}
 	if len(c.items) == 0 {
@@ -99,8 +117,12 @@ func (e *Engine) noteAntigravityAccepted(p wakePlan) {
 		e.antigravityAccepted = map[string]antigravityAcceptance{}
 	}
 	if prior := e.antigravityAccepted[p.agent]; !prior.nextCheck.IsZero() && prior.matches(e, l) {
-		maps.Copy(c.items, prior.items)
-		c.nextCheck, c.check = prior.nextCheck, prior.check
+		for id, accepted := range prior.items {
+			if c.items[id].IsZero() {
+				c.items[id] = accepted
+			}
+		}
+		c.nextCheck, c.check, c.observed = prior.nextCheck, prior.check, prior.observed
 		if c.check != nil {
 			c.check.superseded = true
 		}
@@ -108,9 +130,8 @@ func (e *Engine) noteAntigravityAccepted(p wakePlan) {
 	e.antigravityAccepted[p.agent] = c
 }
 
-// A later actual wake is evidence that the prior accepted notice did not
-// establish mail delivery. Ordinary FYIs remain under the existing contact
-// eligibility rule; the board never manufactures a read or a failed turn.
+// A later wake can prompt a check on an unread prior acceptance. The
+// observation, together with the acceptance age, decides whether to page.
 func (e *Engine) contactUnreadAntigravityAcceptance(ctx context.Context, plan wakePlan, agent string) {
 	res, err := e.query(ctx, func() core.Result {
 		c, ok := e.antigravityAccepted[agent]
@@ -139,46 +160,73 @@ func (e *Engine) applyAntigravityContactObservation(
 	if !ok || !c.nextCheck.IsZero() || !e.antigravityContactCurrent(plan, agent, c) {
 		return
 	}
-	if observed.State == antigravity.ConversationBusy {
-		e.clearAntigravityApproval(agent, c.session, observed, time.Now())
-		c.nextCheck = time.Now().Add(antigravityContactRecheck)
-		e.antigravityAccepted[agent] = c
+	e.handleAntigravityContactObservation(agent, c, observed, time.Now())
+}
+
+func (e *Engine) handleAntigravityContactObservation(
+	agent string, c antigravityAcceptance, observed antigravity.ConversationObservation, now time.Time,
+) {
+	e.clearAntigravityApproval(agent, c.session, observed, now)
+	c.observed = observed.State
+	if observed.Stable &&
+		(observed.State == antigravity.ConversationQuiet || observed.State == antigravity.ConversationApproval) {
+		e.escalateUnreadAntigravityAcceptance(agent, c, observed, now)
 		return
 	}
-	e.escalateUnreadAntigravityAcceptance(agent, c, observed)
+	c.nextCheck = now.Add(antigravityContactRecheck)
+	e.antigravityAccepted[agent] = c
 }
 
 func (e *Engine) escalateUnreadAntigravityAcceptance(
-	agent string, c antigravityAcceptance, observed antigravity.ConversationObservation,
+	agent string, c antigravityAcceptance, observed antigravity.ConversationObservation, now time.Time,
 ) {
-	now := time.Now()
-	e.clearAntigravityApproval(agent, c.session, observed, now)
 	l := e.state.Agents[agent]
-	ids := make([]uint64, 0, len(c.items))
-	for id := range c.items {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
+	earliest := time.Time{}
+	for _, id := range slices.Sorted(maps.Keys(c.items)) {
 		m := e.state.Messages[id]
+		accepted := c.items[id]
+		delete(c.items, id)
 		if !unreadAntigravityContact(m) || !e.mailBelongsTo(m, l) {
 			continue
 		}
-		op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: id}
-		if observed.State == antigravity.ConversationApproval {
-			op.Kind, op.SessionID, op.AntigravityStep = core.OpAntigravityApprovalContact, c.session, observed.ApprovalStep
-		} else if m.ContactEscalatedAt != 0 {
+		if due := accepted.Add(antigravityQuietGrace); observed.State == antigravity.ConversationQuiet && now.Before(due) {
+			c.items[id] = accepted
+			if earliest.IsZero() || due.Before(earliest) {
+				earliest = due
+			}
 			continue
 		}
-		e.recordAntigravityContact(op, agent, now)
+		e.escalateAntigravityContact(agent, c.session, m, observed, now)
 	}
-	delete(e.antigravityAccepted, agent)
+	if len(c.items) == 0 {
+		delete(e.antigravityAccepted, agent)
+	} else {
+		c.nextCheck = earliest
+		e.antigravityAccepted[agent] = c
+	}
+}
+
+func (e *Engine) escalateAntigravityContact(
+	agent, session string, m *core.Message, observed antigravity.ConversationObservation, now time.Time,
+) {
+	op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: m.Serial}
+	if observed.State == antigravity.ConversationApproval {
+		op.Kind, op.SessionID, op.AntigravityStep = core.OpAntigravityApprovalContact, session, observed.ApprovalStep
+	} else if m.ContactEscalatedAt != 0 {
+		return
+	}
+	before := e.state.Serial
+	e.recordAntigravityContact(op, agent, now)
+	if e.state.Serial != before {
+		slog.Info("Antigravity acceptance needs contact", "agent", agent, "observation", observed.State,
+			"message", m.Serial)
+	}
 }
 
 func (e *Engine) clearAntigravityApproval(
 	agent, conversation string, observed antigravity.ConversationObservation, now time.Time,
 ) {
-	if !observed.Stable {
+	if !observed.Stable || observed.State == antigravity.ConversationUnknown {
 		return
 	}
 	prior := e.state.LatestAntigravityApproval(agent, conversation)
@@ -213,7 +261,7 @@ func (e *Engine) reconsiderAntigravityContacts(now time.Time) {
 			ctx := e.deliveryContext()
 			state := antigravity.ObserveConversation(ctx, c.session)
 			_, _ = e.query(ctx, func() core.Result {
-				e.finishAntigravityContactCheck(agent, c.check, state)
+				e.finishAntigravityContactCheck(agent, c.check, state, now)
 				return nil
 			})
 		}()
@@ -221,7 +269,7 @@ func (e *Engine) reconsiderAntigravityContacts(now time.Time) {
 }
 
 func (e *Engine) finishAntigravityContactCheck(
-	agent string, check *antigravityContactCheck, observed antigravity.ConversationObservation,
+	agent string, check *antigravityContactCheck, observed antigravity.ConversationObservation, now time.Time,
 ) {
 	c := e.antigravityAccepted[agent]
 	if c.check != check || !c.matches(e, e.state.Agents[agent]) {
@@ -232,11 +280,7 @@ func (e *Engine) finishAntigravityContactCheck(
 	if check.superseded {
 		return
 	}
-	if observed.State == antigravity.ConversationQuiet || observed.State == antigravity.ConversationApproval {
-		e.escalateUnreadAntigravityAcceptance(agent, c, observed)
-		return
-	}
-	e.clearAntigravityApproval(agent, c.session, observed, time.Now())
+	e.handleAntigravityContactObservation(agent, c, observed, now)
 }
 
 func (e *Engine) observeAntigravityHub(ctx context.Context, epoch string) {
