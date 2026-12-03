@@ -90,7 +90,9 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 	}
 	r, found := e.wakers.queueObserved[agent.ID]
 	if !found || r.createdSerial != agent.CreatedSerial || r.thread != threadIDOf(agent) {
-		return core.Result{"admission": "unconfirmed", "pending": "unknown", "thread_state": "unknown", "age_source": "unknown"}
+		return core.Result{
+			"admission": "unconfirmed", "pending": "unknown", "thread_state": "unknown", "age_source": "unknown",
+		}
 	}
 	v := queueWakeDetails(r.observation, now)
 	if r.observation.Pending == "pending" && now.Sub(r.observation.At) >= queueObservationFreshFor {
