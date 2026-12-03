@@ -181,7 +181,7 @@ func (e *Engine) reportStalledWork(worker *core.Agent, work stalledWork, coordin
 		Kind: core.OpStalledWorkNotified, AgentID: reporter.ID, Token: reporter.Token,
 		To: coordinator, MsgType: core.MsgNotify, Body: stalledWorkBody(worker, work, now, e.state.Limits.MaxBodyBytes),
 		StalledWorker: worker.ID, SessionID: wakeSessionOf(worker), StalledWorkerHost: e.remoteHostOf(worker),
-		DeclarationSerial: work.version, MailboxCapacity: true,
+		DeclarationSerial: work.version, MailboxCapacity: true, MailboxUnreadOnly: true,
 	}
 	err := e.state.Admit(op)
 	if err == nil {

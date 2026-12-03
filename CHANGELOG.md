@@ -47,6 +47,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Reading an ask or accepting work frees its slot in the unread mailbox.
+  Accepted queue and work debt has its own 1,024-item default limit; at 80%,
+  the worker and coordinator receive a stalled-work warning. The accepted
+  budget never blocks incoming mail.
+
 - A verified headless Codex, Antigravity, or Claude Code registration names
   its hosting agent and explains that mail waits for its next run. Dibs sends
   the host a contact notice and keeps the child's mail in its own inbox.

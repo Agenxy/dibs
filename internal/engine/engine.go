@@ -81,9 +81,10 @@ type Engine struct {
 	// grace are not authenticated model calls. See contact.go.
 	contact              map[string]contactEvidence
 	processContact       map[string]processActivation
-	queuedOpenContacts   map[string]queuedOpenContact // retained queue recovery; writer-owned
-	nativeTurnWatches    map[string]nativeTurnWatch   // recent app turn receipts; writer-owned
-	senderWakeWatches    map[string]*senderWakeWatch  // accepted app inputs and per-message observations; writer-owned
+	queuedOpenContacts   map[string]queuedOpenContact   // retained queue recovery; writer-owned
+	nativeTurnWatches    map[string]nativeTurnWatch     // recent app turn receipts; writer-owned
+	acceptedDebtEpisodes map[string]acceptedDebtEpisode // derived stalled-work warnings, writer-owned
+	senderWakeWatches    map[string]*senderWakeWatch    // accepted app inputs and per-message observations; writer-owned
 	senderWakeAlertAfter time.Duration
 	acceptedContacts     map[string]acceptedContact // native acceptance without later model contact; writer-owned
 	// Which seen stamps were granted at boot rather than observed. This map
@@ -415,7 +416,7 @@ func (e *Engine) execWithReceipt(
 ) (core.Result, error) {
 	admitted := beginSendStage(op, "admit")
 	defer admitted()
-	if op.Kind == core.OpRequireV17Features {
+	if core.ReaderRequirement(op.Kind) {
 		return nil, &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "reader requirements are written only by the daemon",
 			Hint: "submit the intended feature operation; its writer records the requirement",
@@ -467,7 +468,7 @@ func (e *Engine) execWithReceipt(
 	op.MailTrafficV1 = op.Kind == core.OpSendMessage
 	op.DeliveryStart = false // ingress owns the new-send semantic flag
 	op.QueueDebt = false
-	op.MailboxCapacity, op.ContactMailboxFull = false, false
+	op.MailboxCapacity, op.MailboxUnreadOnly, op.ContactMailboxFull = false, false, false
 	op.PermissionActor = ""
 	op.PermissionActorCreated = 0
 	if (op.Kind == core.OpGrantPermission || op.Kind == core.OpRevokePermission) && op.Mode == core.PermQueueOrderLock {

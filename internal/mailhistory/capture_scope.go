@@ -50,7 +50,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpSpaceJoin, core.OpSpaceLeave, core.OpSpaceMerge,
 		core.OpSpaceOpen, core.OpSpacePost, core.OpSpaceRetitle,
 		core.OpSpaceSubscribe, core.OpUpdate, core.OpVouchChild,
-		core.OpWake, core.OpRequireV17Features:
+		core.OpWake, core.OpRequireV17Features, core.OpRequireV19Features:
 		return scopeNone, true
 	default:
 		return scopeFull, false

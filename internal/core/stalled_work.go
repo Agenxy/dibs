@@ -81,7 +81,8 @@ func (s *State) applyStalledWorkNotified(actor *Agent, op *Op, now time.Time) (R
 		return Result{"ok": true, "deduplicated": true, "msg_serial": prior.NoticeSerial}, nil, nil
 	}
 	result, events, err := s.applySend(actor, &Op{
-		To: op.To, MsgType: MsgNotify, Body: op.Body, MailboxCapacity: op.MailboxCapacity,
+		To: op.To, MsgType: MsgNotify, Body: op.Body,
+		MailboxCapacity: op.MailboxCapacity, MailboxUnreadOnly: op.MailboxUnreadOnly,
 	}, now)
 	if err == nil {
 		serial, _ := result["msg_serial"].(uint64)

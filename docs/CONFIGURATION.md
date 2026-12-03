@@ -816,6 +816,7 @@ than open a partial board.
 |---|---|---|
 | `agent_ttl` | `5m` | How long an agent **that registered a PID** may be silent before its lease lapses. Shorter is faster crash detection; longer suits agents that run long silent steps. |
 | `idle_ttl` | `45m` | The same for agents with **no PID**, where silence is the only evidence. This governs the config `dibs mcp-config` prints, so an operator who tunes `agent_ttl` and sees nothing change is hitting this one. |
+| `max_accepted_debt` | `1024` | Open accepted requests per recipient. At 80%, Dibs warns the worker and coordinator. The unread mailbox has its own admission budget. |
 | `max_persistent_agents` | `64` | How many STANDING identities the board may hold. Unset, it follows `max_agents` when that is set lower. |
 | `max_agents` | `64` | How many live agent seats of any kind, excluding the human. |
 | `full_board` | `"displace_idle"` | At either ceiling, recycle one eligible dormant seat; `"refuse"` keeps strict refusal. |

@@ -45,7 +45,7 @@ func (e *Engine) projectReplyBoard(op *core.Op, res core.Result) {
 				"undeclare(slot_id:<inherited handle>) retires an entry; check_in shows the next eight. " +
 				"Declare live work explicitly in a new slot."
 		}
-		if c := e.state.MailboxCapacity(actor.ID); c.NearCapacity {
+		if c := e.state.MailboxCapacity(actor.ID); c.NearCapacity || c.NearAcceptedCapacity {
 			res["mailbox_capacity"] = c
 		}
 	}

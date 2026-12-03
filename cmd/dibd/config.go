@@ -107,6 +107,9 @@ func applyLimits(c LimitsConfig, base core.Limits) (core.Limits, error) {
 				base.MaxPersistentAgents, base.MaxAgents)
 		}
 	}
+	if err := applyCount("max_accepted_debt", c.MaxAcceptedDebt, &base.MaxAcceptedDebt); err != nil {
+		return base, err
+	}
 	if err := applyBlobMaxAge(c, &base); err != nil {
 		return base, err
 	}

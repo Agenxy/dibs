@@ -63,7 +63,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Stalled work adds an agent notice receipt and its five fields.
 	// Antigravity approval adds the step receipt and its three fields.
 	// Headless hosting adds AgentInfo.HostedBy/HostedByCreated and ContactEscalation.HostAgent.
-	const want = "sha256:e61454b403dfac7a"
+	// The split mailbox budget adds the configured Limits.MaxAcceptedDebt.
+	const want = "sha256:0b54b91612a4174e"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

@@ -14,16 +14,20 @@ import (
 // The minimum version is in the kind so pre-fence readers name it on refusal.
 const OpRequireV17Features = "require_dibs_v0.0.17"
 
+// OpRequireV19Features fences changes to the v0.0.19 fold.
+const OpRequireV19Features = "require_dibs_v0.0.19"
+
 // Feature names are shared by the writer and snapshot format.
 const (
 	FeatureDesktopApproval = "desktop-approval-confirmation/v1"
 	FeatureMailboxRecovery = "mailbox-recovery/v1"
 	FeatureRecoveryConsent = "mailbox-recovery-consent/v3"
 	FeatureFullBoardPolicy = "full-board-policy/v1"
+	FeatureUnreadMailbox   = "unread-mailbox-budget/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
-	if op.Kind != OpRequireV17Features {
+	if !ReaderRequirement(op.Kind) {
 		if len(op.RequiredFeatures) != 0 {
 			return errf("E_BAD_ARG", "only the writer's reader-requirement marker carries required_features",
 				"invalid reader requirement carrier")
@@ -31,12 +35,13 @@ func admitReaderFeatures(op *Op) error {
 		return nil
 	}
 	if len(op.RequiredFeatures) == 0 || len(op.RequiredFeatures) > 4 {
-		return errf("E_BAD_ARG", "name the required v0.0.17 features once", "invalid reader requirement count")
+		return errf("E_BAD_ARG", "name the required reader features once", "invalid reader requirement count")
 	}
 	for i, feature := range op.RequiredFeatures {
-		if !SupportsV17Feature(feature) ||
+		if !SupportsReaderRequirement(op.Kind, feature) ||
 			i > 0 && op.RequiredFeatures[i-1] >= feature {
-			return errf("E_BAD_ARG", "use the supported sorted v0.0.17 feature set", "invalid reader requirement %q", feature)
+			return errf("E_BAD_ARG", "use the supported sorted feature set for this reader generation",
+				"invalid reader requirement %q", feature)
 		}
 	}
 	return nil
@@ -46,6 +51,17 @@ func admitReaderFeatures(op *Op) error {
 func SupportsV17Feature(feature string) bool {
 	return feature == FeatureDesktopApproval || feature == FeatureMailboxRecovery ||
 		feature == FeatureRecoveryConsent || feature == FeatureFullBoardPolicy
+}
+
+// ReaderRequirement identifies ledger reader-generation boundaries.
+func ReaderRequirement(kind string) bool {
+	return kind == OpRequireV17Features || kind == OpRequireV19Features
+}
+
+// SupportsReaderRequirement binds each known feature to its own generation.
+func SupportsReaderRequirement(kind, feature string) bool {
+	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
+		kind == OpRequireV19Features && feature == FeatureUnreadMailbox
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

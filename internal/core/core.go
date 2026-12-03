@@ -98,6 +98,7 @@ type Limits struct {
 	MaxClaimsPerAgent   int `json:"max_claims_per_agent"`
 	MaxClaimsGlobal     int `json:"max_claims_global"`
 	MaxMailboxDepth     int `json:"max_mailbox_depth"`
+	MaxAcceptedDebt     int `json:"max_accepted_debt"`
 	TerminalRetention   int `json:"terminal_retention"` // unconsumed terminal msgs kept per agent
 	// AnnouncementRetention bounds SETTLED announcements kept per space.
 	//
@@ -182,6 +183,7 @@ func DefaultLimits() Limits {
 		MaxClaimsPerAgent:   32,
 		MaxClaimsGlobal:     256,
 		MaxMailboxDepth:     256,
+		MaxAcceptedDebt:     defaultAcceptedDebtLimit,
 		TerminalRetention:   128,
 		// Comfortably above read_space's default page of 50, so garbage collection
 		// never truncates history a reader could otherwise still page through.

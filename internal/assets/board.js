@@ -750,9 +750,12 @@ const Board = (() => {
     if (l.role && l.role !== "member") {
       out += explained("badge role", l.role, "granted by a human; can administer agents")
     }
-    if (l.mailbox_capacity?.near_capacity) {
-      const c = l.mailbox_capacity
-      out += explained("badge", `mailbox ${c.depth}/${c.limit}`, c.hint)
+    const capacity = l.mailbox_capacity
+    if (capacity?.near_capacity) {
+      out += explained("badge", `unread ${capacity.depth}/${capacity.limit}`, capacity.hint)
+    }
+    if (capacity?.near_accepted_capacity) {
+      out += explained("badge", `accepted ${capacity.accepted_debt}/${capacity.accepted_limit}`, capacity.hint)
     }
     if (l.parent) {
       out += explained("badge sub", `↳ ${l.parent}`, `subagent of ${l.parent}: inherits its agents`)

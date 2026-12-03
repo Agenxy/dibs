@@ -54,3 +54,47 @@ func TestMailboxRepairsReplayMixedHistoricalAndRecordedOps(t *testing.T) {
 		t.Fatal("live/recorded mailbox state differs from encrypted cold replay")
 	}
 }
+
+func TestUnreadBudgetReplayKeepsEarlierDisplacement(t *testing.T) {
+	led, _ := newLedger(t)
+	lim := core.DefaultLimits()
+	lim.MaxMailboxDepth = 3
+	s := core.NewState("test", lim)
+	write := func(op *core.Op) core.Result { return apply(t, s, led, op, t0) }
+	for _, name := range []string{"sender", "reader"} {
+		write(&core.Op{Kind: core.OpRegister, Name: name, NewToken: name, Nonce: name + "-nonce"})
+	}
+	send := func(kind string, old bool) uint64 {
+		t.Helper()
+		op := &core.Op{
+			Kind: core.OpSendMessage, Token: "sender", To: "reader", MsgType: kind,
+			Body: "fixture", MailboxCapacity: true, MailboxUnreadOnly: !old,
+		}
+		if err := s.Admit(op); err != nil {
+			t.Fatal(err)
+		}
+		return write(op)["msg_serial"].(uint64)
+	}
+	for range 2 {
+		write(&core.Op{
+			Kind: core.OpRespond, Token: "reader",
+			MsgSerial: send(core.MsgRequest, true), Disposition: "queue", QueueDebt: true,
+		})
+	}
+	before := send(core.MsgNotify, true)
+	seen := send(core.MsgNotify, true)
+	if s.Messages[before].State != core.MsgStateDisplaced || s.Messages[seen].State != core.MsgStatePending {
+		t.Fatal("historical capacity did not displace at two accepted and one unread")
+	}
+	write(&core.Op{
+		Kind: core.OpRequireV19Features, AgentID: "sender", RequiredFeatures: []string{core.FeatureUnreadMailbox},
+	})
+	send(core.MsgRequest, false)
+	if s.Messages[seen].State != core.MsgStatePending {
+		t.Fatal("split-budget send displaced an FYI despite two unused unread slots")
+	}
+	replayed := core.NewState("test", lim)
+	if _, err := led.Replay(replayed); err != nil || !reflect.DeepEqual(s, replayed) {
+		t.Fatalf("mixed history did not replay exactly: %v", err)
+	}
+}

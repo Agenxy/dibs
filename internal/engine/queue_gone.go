@@ -128,7 +128,8 @@ func (e *Engine) sendFinishedExecNotices(
 		}
 		op := &core.Op{
 			Kind: core.OpFinishedWakeBatchNotified, AgentID: reporter.ID, Token: reporter.Token,
-			To: sender, MsgType: core.MsgNotify, Body: body, MsgSerials: serials[:count], MailboxCapacity: true,
+			To: sender, MsgType: core.MsgNotify, Body: body, MsgSerials: serials[:count],
+			MailboxCapacity: true, MailboxUnreadOnly: true,
 		}
 		err := e.state.Admit(op)
 		if err == nil {

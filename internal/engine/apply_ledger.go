@@ -112,6 +112,7 @@ func (e *Engine) applyAndLedgerWithReceipt(
 		e.resolveContactsAfter(evs, now)
 		e.resolveChangedDiagnosedBindings(bindings, now)
 		e.observeStalledWorkEvents(evs, now)
+		e.observeAcceptedDebtEvents(evs, now)
 	}
 	if op.Kind == core.OpPutBlob {
 		e.protectBlobRegistration(op.Blob)

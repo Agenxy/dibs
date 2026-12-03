@@ -110,7 +110,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// keeps read-all semantics. Existing tag spellings remain frozen.
 		"mailbox_serials": true,
 		// Three additive decisions: new send capacity, bulk FYI prefix, contact reason.
-		"mailbox_capacity": true, "notify_through_serial": true, "contact_mailbox_full": true,
+		"mailbox_capacity": true, "mailbox_unread_only": true, "notify_through_serial": true, "contact_mailbox_full": true,
 		// The contact_diagnosed op adds its evidence class. Old contacts omit it.
 		"contact_reason": true, "antigravity_step": true,
 		"notify_announced": true, "notify_consumption": true,
@@ -497,7 +497,7 @@ const (
 	// Recovery adds three op tags and one Message tag; no historical key changed.
 	// required_features is additive; all earlier tags remain frozen.
 	// Adds only displaced, full_board_policy and capacity_human; all prior tags stay frozen.
-	frozenOpFingerprint       = "sha256:ca08cec13b3c77f0"
+	frozenOpFingerprint       = "sha256:5d21fdd28001714d"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -640,6 +640,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 	// does not compile.
 	for name, pair := range map[string]struct{ got, want string }{
 		"OpRequireV17Features":        {core.OpRequireV17Features, "require_dibs_v0.0.17"},
+		"OpRequireV19Features":        {core.OpRequireV19Features, "require_dibs_v0.0.19"},
 		"OpRegister":                  {core.OpRegister, "register"},
 		"OpResume":                    {core.OpResume, "resume"},
 		"OpWake":                      {core.OpWake, "wake"},

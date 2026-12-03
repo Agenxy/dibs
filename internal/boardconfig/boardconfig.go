@@ -305,6 +305,8 @@ type LimitsConfig struct {
 	// reclaim them rather than to make more room. A fleet that genuinely runs
 	// forty standing roles should say so here.
 	MaxPersistentAgents int `toml:"max_persistent_agents"`
+	// MaxAcceptedDebt limits open accepted work independently of unread mail.
+	MaxAcceptedDebt int `toml:"max_accepted_debt"`
 
 	// MaxAgents caps live agents of every kind. Its counterpart above is the one
 	// usually hit first, since ephemeral agents leave when they finish.
@@ -961,6 +963,7 @@ func (c Config) validateLimits() error {
 		raw int
 	}{
 		{"max_persistent_agents", c.Limits.MaxPersistentAgents},
+		{"max_accepted_debt", c.Limits.MaxAcceptedDebt},
 		{"max_agents", c.Limits.MaxAgents},
 	} {
 		if err := CheckCount("limits", n.key, n.raw); err != nil {

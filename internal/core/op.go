@@ -40,6 +40,8 @@ type Op struct {
 	// Writer-owned send semantics. Absent on old ops, so their capacity and
 	// displacement folds remain unchanged.
 	MailboxCapacity bool `json:"mailbox_capacity,omitempty"`
+	// MailboxUnreadOnly records the split-budget policy for sends and acceptance.
+	MailboxUnreadOnly bool `json:"mailbox_unread_only,omitempty"`
 	// Recipient-selected prefix for a single bulk FYI acknowledgement.
 	NotifyThroughSerial uint64 `json:"notify_through_serial,omitempty"`
 	// A refused send records a contact failure against an existing blocking ask.
