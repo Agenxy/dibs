@@ -55,6 +55,12 @@ func TestSenderSeesTurnStartFromTheRecipientsRollout(t *testing.T) {
 }
 
 func TestSenderWakeDefersHumanContactDuringFreshTurn(t *testing.T) {
+	t.Run("accepted", func(t *testing.T) { verifyFreshTurnDefersContact(t, false) })
+	t.Run("held", func(t *testing.T) { verifyFreshTurnDefersContact(t, true) })
+}
+
+func verifyFreshTurnDefersContact(t *testing.T, held bool) {
+	t.Helper()
 	f := newAcceptedContactFixture(t)
 	id, _ := f.send(t, core.MsgRequest, 1)
 	dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
@@ -72,14 +78,25 @@ func TestSenderWakeDefersHumanContactDuringFreshTurn(t *testing.T) {
 	}
 	want := "queued behind a running turn since " + started.Format(time.RFC3339Nano)
 	waitSenderWakeUpdate(t, f, want)
-	_, err := f.e.query(f.ctx, func() core.Result {
+	setup, err := f.e.query(f.ctx, func() core.Result {
 		// The app turn above is fresh. Backdate only the already accepted
 		// receipt to put ordinary human escalation past its existing bound.
+		if held {
+			w := f.e.nativeTurnWatches["worker"]
+			if w.turns[1].ID == "" {
+				return core.Result{"missing_native_receipt": true}
+			}
+			w.reason, w.heldAt = core.ContactTurnsEnded, f.e.state.Serial
+			delete(f.e.acceptedContacts, "worker")
+			f.e.considerHeldTurnContact(f.e.state.Agents["worker"], &w, w.reason, time.Now())
+			f.e.nativeTurnWatches["worker"] = w
+			return nil
+		}
 		f.e.acceptedContacts["worker"].items[id] = now.Add(-acceptedContactTestBound - time.Second)
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || setup["missing_native_receipt"] == true {
+		t.Fatalf("setup could not establish the native receipt: %v / %v", setup, err)
 	}
 	if got := f.sweep(t, time.Now(), id); got["contacts"] != 0 || got["pending"] != true || got["consumed"] != false {
 		t.Fatalf("fresh ongoing turn raised a human contact or changed mail: %v", got)

@@ -15,15 +15,16 @@ import (
 // Only two distinct accepted turns per local agent are retained. An actual
 // authenticated model call clears the evidence, as does a new wake binding.
 type nativeTurnWatch struct {
-	fence   nativeContactFence
-	turns   [2]harnessenv.CodexTurnReceipt
-	checkAt time.Time
-	checked bool
-	reason  core.ContactReason
-	heldAt  uint64 // only messages written after this hold may probe it
-	probe   harnessenv.CodexTurnReceipt
-	contact uint64 // replayable diagnosed episode; transient binding stays in fence
-	alerted bool   // an ordinary FYI can establish a hold without an alert
+	fence           nativeContactFence
+	turns           [2]harnessenv.CodexTurnReceipt
+	checkAt         time.Time
+	checked         bool
+	reason          core.ContactReason
+	heldAt          uint64 // only messages written after this hold may probe it
+	probe           harnessenv.CodexTurnReceipt
+	contact         uint64             // replayable diagnosed episode; transient binding stays in fence
+	alerted         bool               // an ordinary FYI can establish a hold without an alert
+	contactDeferred core.ContactReason // a fresh running turn postponed a human alert
 }
 
 func (e *Engine) noteNativeTurn(p wakePlan, id string, offeredAt, now time.Time) {
@@ -123,8 +124,7 @@ func (e *Engine) observeNativeProbe(agent string, w nativeTurnWatch) bool {
 		}
 		current.probe.ID = "" // retain offer time as the stale-receipt fence
 		if !current.alerted {
-			current.alerted = e.escalateNativeTurnMail(l, out.Failure, time.Now())
-			current.contact = e.nativeEpisode(l)
+			e.considerHeldTurnContact(l, &current, out.Failure, time.Now())
 		}
 		e.nativeTurnWatches[agent] = current
 		slog.Debug("native app recovery probe failed early", "agent", agent, "reason", out.Failure)
@@ -138,10 +138,15 @@ func (e *Engine) observeNativeProbe(agent string, w nativeTurnWatch) bool {
 func (e *Engine) reconsiderNativeTurns(now time.Time) {
 	var ready []string
 	for agent, w := range e.nativeTurnWatches {
-		if !e.acceptedContactMatches(w.fence, e.state.Agents[agent]) ||
+		l := e.state.Agents[agent]
+		if !e.acceptedContactMatches(w.fence, l) ||
 			(w.reason == "" && now.Sub(w.turns[1].OfferedAt) > acceptedContactAfter) {
 			delete(e.nativeTurnWatches, agent)
 			continue
+		}
+		if w.contactDeferred != "" && !recentWakeTurn(e.runningSenderWakeTurn(l, now), now) {
+			e.considerHeldTurnContact(l, &w, w.contactDeferred, now)
+			e.nativeTurnWatches[agent] = w
 		}
 		if w.reason == "" && w.turns[0].ID != "" && !w.checked && !now.Before(w.checkAt) {
 			ready = append(ready, agent)
@@ -179,8 +184,7 @@ func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool
 			delete(e.acceptedContacts, agent)
 			slog.Warn("native app turns ended before Dibs contact; automatic retries held",
 				"agent", agent, "reason", reason, "hint", contactReasonText(reason))
-			current.alerted = e.escalateNativeTurnMail(l, reason, time.Now())
-			current.contact = e.nativeEpisode(l)
+			e.considerHeldTurnContact(l, &current, reason, time.Now())
 			e.nativeTurnWatches[agent] = current
 		}
 		return core.Result{"held": true}
@@ -188,14 +192,26 @@ func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool
 	return err == nil && r["held"] == true
 }
 
+func (e *Engine) considerHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
+	if active := e.runningSenderWakeTurn(l, now); recentWakeTurn(active, now) {
+		for _, m := range e.state.Inbox(l.ID) {
+			if m.State == core.MsgStatePending && !m.Consumed && m.ContactEligible() && m.ContactEscalatedAt == 0 {
+				e.deferAppContactForTurn(l, m, active, now)
+				w.contactDeferred = reason
+			}
+		}
+		return
+	}
+	w.contactDeferred = ""
+	w.alerted = e.escalateNativeTurnMail(l, reason, now)
+	w.contact = e.nativeEpisode(l)
+}
+
 func (e *Engine) escalateNativeTurnMail(l *core.Agent, reason core.ContactReason, now time.Time) bool {
 	alerted := false
 	episode := e.nativeEpisode(l)
 	for _, m := range e.state.Inbox(l.ID) {
 		if m.State != core.MsgStatePending || m.Consumed || !m.ContactEligible() {
-			continue
-		}
-		if e.deferAppContactForTurn(l, m, e.runningSenderWakeTurn(l, now), now) {
 			continue
 		}
 		if m.ContactEscalatedAt != 0 {
