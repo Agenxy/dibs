@@ -132,7 +132,7 @@ func (e *Engine) PendingForHuman(ctx context.Context) ([]HumanNotice, error) {
 			out = append(out, e.noticeOf(m))
 		}
 		for _, c := range e.state.Contacts {
-			if !c.NotifiedAt.IsZero() || !c.ResolvedAt.IsZero() {
+			if !e.outstandingHumanContact(c) {
 				continue
 			}
 			n, plan := e.contactNotice(c)

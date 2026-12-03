@@ -519,14 +519,19 @@ func resolveSurface(params json.RawMessage, stated string) string {
 		Meta map[string]any `json:"_meta"`
 	}
 	if json.Unmarshal(params, &p) == nil {
-		if v, _ := p.Meta[SurfaceMetaKey].(string); strings.TrimSpace(v) != "" {
+		if v, _ := p.Meta[SurfaceMetaKey].(string); strings.TrimSpace(v) != "" && !nativeRegistrationSurface(v) {
 			return strings.TrimSpace(v)
 		}
 	}
-	if harnessenv.OnlyDerived(strings.TrimSpace(stated)) {
+	if harnessenv.OnlyDerived(strings.TrimSpace(stated)) || nativeRegistrationSurface(stated) {
 		return ""
 	}
 	return stated
+}
+
+func nativeRegistrationSurface(s string) bool {
+	s = strings.TrimSpace(s)
+	return s == harnessenv.Headless || s == harnessenv.AntigravityApp
 }
 
 func toolOp(ctx context.Context, params json.RawMessage, a *toolArgs) *core.Op {

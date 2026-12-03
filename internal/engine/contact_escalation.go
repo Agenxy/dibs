@@ -127,7 +127,7 @@ func enrichContactURL(n *HumanNotice, plan contactLinkPlan) {
 // retried after a restart; only a posted receipt changes the replayable state.
 func (e *Engine) scheduleContactDelivery(serial uint64) {
 	c := e.state.Contacts[serial]
-	if c == nil || !c.NotifiedAt.IsZero() || !c.ResolvedAt.IsZero() {
+	if !e.outstandingHumanContact(c) {
 		return
 	}
 	if e.contactAttempts[serial].count != 0 {
@@ -192,7 +192,7 @@ func (e *Engine) contactSnapshot(serial uint64) (HumanNotice, contactLinkPlan, b
 	var plan contactLinkPlan
 	res, err := e.query(ctx, func() core.Result {
 		c := e.state.Contacts[serial]
-		if c == nil || !c.NotifiedAt.IsZero() || !c.ResolvedAt.IsZero() {
+		if !e.outstandingHumanContact(c) {
 			return nil
 		}
 		n, plan = e.contactNotice(c)
@@ -206,9 +206,14 @@ func (e *Engine) contactStillOutstanding(serial uint64) bool {
 	defer cancel()
 	res, err := e.query(ctx, func() core.Result {
 		c := e.state.Contacts[serial]
-		return core.Result{"open": c != nil && c.NotifiedAt.IsZero() && c.ResolvedAt.IsZero()}
+		return core.Result{"open": e.outstandingHumanContact(c)}
 	})
 	return err == nil && res["open"] == true
+}
+
+func (e *Engine) outstandingHumanContact(c *core.ContactEscalation) bool {
+	return c != nil && c.HostAgent == "" && c.NotifiedAt.IsZero() && c.ResolvedAt.IsZero() &&
+		(c.MailboxFull || !hostedHeadlessly(e.state.Agents[c.Recipient]))
 }
 
 func (e *Engine) deliverContactNotice(n HumanNotice) {
@@ -279,6 +284,9 @@ func (e *Engine) resolveContactIfClear(id uint64, now time.Time) {
 // contactPostedDecision is the only step that settles an outstanding contact.
 // A relay queue or notification attempt does not, even when it returned OK.
 func (e *Engine) contactPostedDecision(serial uint64, now time.Time) {
+	if c := e.state.Contacts[serial]; c != nil && c.HostAgent != "" {
+		return // This contact had no human delivery to confirm.
+	}
 	op := &core.Op{Kind: core.OpContactNotified, ContactSerial: serial}
 	if err := e.state.Admit(op); err != nil {
 		return
@@ -298,6 +306,9 @@ func (e *Engine) contactPostedDecision(serial uint64, now time.Time) {
 func (e *Engine) contactPostingState(c *core.ContactEscalation) string {
 	if !c.ResolvedAt.IsZero() {
 		return "resolved"
+	}
+	if c.HostAgent != "" {
+		return "routed_to_host"
 	}
 	if !c.NotifiedAt.IsZero() {
 		return "posted"
@@ -352,6 +363,10 @@ func (e *Engine) contactRouteMissingNow(l *core.Agent) bool {
 // The system op contains a source serial, never a participant's text.
 func (e *Engine) escalateContact(agent string) {
 	l := e.state.Agents[agent]
+	if hostedHeadlessly(l) {
+		e.escalateHeadlessContact(l)
+		return
+	}
 	if e.finishedExecQueueBinding(l) {
 		e.mailFinishedExecBinding(l, time.Now())
 		return

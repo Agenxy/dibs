@@ -53,7 +53,7 @@ func (e *Engine) BindAntigravity(ctx context.Context, token, conversation string
 }
 
 func (e *Engine) localAntigravity(l *core.Agent) bool {
-	return l != nil && !l.Retired() && antigravityHarness(l) && !invitedAgent(l) &&
+	return l != nil && !l.Retired() && antigravityHarness(l) && !hostedHeadlessly(l) && !invitedAgent(l) &&
 		l.Agent.HostID != "" && e.remoteHostOf(l) == ""
 }
 

@@ -21,6 +21,7 @@ const (
 	ContactQueueStateUnknown   ContactReason = "codex_queue_state_unknown"
 	ContactClaudeUnavailable   ContactReason = "claude_desktop_unreachable"
 	ContactAntigravityApproval ContactReason = "antigravity_command_approval"
+	ContactHeadlessHosted      ContactReason = "headless_hosted"
 )
 
 // ContactEscalation is replayable proof that delivery remained unconfirmed and Dibs
@@ -28,6 +29,7 @@ const (
 // merely queuing or attempting a notification is not that proof.
 type ContactEscalation struct {
 	Reason       ContactReason `json:"reason,omitempty"`
+	HostAgent    string        `json:"host_agent,omitempty"`
 	MailboxFull  bool          `json:"mailbox_full,omitempty"`
 	Serial       uint64        `json:"serial"`
 	Recipient    string        `json:"recipient"`
@@ -56,11 +58,16 @@ func admitContactReason(op *Op) error {
 	if op.Kind == OpContactEscalate && op.ContactReason == "" {
 		return nil
 	}
+	if op.Kind == OpContactHosted && op.To != "" && !op.ContactMailboxFull && op.ContactReason == "" {
+		return nil
+	}
 	if op.Kind == OpContactDiagnosed && !op.ContactMailboxFull {
 		switch op.ContactReason {
 		case ContactTurnsEnded, ContactCompactionFailed, ContactContextFull,
 			ContactQueueStateUnknown, ContactClaudeUnavailable, ContactAntigravityApproval:
 			return nil
+		case ContactHeadlessHosted:
+			// Only OpContactHosted records the route to the hosting agent.
 		}
 	}
 	return errf("E_BAD_CONTACT", "record a known daemon diagnosis on its versioned contact operation",
@@ -80,14 +87,24 @@ func (s *State) applyContactEscalate(op *Op, now time.Time) (Result, []Event, er
 	if op.Kind == OpContactDiagnosed {
 		reason = op.ContactReason
 	}
+	host := ""
+	if op.Kind == OpContactHosted {
+		reason = ContactHeadlessHosted
+		host = op.To
+	}
 	// An unposted contact remains one outstanding plea for help. A quiet
 	// desktop or absent relay must not produce a new alert every ten minutes.
-	if needsNewContact(c, op.ContactMailboxFull, now) {
+	changedRoute := c != nil && c.HostAgent != host && !c.MailboxFull && !op.ContactMailboxFull
+	if changedRoute || needsNewContact(c, op.ContactMailboxFull, now) {
+		var previous *ContactEscalation
+		if changedRoute {
+			previous = c
+		}
 		c = &ContactEscalation{
-			Reason: reason, MailboxFull: op.ContactMailboxFull, Serial: s.Serial + 1,
+			Reason: reason, HostAgent: host, MailboxFull: op.ContactMailboxFull, Serial: s.Serial + 1,
 			Recipient: m.To, OldestSerial: m.Serial, HighWater: m.Serial, Count: 1, WindowStart: now,
 		}
-		return s.recordNewContact(c, m, nil, now)
+		return s.recordNewContact(c, m, previous, now)
 	}
 	if c.Reason == "" {
 		c.Reason = reason
@@ -118,19 +135,24 @@ func (s *State) recordNewContact(
 		s.Contacts = map[uint64]*ContactEscalation{}
 	}
 	s.Contacts[c.Serial] = c
-	coordinator := ""
-	for _, id := range sortedKeys(s.Agents) {
-		l := s.Agents[id]
-		if id != m.To && !l.Retired() && l.IsCoordinator() {
-			coordinator = id
-			break
+	to := c.HostAgent
+	if to == "" {
+		for _, id := range sortedKeys(s.Agents) {
+			l := s.Agents[id]
+			if id != m.To && !l.Retired() && l.IsCoordinator() {
+				to = id
+				break
+			}
 		}
 	}
-	ev := []Event{{Type: "contact.escalated", Agent: m.To, To: coordinator, Data: map[string]any{
+	ev := []Event{{Type: "contact.escalated", Agent: m.To, To: to, Data: map[string]any{
 		"contact_serial": c.Serial, "msg_serial": m.Serial,
 	}}}
 	if c.MailboxFull {
 		ev[0].Data["mailbox_full"] = true
+	}
+	if c.HostAgent != "" {
+		ev[0].Data["headless_host"] = c.HostAgent
 	}
 	if previous != nil && previous.ResolvedAt.IsZero() {
 		previous.ResolvedAt = now

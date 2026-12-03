@@ -11,6 +11,7 @@ import (
 	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
@@ -84,7 +85,31 @@ func (s *Server) prepareAgentRegistration(
 	op.Agent = agentInfo(ctx, params, a, client)
 	if app, _ := ctx.Value(antigravityCallKey{}).(*antigravityCall); app != nil {
 		op.Agent.Harness = antigravity.Harness
-		op.Agent.Surface = ""
+		op.Agent.Surface = harnessenv.AntigravityApp
 		op.NoProcess = true
+		return
+	}
+	if op.Agent == nil {
+		return
+	}
+	peer := localtransport.PeerPID(ctx)
+	claimed, start := bridgeProcessMetadata(params)
+	_, invited := engine.InvitationFrom(ctx)
+	if peer <= 1 || claimed != peer || invited || metaHostless(params) ||
+		!slices.Contains(s.eng.SelfHostIDs(), op.Agent.HostID) {
+		return
+	}
+	runtime, ancestors := harnessenv.HeadlessBridge(ctx, peer, start)
+	if runtime.PID == 0 {
+		return
+	}
+	if host, created := s.eng.FindHeadlessHost(ctx, a.Name, a.Nonce, ancestors); host != "" {
+		op.Agent.HostedBy, op.Agent.HostedByCreated = host, created
+		op.Agent.Surface = harnessenv.Headless
+		a.PID, op.ProcStart = runtime.PID, runtime.Start
+	} else {
+		// The current process is headless even if its parent does not identify
+		// a unique agent. It cannot inherit an outer app's binding.
+		op.Agent.Surface = "cli"
 	}
 }

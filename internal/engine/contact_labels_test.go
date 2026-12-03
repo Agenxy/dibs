@@ -51,8 +51,10 @@ func TestContactLabelsThroughRegisterSendAndRestart(t *testing.T) {
 			contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpGrantRole, To: "lead", Mode: core.RoleCoordinator})
 			asker := contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRegister, Name: "asker", Nonce: "contact-label-asker"})
 			harness := "codex-dibs-recovery"
+			wantSurface := tc.surface
 			if tc.name == "conflicting-surface" {
 				harness = "Codex"
+				wantSurface = "unknown"
 			}
 			registered := contactReplayDo(t, e, ctx, &core.Op{
 				Kind: core.OpRegister, Name: "worker", Nonce: "contact-label-worker", AgentKind: core.KindPersistent, PID: 424242,
@@ -70,7 +72,7 @@ func TestContactLabelsThroughRegisterSendAndRestart(t *testing.T) {
 				}
 			})
 			if err != nil || setup["dormant"] != true || setup["route"] != false || setup["native"] != false ||
-				setup["surface"] != tc.surface || setup["thread"] != tc.session {
+				setup["surface"] != wantSurface || setup["thread"] != tc.session {
 				t.Fatalf("setup did not establish the real registration with no delivery route: %v %v", setup, err)
 			}
 			feed, detach := e.AttachHumanRelay()

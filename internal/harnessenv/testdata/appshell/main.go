@@ -4,13 +4,18 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"slices"
 	"syscall"
+	"time"
 
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
@@ -34,5 +39,35 @@ func main() {
 		return
 	}
 	fmt.Printf("%d %t\n", os.Getpid(), os.Getenv("CODEX_THREAD_ID") == "test-shell-thread")
+	if len(os.Args) == 3 && os.Args[1] == "--rpc" {
+		serveFixtureRPC(os.Args[2])
+		return
+	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+func serveFixtureRPC(dir string) {
+	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil), Timeout: 5 * time.Second}
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://localhost", bytes.NewReader(scanner.Bytes()))
+		if err != nil {
+			panic(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+		resp, err := client.Do(req)
+		if err != nil {
+			panic(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(string(bytes.TrimSpace(body)))
+	}
+	if err := scanner.Err(); err != nil {
+		panic(err)
+	}
 }

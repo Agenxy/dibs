@@ -170,7 +170,7 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 		return
 	}
 	if ev.Type == "contact.escalated" {
-		if c := e.state.Contacts[ev.Serial]; c != nil && c.Reason != "" {
+		if c := e.state.Contacts[ev.Serial]; c != nil && c.Reason != "" && c.HostAgent == "" {
 			text += " " + contactReasonText(c.Reason)
 		}
 		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l) {
@@ -266,6 +266,11 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 
 func specialSituationalNotice(ev core.Event) (who, text string, blocking, handled bool) {
 	if ev.Type == "contact.escalated" {
+		if host, _ := ev.Data["headless_host"].(string); host != "" {
+			text := fmt.Sprintf("%q is running headlessly under %q. Dibs cannot wake it. "+
+				"Its unread mail waits for its next run.", ev.Agent, host)
+			return ev.To, text, true, true
+		}
 		if ev.To == "" {
 			return "", "", false, true
 		}

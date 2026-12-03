@@ -340,6 +340,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	wantAgent := map[string]bool{
 		"harness": true, "version": true, "surface": true, "model": true,
 		"provider": true, "effort": true,
+		"hosted_by": true, "hosted_by_created": true,
 		"title": true, "cwd": true, "project": true, "branch": true, "host": true,
 		// The repository identity, RECORDED because the fold cannot call Git.
 		// repo_dir and repo_remote decide whether two checkouts are one project;
@@ -514,7 +515,7 @@ const (
 	frozenMessageFingerprint = "sha256:6be2369bd6c9cd6e"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
-	frozenAgentFingerprint = "sha256:c630d3cc9f27eb95"
+	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
 )
 
 func fingerprint(set map[string]bool) string {
@@ -650,6 +651,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpContactEscalate":           {core.OpContactEscalate, "contact_escalated"},
 		"OpContactJoin":               {core.OpContactJoin, "contact_joined"},
 		"OpContactDiagnosed":          {core.OpContactDiagnosed, "contact_diagnosed"},
+		"OpContactHosted":             {core.OpContactHosted, "contact_hosted"},
 		"OpContactNotified":           {core.OpContactNotified, "contact_notified"},
 		"OpContactResolved":           {core.OpContactResolved, "contact_resolved"},
 		"OpStallNotified":             {core.OpStallNotified, "stall_notified"},

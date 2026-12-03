@@ -102,7 +102,7 @@ func (s *State) admitContact(op *Op) error {
 		return s.admitAntigravityApprovalContact(op)
 	case OpContactJoin:
 		return s.admitContactJoin(op)
-	case OpContactEscalate, OpContactDiagnosed:
+	case OpContactEscalate, OpContactDiagnosed, OpContactHosted:
 		if err := admitContactReason(op); err != nil {
 			return err
 		}
@@ -120,8 +120,17 @@ func (s *State) admitContact(op *Op) error {
 				"escalate only unread, open questions, requests, handoffs or high-priority notifies",
 				"message %d is not eligible", op.MsgSerial)
 		}
-		if l := s.Agents[m.To]; l == nil || l.Retired() {
+		l := s.Agents[m.To]
+		if l.Retired() {
 			return errf("E_BAD_CONTACT", "the recipient must still be recoverable", "recipient of %d is retired", op.MsgSerial)
+		}
+		if op.Kind == OpContactHosted {
+			host := s.Agents[op.To]
+			if host.Retired() || host == l || l.Agent == nil ||
+				l.Agent.HostedBy != host.ID || l.Agent.HostedByCreated != host.CreatedSerial {
+				return errf("E_BAD_CONTACT", "check the recipient's recorded hosting agent",
+					"hosting agent for %d changed", op.MsgSerial)
+			}
 		}
 	case OpContactNotified, OpContactResolved:
 		if s.Contacts[op.ContactSerial] == nil {

@@ -36,6 +36,7 @@ func (e *Engine) prepareMailboxPage(op *core.Op, actor *core.Agent, now time.Tim
 func (e *Engine) completeMailboxCheckpoint(
 	res core.Result, actor *core.Agent, page *mailPage, now time.Time,
 ) error {
+	e.addHeadlessAdvice(res, actor)
 	res["task_queue"] = e.taskQueueView(actor.ID)
 	res["owes"] = e.owedSerials(actor.ID, now)
 	res["owed_work"] = e.owedWorkView(actor.ID, now)

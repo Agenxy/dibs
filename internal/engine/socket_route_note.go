@@ -19,6 +19,9 @@ func (e *Engine) sendDeliveryNote(l *core.Agent, m *core.Message) string {
 	if l.Retired() || e.isTheHuman(l.ID) || m == nil || m.To != l.ID {
 		return e.PullOnlyNote(l)
 	}
+	if hostedHeadlessly(l) {
+		return "Stored in the mailbox. " + e.headlessMessage(l)
+	}
 	if note, remote := e.remotePullOnlyNote(l); remote {
 		return note
 	}
