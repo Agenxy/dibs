@@ -103,10 +103,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   points coordinators to the current binding's finishing-hook evidence in
   `diagnose_wake`.
 - Antigravity runs desktop workspace preflights one at a time. A local deadline
-  retries the same unread wake once, and inconclusive checks leave contact deferred.
+  retries the same unread wake once. If workspace verification remains
+  inconclusive, `diagnose_wake` reports that the attempt stopped before submission.
 - An accepted Antigravity wake with unread mail can prompt a human alert after
-  two minutes of grace and a confirmed quiet observation. Unknown observations
-  leave the contact deferred for the existing sweep.
+  two minutes of grace and a confirmed quiet observation. If the observation
+  remains inconclusive, contact stays deferred for the existing sweep and
+  `diagnose_wake` reports `conversation state unknown`.
 - Antigravity contact alerts name a command awaiting approval when Dibs can
   confirm the conversation's waiting state. `diagnose_wake` reports the
   reason alongside the contact receipt.
