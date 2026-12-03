@@ -5,6 +5,7 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -75,4 +76,11 @@ func (e *Engine) rebuildMailboxFullNotices() {
 			})
 		}
 	}
+}
+
+func mailboxFullNoticeText(ev core.Event) string {
+	if ev.To == ev.Agent {
+		return "Your mailbox is full. Call inbox() to free unread capacity."
+	}
+	return fmt.Sprintf("%q's mailbox is full. Ask the recipient to call inbox(), or coordinate a reroute.", ev.Agent)
 }

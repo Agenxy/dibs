@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
 // The caller owns its original stage hold. A separate request hold bridges
@@ -78,4 +79,11 @@ func (e *Engine) registrationRequest(blob string, fn func() core.Result) request
 	req := request{fn: fn, reply: make(chan reply, 1)}
 	e.holdRegistration(&req, blob)
 	return req
+}
+
+// exec runs the request phases for a mutating op.
+func (e *Engine) exec(op *core.Op, now time.Time) (core.Result, error) {
+	// Internal registrations run on the writer and cannot probe or re-enter
+	// Do. Without an off-loop observation they refuse capacity honestly.
+	return e.execWithReceipt(op, now, nil, nil, false, &registerCapacityPlan{needed: true}, harnessenv.SessionProcess{})
 }

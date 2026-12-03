@@ -1622,21 +1622,6 @@ func (s *State) finishSend(
 // slot, and landed anyway. With capacity two the replacement held three, and
 // every further predecessor notify allowed one more. Found by the pre-release
 // review, round twenty-six.
-func (s *State) oldestDisplaceableNotify(agent string) *Message {
-	var oldest *Message
-	floor := s.mailFloor(agent)
-	for _, m := range s.MailTo(agent) {
-		if m.To == agent && m.Type == MsgNotify &&
-			(m.Serial >= floor || s.adoptedFor(m, agent)) &&
-			(m.State == MsgStatePending || m.State == MsgStateDelivered) {
-			if oldest == nil || m.Serial < oldest.Serial {
-				oldest = m
-			}
-		}
-	}
-	return oldest
-}
-
 func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, error) {
 	if err := s.checkMergeAdoptionRecords(op); err != nil {
 		return nil, nil, err

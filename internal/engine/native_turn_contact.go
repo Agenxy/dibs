@@ -260,6 +260,8 @@ func contactReasonText(reason core.ContactReason) string {
 		return "The original Claude Desktop session has no available background input route."
 	case core.ContactAntigravityApproval:
 		return "This conversation is waiting for your approval of a command in Antigravity."
+	case core.ContactMailboxEpisode:
+		return "The recipient can read mail to free capacity."
 	case core.ContactHeadlessHosted:
 		return "The recipient runs headlessly and its mail waits for its next run."
 	}

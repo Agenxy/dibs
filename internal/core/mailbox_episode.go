@@ -20,12 +20,14 @@ func (s *State) admitMailboxFullEpisode(op *Op) error {
 	m := s.Messages[op.MsgSerial]
 	if m == nil || m.Type == MsgNotify || !s.UnreadMailboxMail(m, m.To) ||
 		s.MailboxCapacity(m.To).Depth < s.Limits.MaxMailboxDepth {
-		return errf("E_BAD_CONTACT", "record capacity contacts only for a full unread mailbox", "invalid full-mailbox episode")
+		return errf("E_BAD_CONTACT", "record capacity contacts only for a full unread mailbox",
+			"invalid full-mailbox episode")
 	}
 	if op.To != "" {
 		c := s.Agents[op.To]
 		if c.Retired() || !c.IsCoordinator() || op.To == m.To {
-			return errf("E_BAD_CONTACT", "route capacity contacts to the recipient and a coordinator", "invalid capacity coordinator")
+			return errf("E_BAD_CONTACT", "route capacity contacts to the recipient and a coordinator",
+				"invalid capacity coordinator")
 		}
 	}
 	return nil

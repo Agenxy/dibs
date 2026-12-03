@@ -79,6 +79,13 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 		(op.SettingValue == "true") != e.state.DesktopApproval.Enabled {
 		features = append(features, core.FeatureDesktopApproval)
 	}
+	if err := e.requireReaderVersion(core.OpRequireV19Features, v19Requirements(op), now); err != nil {
+		return err
+	}
+	return e.requireReaderFeatures(features, now)
+}
+
+func v19Requirements(op *core.Op) []string {
 	var current []string
 	if op.MailboxUnreadOnly {
 		current = append(current, core.FeatureUnreadMailbox)
@@ -89,10 +96,7 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 	if op.Kind == core.OpMailboxFullEpisode {
 		current = append(current, core.FeatureMailboxEpisode)
 	}
-	if err := e.requireReaderVersion(core.OpRequireV19Features, current, now); err != nil {
-		return err
-	}
-	return e.requireReaderFeatures(features, now)
+	return current
 }
 
 func (e *Engine) requireReaderFeatures(features []string, now time.Time) error {

@@ -353,7 +353,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"supersedes": map[string]any{
 					"type": "array", "items": map[string]any{"type": "integer", "minimum": 1},
 					"maxItems": core.MaxSupersededAsks, "uniqueItems": true,
-					"description": "earlier unfinished questions or requests you sent to this same recipient; withdraws them with this send",
+					"description": "withdraw your unfinished questions or requests to this recipient with this send",
 				},
 				"adopt": b.str("on a request: ask to reclaim an ABANDONED agent of yours, " +
 					"by id. Their Approve moves its mail onto you"),

@@ -405,13 +405,6 @@ func (e *Engine) boot(now time.Time) {
 	e.restoreNativeTurnHolds()
 }
 
-// exec runs the request phases for a mutating op.
-func (e *Engine) exec(op *core.Op, now time.Time) (core.Result, error) {
-	// Internal registrations run on the writer and cannot probe or re-enter
-	// Do. Without an off-loop observation they refuse capacity honestly.
-	return e.execWithReceipt(op, now, nil, nil, false, &registerCapacityPlan{needed: true}, harnessenv.SessionProcess{})
-}
-
 func (e *Engine) execWithReceipt(
 	op *core.Op, now time.Time, receipt chan core.Result, attempt *SendAttempt,
 	prepaid bool, capacity *registerCapacityPlan, process harnessenv.SessionProcess,

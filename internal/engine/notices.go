@@ -192,13 +192,6 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 	switch ev.Type {
 	case senderWakeDelayed, acceptedDebtWarning:
 		who, blocking = ev.To, true
-	case "mailbox.full":
-		who, blocking = ev.To, true
-		if ev.To == ev.Agent {
-			text = "Your mailbox is full. Call inbox() to free unread capacity."
-		} else {
-			text = fmt.Sprintf("%q's mailbox is full. Ask the recipient to call inbox(), or coordinate a reroute.", ev.Agent)
-		}
 	case "message.withdrawn":
 		who, text, blocking = ev.To, withdrawalNotice(ev), true
 	case "agent.joined":
@@ -274,6 +267,9 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 }
 
 func specialSituationalNotice(ev core.Event) (who, text string, blocking, handled bool) {
+	if ev.Type == "mailbox.full" {
+		return ev.To, mailboxFullNoticeText(ev), true, true
+	}
 	if ev.Type == "contact.escalated" {
 		if host, _ := ev.Data["headless_host"].(string); host != "" {
 			text := fmt.Sprintf("%q is running headlessly under %q. Dibs cannot wake it. "+
@@ -284,7 +280,7 @@ func specialSituationalNotice(ev core.Event) (who, text string, blocking, handle
 			return "", "", false, true
 		}
 		if ev.Data["mailbox_full"] == true {
-			return ev.To, fmt.Sprintf("%q's mailbox is full. Ask the recipient to call inbox(), or coordinate a reroute.", ev.Agent), true, true
+			return ev.To, mailboxFullNoticeText(ev), true, true
 		}
 		return ev.To, fmt.Sprintf(
 			"Dibs delivery unconfirmed for agent %q about unread mail; contact alert %d is also going to the person. "+
