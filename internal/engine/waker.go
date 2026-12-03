@@ -236,13 +236,7 @@ func (e *Engine) maybeWake(ev core.Event) {
 	if !e.wakesFor(ev, l) {
 		return
 	}
-	if e.socketOwnsDelivery(l) {
-		if own, session := e.SelfWaking(l.ID); own {
-			slog.Debug("delivery left to the agent's own bridge: self-wake declared",
-				"agent", l.ID, "session_id", session, "bridge_pid", "unavailable")
-		} else {
-			e.wakeSocketReady(l)
-		}
+	if e.handleHostedOrSocketWake(l) {
 		return
 	}
 	// A RETIRED IDENTITY IS NOT WOKEN.
@@ -323,6 +317,23 @@ func (e *Engine) maybeWake(ev core.Event) {
 		// behaviour an agent waiting for mail actually needs.
 		e.releaseWake(agent, stamp)
 	}()
+}
+
+func (e *Engine) handleHostedOrSocketWake(l *core.Agent) bool {
+	if hostedHeadlessly(l) {
+		e.escalateHeadlessContact(l)
+		return true
+	}
+	if !e.socketOwnsDelivery(l) {
+		return false
+	}
+	if own, session := e.SelfWaking(l.ID); own {
+		slog.Debug("delivery left to the agent's own bridge: self-wake declared",
+			"agent", l.ID, "session_id", session, "bridge_pid", "unavailable")
+	} else {
+		e.wakeSocketReady(l)
+	}
+	return true
 }
 
 // A snapshot miss is not a verdict. A socket may have appeared after the
@@ -814,6 +825,9 @@ func (e *Engine) commandFor(l *core.Agent) wakeCommand {
 // Returns the cooldown that route carries and whether a command is what will
 // run; ok is false when neither route can reach this agent at all.
 func (e *Engine) wakeRoute(l *core.Agent) (cool time.Duration, byCommand, ok bool) {
+	if hostedHeadlessly(l) {
+		return 0, false, false
+	}
 	if cool, by, ok, remote := e.remoteWakeRoute(l); remote {
 		return cool, by, ok
 	}

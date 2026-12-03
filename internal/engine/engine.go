@@ -431,7 +431,7 @@ func (e *Engine) execWithReceipt(
 			Hint: "use check_in to see the board's current work",
 		}
 	}
-	if op.Kind == core.OpContactDiagnosed || op.Kind == core.OpContactJoin ||
+	if op.Kind == core.OpContactDiagnosed || op.Kind == core.OpContactHosted || op.Kind == core.OpContactJoin ||
 		op.Kind == core.OpAntigravityApprovalContact || op.Kind == core.OpAntigravityApprovalCleared {
 		return nil, &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own native app diagnosis",
@@ -521,6 +521,9 @@ func (e *Engine) execWithReceipt(
 		// to a row that is still live. Same shape, same reason: ops on disk
 		// dropped it, and must go on doing so. See Op.TakeIdentity.
 		op.TakeIdentity = true
+		if op.Agent != nil {
+			op.Agent.Surface = compatibleHarnessSurface(strings.ToLower(op.Agent.Harness), op.Agent.Surface)
+		}
 	}
 
 	// AN ID THIS MACHINE USED TO ANSWER TO IS THIS MACHINE. A bridge that
@@ -783,6 +786,9 @@ func (e *Engine) execWithReceipt(
 			if !prepaid && !e.allow(actor.ID, now) {
 				return nil, core.ErrRateLimited // admitted nothing; no wake
 			}
+			if prepareSurfaceUpdate(op, actor) {
+				return core.Result{"ok": true, "changed": false}, nil
+			}
 			if res, err := e.prepareAliasUpdate(op, actor); err != nil || res != nil {
 				if err == nil {
 					err = e.noteAuthenticatedContact(actor, process, now)
@@ -1009,8 +1015,11 @@ func (e *Engine) execWithReceipt(
 		// step could not be followed. Found by the pre-release review, round
 		// seven.
 		if id, _ := res["agent_id"].(string); id != "" {
-			if l := e.state.Agents[id]; l != nil && l.Nonce != "" {
-				res["fingerprint"] = RolePinFingerprint(l.Nonce)
+			if l := e.state.Agents[id]; l != nil {
+				if l.Nonce != "" {
+					res["fingerprint"] = RolePinFingerprint(l.Nonce)
+				}
+				e.addHeadlessAdvice(res, l)
 			}
 		}
 	}

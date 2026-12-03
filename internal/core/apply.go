@@ -107,6 +107,7 @@ const (
 	OpReadAppRestart            = "read_app_restart"
 	OpContactEscalate           = "contact_escalated"
 	OpContactDiagnosed          = "contact_diagnosed" // Unknown to readers that cannot preserve a diagnosis.
+	OpContactHosted             = "contact_hosted"    // Older readers must not redirect it to the person.
 	OpContactJoin               = "contact_joined"    // Explicit diagnosed episode, including after its posting window.
 	OpContactNotified           = "contact_notified"
 	OpContactResolved           = "contact_resolved"
@@ -147,7 +148,7 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyAntigravityApprovalCleared(op, now)
 	case OpStalledWorkObserved:
 		return s.applyStalledWorkObserved(op, now)
-	case OpContactEscalate, OpContactDiagnosed:
+	case OpContactEscalate, OpContactDiagnosed, OpContactHosted:
 		return s.applyContactEscalate(op, now)
 	case OpContactNotified:
 		return s.applyContactNotified(op, now)
@@ -1011,6 +1012,10 @@ func (a *Agent) mergeIdentity(in *AgentInfo) []string {
 			*f.dst = f.src
 			changed = append(changed, f.name)
 		}
+	}
+	if in.Surface != "" && (a.Agent.HostedBy != in.HostedBy || a.Agent.HostedByCreated != in.HostedByCreated) {
+		a.Agent.HostedBy, a.Agent.HostedByCreated = in.HostedBy, in.HostedByCreated
+		changed = append(changed, "hosted_by")
 	}
 	// The location group, together, and only when a cwd came with it.
 	//

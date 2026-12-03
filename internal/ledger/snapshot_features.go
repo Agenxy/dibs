@@ -21,6 +21,23 @@ type snapshotFeature struct {
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name:   "headless-hosting-contact/v1",
+		fields: []string{"core.AgentInfo.HostedBy", "core.AgentInfo.HostedByCreated", "core.ContactEscalation.HostAgent"},
+		present: func(st *core.State) bool {
+			for _, agent := range st.Agents {
+				if agent != nil && agent.Agent != nil && agent.Agent.HostedBy != "" {
+					return true
+				}
+			}
+			for _, contact := range st.Contacts {
+				if contact != nil && contact.HostAgent != "" {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: "antigravity-approval-episode/v1",
 		fields: []string{
 			"core.ContactEscalation.Approval", "core.AntigravityApproval.Conversation",

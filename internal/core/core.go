@@ -334,6 +334,10 @@ type AgentInfo struct {
 	Model    string `json:"model,omitempty"`    // self-reported; no harness sends this
 	Provider string `json:"provider,omitempty"` // self-reported or PI_PROVIDER
 	Effort   string `json:"effort,omitempty"`   // reasoning effort, when the harness exposes it
+	// Verified local hosting agent and incarnation. The binding routes only
+	// metadata about pending mail. It cannot grant mailbox access.
+	HostedBy        string `json:"hosted_by,omitempty"`
+	HostedByCreated uint64 `json:"hosted_by_created,omitempty"`
 
 	// Where the agent is working. In a fleet these answer "which of my sessions
 	// is this?" faster than any id: Title is what the human named the session,

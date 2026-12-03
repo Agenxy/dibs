@@ -152,7 +152,7 @@ func (e *Engine) latestContactDiagnostic(l *core.Agent) core.Result {
 	}
 	return core.Result{
 		"contact_serial": latest.Serial, "msg_serial": latest.OldestSerial, "state": e.contactPostingState(latest),
-		"reason": latest.Reason,
+		"reason": latest.Reason, "host_agent": latest.HostAgent,
 	}
 }
 

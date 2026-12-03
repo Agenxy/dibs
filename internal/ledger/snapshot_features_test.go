@@ -97,6 +97,12 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"contact-with-diagnosis", func(s *core.State) {
 			s.Contacts[1] = &core.ContactEscalation{Serial: 1, Reason: core.ContactContextFull}
 		}, []string{"native-turn-contact-reason/v1"}},
+		{"hosted-agent", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{Agent: &core.AgentInfo{HostedBy: "hosting", HostedByCreated: 1}}
+		}, []string{"headless-hosting-contact/v1"}},
+		{"hosted-contact", func(s *core.State) {
+			s.Contacts[1] = &core.ContactEscalation{Serial: 1, Reason: core.ContactHeadlessHosted, HostAgent: "hosting"}
+		}, []string{"headless-hosting-contact/v1", "native-turn-contact-reason/v1"}},
 		{"requirements-after-collection", func(s *core.State) {
 			s.RequiredFeatures = []string{core.FeatureMailboxRecovery}
 		}, []string{"ledger-requirements/v1", "mailbox-recovery/v1"}},

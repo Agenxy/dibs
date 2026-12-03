@@ -42,6 +42,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- A verified headless Codex, Antigravity, or Claude Code registration names
+  its hosting agent and explains that mail waits for its next run. Dibs sends
+  the host a contact notice and keeps the child's mail in its own inbox.
 - Approved requests in `owed_work` and coordinator stalled-work notices show
   the `declare` call for parking a request, including its `request:<serial>` ref.
 - Codex agents can see which of their owed requests meet the stalled-work

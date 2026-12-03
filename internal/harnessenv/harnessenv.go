@@ -38,8 +38,9 @@ import (
 // core.AgentInfo.Surface carries; ClaudeDesktop matches the value the Claude
 // Code session sidecar has always supplied as its entrypoint.
 const (
-	ChatGPTApp    = "chatgpt-app"
-	ClaudeDesktop = "claude-desktop"
+	ChatGPTApp     = "chatgpt-app"
+	ClaudeDesktop  = "claude-desktop"
+	AntigravityApp = "antigravity-app"
 	// Local tools for a cloud conversation are not a local Codex app thread.
 	ChatGPTCloudExec = "chatgpt-cloud-exec"
 	// CodexOutsideApp is a Codex that is not under the ChatGPT app: a

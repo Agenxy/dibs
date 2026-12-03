@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+//go:build darwin || linux
+
+package mcp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/procinfo"
+)
+
+func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
+	root := t.TempDir()
+	bridge := filepath.Join(root, "dibs")
+	if out, err := exec.Command("go", "build", "-o", bridge, "../harnessenv/testdata/appshell").CombinedOutput(); err != nil {
+		t.Fatalf("build process fixture: %v: %s", err, out)
+	}
+	image, err := os.ReadFile(bridge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := filepath.Join(root, "Claude.app", "Contents", "MacOS", "Claude")
+	if err := os.MkdirAll(filepath.Dir(app), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{app, filepath.Join(root, "codex"), filepath.Join(root, "agy"), filepath.Join(root, "claude")} {
+		if err := os.WriteFile(path, image, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		executable, harness string
+		args                []string
+		hosted              bool
+	}{
+		{"codex", "Codex", []string{"-c", "fixture=true", "exec", "resume", "app-server"}, true},
+		{"agy", "antigravity-client", []string{"--print", "fixture"}, true},
+		{"claude", "Claude Code", []string{"-p", "fixture"}, true},
+		{"codex", "codex-mcp-client", []string{"resume", "thread", "exec"}, false},
+	} {
+		t.Run(tc.harness, func(t *testing.T) {
+			eng, replay := sessionRefreshEngine(t)
+			socketDir, err := os.MkdirTemp("", "dibs-uds-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
+			listener, err := localtransport.Listen(socketDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewUnstartedServer(New(eng))
+			_ = srv.Listener.Close()
+			srv.Listener, srv.Config.ConnContext = listener, localtransport.ConnContext
+			srv.Start()
+			t.Cleanup(srv.Close)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			args := append([]string{"--tool-child", filepath.Join(root, tc.executable)}, tc.args...)
+			cmd := procexec.Command(ctx, app, append(args, "--child", bridge, "--rpc", socketDir)...)
+			cmd.Stderr = os.Stderr
+			in, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = in.Close(); _ = cmd.Wait() }()
+			reader := bufio.NewReader(out)
+			ready, err := reader.ReadString('\n')
+			var pid int
+			if _, scanErr := fmt.Sscan(ready, &pid); err != nil || scanErr != nil || pid <= 1 {
+				t.Fatalf("invalid bridge readiness %q: %v / %v", ready, err, scanErr)
+			}
+			start, err := procinfo.Start(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			host, err := eng.Do(ctx, &core.Op{
+				Kind: core.OpRegister, Name: "hosting", PID: cmd.Process.Pid,
+				Agent: &core.AgentInfo{Harness: "Claude Code", HostID: eng.HostID(), Surface: "claude-desktop"},
+			})
+			if err != nil || host["token"] == nil {
+				t.Fatalf("register hosting agent: %v / %v", host, err)
+			}
+			meta := map[string]any{BridgePIDMetaKey: pid, BridgeStartMetaKey: procinfo.Stamp(start), SurfaceMetaKey: "claude-desktop"}
+			call := func(name string, args map[string]any) map[string]any {
+				t.Helper()
+				request := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{
+					"name": name, "arguments": args, "_meta": meta,
+				}}
+				if err := json.NewEncoder(in).Encode(request); err != nil {
+					t.Fatal(err)
+				}
+				line, err := reader.ReadBytes('\n')
+				if err != nil {
+					t.Fatal(err)
+				}
+				var out struct {
+					Result struct{ Content []struct{ Text string } }
+				}
+				if err := json.Unmarshal(line, &out); err != nil || len(out.Result.Content) == 0 {
+					t.Fatalf("%s RPC: %s / %v", name, line, err)
+				}
+				var res map[string]any
+				if err := json.Unmarshal([]byte(out.Result.Content[0].Text), &res); err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			reg := call("register", map[string]any{"name": "worker", "harness": tc.harness, "pid": pid})
+			token, _ := reg["token"].(string)
+			if token == "" {
+				t.Fatalf("registration should succeed: %v", reg)
+			}
+			worker := replay().Agents["worker"]
+			if !tc.hosted {
+				if worker.Agent.Surface != "unknown" || reg["binding_warning"] != nil {
+					t.Fatalf("interactive Codex inherited an app or a host: %+v / %v", worker.Agent, reg["binding_warning"])
+				}
+				return
+			}
+			if worker.Agent.Surface != "headless" {
+				t.Fatalf("replayed worker surface = %q, want headless", worker.Agent.Surface)
+			}
+			for _, res := range []map[string]any{reg, call("check_in", map[string]any{"token": token})} {
+				advice, _ := res["binding_warning"].(map[string]any)
+				message, _ := advice["message"].(string)
+				if advice["host_agent"] != "hosting" || !strings.Contains(message, "headlessly") ||
+					!strings.Contains(message, "cannot wake") || !strings.Contains(message, "next run") {
+					t.Fatalf("missing headless hosting advice: %v", advice)
+				}
+			}
+			if res := call("update", map[string]any{"token": token, "title": "nested worker"}); res["ok"] != true {
+				t.Fatalf("ordinary update failed: %v", res)
+			}
+			if got := replay().Agents["worker"].Agent.Surface; got != "headless" {
+				t.Fatalf("inherited surface overwrote verified attribution on update: %q", got)
+			}
+			meta[BridgeStartMetaKey] = "wrong incarnation"
+			if res := call("register", map[string]any{"name": "unverified", "harness": tc.harness}); res["token"] == nil || res["binding_warning"] != nil {
+				t.Fatalf("registration with unverifiable ancestry should succeed without host attribution: %v", res)
+			}
+			assertHeadlessContact(t, eng, replay, host["token"].(string))
+		})
+	}
+}
+
+func assertHeadlessContact(t *testing.T, eng *engine.Engine, replay func() *core.State, hostToken string) {
+	t.Helper()
+	ctx := t.Context()
+	sender, err := eng.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "sender"})
+	if err != nil || sender["token"] == nil {
+		t.Fatalf("register sender: %v / %v", sender, err)
+	}
+	secret := "private request text from sender"
+	events, unsubscribe := eng.Subscribe(0)
+	defer unsubscribe()
+	eng.SetWakePolicy(engine.WakeNone)
+	for i := range 2 {
+		if i == 1 {
+			eng.SetWakePolicy(engine.WakeAll)
+		}
+		res, err := eng.Do(ctx, &core.Op{
+			Kind: core.OpSendMessage, Token: sender["token"].(string), To: "worker", MsgType: core.MsgRequest, Body: secret,
+		})
+		if err != nil || res["ok"] != true || !strings.Contains(fmt.Sprint(res["note"]), "headlessly under hosting") {
+			t.Fatalf("send to headless worker: %v / %v", res, err)
+		}
+	}
+	waitForHostedContact(t, events)
+	// This writer read runs after the whole burst decision, including the
+	// coalesced request that advances the ledger without publishing an event.
+	if pending, err := eng.PendingForHuman(ctx); err != nil || len(pending) != 0 {
+		t.Fatalf("headless mail should not reach the human relay: %v / %v", pending, err)
+	}
+	state := replay()
+	if len(state.Contacts) != 1 {
+		t.Fatalf("want one contact record for both requests: %v", state.Contacts)
+	}
+	for _, contact := range state.Contacts {
+		if contact.Count != 2 || contact.Reason != "headless_hosted" || !contact.NotifiedAt.IsZero() {
+			t.Fatalf("contact should name the headless cause without a human posting: %+v", contact)
+		}
+	}
+	update, err := eng.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: hostToken, MailboxPage: true})
+	news := fmt.Sprint(update["agent_updates"])
+	if err != nil || !strings.Contains(news, `"worker" is running headlessly under "hosting"`) || strings.Contains(news, secret) {
+		t.Fatalf("host should see one metadata-only contact: %q / %v", news, err)
+	}
+}
+
+func waitForHostedContact(t *testing.T, events <-chan core.Event) {
+	t.Helper()
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type == "contact.escalated" && ev.Agent == "worker" {
+				if ev.To != "hosting" {
+					t.Fatalf("contact routed to %q, want hosting agent", ev.To)
+				}
+				return
+			}
+		case <-timer.C:
+			t.Fatal("real send did not produce a contact event for the headless worker")
+		}
+	}
+}

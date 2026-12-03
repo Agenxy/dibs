@@ -62,7 +62,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing it restores 4c79f8fd8ce73852. Older rows have no app attestation.
 	// Stalled work adds an agent notice receipt and its five fields.
 	// Antigravity approval adds the step receipt and its three fields.
-	const want = "sha256:19cbce12b82151c2"
+	// Headless hosting adds AgentInfo.HostedBy/HostedByCreated and ContactEscalation.HostAgent.
+	const want = "sha256:e61454b403dfac7a"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
