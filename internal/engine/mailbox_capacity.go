@@ -61,6 +61,9 @@ func (e *Engine) escalateMailboxFull(recipient string, now time.Time) {
 
 // The open episode survives snapshots even after its notice events leave the ring.
 func (e *Engine) rebuildMailboxFullNotices() {
+	if e.state == nil {
+		return
+	}
 	for _, serial := range slices.Sorted(maps.Keys(e.state.Contacts)) {
 		c := e.state.Contacts[serial]
 		if c.Reason != core.ContactMailboxEpisode || !c.ResolvedAt.IsZero() || e.state.Agents[c.Recipient].Retired() {
