@@ -19,7 +19,9 @@ func investigationWorkers(e *Engine) int {
 	defer e.wakeWorkers.mu.Unlock()
 	n := 0
 	for _, w := range e.wakeWorkers.active {
-		if w.Agent == "worker" {
+		// A rollout observer lives past acceptance and shares the shutdown
+		// registry. The hold under test owns only native delivery attempts.
+		if w.Agent == "worker" && (w.Attempt == "initial" || w.Attempt == "retry") {
 			n++
 		}
 	}
