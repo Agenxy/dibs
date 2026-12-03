@@ -39,7 +39,7 @@ func (e *Engine) observeAcceptedDebt(l *core.Agent, observer string, now time.Ti
 			continue
 		}
 		episode.seen[to] = true
-		text := fmt.Sprintf("Accepted-capacity warning for %q. %d of %d accepted requests are still open.", l.Name, count, limit)
+		text := fmt.Sprintf("Accepted capacity for %q. %d of %d requests remain open.", l.Name, count, limit)
 		if to == l.ID {
 			text += " Call check_in() for owed_work and respond(done) on completed requests."
 		} else {
