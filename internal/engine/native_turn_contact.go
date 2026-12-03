@@ -122,10 +122,10 @@ func (e *Engine) observeNativeProbe(agent string, w nativeTurnWatch) bool {
 			slog.Debug("native app recovery probe progressed", "agent", agent)
 			return core.Result{"recovered": true}
 		}
-		current.probe.ID = "" // retain offer time as the stale-receipt fence
 		if !current.alerted {
 			e.considerHeldTurnContact(l, &current, out.Failure, time.Now())
 		}
+		current.probe.ID = "" // retain offer time as the stale-receipt fence
 		e.nativeTurnWatches[agent] = current
 		slog.Debug("native app recovery probe failed early", "agent", agent, "reason", out.Failure)
 		return nil
@@ -193,7 +193,11 @@ func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool
 }
 
 func (e *Engine) considerHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
-	if active := e.runningSenderWakeTurn(l, now); recentWakeTurn(active, now) {
+	active := e.runningSenderWakeTurn(l, now)
+	// The diagnosed receipts have known outcomes. A watcher can still hold
+	// the start of one of them if its finish row arrived just after a read.
+	if recentWakeTurn(active, now) && active.ID != w.turns[0].ID &&
+		active.ID != w.turns[1].ID && active.ID != w.probe.ID {
 		for _, m := range e.state.Inbox(l.ID) {
 			if m.State == core.MsgStatePending && !m.Consumed && m.ContactEligible() && m.ContactEscalatedAt == 0 {
 				e.deferAppContactForTurn(l, m, active, now)
