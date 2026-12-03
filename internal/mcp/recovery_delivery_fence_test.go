@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/engine"
 )
 
 // Actual HTTP preview/request/approval surround one recorded daemon operation.
@@ -61,8 +62,10 @@ func TestRecoveryConsentSurvivesDeliveryBookkeeping(t *testing.T) {
 func recoveryBookkeepingChange(t *testing.T, f *supportedMergeFixture, field string) func() {
 	t.Helper()
 	if field == "contact" {
-		// Record an ordinary reachability contact on an unread source ask.
-		// Mailbox-full contacts have their own records and leave this marker alone.
+		// The explicit reachability op must set the new ask's marker at
+		// the chosen fence boundary. Disable background delivery for this
+		// fixture so the automatic contact path cannot win that race.
+		f.e.SetWakePolicy(engine.WakeNone)
 		f.call("adopt_agent", map[string]any{"token": f.lead["token"], "agent": f.source["agent_id"], "into": f.into["agent_id"]})
 		f.mail = f.call("send", map[string]any{"token": f.lead["token"], "to": f.source["agent_id"], "type": "question", "body": "unread source ask"})["msg_serial"]
 		return func() {
