@@ -880,6 +880,7 @@ type toolArgs struct {
 	OpID           string            `json:"op_id"`
 	MsgSerial      uint64            `json:"msg_serial"`
 	SupersededBy   uint64            `json:"superseded_by"`
+	Supersedes     []uint64          `json:"supersedes"`
 	Disposition    string            `json:"disposition"`
 	Priority       string            `json:"priority"`
 	ResetPriority  bool              `json:"reset_priority"`
@@ -1319,7 +1320,7 @@ func (s *Server) run(
 		op.Choices, op.Grant, op.Adopt = a.Choices, a.Grant, a.Adopt
 		op.Merge = a.Merge
 		op.Milestones, op.Track = a.Milestones, a.Track
-		op.RequestPriority = a.Priority
+		op.RequestPriority, op.Supersedes = a.Priority, a.Supersedes
 	case "put_blob":
 		return s.putBlob(ctx, a)
 	case "upload":

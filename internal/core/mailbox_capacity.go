@@ -132,6 +132,11 @@ func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
 	var depth int
 	if op.MailboxUnreadOnly {
 		depth = s.MailboxCapacity(op.To).Depth
+		for _, serial := range op.Supersedes {
+			if s.UnreadMailboxMail(s.Messages[serial], op.To) {
+				depth--
+			}
+		}
 	} else {
 		depth = s.legacyMailboxDepth(op.To)
 	}

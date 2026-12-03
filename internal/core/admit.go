@@ -51,6 +51,9 @@ func (s *State) Admit(op *Op) error {
 	if err := s.admitWithdrawal(op); err != nil {
 		return err
 	}
+	if err := s.admitSupersedes(op); err != nil {
+		return err
+	}
 	if err := s.admitContact(op); err != nil {
 		return err
 	}
@@ -100,6 +103,8 @@ func (s *State) admitContact(op *Op) error {
 	switch op.Kind {
 	case OpAntigravityApprovalContact, OpAntigravityApprovalCleared:
 		return s.admitAntigravityApprovalContact(op)
+	case OpMailboxFullEpisode:
+		return s.admitMailboxFullEpisode(op)
 	case OpContactJoin:
 		return s.admitContactJoin(op)
 	case OpContactEscalate, OpContactDiagnosed, OpContactHosted:
@@ -177,6 +182,9 @@ func Admit(op *Op, lim Limits) error {
 		return err
 	}
 	if err := checkWithdrawal(op, lim); err != nil {
+		return err
+	}
+	if err := checkSupersedes(op); err != nil {
 		return err
 	}
 	// Bounds on replayed metadata, applied at ingress for the reason above: the

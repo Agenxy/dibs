@@ -98,3 +98,51 @@ func TestUnreadBudgetReplayKeepsEarlierDisplacement(t *testing.T) {
 		t.Fatalf("mixed history did not replay exactly: %v", err)
 	}
 }
+
+func TestSupersedingFullMailboxUsesOneSendSerialOnColdReplay(t *testing.T) {
+	led, _ := newLedger(t)
+	limits := core.DefaultLimits()
+	limits.MaxMailboxDepth = 2
+	s := core.NewState("test", limits)
+	write := func(op *core.Op) core.Result {
+		t.Helper()
+		if err := s.Admit(op); err != nil {
+			t.Fatal(err)
+		}
+		return apply(t, s, led, op, t0)
+	}
+	for _, name := range []string{"sender", "reader"} {
+		write(&core.Op{Kind: core.OpRegister, Name: name, NewToken: name, Nonce: name + "-nonce"})
+	}
+	var old []uint64
+	for range 2 {
+		old = append(old, write(&core.Op{
+			Kind: core.OpSendMessage, Token: "sender", To: "reader", MsgType: core.MsgQuestion,
+			Body: "earlier ask", MailboxCapacity: true,
+		})["msg_serial"].(uint64))
+	}
+	write(&core.Op{
+		Kind: core.OpRequireV19Features, RequiredFeatures: []string{core.FeatureSupersedingSend, core.FeatureUnreadMailbox},
+	})
+	before := s.Serial
+	replacement := write(&core.Op{
+		Kind: core.OpSendMessage, Token: "sender", To: "reader", MsgType: core.MsgRequest,
+		Body: "replacement", MailboxCapacity: true, MailboxUnreadOnly: true, Supersedes: old,
+	})["msg_serial"].(uint64)
+	if replacement != before+1 || s.Serial != replacement {
+		t.Fatalf("serial advanced from %d to %d with replacement at %d", before, s.Serial, replacement)
+	}
+	restored := core.NewState("test", limits)
+	if _, err := led.Replay(restored); err != nil {
+		t.Fatal(err)
+	}
+	for _, serial := range old {
+		m := restored.Messages[serial]
+		if m.State != core.MsgStateWithdrawn || m.RespondedAt != replacement || m.SupersededBy != replacement {
+			t.Fatalf("cold replay did not withdraw ask %d at replacement %d: %+v", serial, replacement, m)
+		}
+	}
+	if !reflect.DeepEqual(s, restored) {
+		t.Fatal("cold replay disagrees with the atomic send")
+	}
+}

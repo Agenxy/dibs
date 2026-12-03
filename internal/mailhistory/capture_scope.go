@@ -38,7 +38,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpAppRestartObserved,
 		core.OpBindSession, core.OpRefreshSessionProcess,
 		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot,
-		core.OpContactNotified, core.OpContactResolved, core.OpForceRelease,
+		core.OpContactNotified, core.OpContactResolved, core.OpMailboxFullEpisode, core.OpForceRelease,
 		core.OpGrantPermission, core.OpGrantRole, core.OpHeartbeat,
 		core.OpHostRenamed, core.OpPutBlob, core.OpReadAppRestart,
 		core.OpRegister, core.OpRelease, core.OpRelocate,

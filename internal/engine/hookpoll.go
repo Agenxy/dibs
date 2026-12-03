@@ -853,7 +853,7 @@ func waitingReadHint(mail, announced int, notices []notice) string {
 	var parents []string
 	for _, n := range notices {
 		if !n.ReadParent || n.Msg == 0 {
-			contact = contact || n.Kind == "contact.escalated"
+			contact = contact || durableContactNotice(n.Kind)
 			inbox = true
 			continue
 		}

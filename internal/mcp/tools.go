@@ -3,7 +3,11 @@
 
 package mcp
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/agenxy/dibs/internal/core"
+)
 
 // Tool definitions (tools/list). Schemas kept deliberately small: every
 // property the model does not need is context it should not pay for.
@@ -346,6 +350,11 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 						"high/urgent notify alerts the human and takes wake precedence",
 				},
 				"op_id": b.str("client-generated id for safe retries (optional, recommended)"),
+				"supersedes": map[string]any{
+					"type": "array", "items": map[string]any{"type": "integer", "minimum": 1},
+					"maxItems": core.MaxSupersededAsks, "uniqueItems": true,
+					"description": "earlier unfinished questions or requests you sent to this same recipient; withdraws them with this send",
+				},
 				"adopt": b.str("on a request: ask to reclaim an ABANDONED agent of yours, " +
 					"by id. Their Approve moves its mail onto you"),
 				"merge": b.obj(map[string]any{

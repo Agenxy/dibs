@@ -22,6 +22,7 @@ const (
 	ContactClaudeUnavailable   ContactReason = "claude_desktop_unreachable"
 	ContactAntigravityApproval ContactReason = "antigravity_command_approval"
 	ContactHeadlessHosted      ContactReason = "headless_hosted"
+	ContactMailboxEpisode      ContactReason = "mailbox_full_episode"
 )
 
 // ContactEscalation is replayable proof that delivery remained unconfirmed and Dibs
@@ -47,7 +48,7 @@ type ContactEscalation struct {
 func (s *State) latestContact(recipient string) *ContactEscalation {
 	var latest *ContactEscalation
 	for _, c := range s.Contacts {
-		if c.Approval == nil && c.Recipient == recipient && (latest == nil || c.Serial > latest.Serial) {
+		if c.Approval == nil && c.Reason != ContactMailboxEpisode && c.Recipient == recipient && (latest == nil || c.Serial > latest.Serial) {
 			latest = c
 		}
 	}

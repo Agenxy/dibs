@@ -213,7 +213,7 @@ func (e *Engine) contactStillOutstanding(serial uint64) bool {
 
 func (e *Engine) outstandingHumanContact(c *core.ContactEscalation) bool {
 	return c != nil && c.HostAgent == "" && c.NotifiedAt.IsZero() && c.ResolvedAt.IsZero() &&
-		(c.MailboxFull || !hostedHeadlessly(e.state.Agents[c.Recipient]))
+		!c.MailboxFull && !hostedHeadlessly(e.state.Agents[c.Recipient])
 }
 
 func (e *Engine) deliverContactNotice(n HumanNotice) {
@@ -306,6 +306,9 @@ func (e *Engine) contactPostedDecision(serial uint64, now time.Time) {
 func (e *Engine) contactPostingState(c *core.ContactEscalation) string {
 	if !c.ResolvedAt.IsZero() {
 		return "resolved"
+	}
+	if c.MailboxFull {
+		return "routed_to_agents"
 	}
 	if c.HostAgent != "" {
 		return "routed_to_host"

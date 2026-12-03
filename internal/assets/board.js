@@ -398,13 +398,14 @@ const Board = (() => {
   // person has yet been notified, without receiving the sender's body.
   function contactAlertsHTML(alerts) {
     if (!Array.isArray(alerts) || !alerts.length) return ""
-    const title = alerts.some((c) => c.host_agent) ? "Contact alerts" : "Needs human contact"
+    const title = alerts.some((c) => c.host_agent || c.mailbox_full) ? "Contact alerts" : "Needs human contact"
     return `<section class="contact-alerts" aria-labelledby="contact-alerts-title">
       <h2 id="contact-alerts-title">${title} <span>${alerts.length}</span></h2>
-      <ul>${alerts.map((c) => `<li>${c.mailbox_full ? `Mailbox capacity reached for ${esc(c.recipient)}` : `Cannot reach ${esc(c.recipient)} for unread mail`}
-        (first #${esc(c.oldest_serial)}, ${esc(c.count)} coalesced).
+      <ul>${alerts.map((c) => c.mailbox_full
+        ? `<li>Mailbox capacity reached for ${esc(c.recipient)}. The recipient can read mail to free capacity.</li>`
+        : `<li>Cannot reach ${esc(c.recipient)} for unread mail (first #${esc(c.oldest_serial)}, ${esc(c.count)} coalesced).
         ${c.host_agent ? `${esc(c.recipient)} runs headlessly under ${esc(c.host_agent)}. Mail waits for its next run.` :
-          c.notified_at ? `Human notification posted at ${esc(c.notified_at)}; ${c.mailbox_full ? "mailbox is still full." : "recipient mail is still unread."}` :
+          c.notified_at ? `Human notification posted at ${esc(c.notified_at)}; recipient mail is still unread.` :
           c.retry_exhausted ? `Human notification failed twice: ${esc(c.delivery_failure)}. No further automatic retry.` : "Human notification not yet confirmed."}
         ${!c.host_agent && c.failure_hint ? esc(c.failure_hint) : ""}
         ${c.open_hint ? esc(c.open_hint) : ""}</li>`).join("")}</ul>

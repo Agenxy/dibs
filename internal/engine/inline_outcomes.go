@@ -89,7 +89,7 @@ func (e *Engine) presentGenericUpdatesWithContacts(
 			}
 		}
 		lines = append(lines, e.presentOtherNotice(agent, n, budget))
-		if contacts != nil && n.Kind == "contact.escalated" {
+		if contacts != nil && durableContactNotice(n.Kind) {
 			contacts[n.Serial] = true
 		}
 	}

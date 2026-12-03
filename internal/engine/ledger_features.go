@@ -79,10 +79,18 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 		(op.SettingValue == "true") != e.state.DesktopApproval.Enabled {
 		features = append(features, core.FeatureDesktopApproval)
 	}
+	var current []string
 	if op.MailboxUnreadOnly {
-		if err := e.requireReaderVersion(core.OpRequireV19Features, []string{core.FeatureUnreadMailbox}, now); err != nil {
-			return err
-		}
+		current = append(current, core.FeatureUnreadMailbox)
+	}
+	if len(op.Supersedes) != 0 {
+		current = append(current, core.FeatureSupersedingSend)
+	}
+	if op.Kind == core.OpMailboxFullEpisode {
+		current = append(current, core.FeatureMailboxEpisode)
+	}
+	if err := e.requireReaderVersion(core.OpRequireV19Features, current, now); err != nil {
+		return err
 	}
 	return e.requireReaderFeatures(features, now)
 }

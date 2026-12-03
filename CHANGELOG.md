@@ -6,6 +6,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `send(supersedes:[serials])` atomically replaces the sender's unfinished
+  ordinary requests or questions to the same recipient and frees any unread
+  slots they held.
 - Senders of local ChatGPT app mail receive message-specific updates when a
   wake is covered by an existing queue item, is waiting behind a running turn,
   or is followed by an observed turn start. A later idle observation can
@@ -47,6 +50,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- An unread mailbox that remains full produces one contact per episode for the
+  recipient and coordinator. Refused senders get a corrective error, and the
+  person's desktop and relay receive no alert.
 - Reading an ask or accepting work frees its slot in the unread mailbox.
   Accepted queue and work debt has its own 1,024-item default limit; at 80%,
   the worker and coordinator receive a stalled-work warning. The accepted

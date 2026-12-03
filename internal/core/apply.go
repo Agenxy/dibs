@@ -106,6 +106,7 @@ const (
 	OpAppRestartObserved        = "app_restart_observed"
 	OpReadAppRestart            = "read_app_restart"
 	OpContactEscalate           = "contact_escalated"
+	OpMailboxFullEpisode        = "mailbox_full_episode"
 	OpContactDiagnosed          = "contact_diagnosed" // Unknown to readers that cannot preserve a diagnosis.
 	OpContactHosted             = "contact_hosted"    // Older readers must not redirect it to the person.
 	OpContactJoin               = "contact_joined"    // Explicit diagnosed episode, including after its posting window.
@@ -148,6 +149,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyAntigravityApprovalCleared(op, now)
 	case OpStalledWorkObserved:
 		return s.applyStalledWorkObserved(op, now)
+	case OpMailboxFullEpisode:
+		return s.applyMailboxFullEpisode(op, now)
 	case OpContactEscalate, OpContactDiagnosed, OpContactHosted:
 		return s.applyContactEscalate(op, now)
 	case OpContactNotified:
@@ -1482,7 +1485,9 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 				return nil, nil, errf("E_OP_ID_CONFLICT", "op_id was already used with a different payload; generate a "+
 					"fresh op_id", "op_id reuse with different request")
 			}
-			return Result{"ok": true, "msg_serial": rec.Serial, "deduplicated": true}, nil, nil
+			result := Result{"ok": true, "msg_serial": rec.Serial, "deduplicated": true}
+			addSupersededResult(result, op)
+			return result, nil, nil
 		}
 	}
 	var displaced *Message
@@ -1589,6 +1594,10 @@ func (s *State) finishSend(
 		}
 	}
 	res := Result{"ok": true, "msg_serial": serial}
+	if len(op.Supersedes) != 0 {
+		evs = append(evs, s.supersedeAsks(l, op, serial, now)...)
+		addSupersededResult(res, op)
+	}
 	if expecting {
 		if op.DeliveryStart {
 			res["response_window_s"] = m.ResponseWindowSec

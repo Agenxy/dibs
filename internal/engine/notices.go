@@ -192,6 +192,13 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 	switch ev.Type {
 	case senderWakeDelayed, acceptedDebtWarning:
 		who, blocking = ev.To, true
+	case "mailbox.full":
+		who, blocking = ev.To, true
+		if ev.To == ev.Agent {
+			text = "Your mailbox is full. Call inbox() to free unread capacity."
+		} else {
+			text = fmt.Sprintf("%q's mailbox is full. Ask the recipient to call inbox(), or coordinate a reroute.", ev.Agent)
+		}
 	case "message.withdrawn":
 		who, text, blocking = ev.To, withdrawalNotice(ev), true
 	case "agent.joined":
@@ -277,9 +284,7 @@ func specialSituationalNotice(ev core.Event) (who, text string, blocking, handle
 			return "", "", false, true
 		}
 		if ev.Data["mailbox_full"] == true {
-			return ev.To, fmt.Sprintf("Dibs cannot deliver to agent %q because its mailbox is full; "+
-				"contact alert %d is also going to the person. Read the board's contact_alerts.",
-				ev.Agent, ev.Data["contact_serial"]), true, true
+			return ev.To, fmt.Sprintf("%q's mailbox is full. Ask the recipient to call inbox(), or coordinate a reroute.", ev.Agent), true, true
 		}
 		return ev.To, fmt.Sprintf(
 			"Dibs delivery unconfirmed for agent %q about unread mail; contact alert %d is also going to the person. "+
@@ -324,7 +329,7 @@ func (e *Engine) rebuildSituationalNotices() {
 		return
 	}
 	for _, ev := range e.ring {
-		if strings.HasPrefix(ev.Type, "message.") {
+		if strings.HasPrefix(ev.Type, "message.") || ev.Type == "mailbox.full" {
 			continue // verdicts come from state, above; the rest carry no notice
 		}
 		serial := ev.Serial

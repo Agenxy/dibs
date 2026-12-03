@@ -62,7 +62,7 @@ func (e *Engine) observeAcceptedDebtEvents(events []core.Event, now time.Time) {
 		switch event.Type {
 		case "message.queued", "message.approved", "message.done", "message.declined", "message.withdrawn", "message.adopted":
 			if id, ok := event.Data["msg_serial"].(uint64); ok {
-				if m := e.state.Messages[id]; m != nil && m.QueueDebt {
+				if m := e.state.Messages[id]; m != nil && (m.QueueDebt || event.Type == "message.withdrawn") {
 					e.observeAcceptedDebt(e.state.Agents[m.To], "", now)
 				}
 			}
