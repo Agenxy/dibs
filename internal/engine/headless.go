@@ -7,9 +7,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
 )
@@ -61,9 +61,11 @@ func hostedHeadlessly(a *core.Agent) bool {
 // A nested bridge can inherit the outer app's label even without enough
 // native evidence to identify the process that hosts it.
 func compatibleHarnessSurface(harness, surface string) string {
-	if surface == harnessenv.ClaudeDesktop && (strings.HasPrefix(harness, "codex") ||
-		strings.HasPrefix(harness, "antigravity") || harness == "agy") {
-		return "unknown"
+	if surface == harnessenv.ClaudeDesktop {
+		switch harness {
+		case "codex", "codex-cli", "codex-mcp-client", "openai codex", antigravity.Harness, antigravity.Client, "agy":
+			return "unknown"
+		}
 	}
 	return surface
 }
