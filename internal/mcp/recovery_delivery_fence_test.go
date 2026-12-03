@@ -21,9 +21,6 @@ func TestRecoveryConsentSurvivesDeliveryBookkeeping(t *testing.T) {
 				for _, field := range []string{"contact", "stall"} {
 					t.Run(version+"/"+direction+"/"+boundary+"/"+field, func(t *testing.T) {
 						limits := core.DefaultLimits()
-						if field == "contact" {
-							limits.MaxMailboxDepth = 3
-						}
 						f := newSupportedMerge(t, version, limits)
 						f.call("update", map[string]any{"token": f.into["token"], "name": "worker-recovery"})
 						change := recoveryBookkeepingChange(t, f, field)
@@ -64,28 +61,15 @@ func TestRecoveryConsentSurvivesDeliveryBookkeeping(t *testing.T) {
 func recoveryBookkeepingChange(t *testing.T, f *supportedMergeFixture, field string) func() {
 	t.Helper()
 	if field == "contact" {
-		// Start with an unread oldest ask and a normal contact marker. Only an
-		// actual rejected send derives a full-mailbox escalation in production;
-		// Do deliberately ignores caller-supplied ContactMailboxFull evidence.
+		// Record an ordinary reachability contact on an unread source ask.
+		// Mailbox-full contacts have their own records and leave this marker alone.
 		f.call("adopt_agent", map[string]any{"token": f.lead["token"], "agent": f.source["agent_id"], "into": f.into["agent_id"]})
-		f.mail = f.call("send", map[string]any{"token": f.lead["token"], "to": f.source["agent_id"], "type": "question", "body": "oldest unread source ask"})["msg_serial"]
-		initial, err := f.e.Do(context.Background(), &core.Op{Kind: core.OpContactEscalate, MsgSerial: uint64(f.mail.(float64))})
-		if err != nil || initial["contact_serial"] == nil {
-			t.Fatalf("setup: initial ordinary contact missing: %v %v", initial, err)
-		}
-		before := initial["contact_serial"].(uint64)
-		for range 2 {
-			f.call("send", map[string]any{"token": f.lead["token"], "to": f.source["agent_id"], "type": "question", "body": "fills source mailbox"})
-		}
+		f.mail = f.call("send", map[string]any{"token": f.lead["token"], "to": f.source["agent_id"], "type": "question", "body": "unread source ask"})["msg_serial"]
 		return func() {
-			refused := f.raw("send", map[string]any{"token": f.lead["token"], "to": f.source["agent_id"], "type": "question", "body": "not admitted"})
-			if refused["code"] != "E_MAILBOX_FULL" {
-				t.Fatalf("setup: full mailbox did not refuse the actual send: %v", refused)
-			}
-			// The idempotent ordinary operation returns the marker now stored on
-			// this ask; it must name a NEW full contact, not our initial attempt.
-			result, err := f.e.Do(context.Background(), &core.Op{Kind: core.OpContactEscalate, MsgSerial: uint64(f.mail.(float64))})
-			if err != nil || result["deduplicated"] != true || result["contact_serial"] == nil || result["contact_serial"] == before {
+			result, err := f.e.Do(context.Background(), &core.Op{
+				Kind: core.OpContactEscalate, MsgSerial: uint64(f.mail.(float64)),
+			})
+			if err != nil || result["deduplicated"] == true || result["contact_serial"] == nil {
 				t.Fatalf("setup: contact marker did not change: %v %v", result, err)
 			}
 		}

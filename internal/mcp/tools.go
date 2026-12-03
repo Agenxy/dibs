@@ -336,9 +336,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 		},
 		{
 			"name": "send",
-			"description": "Message an agent or human. Human route and receipts appear in send/read_mail. " +
-				"Agent asks start deadline at first read; unread ceiling 7d. Unreachable unread " +
-				"question/request/handoff or high-priority notify raises metadata-only human contact.",
+			"description": "Send mail. send/read_mail show the human route and receipts. Unread asks expire after 7d. " +
+				"Unreachable unread asks, handoffs or high-priority notifies raise metadata-only human contact.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "to": b.str("agent id or name, \"human\" for the person, or \"coordinator\" for that role"),
 				"type": b.msgType,
@@ -353,7 +352,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"supersedes": map[string]any{
 					"type": "array", "items": map[string]any{"type": "integer", "minimum": 1},
 					"maxItems": core.MaxSupersededAsks, "uniqueItems": true,
-					"description": "withdraw your unfinished questions or requests to this recipient with this send",
+					"description": "withdraw these unfinished asks of yours to this recipient",
 				},
 				"adopt": b.str("on a request: ask to reclaim an ABANDONED agent of yours, " +
 					"by id. Their Approve moves its mail onto you"),
@@ -368,9 +367,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				},
 				"choices": map[string]any{
 					"type": "array", "items": map[string]any{"type": "string"},
-					"description": "up to 4 answers this question accepts. State them and " +
-						"answering is a press, not a composition; to the human they become " +
-						"the notification's buttons",
+					"description": "up to 4 selectable answers; the human sees them as notification buttons",
 				},
 				"milestones": map[string]any{
 					"type": "array", "items": map[string]any{"type": "string"},
