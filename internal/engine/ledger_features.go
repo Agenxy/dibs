@@ -79,13 +79,12 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 		(op.SettingValue == "true") != e.state.DesktopApproval.Enabled {
 		features = append(features, core.FeatureDesktopApproval)
 	}
-	if err := e.requireReaderFeatures(features, now); err != nil {
-		return err
-	}
 	if op.MailboxUnreadOnly {
-		return e.requireReaderVersion(core.OpRequireV19Features, []string{core.FeatureUnreadMailbox}, now)
+		if err := e.requireReaderVersion(core.OpRequireV19Features, []string{core.FeatureUnreadMailbox}, now); err != nil {
+			return err
+		}
 	}
-	return nil
+	return e.requireReaderFeatures(features, now)
 }
 
 func (e *Engine) requireReaderFeatures(features []string, now time.Time) error {
