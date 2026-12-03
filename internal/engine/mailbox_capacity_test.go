@@ -106,7 +106,7 @@ func TestMailboxFullAsksRaiseContactAndCorrectiveHint(t *testing.T) {
 	if !errors.As(err, &ce) || ce.Code != "E_MAILBOX_FULL" {
 		t.Fatalf("want full: %v", err)
 	}
-	if !strings.Contains(ce.Hint, "send(") || !strings.Contains(ce.Hint, "human") {
+	if !strings.Contains(ce.Hint, "send(") || !strings.Contains(ce.Hint, "to:coordinator") || strings.Contains(ce.Hint, "human") {
 		t.Errorf("no corrective call: %s", ce.Hint)
 	}
 	b, err := e.Board(ctx)

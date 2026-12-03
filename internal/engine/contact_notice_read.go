@@ -10,14 +10,21 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
+func durableContactNotice(kind string) bool {
+	return kind == "contact.escalated" || kind == "mailbox.full"
+}
+
 // The escalation's first event serial is its contact serial. Resolution makes
 // that reachability warning obsolete, independently of whether the coordinator
 // read it. This is derived from replayed state, not a fabricated read receipt.
 func (e *Engine) contactNoticeObsolete(agent string, n notice) bool {
-	if n.Kind != "contact.escalated" || e.state == nil {
+	if !durableContactNotice(n.Kind) || e.state == nil {
 		return false
 	}
 	c := e.state.Contacts[n.Serial]
+	if n.Kind == "mailbox.full" {
+		return c == nil || !c.ResolvedAt.IsZero()
+	}
 	return c == nil || !c.ResolvedAt.IsZero() || (n.Msg == 0 &&
 		(!e.contactSenderPending(agent, c.Serial) || e.senderContactWithdrawn(agent, c.Serial)))
 }
@@ -41,7 +48,7 @@ func (e *Engine) consumeContactNotices(agent string, shown map[uint64]bool, now 
 		}
 	}
 	kept := slices.DeleteFunc(e.notices[agent], func(n notice) bool {
-		return n.Kind == "contact.escalated" && shown[n.Serial]
+		return durableContactNotice(n.Kind) && shown[n.Serial]
 	})
 	if len(kept) == 0 {
 		delete(e.notices, agent)
@@ -57,7 +64,7 @@ func (e *Engine) consumeContactNotices(agent string, shown map[uint64]bool, now 
 func (e *Engine) consumePresentedContactNotices(agent string, keys []string, now time.Time) error {
 	shown := map[uint64]bool{}
 	for _, n := range e.takeNotices(agent) {
-		if n.Kind == "contact.escalated" && slices.Contains(keys, noticeKey(agent, n.Serial)) {
+		if durableContactNotice(n.Kind) && slices.Contains(keys, noticeKey(agent, n.Serial)) {
 			shown[n.Serial] = true
 		}
 	}

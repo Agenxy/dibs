@@ -110,6 +110,9 @@ func (s *State) releaseAdoptedContacts(from, into *Agent) []Event {
 }
 
 func (s *State) contactStillNeeded(c *ContactEscalation) bool {
+	if c.Reason == ContactMailboxEpisode {
+		return s.MailboxCapacity(c.Recipient).Depth >= s.Limits.MaxMailboxDepth
+	}
 	if c.MailboxFull {
 		return s.legacyMailboxDepth(c.Recipient) >= s.Limits.MaxMailboxDepth
 	}

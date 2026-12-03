@@ -22,6 +22,10 @@ if (!unposted.includes("not yet confirmed") || unposted.includes("posted at")) t
 const link = "codex://threads/019ffe52-0eaf-7f60-81cc-6ab1298d76ec";
 const open = Board.contactAlertsHTML([{recipient:"worker", open_hint:"open ChatGPT on Workstation; thread "+link}]);
 if (!open.includes(link) || !open.includes("Workstation")) throw new Error(open);
+const capacity = Board.contactAlertsHTML([{recipient:"worker", mailbox_full:true, oldest_serial:42, count:1}]);
+if (!capacity.includes("read mail to free capacity") || capacity.includes("human") || capacity.includes("not yet confirmed")) {
+  throw new Error(capacity);
+}
 const escaped = Board.contactAlertsHTML([{recipient:"worker", notified_at:"<script>", open_hint:"<img src=x>"}]);
 if (escaped.includes("<script>") || !escaped.includes("&lt;script&gt;") || !escaped.includes("&lt;img src=x&gt;")) throw new Error(escaped);
 `

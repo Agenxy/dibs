@@ -89,10 +89,23 @@ func (s *State) admitWithdrawal(op *Op) error {
 
 func (s *State) applyWithdraw(l *Agent, op *Op, now time.Time) (Result, []Event) {
 	m := s.Messages[op.MsgSerial]
+	queued := m.State == MsgStateQueued
+	evs := []Event{s.withdrawRecord(l, m, op, now)}
+	if queued {
+		queue := s.TaskQueue(m.To)
+		s.setQueueOrder(queue, l.ID, now)
+		evs = append(evs, s.queueEvents(queue, l.ID, "message.queue_changed", 0)...)
+	}
+	s.finish(&evs, now)
+	return Result{
+		"ok": true, "state": MsgStateWithdrawn, "msg_serial": m.Serial, "superseded_by": m.SupersededBy,
+	}, evs
+}
+
+func (s *State) withdrawRecord(l *Agent, m *Message, op *Op, now time.Time) Event {
 	if m.Type == MsgNotify || m.Type == MsgHandoff {
 		s.removeUnreadContactSource(m)
 	}
-	queued := m.State == MsgStateQueued
 	m.State, m.WithdrawalReason, m.WithdrawnBy = MsgStateWithdrawn, op.Body, l.ID
 	m.SupersededBy = op.SupersededBy
 	m.QueueDebt, m.QueueOrderLocked, m.QueueRank, m.QueueLockBy = false, false, 0, ""
@@ -107,15 +120,7 @@ func (s *State) applyWithdraw(l *Agent, op *Op, now time.Time) (Result, []Event)
 	if m.SupersededBy != 0 {
 		data["superseded_by"] = m.SupersededBy
 	}
-	evs := []Event{{Type: "message.withdrawn", Agent: l.ID, To: m.To, Data: data}}
-	if queued {
-		s.setQueueOrder(s.TaskQueue(m.To), l.ID, now)
-		evs = append(evs, s.queueEvents(s.TaskQueue(m.To), l.ID, "message.queue_changed", 0)...)
-	}
-	s.finish(&evs, now)
-	return Result{
-		"ok": true, "state": MsgStateWithdrawn, "msg_serial": m.Serial, "superseded_by": m.SupersededBy,
-	}, evs
+	return Event{Type: "message.withdrawn", Agent: l.ID, To: m.To, Data: data}
 }
 
 func withdrawalEligibility(m *Message) error {

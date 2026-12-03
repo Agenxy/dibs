@@ -279,6 +279,7 @@ type Op struct {
 	OutcomeThroughSerial   uint64       `json:"outcome_through_serial,omitempty"`
 	ReviewReadCutoff       uint64       `json:"review_read_cutoff_serial,omitempty"`
 	SupersededBy           uint64       `json:"superseded_by,omitempty"`
+	Supersedes             []uint64     `json:"supersedes,omitempty"`
 	Disposition            string       `json:"disposition,omitempty"`
 	RequestPriority        string       `json:"request_priority,omitempty"`
 	QueueDebt              bool         `json:"queue_debt,omitempty"`

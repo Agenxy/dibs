@@ -24,6 +24,8 @@ const (
 	FeatureRecoveryConsent = "mailbox-recovery-consent/v3"
 	FeatureFullBoardPolicy = "full-board-policy/v1"
 	FeatureUnreadMailbox   = "unread-mailbox-budget/v1"
+	FeatureSupersedingSend = "superseding-send/v1"
+	FeatureMailboxEpisode  = "mailbox-full-episode/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -61,7 +63,8 @@ func ReaderRequirement(kind string) bool {
 // SupportsReaderRequirement binds each known feature to its own generation.
 func SupportsReaderRequirement(kind, feature string) bool {
 	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
-		kind == OpRequireV19Features && feature == FeatureUnreadMailbox
+		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
+			feature == FeatureMailboxEpisode)
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

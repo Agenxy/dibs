@@ -192,7 +192,7 @@ func validateSnapshotFeatures(h SnapshotHeader) error {
 		}
 		seen[name] = true
 		declared := slices.ContainsFunc(snapshotFeatures, func(f snapshotFeature) bool { return f.name == name })
-		if !core.SupportsV17Feature(name) && name != core.FeatureUnreadMailbox && !declared {
+		if !core.SupportsV17Feature(name) && !core.SupportsReaderRequirement(core.OpRequireV19Features, name) && !declared {
 			return fmt.Errorf("snapshot requires feature %q; upgrade dibd before opening this board", name)
 		}
 	}

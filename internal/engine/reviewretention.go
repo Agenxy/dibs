@@ -13,6 +13,11 @@ import (
 // operations have no date and therefore keep their original GC semantics.
 func (e *Engine) stampReviewRetention(op *core.Op, now time.Time) {
 	op.RetainUntil = nil // no ingress caller may choose its retention
+	if op.Kind == core.OpSendMessage && len(op.Supersedes) != 0 {
+		until := now.UTC().Add(24 * time.Hour)
+		op.RetainUntil = &until
+		return
+	}
 	if op.Kind != core.OpRespond && op.Kind != core.OpWithdrawMessage {
 		return
 	}

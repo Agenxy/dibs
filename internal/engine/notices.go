@@ -267,6 +267,9 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 }
 
 func specialSituationalNotice(ev core.Event) (who, text string, blocking, handled bool) {
+	if ev.Type == "mailbox.full" {
+		return ev.To, mailboxFullNoticeText(ev), true, true
+	}
 	if ev.Type == "contact.escalated" {
 		if host, _ := ev.Data["headless_host"].(string); host != "" {
 			text := fmt.Sprintf("%q is running headlessly under %q. Dibs cannot wake it. "+
@@ -277,9 +280,7 @@ func specialSituationalNotice(ev core.Event) (who, text string, blocking, handle
 			return "", "", false, true
 		}
 		if ev.Data["mailbox_full"] == true {
-			return ev.To, fmt.Sprintf("Dibs cannot deliver to agent %q because its mailbox is full; "+
-				"contact alert %d is also going to the person. Read the board's contact_alerts.",
-				ev.Agent, ev.Data["contact_serial"]), true, true
+			return ev.To, mailboxFullNoticeText(ev), true, true
 		}
 		return ev.To, fmt.Sprintf(
 			"Dibs delivery unconfirmed for agent %q about unread mail; contact alert %d is also going to the person. "+
@@ -324,7 +325,7 @@ func (e *Engine) rebuildSituationalNotices() {
 		return
 	}
 	for _, ev := range e.ring {
-		if strings.HasPrefix(ev.Type, "message.") {
+		if strings.HasPrefix(ev.Type, "message.") || ev.Type == "mailbox.full" {
 			continue // verdicts come from state, above; the rest carry no notice
 		}
 		serial := ev.Serial

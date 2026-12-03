@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -354,6 +355,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 	e.rebuildBlockingNotices()
 	e.rebuildQueueNotices()
 	e.rebuildSituationalNotices()
+	e.rebuildMailboxFullNotices()
 	e.rebuildAppContactSenders()
 	e.rebuildInvitationHistory(history)
 	e.rebuildDeclarationTimes(ring)
@@ -403,13 +405,6 @@ func (e *Engine) boot(now time.Time) {
 	e.restoreNativeTurnHolds()
 }
 
-// exec runs the request phases for a mutating op.
-func (e *Engine) exec(op *core.Op, now time.Time) (core.Result, error) {
-	// Internal registrations run on the writer and cannot probe or re-enter
-	// Do. Without an off-loop observation they refuse capacity honestly.
-	return e.execWithReceipt(op, now, nil, nil, false, &registerCapacityPlan{needed: true}, harnessenv.SessionProcess{})
-}
-
 func (e *Engine) execWithReceipt(
 	op *core.Op, now time.Time, receipt chan core.Result, attempt *SendAttempt,
 	prepaid bool, capacity *registerCapacityPlan, process harnessenv.SessionProcess,
@@ -435,9 +430,10 @@ func (e *Engine) execWithReceipt(
 		}
 	}
 	if op.Kind == core.OpContactDiagnosed || op.Kind == core.OpContactHosted || op.Kind == core.OpContactJoin ||
+		op.Kind == core.OpMailboxFullEpisode ||
 		op.Kind == core.OpAntigravityApprovalContact || op.Kind == core.OpAntigravityApprovalCleared {
 		return nil, &core.Error{
-			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own native app diagnosis",
+			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own contact observations",
 			Hint: "read the contact alert to inspect the diagnosis",
 		}
 	}
@@ -544,6 +540,9 @@ func (e *Engine) execWithReceipt(
 		return nil, err
 	}
 
+	if len(op.Supersedes) > 1 {
+		op.Supersedes = slices.Sorted(slices.Values(op.Supersedes))
+	}
 	e.dropRestatedMilestones(op)
 	// Ingress-only validation. Deliberately NOT inside Apply: Apply is also the
 	// fold that replays the ledger, so a rule added there binds history

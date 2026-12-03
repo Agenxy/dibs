@@ -1135,12 +1135,18 @@ bounds resident mail without making announced FYIs block asks.
 The writer records `mailbox_unread_only:true` for split-budget sends and
 acceptance. Earlier `mailbox_capacity:true` sends retain their previous count
 and displacement fold; earlier unmarked sends retain notify-only displacement.
-New capacity validation lives in Admit. A refusal because asks still fill the box
-raises the existing metadata-only human contact alert for the recipient, using
-an existing blocking ask as its source, never the refused body. Repeated refusals
-against the same blocker share that alert; no send retry queue or timer is added.
-The sender's hint names `send(to:coordinator,...)` and `send(to:human,...)`.
-The alert resolves when capacity becomes available, including when delivery frees an unread slot.
+New capacity validation lives in Admit. A refusal because unread asks fill the
+box opens one metadata-only contact for the recipient and coordinator. Each
+refused sender receives `E_MAILBOX_FULL` with a corrective hint. The contact
+does not page the person or include the refused body. Refusals share the open
+contact until capacity becomes available, including when delivery frees an
+unread slot. No send retry queue or timer is added.
+
+A sender can include `supersedes:[serials]` in a new send to withdraw up to 64
+of its own unfinished ordinary questions or requests to the same recipient.
+The writer checks every serial before applying any change. The replacement and
+all withdrawals share a ledger serial. Superseding an unread ask frees its slot
+for that same send. The order of the serials is immaterial to an `op_id` retry.
 
 At `ceil(0.8 * MaxMailboxDepth)` (205 of the default 256), `check_in`, the board
 row (including the compact agent roster) and doctor show `mailbox_capacity`
@@ -2131,7 +2137,7 @@ notification clearing or polling watcher is introduced.
 Ordinary work requests can be accepted with `respond(disposition:"queue")`.
 Queued is an approval verdict, but not started work. New acceptance records an
 explicit `queue_debt` marker: queued and approved debt remains owed until done,
-declined or withdrawn, within the mailbox capacity bound. Older unmarked approvals retain
+declined or withdrawn, within the accepted-work budget. Older unmarked approvals retain
 the historical 24-hour obligation window; replay never infers the new marker.
 `approve` starts queued work; completing it never starts another request.
 
@@ -2162,7 +2168,7 @@ counting a document; this line said 17 for two minor versions.
 | `heartbeat()` | renew lease while idle (implicit on every call) |
 | `invite(action?, name?, ttl_s?, issued_by?, export?)` | private local issuers mint scoped cloud credentials and configuration; own-prefix children by default, four live/7d; list/revoke own invitations, no invited grandchildren. Only `export: true` on mint returns the private stable recovery nonce; ordinary/false mints omit it, and export on list/revoke is refused. This avoids unnecessary recovery-credential disclosure in ordinary agent transcripts. Direct-IP mode returns guest CA PEM/pin and explicitly no verified native-client configuration yet. Public listener and issuer-generation boundaries: docs/NETWORK.md §9 |
 | `declare(slot_id?, text, dirs?, refs?, activity?, holds?, waiting?)` / `undeclare(slot_id)` | declare/end work units. A declaration without `waiting` says the agent is working: a turn a Dibs wake started that ends while one is open is continued at Stop (at most twice per version of it, never after a person's prompt) |
-| `send(to, type, body, deadline_s?, op_id?)` | → `msg_serial`; `op_id` = durable dedup (§4) |
+| `send(to, type, body, deadline_s?, op_id?, supersedes?)` | → `msg_serial`; `op_id` = durable dedup (§4) |
 | `respond(msg_serial, disposition, body?)` | answer/approve/deny/decline; `done` on a request once the work is delivered, approving it in the same op if it still awaits its verdict (not a queued, grant or adoption request), optionally reporting a final `milestone`. An approved request not yet done is an obligation (the row's `owes`, for a day after approval) and counts as declared work. A matching adoption performed directly after the request was sent may satisfy a later explicit approval when no mail remains: it returns `messages:0` and `prior_adoption_serial`, retained on the request, and then permits `done`. Both source and requester incarnations must match; direct adoption itself never approves the request. A supported merge instead resolves matching outstanding adoption requests from its exact survivor for its exact source, with both incarnation fences checked by the writer. The op records the selected request serials in `merge_adoptions`; the fold closes those requests as approved effects with the real merge actor and serial, in the merge’s single ledger transition. Historical ops without that field leave requests unchanged; an older reader ignores the field and retains the outstanding request without undoing the merge. New adoption ops also resolve cleared source contact alerts in the same transfer and release moved mail's source contact receipt so ordinary destination contact may proceed; a recorded semantics flag preserves historical folds. |
 | `ack(msg_serial)` | explicit read receipt |
 | `inbox()` | non-terminal + unconsumed terminal mail, decrypted; marks delivery; returns `truncated_before_serial` (§8) |

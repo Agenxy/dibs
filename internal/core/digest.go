@@ -48,6 +48,12 @@ func sendDigest(op *Op) string {
 	for _, a := range op.Attachments {
 		parts = append(parts, a.Blob, a.Path, a.Hash, a.Mime, itoa(int(a.Size)))
 	}
+	if len(op.Supersedes) != 0 {
+		parts = append(parts, "supersedes", itoa(len(op.Supersedes)))
+		for _, serial := range op.Supersedes {
+			parts = append(parts, fmt.Sprint(serial))
+		}
+	}
 	return digestOf(parts...)
 }
 

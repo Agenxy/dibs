@@ -129,13 +129,7 @@ func (m *Message) FYIPresented() bool {
 }
 
 func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
-	var depth int
-	if op.MailboxUnreadOnly {
-		depth = s.MailboxCapacity(op.To).Depth
-	} else {
-		depth = s.legacyMailboxDepth(op.To)
-	}
-	full := depth >= s.Limits.MaxMailboxDepth
+	full := s.sendMailboxDepth(op) >= s.Limits.MaxMailboxDepth
 	var oldest *Message
 	fyis := 0
 	for _, m := range s.Messages {
@@ -159,6 +153,19 @@ func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
 		return oldest, false
 	}
 	return nil, false
+}
+
+func (s *State) sendMailboxDepth(op *Op) int {
+	if !op.MailboxUnreadOnly {
+		return s.legacyMailboxDepth(op.To)
+	}
+	depth := s.MailboxCapacity(op.To).Depth
+	for _, serial := range op.Supersedes {
+		if s.UnreadMailboxMail(s.Messages[serial], op.To) {
+			depth--
+		}
+	}
+	return depth
 }
 
 func (s *State) validMailboxContactSource(op *Op, m *Message) bool {
@@ -267,4 +274,26 @@ func (s *State) applyBulkFYI(l *Agent, op *Op, now time.Time) (Result, []Event, 
 		})
 	}
 	return Result{"ok": true, "consumed_count": count, "notify_through_serial": op.NotifyThroughSerial}, evs, nil
+}
+
+// oldestDisplaceableNotify picks the notify a full mailbox gives up for a new
+// one. ONLY FROM THE MAIL THAT COUNTS: capacity excludes a previous occupant's
+// mail below the watermark, and this picked from all of it, so a notify to a
+// full mailbox displaced an invisible predecessor notify, freed no counted
+// slot, and landed anyway. With capacity two the replacement held three, and
+// every further predecessor notify allowed one more. Found by the pre-release
+// review, round twenty-six.
+func (s *State) oldestDisplaceableNotify(agent string) *Message {
+	var oldest *Message
+	floor := s.mailFloor(agent)
+	for _, m := range s.MailTo(agent) {
+		if m.To == agent && m.Type == MsgNotify &&
+			(m.Serial >= floor || s.adoptedFor(m, agent)) &&
+			(m.State == MsgStatePending || m.State == MsgStateDelivered) {
+			if oldest == nil || m.Serial < oldest.Serial {
+				oldest = m
+			}
+		}
+	}
+	return oldest
 }

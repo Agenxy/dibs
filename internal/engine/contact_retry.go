@@ -29,7 +29,7 @@ type contactAlertView struct {
 // Missing receipts and time passing are not evidence of delivery failure.
 func (e *Engine) contactDeliveryFailed(serial uint64, reason string) {
 	c := e.state.Contacts[serial]
-	if c == nil || !c.NotifiedAt.IsZero() || !c.ResolvedAt.IsZero() {
+	if c == nil || c.MailboxFull || !c.NotifiedAt.IsZero() || !c.ResolvedAt.IsZero() {
 		return
 	}
 	rec := e.contactAttempts[serial]
@@ -74,7 +74,8 @@ func (e *Engine) decorateContactAlerts(b core.Result) {
 			DeliveryFailure: rec.failure, RetryExhausted: rec.count >= 2 && rec.failure != "",
 			FailureHint: contactReasonText(c.Reason),
 		}
-		if l := e.state.Agents[c.Recipient]; chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l) {
+		l := e.state.Agents[c.Recipient]
+		if !c.MailboxFull && (chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l)) {
 			view.OpenHint = e.contactOpenHint(e.agentName(c.Recipient), l)
 		}
 		views = append(views, view)
