@@ -131,7 +131,13 @@ func (e *Engine) queueWakeEligible(agent *core.Agent) bool {
 // outcome (including cold fallback) explicitly historical, but do not let an
 // older queue observation describe the route this send is about to attempt.
 func (e *Engine) sendQueueWakeView(agent *core.Agent, message *core.Message, now time.Time) core.Result {
+	if view := e.senderWakeView(agent, message); view != nil {
+		return view
+	}
 	v := e.queueWakeView(agent, now)
+	if v != nil && v["observed_at"] != nil {
+		v["scope"] = "previous"
+	}
 	if v == nil || v["thread_state"] == "gone" || v["native_delivery"] != nil || message == nil ||
 		message.To != agent.ID ||
 		e.sendWakeCauseNote(agent, message) != "" || !e.nativeAppRoute(agent) ||
@@ -140,7 +146,7 @@ func (e *Engine) sendQueueWakeView(agent *core.Agent, message *core.Message, now
 	}
 	return core.Result{
 		"native_delivery": "in_progress", "admission": "unconfirmed", "pending": "unknown",
-		"thread_state": "unknown", "age_source": "unknown",
+		"thread_state": "unknown", "age_source": "unknown", "scope": "message",
 	}
 }
 

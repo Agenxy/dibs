@@ -159,19 +159,12 @@ func codexTurnRollouts(home, thread string) []string {
 	if home == "" {
 		return nil
 	}
-	root := filepath.Join(home, "sessions")
-	dirs := []string{root}
-	if at, ok := uuidv7Time(thread); ok {
-		for _, offset := range []int{0, -1, 1} {
-			dirs = append(dirs, filepath.Join(root, at.AddDate(0, 0, offset).Format("2006/01/02")))
-		}
-	}
 	type candidate struct {
 		path string
 		mod  time.Time
 	}
 	var candidates []candidate
-	for _, dir := range dirs {
+	for _, dir := range codexTurnDirectories(home, thread) {
 		// #nosec G304 -- fixed Codex home and creation date from a verified UUID.
 		f, err := os.Open(dir)
 		if err != nil {
@@ -194,6 +187,17 @@ func codexTurnRollouts(home, thread string) []string {
 		out = append(out, c.path)
 	}
 	return out
+}
+
+func codexTurnDirectories(home, thread string) []string {
+	root := filepath.Join(home, "sessions")
+	dirs := []string{root}
+	if at, ok := uuidv7Time(thread); ok {
+		for _, offset := range []int{0, -1, 1} {
+			dirs = append(dirs, filepath.Join(root, at.AddDate(0, 0, offset).Format("2006/01/02")))
+		}
+	}
+	return dirs
 }
 
 func codexTurnRolloutName(name, thread string) bool {

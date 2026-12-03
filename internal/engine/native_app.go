@@ -129,6 +129,7 @@ func (e *Engine) noteNativeAcceptance(
 			return nil
 		}
 		delete(e.appBindings, plan.agent)
+		e.noteSenderWake(plan, senderWakeReceipt{offered: offeredAt, turnID: out.TurnID})
 		if probe != 0 {
 			e.noteNativeProbe(plan, probe, out.TurnID, offeredAt)
 			return nil // a probe of an alerted thread does not start another page clock

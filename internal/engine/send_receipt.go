@@ -181,7 +181,9 @@ func (e *Engine) sendAdvisories(op *core.Op, res core.Result, now time.Time) {
 		if view != nil {
 			res["queue_wake"] = view
 		}
-		if view["native_delivery"] == "in_progress" {
+		if outcome, ok := view["outcome"].(string); ok {
+			res["note"] = "Stored in the mailbox for " + agent.ID + ". " + outcome + "."
+		} else if view["native_delivery"] == "in_progress" {
 			res["note"] = "Stored in the mailbox for " + agent.ID + ". " + queueWakeNote(view)
 		} else if note := e.sendDeliveryNote(agent, message); note != "" {
 			res["note"] = note

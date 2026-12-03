@@ -34,6 +34,7 @@ type queuedOpenContact struct {
 	plan         wakePlan
 	due          time.Time
 	unknownSince time.Time
+	busySince    time.Time
 	failed       bool
 	checking     bool
 }
@@ -41,7 +42,14 @@ type queuedOpenContact struct {
 func sameQueuedOpen(a, b wakePlan) bool {
 	return a.createdSerial == b.createdSerial && a.session == b.session && a.thread == b.thread &&
 		a.queueEpoch == b.queueEpoch && a.commandEpoch == b.commandEpoch &&
-		a.queueOutcome != nil && b.queueOutcome != nil && a.queueOutcome.IssuedAt.Equal(b.queueOutcome.IssuedAt)
+		sameQueuedOpenReceipt(a.queueOutcome, b.queueOutcome)
+}
+
+func sameQueuedOpenReceipt(a, b *wakeexec.QueueObservation) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.IssuedAt.Equal(b.IssuedAt)
 }
 
 // A subsequent observation of the same retained input joins the pending
@@ -74,11 +82,6 @@ func (e *Engine) contactAfterQueuedOpen(plan wakePlan, agent string, failed bool
 			return nil
 		}
 		now := time.Now()
-		if failed && !plan.canObserveQueuedContact() {
-			delete(e.queuedOpenContacts, agent)
-			e.escalateQueuedOpen(plan, l, true, "", now)
-			return nil
-		}
 		if e.queuedOpenContacts == nil {
 			e.queuedOpenContacts = map[string]queuedOpenContact{}
 		}
@@ -142,11 +145,6 @@ func (e *Engine) checkQueuedOpenContact(agent string, pending queuedOpenContact,
 		delete(e.queuedOpenContacts, agent)
 		return
 	}
-	if !pending.plan.canObserveQueuedContact() {
-		delete(e.queuedOpenContacts, agent)
-		e.escalateQueuedOpen(pending.plan, l, pending.failed, "", now)
-		return
-	}
 	if !e.queuedContactHasMail(pending.plan, agent) {
 		delete(e.queuedOpenContacts, agent)
 		return
@@ -156,14 +154,60 @@ func (e *Engine) checkQueuedOpenContact(agent string, pending queuedOpenContact,
 	finish := e.startWakeWorker(agent, "queued-contact")
 	go func() {
 		defer finish()
-		queue := pending.plan.queueOutcome
-		evidence := wakeexec.ObserveQueueContact(
-			e.wakeContext, queue.ProbeBinary, pending.plan.thread, queue.IssuedAt, now.Add(-contactActivityGrace))
+		evidence := wakeexec.QueueContactReady
+		var probed harnessenv.WakeTurn
+		if pending.plan.canObserveQueuedContact() {
+			queue := pending.plan.queueOutcome
+			evidence, probed = wakeexec.ObserveQueueContactTurn(
+				e.wakeContext, queue.ProbeBinary, pending.plan.thread, queue.IssuedAt, now.Add(-contactActivityGrace))
+		}
+		observedAt := time.Now()
+		turn := harnessenv.ReadWakeTurn(pending.plan.thread, observedAt)
+		if turn.State == harnessenv.TurnUnknown && !turn.ObservedAt.After(probed.ObservedAt) {
+			turn = probed
+		}
 		_, _ = e.query(e.wakeContext, func() core.Result {
-			e.finishQueuedOpenContact(agent, pending.plan, evidence, now)
+			e.finishQueuedOpenObservation(agent, pending.plan, evidence, turn, laterContactTime(now, observedAt))
 			return nil
 		})
 	}()
+}
+
+func laterContactTime(sweep, observed time.Time) time.Time {
+	if sweep.After(observed) {
+		return sweep
+	}
+	return observed
+}
+
+func (e *Engine) finishQueuedOpenObservation(
+	agent string, plan wakePlan, evidence wakeexec.QueueContactEvidence, turn harnessenv.WakeTurn, now time.Time,
+) {
+	pending, ok := e.queuedOpenContacts[agent]
+	if !ok || !pending.checking || !sameQueuedOpen(pending.plan, plan) {
+		return
+	}
+	l := e.state.Agents[agent]
+	if !e.queuedOpenCurrent(pending.plan, l) || !e.queuedContactHasMail(pending.plan, agent) {
+		delete(e.queuedOpenContacts, agent)
+		return
+	}
+	if cached := e.runningSenderWakeTurn(l, now); cached.ObservedAt.After(turn.ObservedAt) {
+		turn = cached
+	}
+	if recentWakeTurn(turn, now) {
+		if !pending.busySince.Equal(turn.StartedAt) {
+			for _, m := range e.state.Inbox(l.ID) {
+				if queuedContactMail(pending.plan, l.ID, m) {
+					e.deferAppContactForTurn(l, m, turn, now)
+				}
+			}
+			pending.busySince = turn.StartedAt
+		}
+		e.queuedOpenContacts[agent] = pending
+		evidence = wakeexec.QueueContactActive
+	}
+	e.finishQueuedOpenContact(agent, pending.plan, evidence, now)
 }
 
 func (e *Engine) finishQueuedOpenContact(

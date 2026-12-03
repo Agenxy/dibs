@@ -195,6 +195,9 @@ func (e *Engine) escalateNativeTurnMail(l *core.Agent, reason core.ContactReason
 		if m.State != core.MsgStatePending || m.Consumed || !m.ContactEligible() {
 			continue
 		}
+		if e.deferAppContactForTurn(l, m, e.runningSenderWakeTurn(l, now), now) {
+			continue
+		}
 		if m.ContactEscalatedAt != 0 {
 			alerted = true
 			continue
