@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Senders of local ChatGPT app mail receive message-specific updates when a
+  wake is covered by an existing queue item, is waiting behind a running turn,
+  or is followed by an observed turn start. A later idle observation can
+  alert the sender if the same wake remains queued past the configured
+  threshold. Send replies label historical observations as previous.
 - The daemon logs Codex hook arrivals and whether they supplied finishing
   evidence for the current binding. Unmatched arrivals retain the session ID
   the hook supplied, so operators can diagnose them at the default log level.

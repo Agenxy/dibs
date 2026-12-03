@@ -1355,6 +1355,7 @@ func (e *Engine) runWakePlan(plan *wakePlan, agent string) (accepted bool) {
 					*plan.queueOutcome = observation
 				}
 				observation.Delivery = queueFallbackDelivery(plan.nativeOutcome)
+				e.noteQueuedSenderWake(*plan, observation)
 				e.noteQueueObservation(*plan, agent, observation)
 			},
 		)

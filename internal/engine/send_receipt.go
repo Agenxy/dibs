@@ -181,7 +181,13 @@ func (e *Engine) sendAdvisories(op *core.Op, res core.Result, now time.Time) {
 		if view != nil {
 			res["queue_wake"] = view
 		}
-		if view["native_delivery"] == "in_progress" {
+		if outcome, ok := view["outcome"].(string); ok {
+			note := "Stored in the mailbox for " + agent.ID + ". " + outcome + "."
+			if view["admission"] != nil && view["turn_started_at"] == nil {
+				note += " Queue admission does not confirm a started turn or read mail."
+			}
+			res["note"] = note
+		} else if view["native_delivery"] == "in_progress" {
 			res["note"] = "Stored in the mailbox for " + agent.ID + ". " + queueWakeNote(view)
 		} else if note := e.sendDeliveryNote(agent, message); note != "" {
 			res["note"] = note

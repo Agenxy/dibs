@@ -289,6 +289,7 @@ the TLS port unchanged through SSH. Do not merely rename an HTTP forward to
 
 | Key | Default | What it decides |
 |---|---|---|
+| `sender_wake_alert_after` | `10m` | Alert the sender after a later observation finds the same app wake still queued and the thread between turns. Accepts positive Go durations. The threshold schedules no probe or wake. |
 | `extend_turn_for` | `all` | Which news may extend an agent's turn: `all`, `urgent`, `none`. |
 | `notices_wake` | `true` | Whether situational awareness alone may extend a turn. |
 | `sockets` | `true` | Whether the session-socket routes run at all: the daemon's peer-socket wake and the bridge's self-wake. |

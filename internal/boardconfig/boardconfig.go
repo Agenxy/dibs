@@ -198,6 +198,10 @@ type HooksConfig struct {
 // because both trade away awareness for tokens and that is a trade only the
 // person paying should make deliberately.
 type WakeConfig struct {
+	// SenderWakeAlertAfter waits this long before an idle, still-pending
+	// queue observation alerts the sender.
+	SenderWakeAlertAfter string `toml:"sender_wake_alert_after"`
+
 	// ExtendTurnFor is "all" (default), "urgent", or "none".
 	ExtendTurnFor string `toml:"extend_turn_for"`
 
@@ -1139,7 +1143,23 @@ func (c Config) validateSupervise() error {
 	return nil
 }
 
+// SenderAlertDelay returns zero for the default, or a positive duration.
+func (w WakeConfig) SenderAlertDelay() (time.Duration, error) {
+	if w.SenderWakeAlertAfter == "" {
+		return 0, nil
+	}
+	delay, err := time.ParseDuration(w.SenderWakeAlertAfter)
+	if err != nil || delay <= 0 {
+		return 0, fmt.Errorf("[wake] sender_wake_alert_after = %q: use a positive duration such as \"10m\"",
+			w.SenderWakeAlertAfter)
+	}
+	return delay, nil
+}
+
 func (c Config) validateWake() error {
+	if _, err := c.Wake.SenderAlertDelay(); err != nil {
+		return err
+	}
 	// Load diagnoses the retired key by presence; nonzero typed values from
 	// other callers must not silently survive validation either.
 	for harness, x := range c.Wake.Exec {

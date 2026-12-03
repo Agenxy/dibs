@@ -79,11 +79,13 @@ type Engine struct {
 	seen map[string]time.Time
 	// Actual model contact, fenced to the row incarnation; boot and registration
 	// grace are not authenticated model calls. See contact.go.
-	contact            map[string]contactEvidence
-	processContact     map[string]processActivation
-	queuedOpenContacts map[string]queuedOpenContact // retained queue recovery; writer-owned
-	nativeTurnWatches  map[string]nativeTurnWatch   // recent app turn receipts; writer-owned
-	acceptedContacts   map[string]acceptedContact   // native acceptance without later model contact; writer-owned
+	contact              map[string]contactEvidence
+	processContact       map[string]processActivation
+	queuedOpenContacts   map[string]queuedOpenContact // retained queue recovery; writer-owned
+	nativeTurnWatches    map[string]nativeTurnWatch   // recent app turn receipts; writer-owned
+	senderWakeWatches    map[string]*senderWakeWatch  // accepted app inputs and per-message observations; writer-owned
+	senderWakeAlertAfter time.Duration
+	acceptedContacts     map[string]acceptedContact // native acceptance without later model contact; writer-owned
 	// Which seen stamps were granted at boot rather than observed. This map
 	// contains only the bounded startup roster and is fenced to its incarnations.
 	// A real seen stamp supersedes it; the bounded map needs no runtime trim.
@@ -1245,6 +1247,7 @@ func (e *Engine) sweep(now time.Time) {
 	e.dropNoticesWithoutMail()
 	e.reconsiderNativeTurns(now)
 	e.reconsiderAcceptedContacts(now)
+	e.trimSenderWakeWatches()
 	e.reconsiderAntigravityContacts(now)
 	e.reconsiderQueuedOpenContacts(now)
 }

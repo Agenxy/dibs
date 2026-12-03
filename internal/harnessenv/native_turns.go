@@ -159,19 +159,12 @@ func codexTurnRollouts(home, thread string) []string {
 	if home == "" {
 		return nil
 	}
-	root := filepath.Join(home, "sessions")
-	dirs := []string{root}
-	if at, ok := uuidv7Time(thread); ok {
-		for _, offset := range []int{0, -1, 1} {
-			dirs = append(dirs, filepath.Join(root, at.AddDate(0, 0, offset).Format("2006/01/02")))
-		}
-	}
 	type candidate struct {
 		path string
 		mod  time.Time
 	}
 	var candidates []candidate
-	for _, dir := range dirs {
+	for _, dir := range codexTurnDirectories(home, thread) {
 		// #nosec G304 -- fixed Codex home and creation date from a verified UUID.
 		f, err := os.Open(dir)
 		if err != nil {
@@ -196,6 +189,17 @@ func codexTurnRollouts(home, thread string) []string {
 	return out
 }
 
+func codexTurnDirectories(home, thread string) []string {
+	root := filepath.Join(home, "sessions")
+	dirs := []string{root}
+	if at, ok := uuidv7Time(thread); ok {
+		for _, offset := range []int{0, -1, 1} {
+			dirs = append(dirs, filepath.Join(root, at.AddDate(0, 0, offset).Format("2006/01/02")))
+		}
+	}
+	return dirs
+}
+
 func codexTurnRolloutName(name, thread string) bool {
 	base, ok := strings.CutSuffix(name, ".jsonl")
 	if !ok || !strings.HasPrefix(base, "rollout-") {
@@ -208,16 +212,16 @@ func codexTurnRolloutName(name, thread string) bool {
 	return ok && core.LooksLikeThreadID(continuation)
 }
 
-func codexTurnTail(path, thread string) []byte {
+func openCodexTurnRollout(path, thread string) (*os.File, os.FileInfo) {
 	// #nosec G304 -- generated Codex profile path with a validated rollout filename.
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	defer func() { _ = f.Close() }()
 	stat, err := f.Stat()
 	if err != nil || !stat.Mode().IsRegular() {
-		return nil
+		_ = f.Close()
+		return nil, nil
 	}
 	var head struct {
 		Type    string `json:"type"`
@@ -227,8 +231,18 @@ func codexTurnTail(path, thread string) []byte {
 	}
 	if json.NewDecoder(io.NewSectionReader(f, 0, codexTurnHeaderMax)).Decode(&head) != nil ||
 		head.Type != "session_meta" || head.Payload.ID != thread {
+		_ = f.Close()
+		return nil, nil
+	}
+	return f, stat
+}
+
+func codexTurnTail(path, thread string) []byte {
+	f, stat := openCodexTurnRollout(path, thread)
+	if f == nil {
 		return nil
 	}
+	defer func() { _ = f.Close() }()
 	offset := max(0, stat.Size()-codexTurnTailBytes)
 	tail, err := io.ReadAll(io.NewSectionReader(f, offset, codexTurnTailBytes))
 	if err != nil {

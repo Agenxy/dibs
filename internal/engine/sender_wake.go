@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package engine
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/wakeexec"
+)
+
+const senderWakeDelay = 10 * time.Minute
+
+const (
+	senderWakeOutcome = "wake.outcome"
+	senderWakeDelayed = "wake.delayed"
+)
+
+// Derived observations are scoped to a recipient binding and the exact
+// messages covered by a successful input. Neither observing nor reporting
+// a turn marks the source mail delivered.
+type senderWakeWatch struct {
+	fence  nativeContactFence
+	cancel context.CancelFunc
+	items  map[uint64]*senderWakeReceipt
+	turn   harnessenv.WakeTurn
+}
+
+type senderWakeReceipt struct {
+	offered, queued, started, behind time.Time
+	queueObservation                 *wakeexec.QueueObservation
+	turnID, probeBinary              string
+	retained, delayed                bool
+	checkedTurn                      string
+	contactBusyAt                    time.Time
+	last                             string
+}
+
+// SetSenderWakeAlertAfter is applied before serving. Zero uses the default.
+func (e *Engine) SetSenderWakeAlertAfter(delay time.Duration) {
+	e.senderWakeAlertAfter = delay
+}
+
+func (e *Engine) noteSenderWake(plan wakePlan, receipt senderWakeReceipt) {
+	l := e.state.Agents[plan.agent]
+	fence := plan.nativeContactFence()
+	if e.wakeContext == nil || !e.acceptedContactMatches(fence, l) || !core.LooksLikeThreadID(fence.thread) {
+		return
+	}
+	watch := e.senderWatch(l.ID, fence)
+	for _, key := range plan.commandKeys {
+		who, raw, _ := strings.Cut(strings.TrimPrefix(key, "mail:"), "\x00")
+		id, _ := strconv.ParseUint(raw, 10, 64)
+		m := e.state.Messages[id]
+		if !strings.HasPrefix(key, "mail:") || who != l.ID || !e.senderWakeMail(l, m) || watch.items[id] != nil {
+			continue
+		}
+		item := receipt
+		watch.items[id] = &item
+		e.projectSenderWake(watch, m, &item, time.Now())
+	}
+	if watch.cancel == nil && len(watch.items) != 0 {
+		if e.senderWakeWatches == nil {
+			e.senderWakeWatches = map[string]*senderWakeWatch{}
+		}
+		e.senderWakeWatches[l.ID] = watch
+		e.startSenderWakeWatch(l.ID, watch)
+	}
+}
+
+func (e *Engine) senderWatch(agent string, fence nativeContactFence) *senderWakeWatch {
+	watch := e.senderWakeWatches[agent]
+	if watch != nil && watch.fence == fence {
+		return watch
+	}
+	if watch != nil && watch.cancel != nil {
+		watch.cancel()
+	}
+	delete(e.senderWakeWatches, agent)
+	return &senderWakeWatch{fence: fence, items: map[uint64]*senderWakeReceipt{}}
+}
+
+func (e *Engine) senderWakeMail(l *core.Agent, m *core.Message) bool {
+	if m == nil || m.From == l.ID || m.State != core.MsgStatePending || m.Consumed || !e.mailBelongsTo(m, l) {
+		return false
+	}
+	sender := e.state.Agents[m.From]
+	return sender != nil && !sender.Retired() && !e.isTheHuman(m.From)
+}
+
+func (e *Engine) startSenderWakeWatch(agent string, watch *senderWakeWatch) {
+	ctx, cancel := context.WithCancel(e.wakeContext)
+	watch.cancel = cancel
+	finish := e.startWakeWorker(agent, "sender-wake-outcome")
+	go func() {
+		defer finish()
+		defer cancel()
+		err := harnessenv.WatchWakeTurn(ctx, watch.fence.thread, func(turn harnessenv.WakeTurn) {
+			e.observeSenderWake(ctx, agent, watch, turn)
+		})
+		if err != nil {
+			slog.Debug("app rollout observation stopped", "agent", agent, "err", err)
+		}
+		_, _ = e.query(e.wakeContext, func() core.Result {
+			if e.senderWakeWatches[agent] == watch {
+				// Keep the last receipt projection. A later accepted input
+				// can re-establish the observation route.
+				watch.cancel = nil
+			}
+			return nil
+		})
+	}()
+}
+
+type senderQueueProbe struct {
+	queued time.Time
+	binary string
+	ids    []uint64
+}
+
+func (e *Engine) observeSenderWake(
+	ctx context.Context, agent string, watch *senderWakeWatch, turn harnessenv.WakeTurn,
+) {
+	var probe senderQueueProbe
+	_, _ = e.query(ctx, func() core.Result {
+		l := e.state.Agents[agent]
+		if e.senderWakeWatches[agent] != watch || !e.acceptedContactMatches(watch.fence, l) {
+			return nil
+		}
+		now := time.Now()
+		watch.turn = turn
+		probe = e.updateSenderWakeWatch(l, watch, now)
+		e.considerAcceptedContact(agent, now)
+		return nil
+	})
+	if len(probe.ids) == 0 {
+		return
+	}
+	state := wakeexec.ObserveSenderQueueWake(ctx, probe.binary, watch.fence.thread, probe.queued)
+	latest := harnessenv.ReadWakeTurn(watch.fence.thread, time.Now())
+	e.reportSenderQueueWake(ctx, agent, watch, turn, latest, probe, state)
+}
+
+func (e *Engine) updateSenderWakeWatch(l *core.Agent, watch *senderWakeWatch, now time.Time) senderQueueProbe {
+	ids := make([]uint64, 0, len(watch.items))
+	for id := range watch.items {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	var probe senderQueueProbe
+	for _, id := range ids {
+		m := e.state.Messages[id]
+		if !e.senderWakeMail(l, m) {
+			delete(watch.items, id)
+			continue
+		}
+		r := watch.items[id]
+		e.projectSenderWake(watch, m, r, now)
+		if e.observeSenderQueueReceipt(r, watch.turn, now) {
+			// The queue adapter covers one pending item per thread. Check the
+			// newest cohort once even if it represents many sends.
+			if r.queued.After(probe.queued) {
+				probe = senderQueueProbe{queued: r.queued, binary: r.probeBinary}
+			}
+			if r.queued.Equal(probe.queued) {
+				probe.ids = append(probe.ids, id)
+			}
+		}
+	}
+	return probe
+}
+
+func (e *Engine) senderWakeDelay() time.Duration {
+	if e.senderWakeAlertAfter > 0 {
+		return e.senderWakeAlertAfter
+	}
+	return senderWakeDelay
+}
+
+func (e *Engine) observeSenderQueueReceipt(r *senderWakeReceipt, turn harnessenv.WakeTurn, now time.Time) bool {
+	if !r.started.IsZero() || r.probeBinary == "" || r.queued.IsZero() {
+		return false
+	}
+	return (turn.ID != r.checkedTurn && !turn.StartedAt.Before(r.offered)) ||
+		(turn.State == harnessenv.TurnBetween && !r.delayed && now.Sub(r.offered) >= e.senderWakeDelay())
+}
+
+func (e *Engine) reportSenderQueueWake(
+	ctx context.Context, agent string, watch *senderWakeWatch, turn, latest harnessenv.WakeTurn,
+	probe senderQueueProbe, state wakeexec.SenderQueueState,
+) {
+	_, _ = e.query(ctx, func() core.Result {
+		l := e.state.Agents[agent]
+		if e.senderWakeWatches[agent] != watch || !e.acceptedContactMatches(watch.fence, l) {
+			return nil
+		}
+		now := time.Now()
+		for _, id := range probe.ids {
+			m, r := e.state.Messages[id], watch.items[id]
+			if r == nil || !r.started.IsZero() || !e.senderWakeMail(l, m) || !r.queued.Equal(probe.queued) {
+				continue
+			}
+			r.checkedTurn = turn.ID
+			if state == wakeexec.SenderQueueAbsent && !turn.StartedAt.Before(r.offered) && !turn.StartedAt.Before(m.SentAt) {
+				// This dates the observed turn after the receipt. The
+				// command route does not say who submitted that turn.
+				r.started, r.delayed = turn.StartedAt, false
+				e.projectSenderWake(watch, m, r, now)
+			}
+			if state == wakeexec.SenderQueuePending && latest.State == harnessenv.TurnBetween {
+				e.alertSenderWakeDelay(m, watch, r, now)
+			}
+		}
+		return nil
+	})
+}
+
+func (e *Engine) alertSenderWakeDelay(m *core.Message, watch *senderWakeWatch, r *senderWakeReceipt, now time.Time) {
+	if r.delayed || now.Sub(r.offered) < e.senderWakeDelay() {
+		return
+	}
+	r.delayed = true
+	e.projectSenderWake(watch, m, r, now)
+	e.coalesceEventWake(core.Event{
+		Type: senderWakeDelayed, Agent: "dibs", To: m.From, Serial: m.Serial, TS: now,
+		Data: map[string]any{"from": "dibs", "msg_type": "notice"},
+	})
+}
+
+func (e *Engine) projectSenderWake(watch *senderWakeWatch, m *core.Message, r *senderWakeReceipt, now time.Time) {
+	turn := watch.turn
+	if r.started.IsZero() && r.turnID != "" && turn.ID == r.turnID &&
+		!turn.StartedAt.Before(r.offered) && !turn.StartedAt.Before(m.SentAt) {
+		r.started, r.delayed = turn.StartedAt, false
+	}
+	r.behind = time.Time{}
+	if recentWakeTurn(turn, now) && r.started.IsZero() {
+		r.behind = turn.StartedAt
+	}
+	text := r.description(e.senderWakeDelay())
+	if text == "" || text == r.last {
+		return
+	}
+	r.last = text
+	kind := senderWakeOutcome
+	if r.delayed {
+		kind = senderWakeDelayed
+	}
+	e.replaceSenderWakeNotice(m.From, m.Serial, text, kind, now)
+}
+
+func (r senderWakeReceipt) description(delay time.Duration) string {
+	if !r.started.IsZero() {
+		return "turn started at " + wakeTime(r.started)
+	}
+	if r.delayed {
+		return "not started after " + delay.String()
+	}
+	var text string
+	if r.retained {
+		text = "covered by an already queued wake"
+		if !r.queued.IsZero() {
+			text = "covered by the wake queued at " + wakeTime(r.queued)
+		}
+	}
+	if !r.behind.IsZero() {
+		busy := "queued behind a running turn since " + wakeTime(r.behind)
+		if text == "" {
+			return busy
+		}
+		text += ". " + busy
+	}
+	return text
+}
+
+func wakeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+func (e *Engine) replaceSenderWakeNotice(who string, id uint64, text, kind string, now time.Time) {
+	if previous := e.notices[who]; len(previous) > 0 {
+		e.notices[who] = slices.DeleteFunc(previous, func(n notice) bool {
+			return n.Serial == id && (n.Kind == senderWakeOutcome || n.Kind == senderWakeDelayed)
+		})
+	}
+	e.pushNoticeKind(who, fmt.Sprintf("Message #%d: %s", id, text), id, 0, kind == senderWakeDelayed, now, kind)
+}
+
+func (e *Engine) trimSenderWakeWatches() {
+	for agent, watch := range e.senderWakeWatches {
+		l := e.state.Agents[agent]
+		if e.acceptedContactMatches(watch.fence, l) {
+			for id := range watch.items {
+				if !e.senderWakeMail(l, e.state.Messages[id]) {
+					delete(watch.items, id)
+				}
+			}
+			if len(watch.items) != 0 {
+				continue
+			}
+		}
+		if watch.cancel != nil {
+			watch.cancel()
+		}
+		delete(e.senderWakeWatches, agent)
+	}
+}
+
+func recentWakeTurn(turn harnessenv.WakeTurn, now time.Time) bool {
+	return turn.State == harnessenv.TurnInProgress && !turn.StartedAt.IsZero() &&
+		!turn.ObservedAt.After(now) && now.Sub(turn.ObservedAt) < contactActivityGrace
+}
+
+func (e *Engine) runningSenderWakeTurn(l *core.Agent, now time.Time) harnessenv.WakeTurn {
+	if l != nil {
+		if w := e.senderWakeWatches[l.ID]; w != nil && e.acceptedContactMatches(w.fence, l) && recentWakeTurn(w.turn, now) {
+			return w.turn
+		}
+	}
+	return harnessenv.WakeTurn{}
+}
+
+func (e *Engine) deferAppContactForTurn(l *core.Agent, m *core.Message, turn harnessenv.WakeTurn, now time.Time) bool {
+	if !recentWakeTurn(turn, now) {
+		return false
+	}
+	text := "queued behind a running turn since " + wakeTime(turn.StartedAt)
+	if w := e.senderWakeWatches[l.ID]; w != nil {
+		if r := w.items[m.Serial]; r != nil {
+			if r.contactBusyAt.Equal(turn.StartedAt) {
+				return true
+			}
+			r.contactBusyAt = turn.StartedAt
+			r.behind = turn.StartedAt
+			text = r.description(e.senderWakeDelay())
+		}
+	}
+	if text != "" {
+		e.replaceSenderWakeNotice(m.From, m.Serial, text, senderWakeOutcome, now)
+	}
+	if coordinator := e.stalledWorkCoordinator(l.ID, m.From); coordinator != "" && coordinator != m.From {
+		e.replaceSenderWakeNotice(coordinator, m.Serial, "contact with "+l.ID+" is queued behind a running turn since "+
+			wakeTime(turn.StartedAt), senderWakeOutcome, now)
+	}
+	return true
+}
+
+func (e *Engine) noteQueuedSenderWake(plan wakePlan, o wakeexec.QueueObservation) {
+	if e.wakeContext == nil || plan.host != "" || (o.Admission != "accepted" && o.Admission != "retained") {
+		return
+	}
+	offered := o.IssuedAt
+	if o.Admission == "retained" || offered.IsZero() {
+		offered = o.At
+	}
+	var turn harnessenv.WakeTurn
+	if o.Admission == "retained" && o.Pending == "pending" && !o.IssuedAt.IsZero() {
+		turn = harnessenv.ReadWakeTurn(plan.thread, time.Now())
+	}
+	_, _ = e.query(e.wakeContext, func() core.Result {
+		e.noteSenderWake(plan, senderWakeReceipt{
+			offered: offered, queued: o.IssuedAt, retained: o.Admission == "retained", probeBinary: o.ProbeBinary,
+			queueObservation: &o,
+		})
+		e.noteRetainedSenderWake(plan, o, turn)
+		return nil
+	})
+}
+
+func (r senderWakeReceipt) view(delay time.Duration, now time.Time) core.Result {
+	outcome := r.description(delay)
+	if outcome == "" {
+		return nil
+	}
+	v := core.Result{"thread_state": "unknown"}
+	if o := r.queueObservation; o != nil {
+		v = queueWakeDetails(*o, now)
+	}
+	v["scope"], v["outcome"] = "message", outcome
+	if r.retained {
+		if !r.queued.IsZero() {
+			v["covered_by_queued_wake_at"] = r.queued.UTC()
+		}
+	}
+	if !r.started.IsZero() {
+		v["turn_started_at"] = r.started.UTC()
+		if r.queueObservation != nil {
+			v["pending"] = "unknown"
+		}
+	}
+	if !r.behind.IsZero() {
+		v["queued_behind_turn_since"] = r.behind.UTC()
+	}
+	if r.delayed {
+		v["not_started_after_seconds"] = int64(delay / time.Second)
+	}
+	return v
+}
+
+func (e *Engine) noteRetainedSenderWake(plan wakePlan, o wakeexec.QueueObservation, turn harnessenv.WakeTurn) {
+	if turn.State != harnessenv.TurnBetween {
+		return
+	}
+	l := e.state.Agents[plan.agent]
+	watch := e.senderWakeWatches[plan.agent]
+	if watch == nil || watch.fence != plan.nativeContactFence() || !e.acceptedContactMatches(watch.fence, l) ||
+		watch.turn.ObservedAt.After(turn.ObservedAt) {
+		return
+	}
+	// A later positive admission observation is the other event that can
+	// find a previously queued item still pending. Use its observed time.
+	for id, r := range watch.items {
+		m := e.state.Messages[id]
+		if r.queued.Equal(o.IssuedAt) && r.started.IsZero() && e.senderWakeMail(l, m) {
+			e.alertSenderWakeDelay(m, watch, r, o.At)
+		}
+	}
+}
+
+func (e *Engine) senderWakeView(l *core.Agent, m *core.Message, now time.Time) core.Result {
+	if l == nil || m == nil || m.To != l.ID {
+		return nil
+	}
+	watch := e.senderWakeWatches[l.ID]
+	if watch != nil && e.acceptedContactMatches(watch.fence, l) {
+		if receipt := watch.items[m.Serial]; receipt != nil {
+			return receipt.view(e.senderWakeDelay(), now)
+		}
+	}
+	return nil
+}

@@ -118,7 +118,8 @@ func queueWakeObservationCase(t *testing.T, binary, mode string) {
 	if mode == "pending-aged" || mode == "legacy-age" {
 		wantAdmission, wantPending = "retained", "pending"
 	}
-	view := assertQueueWakeView(t, srv, token, wantAdmission, wantPending)
+	checkpoint := call("check_in", map[string]any{"token": token})
+	view := queueWakeViewFromCheckpoint(t, checkpoint, wantAdmission, wantPending)
 	if mode == "probe-unknown" {
 		t.Setenv("DIBS_QUEUE_PROBE_FAIL", "1")
 		send()
@@ -126,6 +127,12 @@ func queueWakeObservationCase(t *testing.T, binary, mode string) {
 		view = assertQueueWakeView(t, srv, token, "deferred", "unknown")
 		if view["age_source"] != "unknown" || view["wake_age_seconds"] != nil || view["receipt_age_seconds"] == nil {
 			t.Fatalf("unavailable probe lost its receipt age or invented a notice age: %v", view)
+		}
+	}
+	if mode == "pending-aged" {
+		outcome := "covered by the wake queued at " + fmt.Sprint(view["issued_at"])
+		if !strings.Contains(fmt.Sprint(checkpoint["agent_updates"]), outcome) {
+			t.Fatalf("sender did not receive exact retained-wake coverage %q: %v", outcome, checkpoint["agent_updates"])
 		}
 	}
 	if mode == "pending-aged" && (view["age_source"] != "notice" || view["wake_age_seconds"].(float64) < 12*3600) {
@@ -148,7 +155,7 @@ func queueWakeObservationCase(t *testing.T, binary, mode string) {
 		awaitQueueAppContact(t, contacts, dir, thread)
 	}
 	received, ok := receipt["queue_wake"].(map[string]any)
-	if !ok || received["thread_state"] != "unknown" || received["observed_at"] == nil {
+	if !ok || received["thread_state"] != "unknown" || received["observed_at"] == nil || received["scope"] != "previous" {
 		t.Fatalf("send receipt lost the adapter observation: %v", receipt)
 	}
 	if want := map[string]string{
@@ -293,6 +300,11 @@ func assertQueueWakeView(t *testing.T, srv *httptest.Server, token any, admissio
 	// One checkpoint is sufficient; a 10ms polling loop exhausted
 	// the real read limit and hid the intended assertion behind E_RATE_LIMITED.
 	out := toolCall(t, srv, "check_in", map[string]any{"token": token})
+	return queueWakeViewFromCheckpoint(t, out, admission, pending)
+}
+
+func queueWakeViewFromCheckpoint(t *testing.T, out map[string]any, admission, pending string) map[string]any {
+	t.Helper()
 	board, ok := out["board"].(map[string]any)
 	if !ok {
 		t.Fatalf("setup: checkpoint has no board: %v", out)

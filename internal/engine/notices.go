@@ -190,6 +190,8 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 		return who, text, blocking
 	}
 	switch ev.Type {
+	case senderWakeDelayed:
+		who, blocking = ev.To, true
 	case "message.withdrawn":
 		who, text, blocking = ev.To, withdrawalNotice(ev), true
 	case "agent.joined":

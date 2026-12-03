@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
 // QueueContactEvidence is the read-only verdict for one dated Dibs queue
@@ -27,9 +29,20 @@ const (
 func ObserveQueueContact(
 	ctx context.Context, binary, thread string, issuedAt, idleBefore time.Time,
 ) QueueContactEvidence {
+	evidence, _ := ObserveQueueContactTurn(ctx, binary, thread, issuedAt, idleBefore)
+	return evidence
+}
+
+// ObserveQueueContactTurn also dates an active turn whose start rolled out
+// of the bounded transcript tail. Metadata never replaces a completed rollout
+// or manufactures fresh activity.
+func ObserveQueueContactTurn(
+	ctx context.Context, binary, thread string, issuedAt, idleBefore time.Time,
+) (QueueContactEvidence, harnessenv.WakeTurn) {
 	ctx, cancel := context.WithTimeout(ctx, queueProbeTimeout)
 	defer cancel()
 	evidence := QueueContactWait
+	var turn harnessenv.WakeTurn
 	withQueueRPC(ctx, binary, func(rpc queueRPC) {
 		p := rpc.receipt(thread, issuedAt.Truncate(time.Second))
 		if p.receipt == "missing_or_dispatched" || p.receipt == "wrong_timestamp" {
@@ -40,8 +53,25 @@ func ObserveQueueContact(
 		if threadEvidence == QueueContactActive || p.receipt == "matched" {
 			evidence = threadEvidence
 		}
+		if threadEvidence == QueueContactActive {
+			turn = rpc.activeContactTurn(thread, idleBefore)
+		}
 	})
-	return evidence
+	return evidence, turn
+}
+
+func (r queueRPC) activeContactTurn(thread string, idleBefore time.Time) harnessenv.WakeTurn {
+	turn := harnessenv.ReadWakeTurn(thread, time.Now())
+	if turn.State != harnessenv.TurnUnknown || !turn.ObservedAt.After(idleBefore) {
+		return turn
+	}
+	latest := r.lastAppTurn(thread)
+	if latest.ID != "" && latest.StartedAt != nil && latest.StartedAt.Before(turn.ObservedAt) {
+		// A fresh rollout append and an independently observed active thread
+		// corroborate the date even if the read-only process sees "interrupted".
+		turn.ID, turn.StartedAt, turn.State = latest.ID, *latest.StartedAt, harnessenv.TurnInProgress
+	}
+	return turn
 }
 
 func (r queueRPC) threadContactEvidence(thread string, idleBefore time.Time) QueueContactEvidence {
@@ -73,4 +103,27 @@ func (r queueRPC) threadContactEvidence(thread string, idleBefore time.Time) Que
 		return QueueContactReady
 	}
 	return QueueContactWait
+}
+
+// SenderQueueState is the read-only observation of an exact input.
+type SenderQueueState uint8
+
+// Exact queue observations distinguish unknown state from presence or absence.
+const (
+	SenderQueueUnknown SenderQueueState = iota
+	SenderQueuePending
+	SenderQueueAbsent
+)
+
+// ObserveSenderQueueWake bounds the queue read and changes nothing in the app.
+// Absence alone does not establish that the app started or consumed a turn.
+func ObserveSenderQueueWake(ctx context.Context, binary, thread string, issuedAt time.Time) SenderQueueState {
+	switch observeQueueDetailContext(ctx, binary, thread, issuedAt.Truncate(time.Second)).receipt {
+	case "matched":
+		return SenderQueuePending
+	case "missing_or_dispatched":
+		return SenderQueueAbsent
+	default:
+		return SenderQueueUnknown
+	}
 }

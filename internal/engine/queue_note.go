@@ -14,7 +14,11 @@ import (
 // Either note replaces the fold's misleading "when it next wakes" diagnosis.
 func (e *Engine) appQueueNote(agent *core.Agent) string {
 	if view := e.queueWakeView(agent, time.Now()); view != nil {
-		return "Stored in the mailbox for " + agent.ID + ". " + queueWakeNote(view)
+		prefix := "Stored in the mailbox for " + agent.ID + ". "
+		if view["observed_at"] != nil && view["thread_state"] != "gone" {
+			prefix += "Previous app observation. "
+		}
+		return prefix + queueWakeNote(view)
 	}
 	return ""
 }

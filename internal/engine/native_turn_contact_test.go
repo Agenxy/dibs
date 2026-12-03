@@ -390,9 +390,15 @@ func testNativeEpisodeSharing(t *testing.T, f *acceptedContactFixture) {
 			for _, contact := range f.e.state.Contacts {
 				c = contact
 			}
+			var warnings []notice
+			for _, n := range f.e.takeNotices("sender") {
+				if n.Kind == "contact.escalated" {
+					warnings = append(warnings, n)
+				}
+			}
 			return core.Result{
 				"contacts": len(f.e.state.Contacts), "serial": c.Serial, "count": c.Count,
-				"sender": fmt.Sprint(f.e.takeNotices("sender")),
+				"sender": fmt.Sprint(warnings),
 			}
 		})
 		if err != nil {

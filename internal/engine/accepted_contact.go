@@ -120,7 +120,8 @@ func (e *Engine) considerAcceptedContact(agent string, now time.Time) {
 			delete(c.items, id)
 			continue
 		}
-		if now.Sub(c.items[id]) < acceptedContactAfter {
+		if now.Sub(c.items[id]) < acceptedContactAfter ||
+			e.deferAppContactForTurn(l, m, e.runningSenderWakeTurn(l, now), now) {
 			continue
 		}
 		op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: id}

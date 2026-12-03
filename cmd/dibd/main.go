@@ -394,6 +394,9 @@ func run() error {
 		return fmt.Errorf("reading %s/dibs.toml: %w", *dir, err)
 	}
 	eng.SetWakePolicy(wake)
+	if delay, err := cfg.Wake.SenderAlertDelay(); err == nil {
+		eng.SetSenderWakeAlertAfter(delay)
+	}
 	if err := eng.SetFullBoardPolicyDefault(cfg.Limits.FullBoard); err != nil {
 		return err
 	}
