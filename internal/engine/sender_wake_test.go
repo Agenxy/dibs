@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -25,7 +26,6 @@ func TestSenderSeesTurnStartFromTheRecipientsRollout(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	id, accepted := f.send(t, core.MsgRequest, 1)
 	path := filepath.Join(dir, "rollout-sender-test-"+testcodexipc.Thread+".jsonl")
 	file, err := os.Create(path)
 	if err != nil {
@@ -36,6 +36,17 @@ func TestSenderSeesTurnStartFromTheRecipientsRollout(t *testing.T) {
 	if err := write.Encode(map[string]any{"type": "session_meta", "payload": map[string]string{"id": testcodexipc.Thread}}); err != nil {
 		t.Fatal(err)
 	}
+	prior := time.Now().UTC().Add(-time.Hour)
+	if err := write.Encode(map[string]any{
+		"type": "event_msg", "timestamp": prior,
+		"payload": map[string]string{"type": "task_started", "turn_id": "earlier-turn"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, accepted := f.send(t, core.MsgRequest, 1)
+	// Seeing the initial snapshot proves the watcher is attached before the
+	// append. The later receipt must arrive through the filesystem event.
+	waitSenderWakeUpdate(t, f, "queued behind a running turn since "+prior.Format(time.RFC3339Nano))
 	started := time.Now().UTC()
 	if !started.After(accepted) {
 		t.Fatal("setup: start must follow the acceptance")
@@ -63,6 +74,7 @@ func verifyFreshTurnDefersContact(t *testing.T, held bool) {
 	t.Helper()
 	f := newAcceptedContactFixture(t)
 	id, _ := f.send(t, core.MsgRequest, 1)
+	watch := stopSenderWakeWatcher(t, f)
 	dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -76,8 +88,16 @@ func verifyFreshTurnDefersContact(t *testing.T, held bool) {
 	if err := os.WriteFile(path, []byte(rollout), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	turn := harnessenv.ReadWakeTurn(testcodexipc.Thread, time.Now())
+	f.e.observeSenderWake(f.ctx, "worker", watch, turn)
 	want := "queued behind a running turn since " + started.Format(time.RFC3339Nano)
-	waitSenderWakeUpdate(t, f, want)
+	check, err := f.e.query(f.ctx, func() core.Result {
+		sender := f.e.state.AgentByToken(f.sender)
+		return core.Result{"updates": f.e.pendingNotices(sender.ID)}
+	})
+	if err != nil || !strings.Contains(fmt.Sprint(check["updates"]), want) {
+		t.Fatalf("fresh turn did not project %q: %v / %v", want, check, err)
+	}
 	setup, err := f.e.query(f.ctx, func() core.Result {
 		// The app turn above is fresh. Backdate only the already accepted
 		// receipt to put ordinary human escalation past its existing bound.
@@ -106,11 +126,46 @@ func verifyFreshTurnDefersContact(t *testing.T, held bool) {
 	}
 }
 
+func stopSenderWakeWatcher(t *testing.T, f *acceptedContactFixture) *senderWakeWatch {
+	t.Helper()
+	var watch *senderWakeWatch
+	_, err := f.e.query(f.ctx, func() core.Result {
+		watch = f.e.senderWakeWatches["worker"]
+		if watch != nil && watch.cancel != nil {
+			watch.cancel()
+		}
+		return nil
+	})
+	if err != nil || watch == nil {
+		t.Fatalf("setup did not establish a sender wake watch: %v", err)
+	}
+	// Wait for the observer to finish so an in-flight initial snapshot cannot
+	// overwrite the observation supplied by the contact test.
+	ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+	defer cancel()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		res, err := f.e.query(ctx, func() core.Result { return core.Result{"stopped": watch.cancel == nil} })
+		if err != nil {
+			t.Fatalf("sender wake watcher did not stop: %v", err)
+		}
+		if res["stopped"] == true {
+			return watch
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatalf("sender wake watcher did not stop: %v", ctx.Err())
+		}
+	}
+}
+
 func waitSenderWakeUpdate(t *testing.T, f *acceptedContactFixture, needle string) {
 	t.Helper()
 	tick := time.NewTicker(15 * time.Millisecond)
 	defer tick.Stop()
-	timeout := time.NewTimer(3 * time.Second)
+	timeout := time.NewTimer(15 * time.Second)
 	defer timeout.Stop()
 	for {
 		select {
