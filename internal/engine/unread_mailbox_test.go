@@ -99,16 +99,16 @@ func TestAcceptedDebtWarningReachesWorkerAndCoordinatorWithoutBlockingMail(t *te
 		}); err != nil {
 			t.Fatalf("acceptance %d: %v", i+1, err)
 		}
-		if i == 2 && strings.Contains(pending("reader"), "Stalled-work warning") {
+		if i == 2 && strings.Contains(pending("reader"), "Accepted capacity") {
 			t.Fatal("warning fired below 80 percent")
 		}
 	}
 	for _, receiver := range []string{"reader", "coordinator"} {
-		if got := pending(receiver); strings.Count(got, "Stalled-work warning") != 1 || !strings.Contains(got, "4 of 5") {
+		if got := pending(receiver); strings.Count(got, "Accepted capacity") != 1 || !strings.Contains(got, "4 of 5") {
 			t.Fatalf("%s did not receive the single 80-percent warning: %s", receiver, got)
 		}
 	}
-	if got := pending("sender"); strings.Contains(got, "Stalled-work warning") {
+	if got := pending("sender"); strings.Contains(got, "Accepted capacity") {
 		t.Fatalf("accepted-debt warning went to an unrelated sender: %s", got)
 	}
 	id := send()
@@ -130,7 +130,7 @@ func TestAcceptedDebtWarningReachesWorkerAndCoordinatorWithoutBlockingMail(t *te
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpRespond, Token: "reader-token", MsgSerial: id, Disposition: "queue"}); err != nil {
 		t.Fatal("a completion did not free an accepted slot:", err)
 	}
-	if got := pending("reader"); strings.Contains(got, "Stalled-work warning") {
+	if got := pending("reader"); strings.Contains(got, "Accepted capacity") {
 		t.Fatalf("the still-open warning episode repeated: %s", got)
 	}
 }

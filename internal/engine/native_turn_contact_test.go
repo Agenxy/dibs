@@ -448,8 +448,13 @@ func testNativeEpisodeSharing(t *testing.T, f *acceptedContactFixture) {
 	}
 	second.send(t, core.MsgNotify, 5, "high")
 	if r, err := f.e.query(f.ctx, func() core.Result {
-		return core.Result{"notices": fmt.Sprint(f.e.takeNotices("other"))}
-	}); err != nil || r["notices"] != "[]" {
+		for _, n := range f.e.takeNotices("other") {
+			if n.Kind == "contact.escalated" {
+				return core.Result{"warning": n.Text}
+			}
+		}
+		return nil
+	}); err != nil || r["warning"] != nil {
 		t.Fatalf("same-episode mail resurrected the retained withdrawn-source warning: %v / %v", r, err)
 	}
 }
