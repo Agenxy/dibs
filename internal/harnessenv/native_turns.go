@@ -212,16 +212,16 @@ func codexTurnRolloutName(name, thread string) bool {
 	return ok && core.LooksLikeThreadID(continuation)
 }
 
-func codexTurnTail(path, thread string) []byte {
+func openCodexTurnRollout(path, thread string) (*os.File, os.FileInfo) {
 	// #nosec G304 -- generated Codex profile path with a validated rollout filename.
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	defer func() { _ = f.Close() }()
 	stat, err := f.Stat()
 	if err != nil || !stat.Mode().IsRegular() {
-		return nil
+		_ = f.Close()
+		return nil, nil
 	}
 	var head struct {
 		Type    string `json:"type"`
@@ -231,8 +231,18 @@ func codexTurnTail(path, thread string) []byte {
 	}
 	if json.NewDecoder(io.NewSectionReader(f, 0, codexTurnHeaderMax)).Decode(&head) != nil ||
 		head.Type != "session_meta" || head.Payload.ID != thread {
+		_ = f.Close()
+		return nil, nil
+	}
+	return f, stat
+}
+
+func codexTurnTail(path, thread string) []byte {
+	f, stat := openCodexTurnRollout(path, thread)
+	if f == nil {
 		return nil
 	}
+	defer func() { _ = f.Close() }()
 	offset := max(0, stat.Size()-codexTurnTailBytes)
 	tail, err := io.ReadAll(io.NewSectionReader(f, offset, codexTurnTailBytes))
 	if err != nil {

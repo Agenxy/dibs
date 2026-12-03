@@ -22,23 +22,69 @@ type WakeTurn struct {
 	TurnActivity
 	ID        string
 	StartedAt time.Time
+	rollout   os.FileInfo
 }
 
-// ReadWakeTurn reads only the thread's checked rollout and returns metadata.
+const wakeTurnLookback = 8 * codexTurnTailBytes
+
+// ReadWakeTurn reads bounded lifecycle metadata from the thread's checked
+// rollout. Its normal tail may contain only activity from a long turn.
 func ReadWakeTurn(thread string, now time.Time) WakeTurn {
+	return readWakeTurn(thread, now, wakeTurnLookback)
+}
+
+func readWakeTurn(thread string, now time.Time, limit int64) WakeTurn {
 	if !core.LooksLikeThreadID(thread) {
 		return WakeTurn{}
 	}
 	for _, path := range codexTurnRollouts(codexHome(), thread) {
-		info, err := os.Stat(path)
-		if err != nil || info.ModTime().After(now) {
-			continue
-		}
-		if tail := codexTurnTail(path, thread); len(tail) != 0 {
-			return wakeTurnInTail(tail, info.ModTime(), now)
+		if turn, found := readWakeRollout(path, thread, now, limit); found {
+			return turn
 		}
 	}
 	return WakeTurn{}
+}
+
+func readWakeRollout(path, thread string, now time.Time, limit int64) (WakeTurn, bool) {
+	f, info := openCodexTurnRollout(path, thread)
+	if f == nil {
+		return WakeTurn{}, false
+	}
+	defer func() { _ = f.Close() }()
+	changed := info.ModTime()
+	if changed.After(now) {
+		return WakeTurn{}, false
+	}
+	unknown := WakeTurn{TurnActivity: TurnActivity{State: TurnUnknown, ObservedAt: changed}, rollout: info}
+	var prefix []byte
+	floor := max(0, info.Size()-limit)
+	for end := info.Size(); end > floor; {
+		start := max(floor, end-codexTurnTailBytes)
+		chunk := make([]byte, end-start+int64(len(prefix)))
+		if _, err := f.ReadAt(chunk[:end-start], start); err != nil {
+			return unknown, true
+		}
+		copy(chunk[end-start:], prefix)
+		prefix, chunk = splitWakeRolloutChunk(chunk, start == 0)
+		if turn := wakeTurnInTail(chunk, changed, now); turn.State != TurnUnknown {
+			turn.rollout = info
+			return turn, true
+		}
+		end = start
+	}
+	return unknown, true
+}
+
+// A chunk can begin in the middle of a record. Carry that record into the
+// previous chunk so the lifecycle at a read boundary is still considered.
+func splitWakeRolloutChunk(chunk []byte, fromBeginning bool) (prefix, complete []byte) {
+	if fromBeginning {
+		return nil, chunk
+	}
+	if end := bytes.IndexByte(chunk, '\n'); end >= 0 {
+		return chunk[:end+1], chunk[end+1:]
+	}
+	return chunk, nil
 }
 
 func wakeTurnInTail(tail []byte, changed, now time.Time) WakeTurn {
@@ -49,6 +95,9 @@ func wakeTurnInTail(tail []byte, changed, now time.Time) WakeTurn {
 		return turn
 	}
 	for line := range bytes.SplitSeq(tail, []byte{'\n'}) {
+		if !bytes.Contains(line, []byte(`"event_msg"`)) {
+			continue
+		}
 		var row codexTurnRecord
 		if json.Unmarshal(line, &row) != nil || row.Type != "event_msg" || row.Payload.TurnID == "" ||
 			row.Timestamp.IsZero() || row.Timestamp.After(now) {
@@ -83,7 +132,8 @@ func WatchWakeTurn(ctx context.Context, thread string, observe func(WakeTurn)) e
 	if err := attachWakeRollout(w, thread, dirs); err != nil {
 		return err
 	}
-	observe(ReadWakeTurn(thread, time.Now()))
+	turn := ReadWakeTurn(thread, time.Now())
+	observe(turn)
 	for {
 		select {
 		case <-ctx.Done():
@@ -97,14 +147,36 @@ func WatchWakeTurn(ctx context.Context, thread string, observe func(WakeTurn)) e
 			if !relevantRolloutChange(event, thread, dirs) {
 				continue
 			}
-			if refreshRolloutWatch(event, thread) {
+			refresh := refreshRolloutWatch(event, thread)
+			if refresh {
 				if err := attachWakeRollout(w, thread, dirs); err != nil {
 					return err
 				}
 			}
-			observe(ReadWakeTurn(thread, time.Now()))
+			turn = readWakeTurnChange(thread, turn, refresh)
+			observe(turn)
 		}
 	}
+}
+
+// Each ordinary append needs only the normal tail once a turn is known.
+func readWakeTurnChange(thread string, previous WakeTurn, refresh bool) WakeTurn {
+	now := time.Now()
+	if refresh || previous.State != TurnInProgress {
+		return ReadWakeTurn(thread, now)
+	}
+	next := readWakeTurn(thread, now, codexTurnTailBytes)
+	if next.rollout == nil || previous.rollout == nil || !os.SameFile(next.rollout, previous.rollout) ||
+		next.rollout.Size() < previous.rollout.Size() {
+		return ReadWakeTurn(thread, now)
+	}
+	if next.State == TurnUnknown {
+		// The same appending file may have moved past the start row.
+		next.State, next.ID, next.StartedAt = previous.State, previous.ID, previous.StartedAt
+	} else if next.ID == previous.ID && next.StartedAt.IsZero() {
+		next.StartedAt = previous.StartedAt
+	}
+	return next
 }
 
 func refreshRolloutWatch(event fsnotify.Event, thread string) bool {

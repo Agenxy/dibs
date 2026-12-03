@@ -135,12 +135,6 @@ func (e *Engine) observeSenderWake(
 			return nil
 		}
 		now := time.Now()
-		// A long turn can outgrow its start row. Preserve a start already
-		// measured on this binding while later appends confirm fresh activity.
-		if turn.State == harnessenv.TurnUnknown && turn.ObservedAt.After(watch.turn.ObservedAt) &&
-			watch.turn.State == harnessenv.TurnInProgress {
-			turn.ID, turn.StartedAt, turn.State = watch.turn.ID, watch.turn.StartedAt, watch.turn.State
-		}
 		watch.turn = turn
 		probe = e.updateSenderWakeWatch(l, watch, now)
 		e.considerAcceptedContact(agent, now)
