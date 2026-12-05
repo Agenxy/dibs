@@ -59,6 +59,10 @@ type notice struct {
 	// the wake path repeated it every turn.
 	Msg  uint64
 	Text string
+	// WakeBehind groups the sender's messages waiting on the same app turn.
+	WakeBehind    time.Time
+	WakeRecipient string
+	WakeBinding   nativeContactFence
 	// ReadParent marks an envelope outcome/review whose full read_mail clears
 	// its durable unread prefix. A trimmed inbox rendering deliberately cannot.
 	ReadParent bool
@@ -369,7 +373,11 @@ func (e *Engine) pushNoticeAs(who, text string, serial, msg uint64, blocking boo
 }
 
 func (e *Engine) pushNoticeKind(who, text string, serial, msg uint64, blocking bool, at time.Time, kind string) {
-	if who == "" || text == "" {
+	e.pushNoticeEntry(who, notice{Serial: serial, Msg: msg, Text: text, Blocking: blocking, At: at, Kind: kind})
+}
+
+func (e *Engine) pushNoticeEntry(who string, n notice) {
+	if who == "" || n.Text == "" {
 		return
 	}
 	if e.notices == nil {
@@ -380,9 +388,16 @@ func (e *Engine) pushNoticeKind(who, text string, serial, msg uint64, blocking b
 	// evicted is worse than being told only the eviction.
 	// Obsolete contact warnings and consumed withdrawals must not occupy
 	// protected blocking slots.
-	e.notices[who] = slices.DeleteFunc(e.notices[who], func(n notice) bool { return e.noticeObsolete(who, n) })
-	e.notices[who] = append(e.notices[who],
-		notice{Serial: serial, Msg: msg, Text: text, Blocking: blocking, At: at, Kind: kind})
+	e.notices[who] = slices.DeleteFunc(e.notices[who], func(old notice) bool {
+		return !senderWakeNotice(old) && e.noticeObsolete(who, old)
+	})
+	for i := range e.notices[who] {
+		old := &e.notices[who][i]
+		if senderWakeNotice(*old) && old.Blocking && e.noticeObsolete(who, *old) {
+			old.Blocking = false
+		}
+	}
+	e.notices[who] = append(e.notices[who], n)
 	if n := len(e.notices[who]); n > maxNotices {
 		// BLOCKING ONES SURVIVE THE TRIM.
 		//
@@ -462,6 +477,9 @@ func (e *Engine) noticeObsolete(agent string, n notice) bool {
 		return false
 	}
 	m := e.state.Messages[n.Msg]
+	if senderWakeNotice(n) {
+		return e.senderWakeNoticeObsolete(agent, n, m)
+	}
 	return m != nil && m.State == core.MsgStateWithdrawn &&
 		(m.Consumed || !e.withdrawalReceiptBelongs(m))
 }
@@ -469,7 +487,7 @@ func (e *Engine) noticeObsolete(agent string, n notice) bool {
 func cachedNoticeHasEnvelope(m *core.Message, agent string, n notice) bool {
 	// A coordinator may also have sent the source request. Its contact alert
 	// is separate news, not an outcome reconstructed from that request.
-	return n.Kind != "contact.escalated" && m != nil &&
+	return n.Kind != "contact.escalated" && !senderWakeNotice(n) && m != nil &&
 		((m.From == agent && m.Expecting()) || (m.To == agent && noticeIsReview(m, n.Serial)))
 }
 
@@ -628,8 +646,8 @@ func answeredNotice(ev core.Event) string {
 // below it, so a verdict that landed after it is news it has not had.
 //
 // Called once, before the loop starts, so the maps are not shared yet.
-// dropNoticesWithoutMail forgets every notice that points at a message the
-// state no longer holds.
+// dropNoticesWithoutMail forgets pointers into evicted mail. Sender wake
+// updates keep a bounded, hidden acknowledgement target.
 //
 // The rebuild at construction runs before the boot sweep, and the sweep
 // deletes consumed terminal mail past its retention: an answered request
@@ -642,7 +660,7 @@ func (e *Engine) dropNoticesWithoutMail() {
 	for agent, list := range e.notices {
 		kept := list[:0]
 		for _, n := range list {
-			if n.Msg != 0 && e.state.Messages[n.Msg] == nil {
+			if n.Msg != 0 && e.state.Messages[n.Msg] == nil && !senderWakeNotice(n) {
 				continue
 			}
 			kept = append(kept, n)

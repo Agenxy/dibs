@@ -84,20 +84,28 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 		return nil
 	}
 	e.wakers.mu.Lock()
-	defer e.wakers.mu.Unlock()
 	cmd := e.wakers.byHarness[wakeHarness(agent)]
+	r, found := e.wakers.queueObserved[agent.ID]
+	e.wakers.mu.Unlock()
 	if !isQueuingArgv(cmd.argv) && !isQueuingArgv(cmd.fallback) {
 		return nil
 	}
-	r, found := e.wakers.queueObserved[agent.ID]
 	if !found || r.createdSerial != agent.CreatedSerial || r.thread != threadIDOf(agent) {
 		return core.Result{
 			"admission": "unconfirmed", "pending": "unknown", "thread_state": "unknown", "age_source": "unknown",
 		}
 	}
 	v := queueWakeDetails(r.observation, now)
-	if r.observation.Pending == "pending" && now.Sub(r.observation.At) >= queueObservationFreshFor {
-		v["pending"] = "stale"
+	if r.observation.Pending == "pending" {
+		if now.Sub(r.observation.At) >= queueObservationFreshFor {
+			v["pending"] = "stale"
+		}
+		if r.observation.Admission == "retained" && !r.observation.IssuedAt.IsZero() {
+			turn := e.retainedQueueTurn(agent)
+			if recentWakeTurn(turn, now) && turn.StartedAt.After(r.observation.IssuedAt) {
+				v["pending"] = "behind_running_turn"
+			}
+		}
 	}
 	return v
 }

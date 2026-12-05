@@ -17,12 +17,17 @@ func (e *Engine) outstandingUpdateCount(agent string) int {
 	for _, g := range e.outcomeGroups(agent) {
 		n += len(g.units)
 	}
+	groups := map[senderWakeTurnGroup]bool{}
 	for _, notice := range e.takeNotices(agent) {
+		if group, grouped := notice.senderWakeTurnGroup(); grouped {
+			groups[group] = true
+			continue
+		}
 		if !notice.ReadParent {
 			n++
 		}
 	}
-	return n
+	return n + len(groups)
 }
 
 func (e *Engine) mailboxCountsText(agent string) string {

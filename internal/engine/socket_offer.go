@@ -246,7 +246,7 @@ func (e *Engine) markInformationalNoticesDelivered(event, agent string, keys []s
 	}
 	for i := range e.notices[agent] {
 		n := &e.notices[agent][i]
-		if !n.Blocking && shown[agent+"\x00"+strconv.FormatUint(n.Serial, 10)] {
+		if (!n.Blocking || senderWakeNotice(*n)) && shown[noticeKey(agent, n.Serial)] {
 			n.Delivered = true
 		}
 	}

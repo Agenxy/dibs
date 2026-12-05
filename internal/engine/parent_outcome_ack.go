@@ -13,11 +13,14 @@ import (
 // A parent serial is the bounded, body-free alternative to reading every
 // report. Reuse the explicit read op: an acknowledgement here neither consumes
 // the envelope nor accepts work, and historical ack operations fold unchanged.
-func (e *Engine) handleParentOutcomeAck(
+func (e *Engine) handleMessageAck(
 	op *core.Op, actor *core.Agent, process harnessenv.SessionProcess, now time.Time,
 ) (core.Result, error, bool) {
 	if actor == nil || op.Kind != core.OpAckMessage {
 		return nil, nil, false
+	}
+	if res, err, handled := e.ackSenderWakeNotice(op, actor, process, now); handled {
+		return res, err, true
 	}
 	m := e.state.Messages[op.MsgSerial]
 	sender, handled := parentOutcomeAckTarget(actor, m)
@@ -59,6 +62,9 @@ func (e *Engine) handleParentOutcomeAck(
 func parentOutcomeAckTarget(actor *core.Agent, m *core.Message) (sender, handled bool) {
 	if m == nil || (m.Type != core.MsgRequest && m.Type != core.MsgQuestion) {
 		return false, false
+	}
+	if m.To == actor.ID && !m.Consumed && m.State == core.MsgStateExpiredSilent {
+		return false, false // let the recipient consume the expired envelope
 	}
 	if m.From == m.To && !m.Terminal() {
 		return false, false // a self-addressed incoming ask can still be acknowledged
