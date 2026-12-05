@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -69,8 +70,11 @@ func TestACMEValidationTLSCannotReachTheBoard(t *testing.T) {
 	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	// The server can close before the write arrives. A validator that sends
+	// an HTTP request after the handshake must receive no application bytes.
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: board.example\r\n\r\n")
 	data, err := io.ReadAll(conn)
-	if len(data) != 0 || (err != nil && !errors.Is(err, net.ErrClosed)) {
+	if len(data) != 0 || (err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, syscall.ECONNRESET)) {
 		t.Fatalf("ACME did not close cleanly after the handshake: %q / %v", data, err)
 	}
 
