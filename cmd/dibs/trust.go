@@ -355,7 +355,7 @@ func servedChain(target string) ([]*x509.Certificate, error) {
 	defer cancel()
 	config := transport.BoardTLSConfig(nil)
 	// The certificate is the subject of this probe.
-	config.InsecureSkipVerify = true //nolint:gosec
+	config.InsecureSkipVerify = true
 	dialer := &tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: 10 * time.Second},
 		Config:    config,
