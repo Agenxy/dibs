@@ -102,6 +102,7 @@ func TestDirectIPListenerActuallyServesTLSAndOnlyInvitations(t *testing.T) {
 	if !pool.AppendCertsFromPEM(pemBytes) {
 		t.Fatal("guest CA is not PEM")
 	}
+	assertHybridBoardHandshake(t, addr, pool)
 	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}}}
 	t.Cleanup(client.CloseIdleConnections)
 	service := &invites.Service{Engine: eng, Store: invites.Store{Dir: dir}, URL: cfg.URL, Endpoint: cfg.Endpoint}
@@ -151,8 +152,8 @@ func TestDirectIPListenerActuallyServesTLSAndOnlyInvitations(t *testing.T) {
 		if resp.StatusCode != test.status {
 			t.Fatalf("%s got %d, want %d", test.path, resp.StatusCode, test.status)
 		}
-		if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 {
-			t.Fatal("guest listener did not negotiate TLS1.3")
+		if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 || resp.TLS.CurveID != tls.X25519MLKEM768 {
+			t.Fatal("guest listener did not negotiate TLS 1.3 with X25519MLKEM768")
 		}
 	}
 	if err := (invites.Store{Dir: dir}).Revoke("guest-worker"); err != nil {

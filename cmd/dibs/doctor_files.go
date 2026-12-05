@@ -19,6 +19,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/invites"
 	"github.com/agenxy/dibs/internal/localtransport"
+	xport "github.com/agenxy/dibs/internal/transport"
 )
 
 // Ask the live daemon, not saved flags or a guessed public hostname. The
@@ -66,11 +67,7 @@ func checkPublicTLS(client *http.Client, secret string, ok func(string), warn fu
 	}
 	// This measurement targets the public TLS endpoint and carries no local,
 	// invitation or admin credential. The private client must stay on IPC.
-	probeClient := &http.Client{
-		Timeout:       5 * time.Second,
-		Transport:     &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trustedPool(), MinVersion: tls.VersionTLS13}},
-		CheckRedirect: localtransport.RefuseRedirect,
-	}
+	probeClient := publicTLSProbeClient(trustedPool())
 	defer probeClient.CloseIdleConnections()
 	probePublicTLS(probeClient, status.PublicOrigin, ok, warn)
 }
@@ -123,13 +120,23 @@ func checkGuestTLS(client *http.Client, secret string, ok func(string), warn fun
 	// import and not the private board's credential-bearing transport.
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
-	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}
-	defer transport.CloseIdleConnections()
-	probePublicTLS(&http.Client{Transport: transport, Timeout: 5 * time.Second}, info.URL,
+	probeClient := publicTLSProbeClient(roots)
+	defer probeClient.CloseIdleConnections()
+	probePublicTLS(probeClient, info.URL,
 		func(msg string) {
 			ok("local guest TLS measurement: " + msg + "; not a WAN or native-client trust proof")
 		}, warn)
 	return true
+}
+
+func publicTLSProbeClient(roots *x509.CertPool) *http.Client {
+	config := xport.BoardTLSConfig(nil)
+	config.RootCAs = roots
+	return &http.Client{
+		Timeout:       5 * time.Second,
+		Transport:     &http.Transport{TLSClientConfig: config},
+		CheckRedirect: localtransport.RefuseRedirect,
+	}
 }
 
 func probePublicTLS(client *http.Client, publicOrigin string, ok func(string), warn func(string, string)) {
@@ -150,7 +157,7 @@ func probePublicTLS(client *http.Client, publicOrigin string, ok func(string), w
 	resp, err := probe.Do(req)
 	if err != nil {
 		warn("public TLS edge could not be measured",
-			"check public DNS, listener, certificate trust and proxy reachability; no credential was sent")
+			"check public DNS, listener, certificate trust and X25519MLKEM768 support; no credential was sent")
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -163,5 +170,11 @@ func probePublicTLS(client *http.Client, publicOrigin string, ok func(string), w
 			"set the public TLS proxy's minimum version to TLS 1.3; Dibs does not change proxy settings")
 		return
 	}
-	ok(fmt.Sprintf("public edge negotiated %s (no credential sent)", tls.VersionName(resp.TLS.Version)))
+	if resp.TLS.CurveID != tls.X25519MLKEM768 {
+		warn("public edge negotiated "+resp.TLS.CurveID.String(),
+			"configure X25519MLKEM768 on the public edge; Dibs does not change proxy settings")
+		return
+	}
+	ok(fmt.Sprintf("public edge negotiated %s with %s (no credential sent)",
+		tls.VersionName(resp.TLS.Version), resp.TLS.CurveID))
 }

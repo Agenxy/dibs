@@ -353,12 +353,12 @@ func checkPinShape(pin string) error {
 func servedChain(target string) ([]*x509.Certificate, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	config := transport.BoardTLSConfig(nil)
+	// The certificate is the subject of this probe.
+	config.InsecureSkipVerify = true //nolint:gosec
 	dialer := &tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: 10 * time.Second},
-		Config: &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec // the certificate is the subject, not the channel
-			MinVersion:         tls.VersionTLS12,
-		},
+		Config:    config,
 	}
 	conn, err := dialer.DialContext(ctx, "tcp", target)
 	if err != nil {

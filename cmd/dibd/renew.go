@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	xport "github.com/agenxy/dibs/internal/transport"
 )
 
 // leafLifetime is how long a leaf the daemon issues itself is good for. A
@@ -40,7 +42,8 @@ const renewRetryEvery = time.Hour
 // tlsConfigFor serves an operator's certificate as it is, and the board's
 // own leaf through the renewal above.
 func tlsConfigFor(tr transport, dir, addr string, pair tls.Certificate) *tls.Config {
-	cfg := &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+	cfg := xport.BoardTLSConfig(nil)
+	cfg.Certificates = []tls.Certificate{pair}
 	if tr.selfIssued {
 		cfg.Certificates = nil
 		cfg.GetCertificate = newRenewingLeaf(dir, addr, pair).get

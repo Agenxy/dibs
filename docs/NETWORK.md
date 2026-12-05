@@ -647,12 +647,16 @@ guest TLS is a separate opt-in path with no verified native client yet:
   explicitly accepts the CA terms, the daemon obtains and renews its
   certificate itself over ACME (golang.org/x/crypto/acme/autocert), with the
   cache in the data directory. TLS-ALPN-01 requires public port 443 to reach this
-  listener; this path is configured/tested, not a measured live CA enrollment.
+  listener. A validator that offers only `acme-tls/1` can negotiate TLS 1.3
+  with default key exchange groups and receives no application traffic.
+  Application connections on this listener require TLS 1.3 with X25519MLKEM768.
+  The test fixture exercises wire negotiation and connection closure.
 - Behind a TLS-terminating proxy or tunnel (Caddy, Cloudflare Tunnel,
   Tailscale Funnel): `dibd --public-url https://board.example.com` listens on
   a SEPARATE loopback listener (default `127.0.0.1:4778`, configurable with
   `--public-addr`) and believes nothing about the source address. Forward only
-  this listener, never the existing private `4777` listener. A request arriving
+  this listener and keep the private `4777` listener private. First-party
+  clients require X25519MLKEM768 on the outer HTTPS connection. A request arriving
   on loopback through a proxy is not local, which is exactly the false
   inference `--remote-session` exists to prevent (§6), so locality comes from
   the credential: an invite caller is always remote.
@@ -672,7 +676,7 @@ even if Supgang is installed. The conservative scope policy follows IANA's
 [special-purpose registry](https://www.iana.org/assignments/iana-ipv6-special-registry/);
 it is not a route or firewall probe.
 
-This listener terminates TLS 1.3 itself, using `guest-ca.pem` and
+This listener terminates TLS 1.3 with X25519MLKEM768, using `guest-ca.pem` and
 `guest-ca-key.pem` in the private data directory. That identity is separate
 from the fleet's `tls-ca.pem`: exact IPv6 /128 permitted scope, critical name
 constraints excluding every DNS name, and CA path length zero. Leaves contain

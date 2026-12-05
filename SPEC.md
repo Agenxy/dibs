@@ -2511,6 +2511,16 @@ browser and compatibility, but upgraded first-party local clients do not send
 credentials, bodies or file tickets to it. Remote first-party coordination is
 verified HTTPS. Explicit target kinds travel with the selected profile; legacy
 plaintext SSH-forward profiles refuse with an HTTPS migration hint.
+
+Dibs HTTPS application handshakes require TLS 1.3 and X25519MLKEM768.
+That covers the hub, native guest and public-host listeners, including
+passkey and file requests they serve, and the first-party HTTPS clients.
+A peer that offers only classical key exchange or TLS 1.2 is refused.
+The public-host listener handles an exact `acme-tls/1`-only ClientHello on a
+separate TLS 1.3 certificate-validation configuration with default key exchange
+groups. It closes after the handshake without an HTTP or MCP handler or session
+tickets. The operator controls TLS at an external proxy.
+
 UI (v1): SSE down + POST up; WebSocket/WebTransport rejected for this traffic shape;
 SSE inherits HTTP/3 transparently if the stack beneath changes.
 

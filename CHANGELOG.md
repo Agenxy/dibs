@@ -250,6 +250,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Dibs HTTPS application traffic requires TLS 1.3 with the X25519MLKEM768
+  hybrid key exchange. Upgrade clients and external HTTPS proxies that cannot
+  negotiate it. TLS-ALPN-01 certificate validation uses an isolated,
+  handshake-only route on the public-host listener.
 - Dibs warns about older connected stdio bridges, outdated local Claude Code
   and Codex plugin installs, and older Dibs binaries on PATH. The board names
   affected sessions, and `dibs doctor` gives the repair commands.

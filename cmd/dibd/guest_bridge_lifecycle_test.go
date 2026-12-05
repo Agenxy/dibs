@@ -42,19 +42,29 @@ func TestGuestBridgeNeverFollowsRedirectsOrDowngradesTLS(t *testing.T) {
 		targetHits.Add(1)
 	}))
 	defer target.Close()
-	for _, status := range []int{301, 302, 303, 307, 308, 0} {
+	for _, status := range []int{301, 302, 303, 307, 308, 0, -1} {
 		var hits atomic.Int64
 		maxTLS := uint16(tls.VersionTLS13)
+		group := tls.X25519MLKEM768
 		if status == 0 {
 			maxTLS = tls.VersionTLS12
+			group = tls.CurveP256
+		}
+		if status == -1 {
+			group = tls.X25519
 		}
 		key := "dibs_inv_" + strings.Repeat("a", 64)
-		endpoint := guestReplyFixture(t, config.Certificates[0], maxTLS, http.HandlerFunc(
+		endpoint := guestReplyFixture(t, config.Certificates[0], maxTLS, group, http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
 				hits.Add(1)
 				if r.Header.Get("Authorization") != "Bearer "+key || r.Header.Get("X-Dibs-Local") != "" ||
 					r.Header.Get("X-Dibs-Agent-Nonce") != "" || r.Method != http.MethodPost {
 					t.Error("guest leaked/substituted local credentials or used a non-POST request")
+				}
+				if status <= 0 || r.TLS.CurveID != tls.X25519MLKEM768 {
+					t.Errorf("guest allowed a request over %s %s", tls.VersionName(r.TLS.Version), r.TLS.CurveID)
+					w.WriteHeader(http.StatusForbidden)
+					return
 				}
 				w.Header().Set("Location", target.URL)
 				w.WriteHeader(status)
@@ -69,11 +79,11 @@ func TestGuestBridgeNeverFollowsRedirectsOrDowngradesTLS(t *testing.T) {
 			t.Fatalf("redirect/TLS failure did not answer the caller: %v", err)
 		}
 		want := int64(1)
-		if status == 0 {
+		if status <= 0 {
 			want = 0
 		}
 		if hits.Load() != want {
-			t.Fatalf("redirect replayed or TLS1.2 reached HTTP: status=%d hits=%d", status, hits.Load())
+			t.Fatalf("redirect replayed or unsupported TLS reached HTTP: status=%d hits=%d", status, hits.Load())
 		}
 	}
 	if targetHits.Load() != 0 {
@@ -138,7 +148,7 @@ func TestGuestBridgeInvitationIsStartupSnapshot(t *testing.T) {
 	}
 }
 
-func guestReplyFixture(t *testing.T, cert tls.Certificate, maxTLS uint16, handler http.Handler) string {
+func guestReplyFixture(t *testing.T, cert tls.Certificate, maxTLS uint16, group tls.CurveID, handler http.Handler) string {
 	t.Helper()
 	listener, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
@@ -146,7 +156,10 @@ func guestReplyFixture(t *testing.T, cert tls.Certificate, maxTLS uint16, handle
 	}
 	srv := &http.Server{
 		ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0), Handler: handler,
-		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: maxTLS, Certificates: []tls.Certificate{cert}},
+		TLSConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12, MaxVersion: maxTLS, Certificates: []tls.Certificate{cert},
+			CurvePreferences: []tls.CurveID{group},
+		},
 	}
 	go func() { _ = srv.Serve(tls.NewListener(listener, srv.TLSConfig)) }()
 	t.Cleanup(func() { _ = srv.Close() })

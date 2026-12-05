@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/guesttrust"
+	xport "github.com/agenxy/dibs/internal/transport"
 )
 
 // The DNS constraint encoding has one choice. Any change needs a new guest
@@ -163,7 +164,8 @@ func guestTLS(dir string, ip netip.Addr) (*tls.Config, string, string, error) {
 	pair.Leaf = parsed
 	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})
 	pin := sha256.Sum256(ca.RawSubjectPublicKeyInfo)
-	config := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}}
+	config := xport.BoardTLSConfig(nil)
+	config.Certificates = []tls.Certificate{pair}
 	return config, string(caPEM), hex.EncodeToString(pin[:]), nil
 }
 
