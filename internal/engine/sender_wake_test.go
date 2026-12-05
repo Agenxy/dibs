@@ -194,14 +194,20 @@ func TestSenderWakeAlertNeedsIdleAndTheSamePendingItem(t *testing.T) {
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
 	ipc := testcodexipc.Start(t, "no-owner", nil)
 	t.Setenv("DIBS_DIR", t.TempDir())
-	e, ctx, worker, sender := nativeAppEngine(t)
+	e, ctx, worker, _ := nativeAppEngine(t)
+	const session = "delay-sender-session"
+	reg, err := e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "delay-sender", SessionID: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := reg["token"].(string)
 	e.SetWakeCommands(map[string]WakeCommand{"codex": {Argv: []string{
 		binary, "queue", "--thread", "{thread}", "--message", "{message}",
 	}}})
 	previous := shower
 	shower = &harnessenv.Shower{Holds: func(string) bool { return true }}
 	t.Cleanup(func() { waitWakeDone(t, e, "worker"); shower = previous })
-	_, err := e.query(ctx, func() core.Result {
+	_, err = e.query(ctx, func() core.Result {
 		e.SetSenderWakeAlertAfter(time.Millisecond)
 		return nil
 	})
@@ -244,5 +250,25 @@ func TestSenderWakeAlertNeedsIdleAndTheSamePendingItem(t *testing.T) {
 	if closeErr := file.Close(); err != nil || closeErr != nil {
 		t.Fatalf("fixture failed to complete the turn: %v / %v", err, closeErr)
 	}
-	waitSenderWakeUpdate(t, f, fmt.Sprintf("Message #%v: not started after 1ms", result["msg_serial"]))
+	needle := fmt.Sprintf("Message #%v: not started after 1ms", result["msg_serial"])
+	waitSenderWakeUpdate(t, f, needle)
+	first, err := e.HookPoll(ctx, session, "Stop", "", false, false)
+	if err != nil || first["decision"] != "block" || !strings.Contains(fmt.Sprint(first["reason"]), needle) {
+		t.Fatalf("Stop did not deliver the new delay: %v / %v", first, err)
+	}
+	if _, err := e.query(ctx, func() core.Result {
+		key := noticeKey("delay-sender", result["msg_serial"].(uint64))
+		e.noticePresented[key] = time.Now().Add(-AnnounceRetry - time.Second)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := e.HookPoll(ctx, session, "Stop", "", false, false)
+	if err != nil || second["decision"] == "block" {
+		t.Fatalf("Stop blocked again for the same update: %v / %v", second, err)
+	}
+	inbox, err := e.Inbox(ctx, sender)
+	if err != nil || strings.Contains(fmt.Sprint(inbox["agent_updates"]), needle) {
+		t.Fatalf("inbox repeated the delivered wake delay: %v / %v", inbox, err)
+	}
 }

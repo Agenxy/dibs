@@ -15,6 +15,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   alert the sender if the same wake remains queued past the configured
   threshold. Send replies label historical observations as previous and
   describe what the app observed since an earlier retained wake was issued.
+  Sender updates group messages behind the same running turn, clear when the
+  queue condition ends or the recipient reads the mail, and are presented once.
+  The sender can acknowledge an update when its original envelope has expired.
 - The daemon logs Codex hook arrivals and whether they supplied finishing
   evidence for the current binding. Unmatched arrivals retain the session ID
   the hook supplied, so operators can diagnose them at the default log level.
@@ -51,6 +54,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Recipients can acknowledge an expired unanswered request and clear it from
+  their inbox.
 - An unread mailbox that remains full produces one contact per episode for the
   recipient and coordinator. Refused senders get a corrective error, and the
   person's desktop and relay receive no alert.

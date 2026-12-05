@@ -849,7 +849,7 @@ func (e *Engine) execWithReceipt(
 	if err := e.refuseActingOnInheritedMail(op, actor); err != nil {
 		return nil, err
 	}
-	if res, err, handled := e.handleParentOutcomeAck(op, actor, process, now); handled {
+	if res, err, handled := e.handleMessageAck(op, actor, process, now); handled {
 		return res, err
 	}
 	if res, err, handled := e.handleMilestoneEvent(op, actor, process, now); handled {

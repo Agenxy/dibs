@@ -195,6 +195,7 @@ func (e *Engine) finishQueuedOpenObservation(
 	if cached := e.runningSenderWakeTurn(l, now); cached.ObservedAt.After(turn.ObservedAt) {
 		turn = cached
 	}
+	e.settleQueuedOpenTurn(l, &pending, turn)
 	if recentWakeTurn(turn, now) {
 		if !pending.busySince.Equal(turn.StartedAt) {
 			for _, m := range e.state.Inbox(l.ID) {
@@ -208,6 +209,19 @@ func (e *Engine) finishQueuedOpenObservation(
 		evidence = wakeexec.QueueContactActive
 	}
 	e.finishQueuedOpenContact(agent, pending.plan, evidence, now)
+}
+
+func (e *Engine) settleQueuedOpenTurn(l *core.Agent, pending *queuedOpenContact, turn harnessenv.WakeTurn) {
+	if pending.busySince.IsZero() || turn.State != harnessenv.TurnBetween {
+		return
+	}
+	for _, m := range e.state.Inbox(l.ID) {
+		if queuedContactMail(pending.plan, l.ID, m) {
+			e.settleSenderWakeQueue(m)
+		}
+	}
+	pending.busySince = time.Time{}
+	e.queuedOpenContacts[l.ID] = *pending
 }
 
 func (e *Engine) finishQueuedOpenContact(

@@ -78,19 +78,38 @@ func (e *Engine) presentGenericUpdates(agent string, budget *int, wanted map[str
 func (e *Engine) presentGenericUpdatesWithContacts(
 	agent string, budget *int, wanted map[string]bool, contacts map[uint64]bool,
 ) []string {
+	type queuedMessages struct {
+		line    int
+		serials []string
+	}
+	queueGroups := map[senderWakeTurnGroup]queuedMessages{}
 	var lines []string
 	for _, n := range e.takeNotices(agent) {
 		if wanted != nil && !wanted[noticeKey(agent, n.Serial)] {
 			continue
 		}
-		if e.state != nil {
-			if cachedNoticeHasEnvelope(e.state.Messages[n.Msg], agent, n) {
-				continue
+		if n.ReadParent {
+			continue
+		}
+		if key, grouped := n.senderWakeTurnGroup(); grouped {
+			group, exists := queueGroups[key]
+			if !exists {
+				group.line = len(lines)
+				lines = append(lines, n.Text)
 			}
+			group.serials = append(group.serials, fmt.Sprintf("#%d", n.Msg))
+			queueGroups[key] = group
+			continue
 		}
 		lines = append(lines, e.presentOtherNotice(agent, n, budget))
 		if contacts != nil && durableContactNotice(n.Kind) {
 			contacts[n.Serial] = true
+		}
+	}
+	for key, group := range queueGroups {
+		if count := len(group.serials); count > 1 {
+			lines[group.line] = fmt.Sprintf("%d messages to %s are queued behind a running turn since %s (%s)",
+				count, key.recipient, wakeTime(key.started), strings.Join(group.serials, ", "))
 		}
 	}
 	return lines
@@ -135,6 +154,12 @@ func (e *Engine) pullUpdates(l *core.Agent, now time.Time) ([]string, error) {
 	}
 	if err := e.consumeContactNotices(l.ID, contacts, now); err != nil {
 		return nil, err
+	}
+	for i := range e.notices[l.ID] {
+		n := &e.notices[l.ID][i]
+		if senderWakeNotice(*n) && !e.noticeObsolete(l.ID, *n) {
+			n.Delivered = true
+		}
 	}
 	return lines, nil
 }

@@ -22,6 +22,7 @@ const senderWakeDelay = 10 * time.Minute
 const (
 	senderWakeOutcome = "wake.outcome"
 	senderWakeDelayed = "wake.delayed"
+	senderWakeQueued  = "wake.queued"
 )
 
 // Derived observations are scoped to a recipient binding and the exact
@@ -41,6 +42,7 @@ type senderWakeReceipt struct {
 	retained, delayed                bool
 	checkedTurn                      string
 	contactBusyAt                    time.Time
+	queueUpdateSettled               bool
 	last                             string
 }
 
@@ -236,25 +238,36 @@ func (e *Engine) alertSenderWakeDelay(m *core.Message, watch *senderWakeWatch, r
 }
 
 func (e *Engine) projectSenderWake(watch *senderWakeWatch, m *core.Message, r *senderWakeReceipt, now time.Time) {
-	turn := watch.turn
+	r.updateTurn(watch.turn, m.SentAt, now)
+	text := r.description(e.senderWakeDelay())
+	kind := senderWakeQueued
+	switch {
+	case !r.started.IsZero():
+		kind = senderWakeOutcome
+	case r.delayed:
+		kind = senderWakeDelayed
+	case text == "" || (r.queueUpdateSettled && r.behind.IsZero()):
+		e.settleSenderWakeQueue(m)
+		return
+	}
+	if text != r.last {
+		r.last = text
+		e.replaceSenderWakeNotice(m, watch.fence, text, kind, r.behind, now)
+	}
+}
+
+func (r *senderWakeReceipt) updateTurn(turn harnessenv.WakeTurn, sent, now time.Time) {
 	if r.started.IsZero() && r.turnID != "" && turn.ID == r.turnID &&
-		!turn.StartedAt.Before(r.offered) && !turn.StartedAt.Before(m.SentAt) {
+		!turn.StartedAt.Before(r.offered) && !turn.StartedAt.Before(sent) {
 		r.started, r.delayed = turn.StartedAt, false
+	}
+	if turn.State == harnessenv.TurnBetween && !r.behind.IsZero() {
+		r.queueUpdateSettled = true
 	}
 	r.behind = time.Time{}
 	if recentWakeTurn(turn, now) && r.started.IsZero() {
 		r.behind = turn.StartedAt
 	}
-	text := r.description(e.senderWakeDelay())
-	if text == "" || text == r.last {
-		return
-	}
-	r.last = text
-	kind := senderWakeOutcome
-	if r.delayed {
-		kind = senderWakeDelayed
-	}
-	e.replaceSenderWakeNotice(m.From, m.Serial, text, kind, now)
 }
 
 func (r senderWakeReceipt) description(delay time.Duration) string {
@@ -283,13 +296,80 @@ func (r senderWakeReceipt) description(delay time.Duration) string {
 
 func wakeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
-func (e *Engine) replaceSenderWakeNotice(who string, id uint64, text, kind string, now time.Time) {
-	if previous := e.notices[who]; len(previous) > 0 {
-		e.notices[who] = slices.DeleteFunc(previous, func(n notice) bool {
-			return n.Serial == id && (n.Kind == senderWakeOutcome || n.Kind == senderWakeDelayed)
+func senderWakeNotice(n notice) bool {
+	return n.Kind == senderWakeOutcome || n.Kind == senderWakeDelayed || n.Kind == senderWakeQueued
+}
+
+func (e *Engine) senderWakeNoticeObsolete(agent string, n notice, m *core.Message) bool {
+	owner := e.state.Agents[agent]
+	if n.Delivered || m == nil || m.From != agent || owner == nil || n.Msg < owner.CreatedSerial {
+		return true
+	}
+	recipient := e.state.Agents[n.WakeRecipient]
+	if !e.mailBelongsTo(m, recipient) || recipient.Retired() || recipient.CreatedSerial != n.WakeBinding.created ||
+		!recipient.SessionIsCurrent(n.WakeBinding.session) || threadIDOf(recipient) != n.WakeBinding.thread {
+		return true
+	}
+	return n.Kind != senderWakeOutcome && (m.State != core.MsgStatePending || m.Consumed)
+}
+
+type senderWakeTurnGroup struct {
+	recipient string
+	started   time.Time
+}
+
+func (n notice) senderWakeTurnGroup() (senderWakeTurnGroup, bool) {
+	return senderWakeTurnGroup{n.WakeRecipient, n.WakeBehind}, n.Kind == senderWakeQueued && !n.WakeBehind.IsZero()
+}
+
+func (e *Engine) settleSenderWakeQueue(m *core.Message) {
+	for i := range e.notices[m.From] {
+		n := &e.notices[m.From][i]
+		if n.Msg == m.Serial && n.Kind == senderWakeQueued {
+			n.Delivered = true
+		}
+	}
+}
+
+func (e *Engine) replaceSenderWakeNotice(
+	m *core.Message, binding nativeContactFence, text, kind string, behind, now time.Time,
+) {
+	if previous := e.notices[m.From]; len(previous) != 0 {
+		e.notices[m.From] = slices.DeleteFunc(previous, func(n notice) bool {
+			return n.Msg == m.Serial && senderWakeNotice(n)
 		})
 	}
-	e.pushNoticeKind(who, fmt.Sprintf("Message #%d: %s", id, text), id, 0, kind == senderWakeDelayed, now, kind)
+	delete(e.noticePresented, noticeKey(m.From, m.Serial))
+	e.pushNoticeEntry(m.From, notice{
+		Msg: m.Serial, Serial: m.Serial, Text: fmt.Sprintf("Message #%d: %s", m.Serial, text),
+		Kind: kind, Blocking: kind == senderWakeDelayed, At: now, WakeBehind: behind,
+		WakeRecipient: m.To, WakeBinding: binding,
+	})
+}
+
+// A transient update is owned by the sender that received it. Its envelope
+// can leave retention earlier than the bounded notice cache.
+func (e *Engine) ackSenderWakeNotice(
+	op *core.Op, actor *core.Agent, process harnessenv.SessionProcess, now time.Time,
+) (core.Result, error, bool) {
+	if actor == nil || op.Kind != core.OpAckMessage || op.NotifyThroughSerial != 0 ||
+		op.MsgSerial < actor.CreatedSerial {
+		return nil, nil, false
+	}
+	id := op.MsgSerial
+	if m := e.state.Messages[id]; m != nil && (m.From != actor.ID || (m.Expecting() && m.Terminal())) {
+		return nil, nil, false
+	}
+	for _, n := range e.notices[actor.ID] {
+		if n.Msg == id && senderWakeNotice(n) {
+			if err := e.noteAuthenticatedContact(actor, process, now); err != nil {
+				return nil, err, true
+			}
+			e.clearNoticesFor(actor.ID, id)
+			return core.Result{"ok": true, "msg_serial": id}, nil, true
+		}
+	}
+	return nil, nil, false
 }
 
 func (e *Engine) trimSenderWakeWatches() {
@@ -337,17 +417,14 @@ func (e *Engine) deferAppContactForTurn(l *core.Agent, m *core.Message, turn har
 				return true
 			}
 			r.contactBusyAt = turn.StartedAt
-			r.behind = turn.StartedAt
-			text = r.description(e.senderWakeDelay())
+			w.turn = turn
+			e.projectSenderWake(w, m, r, now)
+			return true
 		}
 	}
-	if text != "" {
-		e.replaceSenderWakeNotice(m.From, m.Serial, text, senderWakeOutcome, now)
-	}
-	if coordinator := e.stalledWorkCoordinator(l.ID, m.From); coordinator != "" && coordinator != m.From {
-		e.replaceSenderWakeNotice(coordinator, m.Serial, "contact with "+l.ID+" is queued behind a running turn since "+
-			wakeTime(turn.StartedAt), senderWakeOutcome, now)
-	}
+	e.replaceSenderWakeNotice(m, nativeContactFence{
+		created: l.CreatedSerial, session: wakeSessionOf(l), thread: threadIDOf(l),
+	}, text, senderWakeQueued, turn.StartedAt, now)
 	return true
 }
 
