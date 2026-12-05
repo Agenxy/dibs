@@ -61,7 +61,7 @@ func TestAntigravityApprovalRearmsForChangedOrLongWaitingStep(t *testing.T) {
 		age  time.Duration
 		step uint64
 	}{
-		{"new step", "INSERT INTO steps VALUES (749,132,9)", time.Minute, 749},
+		{"new step", "INSERT INTO steps(idx, step_type, status) VALUES (749,132,9)", time.Minute, 749},
 		{"daily reminder", "", 25 * time.Hour, 747},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

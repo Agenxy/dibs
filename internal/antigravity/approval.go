@@ -24,10 +24,13 @@ type ConversationState string
 
 // Conversation observations report only the turn or approval state.
 const (
-	ConversationUnknown  ConversationState = ""
-	ConversationBusy     ConversationState = "busy"
-	ConversationApproval ConversationState = "approval"
-	ConversationQuiet    ConversationState = "quiet"
+	ConversationUnknown     ConversationState = ""
+	ConversationBusy        ConversationState = "busy"
+	ConversationApproval    ConversationState = "approval"
+	ConversationQuiet       ConversationState = "quiet"
+	ConversationRetry       ConversationState = "model_retrying"
+	ConversationQuota       ConversationState = "model_quota_exhausted"
+	ConversationUnavailable ConversationState = "model_unavailable"
 )
 
 // ConversationObservation carries only journal metadata. Stable indicates
@@ -36,6 +39,8 @@ type ConversationObservation struct {
 	State        ConversationState
 	ApprovalStep uint64
 	Stable       bool
+	ModelErrorAt time.Time
+	QuotaResetAt time.Time
 }
 
 const recentWALWindow = 3 * time.Minute
@@ -48,10 +53,14 @@ SELECT coalesce((
   SELECT CASE
     WHEN status IN (2, 8, 11) THEN 'busy'
     WHEN step_type = 132 AND status = 9 THEN 'approval:' || idx
+    WHEN step_type = 17 THEN CASE
+      WHEN length(step_payload) <= 4096 THEN 'model:' || hex(step_payload)
+      ELSE ''
+    END
     WHEN status = 3 THEN 'quiet'
     ELSE ''
   END
-  FROM (SELECT idx, step_type, status FROM steps ORDER BY idx DESC LIMIT 32)
+  FROM (SELECT idx, step_type, status, step_payload FROM steps ORDER BY idx DESC LIMIT 32)
   WHERE status IS NULL OR status != 1
   ORDER BY idx DESC LIMIT 1
 ), '');`
@@ -97,6 +106,9 @@ func readConversationSnapshot(ctx context.Context, path string, before fs.FileIn
 		return ConversationObservation{}
 	}
 	value := strings.TrimSpace(string(output))
+	if payload, ok := strings.CutPrefix(value, "model:"); ok {
+		return observeModelFailure(payload)
+	}
 	if step, ok := strings.CutPrefix(value, "approval:"); ok {
 		idx, err := strconv.ParseUint(step, 10, 64)
 		if err == nil {
