@@ -19,13 +19,14 @@ const OpRequireV19Features = "require_dibs_v0.0.19"
 
 // Feature names are shared by the writer and snapshot format.
 const (
-	FeatureDesktopApproval = "desktop-approval-confirmation/v1"
-	FeatureMailboxRecovery = "mailbox-recovery/v1"
-	FeatureRecoveryConsent = "mailbox-recovery-consent/v3"
-	FeatureFullBoardPolicy = "full-board-policy/v1"
-	FeatureUnreadMailbox   = "unread-mailbox-budget/v1"
-	FeatureSupersedingSend = "superseding-send/v1"
-	FeatureMailboxEpisode  = "mailbox-full-episode/v1"
+	FeatureDesktopApproval  = "desktop-approval-confirmation/v1"
+	FeatureMailboxRecovery  = "mailbox-recovery/v1"
+	FeatureRecoveryConsent  = "mailbox-recovery-consent/v3"
+	FeatureFullBoardPolicy  = "full-board-policy/v1"
+	FeatureUnreadMailbox    = "unread-mailbox-budget/v1"
+	FeatureSupersedingSend  = "superseding-send/v1"
+	FeatureMailboxEpisode   = "mailbox-full-episode/v1"
+	FeatureAntigravityQuota = "antigravity-quota-contact/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -64,7 +65,7 @@ func ReaderRequirement(kind string) bool {
 func SupportsReaderRequirement(kind, feature string) bool {
 	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
 		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
-			feature == FeatureMailboxEpisode)
+			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota)
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

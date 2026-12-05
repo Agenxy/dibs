@@ -47,6 +47,9 @@ type contactLinkPlan struct {
 // contactNotice runs on the writer and snapshots only daemon-controlled
 // metadata. Filesystem lookup for an app deep link happens later, off-loop.
 func (e *Engine) contactNotice(c *core.ContactEscalation) (HumanNotice, contactLinkPlan) {
+	if c.Quota != nil {
+		return e.antigravityQuotaNotice(c), contactLinkPlan{}
+	}
 	name, sender, kind := e.agentName(c.Recipient), "an agent", "message"
 	priority := ""
 	if m := e.state.Messages[c.OldestSerial]; m != nil {
@@ -147,7 +150,8 @@ func (e *Engine) startContactDelivery(serial uint64) {
 	rec.count++
 	rec.armed = false
 	rec.urgent = nil
-	if c := e.state.Contacts[serial]; c != nil && !highPriorityContact(e.state.Messages[c.OldestSerial]) {
+	c := e.state.Contacts[serial]
+	if c != nil && (c.Quota != nil || !highPriorityContact(e.state.Messages[c.OldestSerial])) {
 		rec.urgent = make(chan struct{})
 	}
 	e.contactAttempts[serial] = rec
@@ -213,6 +217,7 @@ func (e *Engine) contactStillOutstanding(serial uint64) bool {
 
 func (e *Engine) outstandingHumanContact(c *core.ContactEscalation) bool {
 	return c != nil && c.HostAgent == "" && c.NotifiedAt.IsZero() && c.ResolvedAt.IsZero() &&
+		(c.Quota == nil || time.Now().Before(c.Quota.ResetAt)) &&
 		!c.MailboxFull && !hostedHeadlessly(e.state.Agents[c.Recipient])
 }
 

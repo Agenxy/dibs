@@ -53,6 +53,21 @@ var snapshotFeatures = []snapshotFeature{
 		},
 	},
 	{
+		name: core.FeatureAntigravityQuota,
+		fields: []string{
+			"core.ContactEscalation.Quota", "core.AntigravityQuota.Host",
+			"core.AntigravityQuota.ResetAt", "core.AntigravityQuota.Seats",
+		},
+		present: func(st *core.State) bool {
+			for _, contact := range st.Contacts {
+				if contact != nil && (contact.Quota != nil || contact.Reason == core.ContactAntigravityUnavailable) {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: "stalled-work-notice/v1",
 		fields: []string{
 			"core.Agent.StalledWorkNotice", "core.StalledWorkNotice.DeclarationSerial",

@@ -97,6 +97,16 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"contact-with-diagnosis", func(s *core.State) {
 			s.Contacts[1] = &core.ContactEscalation{Serial: 1, Reason: core.ContactContextFull}
 		}, []string{"native-turn-contact-reason/v1"}},
+		{"antigravity-quota-contact", func(s *core.State) {
+			s.Contacts[1] = &core.ContactEscalation{
+				Serial: 1,
+				Reason: core.ContactAntigravityQuota,
+				Quota:  &core.AntigravityQuota{Host: "host", ResetAt: t0.Add(time.Hour), Seats: []string{"worker"}},
+			}
+		}, []string{core.FeatureAntigravityQuota, "native-turn-contact-reason/v1"}},
+		{"antigravity-model-unavailable-contact", func(s *core.State) {
+			s.Contacts[1] = &core.ContactEscalation{Serial: 1, Reason: core.ContactAntigravityUnavailable}
+		}, []string{core.FeatureAntigravityQuota, "native-turn-contact-reason/v1"}},
 		{"hosted-agent", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{Agent: &core.AgentInfo{HostedBy: "hosting", HostedByCreated: 1}}
 		}, []string{"headless-hosting-contact/v1"}},

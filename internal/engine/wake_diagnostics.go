@@ -120,6 +120,9 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	}
 	if e.localAntigravity(l) {
 		out["antigravity_wake_bound"] = target.antigravity != 0
+		if model := e.antigravityModelView(l, time.Now()); model != nil {
+			out["antigravity_wake"] = model
+		}
 	}
 	if q := e.queueWakeView(l, time.Now()); q != nil {
 		out["last_queue_observation"] = q

@@ -145,6 +145,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyContactJoin(op, now)
 	case OpAntigravityApprovalContact:
 		return s.applyAntigravityApprovalContact(op, now)
+	case OpAntigravityQuotaContact:
+		return s.applyAntigravityQuotaContact(op, now)
 	case OpAntigravityApprovalCleared:
 		return s.applyAntigravityApprovalCleared(op, now)
 	case OpStalledWorkObserved:
