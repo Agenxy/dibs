@@ -762,6 +762,44 @@ func leafOK(t *testing.T, dir, certFile, keyFile, addr string) bool {
 	return usableLeaf(certFile, keyFile, addr, ca)
 }
 
+func TestPublishedTLSFilesRemainIntactDuringRenewal(t *testing.T) {
+	dir := t.TempDir()
+	cert, key, err := ensureSelfSignedCert(dir, "127.0.0.1:4777")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{cert, key}
+	original := make(map[string][]byte)
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original[path] = b
+		// Keep a reference to the published inode. This catches in-place
+		// truncation without trying to time a read between open and write.
+		if err := os.Link(path, path+".held"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := ensureSelfSignedCert(dir, "127.0.0.2:4777"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		held, err := os.ReadFile(path + ".held")
+		if err != nil {
+			t.Fatal(err)
+		}
+		current, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(held, original[path]) || bytes.Equal(current, original[path]) {
+			t.Errorf("%s: renewal must publish new bytes while leaving the original file intact", filepath.Base(path))
+		}
+	}
+}
+
 // A still-valid certificate that no longer names the address is replaced.
 //
 // Expiry was the only reason a stored pair was ever regenerated, and it is not

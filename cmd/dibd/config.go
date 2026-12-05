@@ -500,7 +500,33 @@ func newSerial() (*big.Int, error) {
 
 func writePEM(path, blockType string, der []byte, mode os.FileMode) error {
 	b := pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der})
-	return os.WriteFile(path, b, mode)
+	return publishTLSFile(path, b, mode)
+}
+
+// Readers can open a PEM as soon as its name exists. Publish the completed
+// file from the same directory so they see the old or the new contents.
+func publishTLSFile(path string, data []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tls-*.pem")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+	}()
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if err := f.Chmod(mode); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // superviseSettings turns the [supervise] table into what the engine wants.
@@ -612,7 +638,7 @@ func writePEMChain(path string, ders ...[]byte) error {
 	for _, der := range ders {
 		b = append(b, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
 	}
-	return os.WriteFile(path, b, 0o644) // #nosec G306 -- a public certificate chain
+	return publishTLSFile(path, b, 0o644)
 }
 
 // covers reports whether cert names every address a fresh one would name for
