@@ -55,7 +55,7 @@ func TestStalledWorkWaitsForCodexTurnToEnd(t *testing.T) {
 		e.wakers.noteAppBoardTurnLocked(worker.ID, nativeContactFence{
 			created: worker.CreatedSerial, session: wakeSessionOf(worker), thread: threadIDOf(worker),
 			queueEpoch: e.wakers.queueEpoch, commandEpoch: e.commandEpoch[worker.ID],
-		}, harnessenv.TurnActivity{State: harnessenv.TurnInProgress, ObservedAt: check})
+		}, harnessenv.TurnActivity{State: harnessenv.TurnInProgress, ObservedAt: check}, start)
 		e.wakers.mu.Unlock()
 		return core.Result{"held_or_sent": worker.StalledWorkNotice != nil}
 	})

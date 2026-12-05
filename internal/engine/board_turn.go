@@ -20,6 +20,7 @@ type appBoardTurn struct {
 	fence       nativeContactFence
 	activity    harnessenv.TurnActivity
 	attemptedAt time.Time
+	startedAt   time.Time
 }
 
 func (e *Engine) noteBoardHook(l *core.Agent, session, event string) {
@@ -76,7 +77,9 @@ func (w *wakers) appBoardTurnFor(agent string, fence nativeContactFence) appBoar
 	return record
 }
 
-func (w *wakers) noteAppBoardTurnLocked(agent string, fence nativeContactFence, activity harnessenv.TurnActivity) {
+func (w *wakers) noteAppBoardTurnLocked(
+	agent string, fence nativeContactFence, activity harnessenv.TurnActivity, startedAt time.Time,
+) {
 	if activity.ObservedAt.IsZero() || fence.queueEpoch != w.queueEpoch {
 		return
 	}
@@ -85,6 +88,10 @@ func (w *wakers) noteAppBoardTurnLocked(agent string, fence nativeContactFence, 
 		return
 	}
 	record.activity = activity
+	record.startedAt = time.Time{}
+	if !startedAt.After(activity.ObservedAt) {
+		record.startedAt = startedAt
+	}
 	w.appBoardTurns[agent] = record
 }
 
@@ -116,16 +123,21 @@ func (e *Engine) boardTurnOf(l *core.Agent) harnessenv.TurnActivity {
 		}
 	}
 	if e.queueWakeEligible(l) {
-		record := e.wakers.appBoardTurns[l.ID]
-		fence := nativeContactFence{
-			created: l.CreatedSerial, session: wakeSessionOf(l), thread: threadIDOf(l),
-			queueEpoch: e.wakers.queueEpoch, commandEpoch: e.commandEpoch[l.ID],
-		}
-		if record.fence == fence && !record.activity.ObservedAt.Before(record.attemptedAt) {
+		if record, ok := e.cachedAppBoardTurn(l); ok {
 			return record.activity
 		}
 	}
 	return harnessenv.TurnActivity{}
+}
+
+// cachedAppBoardTurn requires the waker lock and an eligible, current agent.
+func (e *Engine) cachedAppBoardTurn(l *core.Agent) (appBoardTurn, bool) {
+	record, found := e.wakers.appBoardTurns[l.ID]
+	fence := nativeContactFence{
+		created: l.CreatedSerial, session: wakeSessionOf(l), thread: threadIDOf(l),
+		queueEpoch: e.wakers.queueEpoch, commandEpoch: e.commandEpoch[l.ID],
+	}
+	return record, found && record.fence == fence && !record.activity.ObservedAt.Before(record.attemptedAt)
 }
 
 func (e *Engine) trimBoardTurns() {

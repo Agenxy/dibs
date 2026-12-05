@@ -26,17 +26,18 @@ func QueueUnavailableReason(source string) string {
 // ReceiptAt dates only a retained fallback receipt, never the pending notice.
 // Legacy pending notices have unknown age. At dates the observation, not now.
 type QueueObservation struct {
-	Delivery     string // native started/steered/settled/unknown; never queue acceptance
-	Admission    string
-	Pending      string
-	ThreadState  string // gone when the bound thread cannot be queued
-	ThreadSource string // metadata from a matching thread/read reply
-	At           time.Time
-	IssuedAt     time.Time
-	ReceiptAt    time.Time
-	AgeSource    string
-	ProbeBinary  string                  `json:"-"` // local executable that admitted this item
-	TurnActivity harnessenv.TurnActivity `json:"-"`
+	Delivery          string // native started/steered/settled/unknown; never queue acceptance
+	Admission         string
+	Pending           string
+	ThreadState       string // gone when the bound thread cannot be queued
+	ThreadSource      string // metadata from a matching thread/read reply
+	At                time.Time
+	IssuedAt          time.Time
+	ReceiptAt         time.Time
+	AgeSource         string
+	ProbeBinary       string                  `json:"-"` // local executable that admitted this item
+	TurnActivity      harnessenv.TurnActivity `json:"-"`
+	LastTurnStartedAt time.Time               `json:"-"`
 }
 
 type queueProbe struct {

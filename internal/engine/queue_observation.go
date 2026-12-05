@@ -70,7 +70,8 @@ func (e *Engine) noteQueueObservation(plan wakePlan, agent string, observation w
 	// This observation preceded admission. When admission added a new input,
 	// only a later observation can describe what the app did with that input.
 	if observation.Admission == "retained" || observation.Admission == "deferred" {
-		e.wakers.noteAppBoardTurnLocked(agent, plan.nativeContactFence(), observation.TurnActivity)
+		e.wakers.noteAppBoardTurnLocked(agent, plan.nativeContactFence(), observation.TurnActivity,
+			observation.LastTurnStartedAt)
 	}
 }
 

@@ -74,14 +74,22 @@ func (e *Engine) DiagnoseWake(ctx context.Context, token, ref string) (core.Resu
 			}}
 		}
 		res["app"] = app
-		e.wakers.mu.Lock()
-		e.wakers.noteAppBoardTurnLocked(a.ID, nativeContactFence{
-			created: target.incarnation, session: target.session, thread: target.thread,
-			queueEpoch: target.queueEpoch, commandEpoch: target.commandEpoch,
-		}, app.TurnActivity)
-		e.wakers.mu.Unlock()
+		e.cacheWakeDiagnosticTurn(target, app)
 		return res
 	})
+}
+
+func (e *Engine) cacheWakeDiagnosticTurn(target wakeDiagnosticTarget, app wakeexec.AppThreadDiagnostics) {
+	var startedAt time.Time
+	if app.LastTurnStartedAt != nil && app.ThreadSource != "" && app.ThreadSource != wakeexec.QueueThreadExecSource {
+		startedAt = *app.LastTurnStartedAt
+	}
+	e.wakers.mu.Lock()
+	defer e.wakers.mu.Unlock()
+	e.wakers.noteAppBoardTurnLocked(target.owner, nativeContactFence{
+		created: target.incarnation, session: target.session, thread: target.thread,
+		queueEpoch: target.queueEpoch, commandEpoch: target.commandEpoch,
+	}, app.TurnActivity, startedAt)
 }
 
 func (e *Engine) wakeDiagnosticTarget(l *core.Agent) wakeDiagnosticTarget {
