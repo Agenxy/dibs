@@ -24,6 +24,7 @@ import (
 	"github.com/agenxy/dibs/internal/invites"
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/transfer"
+	xport "github.com/agenxy/dibs/internal/transport"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -246,8 +247,7 @@ func startPublic(ctx context.Context, c publicConfig, dir string, eng *engine.En
 			Prompt: autocert.AcceptTOS,
 			Cache:  autocert.DirCache(filepath.Join(dir, "acme-cache")), HostPolicy: autocert.HostWhitelist(c.Host),
 		}
-		srv.TLSConfig = manager.TLSConfig()
-		srv.TLSConfig.MinVersion = tls.VersionTLS13
+		srv.TLSConfig = xport.ACMEServerTLSConfig(manager.GetCertificate)
 	} else if directTLS != nil {
 		srv.TLSConfig = directTLS
 	}

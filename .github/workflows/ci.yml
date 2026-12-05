@@ -105,6 +105,8 @@ jobs:
         with:
           version: 2026.11.10
           experimental: true
+      - name: refresh package index for user-mode emulation
+        run: sudo -n apt-get update
       - name: install user-mode emulation
         run: sudo -n apt-get install --yes qemu-user
       - name: build and run RISC-V tests under QEMU

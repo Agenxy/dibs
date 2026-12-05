@@ -6,6 +6,10 @@ package main
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -91,5 +95,81 @@ func TestOnlyTheBoardsOwnCertificateIsRenewed(t *testing.T) {
 	theirs := transport{certFile: tr.certFile, keyFile: tr.keyFile}
 	if cfg := tlsConfigFor(theirs, dir, addr, pair); cfg.GetCertificate != nil || len(cfg.Certificates) != 1 {
 		t.Error("an operator's certificate would be re-issued under the board CA")
+	}
+}
+
+func TestHubTLSRequiresHybridKeyExchange(t *testing.T) {
+	dir := t.TempDir()
+	tr, err := resolveTransport(dir, "127.0.0.1:4270", "https", Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.LoadX509KeyPair(tr.certFile, tr.keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pem, err := os.ReadFile(filepath.Join(dir, "tls-ca.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		t.Fatal("setup: invalid board CA")
+	}
+	for _, mode := range []struct {
+		name string
+		tr   transport
+	}{{"renewing-leaf", tr}, {"configured-certificate", transport{}}} {
+		t.Run(mode.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := &http.Server{
+				Handler: http.NotFoundHandler(), ReadHeaderTimeout: time.Second,
+				TLSConfig: tlsConfigFor(mode.tr, dir, ln.Addr().String(), pair),
+			}
+			go func() { _ = server.ServeTLS(ln, "", "") }()
+			t.Cleanup(func() { _ = server.Close(); _ = ln.Close() })
+			assertHybridBoardHandshake(t, ln.Addr().String(), roots)
+		})
+	}
+}
+
+func assertHybridBoardHandshake(t *testing.T, addr string, roots *x509.CertPool) {
+	t.Helper()
+	for _, peer := range []struct {
+		name    string
+		version uint16
+		groups  []tls.CurveID
+		accept  bool
+	}{
+		{"hybrid", tls.VersionTLS13, []tls.CurveID{tls.X25519MLKEM768}, true},
+		{"old-dibs-defaults", tls.VersionTLS12, nil, true},
+		{"classical", tls.VersionTLS13, []tls.CurveID{tls.X25519}, false},
+		{"tls12", tls.VersionTLS12, []tls.CurveID{tls.CurveP256}, false},
+	} {
+		t.Run(peer.name, func(t *testing.T) {
+			dialer := &net.Dialer{Timeout: 3 * time.Second}
+			config := &tls.Config{MinVersion: peer.version, RootCAs: roots, CurvePreferences: peer.groups}
+			if !peer.accept {
+				config.MaxVersion = peer.version
+			}
+			conn, err := tls.DialWithDialer(dialer, "tcp", addr, config)
+			if err != nil {
+				if peer.accept {
+					t.Fatal(err)
+				}
+				return
+			}
+			defer func() { _ = conn.Close() }()
+			state := conn.ConnectionState()
+			if !peer.accept {
+				t.Fatalf("board accepted unsupported peer with %s %s", tls.VersionName(state.Version), state.CurveID)
+			}
+			if state.Version != tls.VersionTLS13 || state.CurveID != tls.X25519MLKEM768 {
+				t.Fatalf("board negotiated %s %s", tls.VersionName(state.Version), state.CurveID)
+			}
+		})
 	}
 }

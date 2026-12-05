@@ -4,7 +4,6 @@
 package main
 
 import (
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -36,8 +35,10 @@ func invitationClient(timeout time.Duration) *http.Client {
 	if trustErr == nil {
 		roots, trustErr = invitationTrustIn(selected.Dir)
 	}
+	config := transport.BoardTLSConfig(nil)
+	config.RootCAs = roots
 	rt := &http.Transport{
-		TLSClientConfig:     &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13},
+		TLSClientConfig:     config,
 		TLSHandshakeTimeout: 5 * time.Second,
 	}
 	return &http.Client{

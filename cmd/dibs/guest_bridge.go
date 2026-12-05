@@ -99,21 +99,20 @@ func guestClient(recipe *guestRecipe, endpoint *url.URL, ca *x509.Certificate) *
 	pool := x509.NewCertPool()
 	pool.AddCert(ca)
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
-	config := &tls.Config{
-		RootCAs: pool, MinVersion: tls.VersionTLS13, ServerName: endpoint.Hostname(),
-		VerifyConnection: func(s tls.ConnectionState) error {
-			for _, chain := range s.VerifiedChains {
-				if len(chain) != 2 {
-					continue
-				}
-				pin := sha256.Sum256(chain[1].RawSubjectPublicKeyInfo)
-				if hex.EncodeToString(pin[:]) == recipe.Pin {
-					return nil
-				}
+	config := transport.BoardTLSConfig(nil)
+	config.RootCAs, config.ServerName = pool, endpoint.Hostname()
+	config.VerifyConnection = func(s tls.ConnectionState) error {
+		for _, chain := range s.VerifiedChains {
+			if len(chain) != 2 {
+				continue
 			}
-			return errors.New("guest TLS requires a leaf directly signed by the pinned guest CA; " +
-				"ask the issuer, never relax verification")
-		},
+			pin := sha256.Sum256(chain[1].RawSubjectPublicKeyInfo)
+			if hex.EncodeToString(pin[:]) == recipe.Pin {
+				return nil
+			}
+		}
+		return errors.New("guest TLS requires a leaf directly signed by the pinned guest CA; " +
+			"ask the issuer, never relax verification")
 	}
 	rt := &http.Transport{
 		TLSClientConfig: config, TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 30 * time.Second,

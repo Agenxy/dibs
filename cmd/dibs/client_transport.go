@@ -4,7 +4,6 @@
 package main
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/transport"
 )
 
 const clientTransportEnv = "DIBS_TRANSPORT"
@@ -59,11 +59,7 @@ func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.R
 				"use the shared local IPC or verified HTTPS client")
 		}
 		base = base.Clone()
-		if base.TLSClientConfig == nil {
-			base.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-		} else {
-			base.TLSClientConfig = base.TLSClientConfig.Clone()
-		}
+		base.TLSClientConfig = transport.BoardTLSConfig(base.TLSClientConfig)
 		base.TLSClientConfig.RootCAs = trustedPoolIn(dir)
 		g.secure = localtransport.RoundTripper(dir, kind, base)
 		g.secureDir, g.secureKind = dir, kind

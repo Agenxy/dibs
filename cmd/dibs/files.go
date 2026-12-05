@@ -5,7 +5,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -131,7 +130,6 @@ func byteClient() *http.Client {
 		return invitationClient(2 * time.Minute)
 	}
 	rt := http.DefaultTransport.(*http.Transport).Clone()
-	rt.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	return &http.Client{
 		Transport: &guardedTransport{next: rt, dir: paths.DataDir()}, Timeout: 2 * time.Minute,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },

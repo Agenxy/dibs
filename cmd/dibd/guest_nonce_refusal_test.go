@@ -40,7 +40,7 @@ func TestGuestNonceStoreRefusalKeepsActualBridgeAlive(t *testing.T) {
 			var hits, registers atomic.Int64
 			key := "dibs_inv_" + strings.Repeat("a", 64)
 			callerNonce := strings.Repeat("b", 64)
-			endpoint := guestReplyFixture(t, config.Certificates[0], tls.VersionTLS13,
+			endpoint := guestReplyFixture(t, config.Certificates[0], tls.VersionTLS13, tls.X25519MLKEM768,
 				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					hits.Add(1)
 					var req struct {
