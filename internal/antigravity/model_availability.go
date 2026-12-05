@@ -158,10 +158,13 @@ func modelWireValue(b []byte, field *modelWireField) ([]byte, bool) {
 		return b[n:], true
 	case 2:
 		size, n := binenc.Uvarint(b)
-		if n <= 0 || size > uint64(len(b)-n) {
+		if n <= 0 || size > 4096 {
 			return nil, false
 		}
 		end := n + int(size)
+		if end > len(b) {
+			return nil, false
+		}
 		field.data = b[n:end]
 		return b[end:], true
 	case 1:

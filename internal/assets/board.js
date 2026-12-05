@@ -121,6 +121,7 @@ const Board = (() => {
 
   function queueWakeHTML(l) {
     if (l.status === "unreachable" && l.wake) return ""
+    if (l.antigravity_wake) return antigravityModelHTML(l.antigravity_wake)
     if (l.app_wait_reason) {
       return explained("tag", l.app_wait_reason, "Mail remains stored and is delivered when this session next runs. Dibs does not activate or navigate the app.")
     }
@@ -139,6 +140,19 @@ const Board = (() => {
     const freshness = q.pending === "stale" ? " Current queue status unknown." : ""
     return explained("tag", `wake ${state}, ${age}`,
       `${observed}${freshness} Thread state unknown. Admission to the queue does not confirm a started turn or read mail.`)
+  }
+
+  function antigravityModelHTML(wake) {
+    switch (wake.outcome) {
+      case "model_quota_exhausted":
+        return explained("tag", "model quota exhausted", `Quota resets at ${wake.retry_after}. Mail remains unread.`)
+      case "model_retrying":
+        return explained("tag", "model retrying", "Antigravity is retrying its last model request. Mail remains unread.")
+      case "model_unavailable":
+        return explained("tag", "model unavailable", "Antigravity reported a model failure after its retries.")
+      default:
+        return ""
+    }
   }
 
   /**

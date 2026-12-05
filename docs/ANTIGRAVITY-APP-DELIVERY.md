@@ -61,6 +61,32 @@ stable snapshot allows escalation only for still-unread mail. An unavailable
 or ambiguous snapshot preserves the deferral, and the recheck submits no
 new wake or input.
 
+## Model availability
+
+Antigravity 2.38.0 recorded accepted Dibs notices followed by two different
+model errors. In the December 5 quota incident, all nine quiet contact alerts
+across five agents followed a completed error step (`type=17`, `status=3`)
+with HTTP 429, structured `QUOTA_EXHAUSTED` and a quota reset timestamp. The
+original December 3 retry incident had numbered HTTP 503 attempt steps
+(`type=17`, `status=5`) followed by a separate final error step. The latter
+carried the app's final error flag. An accepted notice in either sequence
+confirmed input and the journal showed the model's failure afterwards.
+
+The daemon reads bounded error metadata from the same immutable snapshot.
+An unexpired quota failure suppresses further input to the affected
+conversation, preserves unread mail, and groups actionable contact by host
+and reset time. No verified account identifier is available in this evidence.
+The one contact names the seats observed in the episode and its reset time.
+On later sends the daemon checks the reset before suppressing input. It
+schedules no wake at the reset.
+
+The `antigravity_wake` send, board and diagnostic fields report the known
+model outcome for the bound conversation, and include `retry_after` for
+quota exhaustion. A recent numbered retry step defers contact and further
+input. The final 503 row supports a model-unavailable contact only for an
+accepted wake that preceded that failure. Inspecting the journal exposes no
+transcript or error payload in these views.
+
 ## Binding evidence
 
 The app did not discover a temporary MCP server after a configuration edit,

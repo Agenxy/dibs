@@ -88,6 +88,10 @@ func (e *Engine) antigravityPullOnlyNote(l *core.Agent, harness string) (string,
 // The send is already durable. A scheduled admission and the previous app
 // observation are different facts, and the latter must match this binding.
 func (e *Engine) antigravityWakeNote(l *core.Agent, m *core.Message) string {
+	model := e.antigravityModelFor(l)
+	if model.blocks(time.Now()) {
+		return "Stored in the mailbox for " + l.ID + ". " + antigravityBlockedNote(model.failure)
+	}
 	why := ""
 	if m != nil {
 		why = e.sendWakeCauseNote(l, m)
@@ -108,6 +112,13 @@ func (e *Engine) antigravityWakeNote(l *core.Agent, m *core.Message) string {
 		note += " Wake status for its verified Antigravity conversation is unknown."
 	}
 	return note
+}
+
+func antigravityBlockedNote(observation antigravity.ConversationObservation) string {
+	if observation.State == antigravity.ConversationQuota {
+		return "The model quota is exhausted until " + wakeTime(observation.QuotaResetAt) + "."
+	}
+	return "The model is retrying its last request."
 }
 
 func (e *Engine) antigravityWakeScheduled(l *core.Agent, m *core.Message) bool {
@@ -135,7 +146,12 @@ func antigravityLastWakeNote(outcome string) string {
 
 func (e *Engine) runAntigravityWake(plan *wakePlan, agent string) bool {
 	ctx := e.deliveryContext()
-	e.contactUnreadAntigravityAcceptance(ctx, *plan, agent)
+	blocked, err := e.inspectAntigravityWake(ctx, *plan, agent)
+	if err != nil || blocked != antigravity.ConversationUnknown {
+		plan.commandOutcome.NoRetry = true
+		plan.nativeOutcome = &wakeexec.NativeOutcome{Disposition: string(blocked)}
+		return false
+	}
 	// The descriptor, its credentials and the exact conversation are checked
 	// outside the writer. Recheck the receiving incarnation and the original
 	// mail after that I/O so a move or read can settle the plan before delivery.
@@ -200,10 +216,14 @@ func (e *Engine) prepareAntigravityNotice(
 func (e *Engine) antigravityWakeOwed(ctx context.Context, plan wakePlan, agent string) (bool, error) {
 	res, err := e.query(ctx, func() core.Result {
 		l := e.state.Agents[agent]
-		return core.Result{"owed": l != nil && e.antigravityBinding(l) == plan.antigravity &&
-			l.CurrentSession == plan.thread && plan.cwd == cwdOf(l) && e.originalNativeWakeOwed(plan, agent)}
+		return core.Result{"owed": e.antigravityWakeMatches(plan, l) && !e.antigravityModelFor(l).blocks(time.Now())}
 	})
 	return res["owed"] == true, err
+}
+
+func (e *Engine) antigravityWakeMatches(plan wakePlan, l *core.Agent) bool {
+	return l != nil && e.antigravityBinding(l) == plan.antigravity && l.CurrentSession == plan.thread &&
+		plan.cwd == cwdOf(l) && e.originalNativeWakeOwed(plan, l.ID)
 }
 
 // A configured route is not a reachable route after its actual preflight

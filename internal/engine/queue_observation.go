@@ -48,7 +48,11 @@ func (e *Engine) decorateBoardQueueWakes(board core.Result, now time.Time) {
 	rows, _ := board["agents"].([]map[string]any)
 	for _, row := range rows {
 		id, _ := row["id"].(string)
-		e.decorateQueueWake(row, e.state.Agents[id], now)
+		agent := e.state.Agents[id]
+		e.decorateQueueWake(row, agent, now)
+		if model := e.antigravityModelView(agent, now); model != nil {
+			row["antigravity_wake"] = model
+		}
 	}
 }
 

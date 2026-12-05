@@ -15,14 +15,16 @@ type ContactReason string
 
 // Known diagnoses for unconfirmed native app delivery.
 const (
-	ContactTurnsEnded          ContactReason = "codex_turns_ended"
-	ContactCompactionFailed    ContactReason = "codex_compaction_failed"
-	ContactContextFull         ContactReason = "codex_context_full"
-	ContactQueueStateUnknown   ContactReason = "codex_queue_state_unknown"
-	ContactClaudeUnavailable   ContactReason = "claude_desktop_unreachable"
-	ContactAntigravityApproval ContactReason = "antigravity_command_approval"
-	ContactHeadlessHosted      ContactReason = "headless_hosted"
-	ContactMailboxEpisode      ContactReason = "mailbox_full_episode"
+	ContactTurnsEnded             ContactReason = "codex_turns_ended"
+	ContactCompactionFailed       ContactReason = "codex_compaction_failed"
+	ContactContextFull            ContactReason = "codex_context_full"
+	ContactQueueStateUnknown      ContactReason = "codex_queue_state_unknown"
+	ContactClaudeUnavailable      ContactReason = "claude_desktop_unreachable"
+	ContactAntigravityApproval    ContactReason = "antigravity_command_approval"
+	ContactAntigravityQuota       ContactReason = "antigravity_model_quota"
+	ContactAntigravityUnavailable ContactReason = "antigravity_model_unavailable"
+	ContactHeadlessHosted         ContactReason = "headless_hosted"
+	ContactMailboxEpisode         ContactReason = "mailbox_full_episode"
 )
 
 // ContactEscalation is replayable proof that delivery remained unconfirmed and Dibs
@@ -43,12 +45,13 @@ type ContactEscalation struct {
 
 	// Approval metadata stays in the fold and snapshot.
 	Approval *AntigravityApproval `json:"-"`
+	Quota    *AntigravityQuota    `json:"-"`
 }
 
 func (s *State) latestContact(recipient string) *ContactEscalation {
 	var latest *ContactEscalation
 	for _, c := range s.Contacts {
-		if c.Approval == nil && c.Reason != ContactMailboxEpisode && c.Recipient == recipient &&
+		if c.Approval == nil && c.Quota == nil && c.Reason != ContactMailboxEpisode && c.Recipient == recipient &&
 			(latest == nil || c.Serial > latest.Serial) {
 			latest = c
 		}
@@ -66,9 +69,9 @@ func admitContactReason(op *Op) error {
 	if op.Kind == OpContactDiagnosed && !op.ContactMailboxFull {
 		switch op.ContactReason {
 		case ContactTurnsEnded, ContactCompactionFailed, ContactContextFull,
-			ContactQueueStateUnknown, ContactClaudeUnavailable, ContactAntigravityApproval:
+			ContactQueueStateUnknown, ContactClaudeUnavailable, ContactAntigravityApproval, ContactAntigravityUnavailable:
 			return nil
-		case ContactHeadlessHosted, ContactMailboxEpisode:
+		case ContactHeadlessHosted, ContactMailboxEpisode, ContactAntigravityQuota:
 			// Each is recorded by its own operation, with its route.
 		}
 	}
