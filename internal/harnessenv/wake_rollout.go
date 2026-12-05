@@ -28,6 +28,21 @@ type WakeTurn struct {
 	TurnActivity
 	ID        string
 	StartedAt time.Time
+	Completed [core.CodexTurnFailureThreshold]WakeTurnCompletion // newest first
+}
+
+// WakeTurnCompletion contains only the metadata needed to associate a terminal
+// event with its start and, separately, with an exact delivery receipt.
+type WakeTurnCompletion struct {
+	ID          string
+	StartedAt   time.Time
+	CompletedAt time.Time
+	Outcome     core.CodexTerminalOutcome
+}
+
+// Failed reports a typed terminal failure.
+func (c WakeTurnCompletion) Failed() bool {
+	return c.Outcome == core.CodexTurnError || c.Outcome == core.CodexTurnModelRefusal
 }
 
 // ReadWakeTurn takes a one-off snapshot. Long-lived observers use the append
@@ -77,6 +92,7 @@ func scanWakeRollout(ctx context.Context, f io.ReaderAt, size, limit int64, now 
 	reverse := reverseWakeRollout{turn: WakeTurn{TurnActivity: TurnActivity{State: TurnUnknown}}}
 	floor := max(int64(0), size-limit)
 	buf := make([]byte, min(size, codexTurnTailBytes))
+	boundedHistory := false
 	for end := size; end > floor && ctx.Err() == nil; {
 		start := max(floor, end-int64(len(buf)))
 		chunk := buf[:end-start]
@@ -85,6 +101,12 @@ func scanWakeRollout(ctx context.Context, f io.ReaderAt, size, limit int64, now 
 		}
 		if reverse.scan(chunk, now) {
 			return reverse.turn, reverse.pending
+		}
+		if !boundedHistory && !reverse.turn.StartedAt.IsZero() {
+			// A long latest turn still gets the normal lifecycle search.
+			// Counting earlier failures may read one further chunk.
+			floor = max(floor, start-int64(len(buf)))
+			boundedHistory = true
 		}
 		end = start
 	}
@@ -100,6 +122,7 @@ type reverseWakeRollout struct {
 	turn           WakeTurn
 	carry, pending wakeRolloutLine
 	completeLine   bool
+	completions    int
 }
 
 func (r *reverseWakeRollout) scan(chunk []byte, now time.Time) bool {
@@ -134,16 +157,38 @@ func (r *reverseWakeRollout) visit(prefix []byte, now time.Time) bool {
 }
 
 func (r *reverseWakeRollout) track(row codexTurnRecord) bool {
-	if r.turn.State == TurnBetween {
-		if row.Payload.TurnID == r.turn.ID && wakeLifecycleStarts(row) {
+	if r.completions == 0 {
+		r.turn.apply(row)
+		if r.turn.State == TurnInProgress {
+			return true
+		}
+		r.completions = 1
+		return false
+	}
+	current := &r.turn.Completed[r.completions-1]
+	if wakeLifecycleStarts(row) {
+		if row.Payload.TurnID != current.ID || row.Timestamp.After(current.CompletedAt) {
+			return true // a different lifecycle boundary ends the evidence
+		}
+		current.StartedAt = row.Timestamp
+		if r.completions == 1 {
 			r.turn.StartedAt = row.Timestamp
 		}
+		return !current.Failed() || r.completions == len(r.turn.Completed)
+	}
+	if row.Payload.TurnID == current.ID {
+		// An older, typed completion takes precedence over an untyped alias.
+		if current.Outcome == "" && row.terminalOutcome() != "" {
+			*current = row.wakeCompletion(time.Time{})
+		}
+		return false
+	}
+	if current.StartedAt.IsZero() {
 		return true
 	}
-	r.turn.apply(row)
-	// A completed turn can supply its start date too if its preceding
-	// lifecycle record is available.
-	return r.turn.State == TurnInProgress
+	r.turn.Completed[r.completions] = row.wakeCompletion(time.Time{})
+	r.completions++
+	return false
 }
 
 type wakeRolloutLine struct {
@@ -179,14 +224,14 @@ func (l *wakeRolloutLine) append(b []byte) {
 	l.data = append(l.data, b...)
 }
 
-func (c *wakeRolloutCursor) update(ctx context.Context, thread string, refresh bool) {
+func (c *wakeRolloutCursor) update(ctx context.Context, thread string, refresh bool, observe func(WakeTurn)) {
 	now := time.Now()
-	if refresh || c.path == "" || !c.readAppend(ctx, now) {
+	if refresh || c.path == "" || !c.readAppend(ctx, now, observe) {
 		*c = findWakeRollout(ctx, thread, now)
 	}
 }
 
-func (c *wakeRolloutCursor) readAppend(ctx context.Context, now time.Time) bool {
+func (c *wakeRolloutCursor) readAppend(ctx context.Context, now time.Time, observe func(WakeTurn)) bool {
 	// #nosec G304 -- path was opened and validated for the bound thread by openWakeCursor.
 	f, err := os.Open(c.path)
 	if err != nil {
@@ -203,7 +248,7 @@ func (c *wakeRolloutCursor) readAppend(ctx context.Context, now time.Time) bool 
 	if ctx.Err() != nil || info.ModTime().After(now) {
 		return true
 	}
-	if !c.advance(ctx, f, info.Size(), now) {
+	if !c.advance(ctx, f, info.Size(), now, observe) {
 		return false
 	}
 	c.info = info
@@ -211,20 +256,22 @@ func (c *wakeRolloutCursor) readAppend(ctx context.Context, now time.Time) bool 
 	return true
 }
 
-func (c *wakeRolloutCursor) advance(ctx context.Context, f io.ReaderAt, size int64, now time.Time) bool {
+func (c *wakeRolloutCursor) advance(
+	ctx context.Context, f io.ReaderAt, size int64, now time.Time, observe func(WakeTurn),
+) bool {
 	buf := make([]byte, min(size-c.offset, codexTurnTailBytes))
 	for c.offset < size && ctx.Err() == nil {
 		data := buf[:min(size-c.offset, int64(len(buf)))]
 		if _, err := f.ReadAt(data, c.offset); err != nil {
 			return false
 		}
-		c.foldAppend(data, now)
+		c.foldAppend(data, now, observe)
 		c.offset += int64(len(data))
 	}
 	return c.offset == size
 }
 
-func (c *wakeRolloutCursor) foldAppend(chunk []byte, now time.Time) {
+func (c *wakeRolloutCursor) foldAppend(chunk []byte, now time.Time, observe func(WakeTurn)) {
 	for len(chunk) > 0 {
 		line, rest, found := bytes.Cut(chunk, []byte{'\n'})
 		if !found {
@@ -236,9 +283,21 @@ func (c *wakeRolloutCursor) foldAppend(chunk []byte, now time.Time) {
 			line, c.pending = c.pending.data, wakeRolloutLine{}
 		}
 		if row, ok := decodeWakeLifecycle(line, now); ok {
-			c.turn.apply(row)
+			c.applyLifecycle(row, now, observe)
 		}
 		chunk = rest
+	}
+}
+
+func (c *wakeRolloutCursor) applyLifecycle(row codexTurnRecord, now time.Time, observe func(WakeTurn)) {
+	prior := c.turn.Completed[0]
+	c.turn.apply(row)
+	current := c.turn.Completed[0]
+	if observe != nil && current != prior && current.Outcome != "" {
+		// A file notification can batch recovery and the next episode.
+		// Settle each terminal boundary before projecting the latest activity.
+		c.turn.ObservedAt = now
+		observe(c.turn)
 	}
 }
 
@@ -266,10 +325,29 @@ func (turn *WakeTurn) apply(row codexTurnRecord) {
 		turn.ID, turn.StartedAt, turn.State = row.Payload.TurnID, row.Timestamp, TurnInProgress
 		return
 	}
+	if slices.ContainsFunc(turn.Completed[1:], func(c WakeTurnCompletion) bool { return c.ID == row.Payload.TurnID }) ||
+		turn.Completed[0].ID == row.Payload.TurnID && turn.ID != row.Payload.TurnID {
+		return // a repeated terminal event cannot replace a newer turn
+	}
 	if turn.ID != row.Payload.TurnID {
 		turn.StartedAt = time.Time{}
 	}
 	turn.ID, turn.State = row.Payload.TurnID, TurnBetween
+	completion := row.wakeCompletion(turn.StartedAt)
+	if prior := &turn.Completed[0]; prior.ID == completion.ID {
+		if prior.Outcome == "" && completion.Outcome != "" {
+			*prior = completion
+		}
+		return
+	}
+	copy(turn.Completed[1:], turn.Completed[:len(turn.Completed)-1])
+	turn.Completed[0] = completion
+}
+
+func (row codexTurnRecord) wakeCompletion(started time.Time) WakeTurnCompletion {
+	return WakeTurnCompletion{
+		ID: row.Payload.TurnID, StartedAt: started, CompletedAt: row.Timestamp, Outcome: row.terminalOutcome(),
+	}
 }
 
 // WatchWakeTurn observes the current rollout, then processes appends from
@@ -309,7 +387,7 @@ func WatchWakeTurn(ctx context.Context, thread string, observe func(WakeTurn)) e
 					return err
 				}
 			}
-			cursor.update(ctx, thread, refresh)
+			cursor.update(ctx, thread, refresh, observe)
 			observe(cursor.turn)
 		}
 	}

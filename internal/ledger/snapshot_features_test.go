@@ -85,6 +85,12 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
+		{"codex-terminal-turn", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{ID: "worker", CodexTurnReport: &core.CodexTurnReport{
+				Session: "session", Thread: "01a10520-0000-7000-8000-000000000025", CompletedAt: t0,
+				Outcome: core.CodexTurnModelRefusal, Failures: core.CodexTurnFailureThreshold,
+			}}
+		}, []string{core.FeatureCodexTurnReports}},
 		{"antigravity-wake-binding", func(s *core.State) {
 			s.Agents["agent"] = &core.Agent{ID: "agent", AntigravityBindingSerial: 1}
 		}, []string{"antigravity-wake-binding/v1"}},

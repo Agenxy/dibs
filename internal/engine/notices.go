@@ -194,7 +194,7 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 		return who, text, blocking
 	}
 	switch ev.Type {
-	case senderWakeDelayed, acceptedDebtWarning:
+	case senderWakeDelayed, senderWakeFailed, acceptedDebtWarning:
 		who, blocking = ev.To, true
 	case "message.withdrawn":
 		who, text, blocking = ev.To, withdrawalNotice(ev), true
@@ -271,6 +271,11 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 }
 
 func specialSituationalNotice(ev core.Event) (who, text string, blocking, handled bool) {
+	if ev.Type == "wake.turn_stuck" {
+		text := fmt.Sprintf("Dibs observed consecutive Codex turn failures for agent %q. "+
+			"Use diagnose_wake for the latest outcome.", ev.Agent)
+		return ev.To, text, true, true
+	}
 	if ev.Type == "mailbox.full" {
 		return ev.To, mailboxFullNoticeText(ev), true, true
 	}

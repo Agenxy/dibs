@@ -102,7 +102,12 @@ func (e *Engine) decorateBoardTurns(b core.Result) {
 	for _, row := range rows {
 		id, _ := row["id"].(string)
 		row["turn"] = harnessenv.TurnUnknown
-		if activity := e.boardTurnOf(e.state.Agents[id]); !activity.ObservedAt.IsZero() {
+		l := e.state.Agents[id]
+		if report := e.codexTurnReport(l); report.Stuck() {
+			row["turn"], row["turn_observed_at"] = "stuck", report.CompletedAt
+			continue
+		}
+		if activity := e.boardTurnOf(l); !activity.ObservedAt.IsZero() {
 			row["turn"] = activity.State
 			if activity.State != harnessenv.TurnUnknown {
 				row["turn_observed_at"] = activity.ObservedAt.UTC()

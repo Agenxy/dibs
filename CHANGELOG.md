@@ -56,6 +56,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - Recipients can acknowledge an expired unanswered request and clear it from
   their inbox.
+- Dibs reports Codex turns that end with a model refusal or error before a
+  reply. Senders can see failed wake outcomes, and repeated failures mark the
+  thread as stuck and notify a coordinator.
 - Antigravity wakes distinguish a model retry, terminal model failure and
   quota exhaustion from a completed turn. Dibs leaves mail unread, suppresses
   input during a known retry or unexpired quota failure, and groups quota

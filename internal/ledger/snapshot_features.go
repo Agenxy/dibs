@@ -21,6 +21,21 @@ type snapshotFeature struct {
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name: core.FeatureCodexTurnReports,
+		fields: []string{
+			"core.Agent.CodexTurnReport", "core.CodexTurnReport.Session", "core.CodexTurnReport.Thread",
+			"core.CodexTurnReport.CompletedAt", "core.CodexTurnReport.Outcome", "core.CodexTurnReport.Failures",
+		},
+		present: func(st *core.State) bool {
+			for _, agent := range st.Agents {
+				if agent != nil && agent.CodexTurnReport != nil {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name:   "headless-hosting-contact/v1",
 		fields: []string{"core.AgentInfo.HostedBy", "core.AgentInfo.HostedByCreated", "core.ContactEscalation.HostAgent"},
 		present: func(st *core.State) bool {

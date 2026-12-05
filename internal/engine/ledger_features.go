@@ -99,6 +99,9 @@ func v19Requirements(op *core.Op) []string {
 	if op.Kind == core.OpAntigravityQuotaContact || op.ContactReason == core.ContactAntigravityUnavailable {
 		current = append(current, core.FeatureAntigravityQuota)
 	}
+	if op.Kind == core.OpCodexTurnObserved {
+		current = append(current, core.FeatureCodexTurnReports)
+	}
 	return current
 }
 

@@ -66,6 +66,9 @@ func (s *State) Admit(op *Op) error {
 	if err := s.admitStalledWorkNotice(op); err != nil {
 		return err
 	}
+	if op.Kind == OpCodexTurnObserved {
+		return s.admitCodexTurnObserved(op)
+	}
 	if err := s.admitFinishedWakeNotice(op); err != nil {
 		return err
 	}

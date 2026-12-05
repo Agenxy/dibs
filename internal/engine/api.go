@@ -733,7 +733,9 @@ func (e *Engine) ReadMail(ctx context.Context, token string, serial uint64, incl
 			}
 			res = e.messageReadResult(m)
 		}
-		return e.projectMailRead(m, res, updates, now)
+		out := e.projectMailRead(m, res, updates, now)
+		e.decorateFailedWakeRead(out, l, m, now)
+		return out
 	})
 }
 

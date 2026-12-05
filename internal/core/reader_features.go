@@ -27,6 +27,7 @@ const (
 	FeatureSupersedingSend  = "superseding-send/v1"
 	FeatureMailboxEpisode   = "mailbox-full-episode/v1"
 	FeatureAntigravityQuota = "antigravity-quota-contact/v1"
+	FeatureCodexTurnReports = "codex-terminal-turn/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -65,7 +66,7 @@ func ReaderRequirement(kind string) bool {
 func SupportsReaderRequirement(kind, feature string) bool {
 	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
 		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
-			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota)
+			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports)
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

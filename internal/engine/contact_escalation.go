@@ -20,6 +20,17 @@ const (
 	contactActivityGrace = 2 * time.Minute
 )
 
+func daemonContactOperation(kind string) bool {
+	switch kind {
+	case core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin, core.OpMailboxFullEpisode,
+		core.OpAntigravityQuotaContact, core.OpAntigravityApprovalContact, core.OpAntigravityApprovalCleared,
+		core.OpCodexTurnObserved:
+		return true
+	default:
+		return false
+	}
+}
+
 // An active agent that just spoke may read mail on its own turn even when it
 // has no external wake route. A finished hook overrides that recency. The
 // caller refuses without scheduling; a later event may reconsider the route.
