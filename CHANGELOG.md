@@ -253,6 +253,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from the verified sidecar, including a session the board has never seen.
 - A recovery survivor can use `update(name: ...)` to retake its own recovered
   name while the address keeps routing to the same identity.
+- Publish TLS certificates and keys as complete files so a CLI reader can load
+  the board CA during startup or renewal.
 
 ### Changed
 
