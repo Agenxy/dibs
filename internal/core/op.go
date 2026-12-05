@@ -48,7 +48,8 @@ type Op struct {
 	ContactMailboxFull bool          `json:"contact_mailbox_full,omitempty"`
 	ContactReason      ContactReason `json:"contact_reason,omitempty"`
 	// The step index for a positively observed Antigravity approval.
-	AntigravityStep uint64 `json:"antigravity_step,omitempty"`
+	AntigravityStep uint64    `json:"antigravity_step,omitempty"`
+	QuotaResetAt    time.Time `json:"quota_reset_at,omitzero"`
 
 	// Historical check_in ops retain read-all semantics. An activity_checkpoint
 	// with a present selection, even an empty one, records the returned page;

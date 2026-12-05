@@ -177,6 +177,9 @@ func (e *Engine) sendAdvisories(op *core.Op, res core.Result, now time.Time) {
 	} else {
 		serial, _ := res["msg_serial"].(uint64)
 		agent, message := e.state.Agents[op.To], e.state.Messages[serial]
+		if model := e.antigravityModelView(agent, now); model != nil {
+			res["antigravity_wake"] = model
+		}
 		view := e.sendQueueWakeView(agent, message, now)
 		if view != nil {
 			res["queue_wake"] = view

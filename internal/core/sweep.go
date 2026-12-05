@@ -600,7 +600,20 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 	// Completed contact windows are an audit convenience, not unbounded board
 	// state. Outstanding ones stay until an actual posting receipt; losing the
 	// relay must never make the board pretend the person was reached.
-	for serial, c := range s.Contacts {
+	for _, serial := range sortedKeys(s.Contacts) {
+		c := s.Contacts[serial]
+		if c.Quota != nil {
+			if now.Before(c.Quota.ResetAt) {
+				continue
+			}
+			if c.ResolvedAt.IsZero() {
+				c.ResolvedAt = now
+				evs = append(evs, Event{
+					Type: "contact.resolved", Agent: c.Recipient, Data: map[string]any{"contact_serial": serial},
+				})
+				pruned = true
+			}
+		}
 		settled := c.NotifiedAt
 		if c.ResolvedAt.After(settled) {
 			settled = c.ResolvedAt

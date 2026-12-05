@@ -96,6 +96,9 @@ func v19Requirements(op *core.Op) []string {
 	if op.Kind == core.OpMailboxFullEpisode {
 		current = append(current, core.FeatureMailboxEpisode)
 	}
+	if op.Kind == core.OpAntigravityQuotaContact || op.ContactReason == core.ContactAntigravityUnavailable {
+		current = append(current, core.FeatureAntigravityQuota)
+	}
 	return current
 }
 

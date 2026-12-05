@@ -71,6 +71,12 @@ func (c antigravityAcceptance) diagnostic() core.Result {
 		reason = "turn in progress"
 	case antigravity.ConversationQuiet:
 		reason = "waiting for unread mail grace"
+	case antigravity.ConversationRetry:
+		reason = "the model is retrying"
+	case antigravity.ConversationQuota:
+		reason = "model quota exhausted"
+	case antigravity.ConversationUnavailable:
+		reason = "the model is unavailable"
 	case antigravity.ConversationApproval, antigravity.ConversationUnknown:
 		// Only stable approval evidence can page.
 	}
@@ -130,23 +136,6 @@ func (e *Engine) noteAntigravityAccepted(p wakePlan) {
 	e.antigravityAccepted[p.agent] = c
 }
 
-// A later wake can prompt a check on an unread prior acceptance. The
-// observation, together with the acceptance age, decides whether to page.
-func (e *Engine) contactUnreadAntigravityAcceptance(ctx context.Context, plan wakePlan, agent string) {
-	res, err := e.query(ctx, func() core.Result {
-		c, ok := e.antigravityAccepted[agent]
-		return core.Result{"unread_acceptance": ok && c.nextCheck.IsZero() && e.antigravityContactCurrent(plan, agent, c)}
-	})
-	if err != nil || res["unread_acceptance"] != true {
-		return
-	}
-	state := antigravity.ObserveConversation(ctx, plan.thread)
-	_, _ = e.query(ctx, func() core.Result {
-		e.applyAntigravityContactObservation(plan, agent, state)
-		return nil
-	})
-}
-
 func (e *Engine) antigravityContactCurrent(plan wakePlan, agent string, c antigravityAcceptance) bool {
 	l := e.state.Agents[agent]
 	return c.matches(e, l) && c.binding == plan.antigravity && l.CurrentSession == plan.thread &&
@@ -168,8 +157,13 @@ func (e *Engine) handleAntigravityContactObservation(
 ) {
 	e.clearAntigravityApproval(agent, c.session, observed, now)
 	c.observed = observed.State
+	if observed.Stable && observed.State == antigravity.ConversationQuota {
+		delete(e.antigravityAccepted, agent)
+		return
+	}
 	if observed.Stable &&
-		(observed.State == antigravity.ConversationQuiet || observed.State == antigravity.ConversationApproval) {
+		(observed.State == antigravity.ConversationQuiet || observed.State == antigravity.ConversationApproval ||
+			observed.State == antigravity.ConversationUnavailable) {
 		e.escalateUnreadAntigravityAcceptance(agent, c, observed, now)
 		return
 	}
@@ -187,6 +181,11 @@ func (e *Engine) escalateUnreadAntigravityAcceptance(
 		accepted := c.items[id]
 		delete(c.items, id)
 		if !unreadAntigravityContact(m) || !e.mailBelongsTo(m, l) {
+			continue
+		}
+		if observed.State == antigravity.ConversationUnavailable && observed.ModelErrorAt.Before(accepted) {
+			c.items[id] = accepted
+			earliest = now.Add(antigravityContactRecheck)
 			continue
 		}
 		if due := accepted.Add(antigravityQuietGrace); observed.State == antigravity.ConversationQuiet && now.Before(due) {
@@ -210,10 +209,13 @@ func (e *Engine) escalateAntigravityContact(
 	agent, session string, m *core.Message, observed antigravity.ConversationObservation, now time.Time,
 ) {
 	op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: m.Serial}
-	if observed.State == antigravity.ConversationApproval {
+	switch {
+	case observed.State == antigravity.ConversationApproval:
 		op.Kind, op.SessionID, op.AntigravityStep = core.OpAntigravityApprovalContact, session, observed.ApprovalStep
-	} else if m.ContactEscalatedAt != 0 {
+	case m.ContactEscalatedAt != 0:
 		return
+	case observed.State == antigravity.ConversationUnavailable:
+		op.Kind, op.ContactReason = core.OpContactDiagnosed, core.ContactAntigravityUnavailable
 	}
 	before := e.state.Serial
 	e.recordAntigravityContact(op, agent, now)
@@ -280,6 +282,9 @@ func (e *Engine) finishAntigravityContactCheck(
 	if check.superseded {
 		return
 	}
+	l := e.state.Agents[agent]
+	e.rememberAntigravityModel(l, observed)
+	e.reportAntigravityQuota(l, observed, now)
 	e.handleAntigravityContactObservation(agent, c, observed, now)
 }
 
@@ -321,6 +326,7 @@ func (e *Engine) unreadAntigravityMail(l *core.Agent) bool {
 }
 
 func (e *Engine) pruneAntigravityAccepted() {
+	e.pruneAntigravityModels(time.Now())
 	for id, c := range e.antigravityAccepted {
 		l := e.state.Agents[id]
 		if !c.matches(e, l) {

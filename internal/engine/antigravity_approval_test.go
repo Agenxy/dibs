@@ -44,8 +44,8 @@ func writeAntigravityApprovalConversation(t *testing.T, steps string, hotJournal
 	if err := os.MkdirAll(dbDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sql := "CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER); " +
-		"INSERT INTO steps VALUES " + steps
+	sql := "CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB); " +
+		"INSERT INTO steps(idx, step_type, status) VALUES " + steps
 	db := filepath.Join(dbDir, approvalTestConversation+".db")
 	cmd := procexec.Command(t.Context(), "/usr/bin/sqlite3", "-init", os.DevNull, db, sql)
 	if out, err := cmd.CombinedOutput(); err != nil {

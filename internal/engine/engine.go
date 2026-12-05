@@ -111,6 +111,7 @@ type Engine struct {
 	socketFailures          map[string]socketFailure
 	commandEpoch            map[string]string // receiving app incarnation, writer-owned
 	antigravityAccepted     map[string]antigravityAcceptance
+	antigravityModels       map[string]antigravityModelObservation
 	antigravityHubEpoch     string
 	antigravityWatchStarted bool
 	commandWritten          map[string]bool // per original command item, derived and writer-owned
@@ -430,7 +431,7 @@ func (e *Engine) execWithReceipt(
 		}
 	}
 	if op.Kind == core.OpContactDiagnosed || op.Kind == core.OpContactHosted || op.Kind == core.OpContactJoin ||
-		op.Kind == core.OpMailboxFullEpisode ||
+		op.Kind == core.OpMailboxFullEpisode || op.Kind == core.OpAntigravityQuotaContact ||
 		op.Kind == core.OpAntigravityApprovalContact || op.Kind == core.OpAntigravityApprovalCleared {
 		return nil, &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own contact observations",
