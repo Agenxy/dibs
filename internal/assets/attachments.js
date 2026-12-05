@@ -7,6 +7,7 @@ class BoardMedia {
   constructor(root, fetcher, limit, notify) {
     this.root = root; this.fetcher = fetcher; this.limit = limit; this.notify = notify
     this.urls = new Map(); this.loading = new Map(); this.observed = new WeakSet()
+    this.requestedImage = null
     this.observer = new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) {
         this.observer.unobserve(entry.target); void this.load(entry.target)
@@ -20,9 +21,9 @@ class BoardMedia {
       const download = event.target.closest?.("[data-attachment-download]")
       if (download) {event.preventDefault();void this.download(download.closest("[data-media-key]"));return}
       const play = event.target.closest?.("[data-media-play]")
-      if (play) {event.preventDefault();void this.load(play.closest("[data-media-key]"),true)}
+      if (play) {event.preventDefault();void this.load(play.closest("[data-media-key]"),{play:true})}
       const reload = event.target.closest?.("[data-media-load]")
-      if (reload) {event.preventDefault();void this.load(reload.closest("[data-media-key]"))}
+      if (reload) {event.preventDefault();void this.load(reload.closest("[data-media-key]"),{requested:true})}
     })
     addEventListener("pagehide", () => {for(const node of [...this.urls.keys()])this.release(node)})
     addEventListener("pageshow", () => this.sync())
@@ -43,6 +44,7 @@ class BoardMedia {
     link.href=url.href
   }
   cleanup() {
+    if (this.requestedImage && !this.requestedImage.isConnected) this.requestedImage = null
     for (const node of [...this.urls.keys()]) if (!node.isConnected) this.release(node)
     for (const [node, controller] of this.loading) if (!node.isConnected) {controller.abort();this.loading.delete(node)}
   }
@@ -53,21 +55,31 @@ class BoardMedia {
     if (video) {video.pause();video.removeAttribute("src");video.load()}
     node.querySelector("img")?.removeAttribute("src")
     URL.revokeObjectURL(entry.url);this.urls.delete(node)
+    if (this.requestedImage === node) this.requestedImage = null
+    this.showReload(node)
+  }
+  showReload(node) {
     node.dataset.mediaState = "evicted"
     const play = node.querySelector("[data-media-play]")
     if (play) play.hidden = false
     const reload = node.querySelector("[data-media-load]")
     if (reload) reload.hidden = false
   }
-  room(size) {
+  room(size, keep = null) {
     const budget = Math.min(this.limit,64*1024*1024)
     if (size > budget) throw new Error("File is too large to preview here. Open/download a smaller file.")
+    const kept = this.urls.get(keep)
+    if (kept && kept.size + size > budget) return false
     const used = () => [...this.urls.values()].reduce((sum,entry)=>sum+entry.size,0)
     while (this.urls.size >= 8 || used()+size > budget) {
-      const victim = [...this.urls.keys()].find(node => node.querySelector("video")?.paused !== false)
-      if (!victim) throw new Error("Close a playing video before loading another file.")
+      const victim = [...this.urls.keys()].find(node => node !== keep && node.querySelector("video")?.paused !== false)
+      if (!victim) {
+        if (kept) return false
+        throw new Error("Close a playing video before loading another file.")
+      }
       this.release(victim)
     }
+    return true
   }
   path(node) {return `/api/messages/${node.dataset.serial}/attachments/${node.dataset.index}`}
   async bytes(node, binary, signal) {
@@ -97,15 +109,21 @@ class BoardMedia {
     }
     return new Blob(chunks,{type:binary?"application/octet-stream":mime})
   }
-  async load(node, play=false) {
-    if (!node || node.dataset.expired==="true" || this.loading.has(node)) return
+  async load(node, {play=false, requested=false} = {}) {
+    if (!node || node.dataset.expired==="true") return
+    // A burst of lazy loads must leave the person's latest explicit reload available.
+    if (requested) this.requestedImage = node
+    if (this.loading.has(node)) return
     const current=this.urls.get(node), video=node.querySelector("video")
     if(current){if(play&&video)void video.play().catch(()=>{});return}
     const controller=new AbortController();this.loading.set(node,controller);node.dataset.mediaState="loading"
     try {
       const blob=await this.bytes(node,false,controller.signal)
       if(!node.isConnected)return
-      this.room(blob.size)
+      if (!this.room(blob.size, play ? null : this.requestedImage)) {
+        this.showReload(node)
+        return
+      }
       const url=URL.createObjectURL(blob);this.urls.set(node,{url,size:blob.size})
       const target=node.querySelector(node.dataset.kind==="image"?"img":"video")
       if(!target){this.release(node);return}

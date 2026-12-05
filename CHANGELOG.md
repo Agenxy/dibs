@@ -59,6 +59,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An unread mailbox that remains full produces one contact per episode for the
   recipient and coordinator. Refused senders get a corrective error, and the
   person's desktop and relay receive no alert.
+- The board keeps a manually reloaded image available when other previews
+  finish loading in the background.
 - Reading an ask or accepting work frees its slot in the unread mailbox.
   Accepted queue and work debt has its own 1,024-item default limit; at 80%,
   the worker and coordinator receive a stalled-work warning. The accepted
