@@ -167,6 +167,9 @@ func observeQueueAdmission(
 	observation.At = time.Now().UTC()
 	observation.ThreadSource = probe.threadSource
 	observation.TurnActivity = probe.turnActivity
+	if probe.lastTurn != nil {
+		observation.LastTurnStartedAt = *probe.lastTurn
+	}
 	if probe.threadSource == QueueThreadExecSource {
 		observation.ThreadState = "gone"
 	}

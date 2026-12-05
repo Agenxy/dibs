@@ -120,6 +120,7 @@ func queueWakeObservationCase(t *testing.T, binary, mode string) {
 	}
 	checkpoint := call("check_in", map[string]any{"token": token})
 	view := queueWakeViewFromCheckpoint(t, checkpoint, wantAdmission, wantPending)
+	var latestStart time.Time
 	if mode == "probe-unknown" {
 		t.Setenv("DIBS_QUEUE_PROBE_FAIL", "1")
 		send()
@@ -133,6 +134,16 @@ func queueWakeObservationCase(t *testing.T, binary, mode string) {
 		outcome := "covered by the wake queued at " + fmt.Sprint(view["issued_at"])
 		if !strings.Contains(fmt.Sprint(checkpoint["agent_updates"]), outcome) {
 			t.Fatalf("sender did not receive exact retained-wake coverage %q: %v", outcome, checkpoint["agent_updates"])
+		}
+		if _, err := eng.GrantRole(context.Background(), "queue-sender", core.RoleCoordinator); err != nil {
+			t.Fatal(err)
+		}
+		latestStart = time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+		t.Setenv("DIBS_TEST_QUEUE_THREAD_SOURCE", "appServer")
+		t.Setenv("DIBS_TEST_QUEUE_LAST_TURN_STARTED", fmt.Sprint(latestStart.Unix()))
+		got := call("diagnose_wake", map[string]any{"token": token, "agent": "queue-worker"})
+		if app, _ := got["app"].(map[string]any); app["last_turn_started_at"] != latestStart.Format(time.RFC3339) {
+			t.Fatalf("setup did not observe the later start: %v", got)
 		}
 	}
 	if mode == "pending-aged" && (view["age_source"] != "notice" || view["wake_age_seconds"].(float64) < 12*3600) {
@@ -157,6 +168,15 @@ func queueWakeObservationCase(t *testing.T, binary, mode string) {
 	received, ok := receipt["queue_wake"].(map[string]any)
 	if !ok || received["thread_state"] != "unknown" || received["observed_at"] == nil || received["scope"] != "previous" {
 		t.Fatalf("send receipt lost the adapter observation: %v", receipt)
+	}
+	if mode == "pending-aged" {
+		note, _ := receipt["note"].(string)
+		if !strings.Contains(note, "earlier queued wake issued at "+fmt.Sprint(view["issued_at"])) ||
+			!strings.Contains(note, "started a turn at "+latestStart.Format(time.RFC3339)+" after") ||
+			!strings.Contains(note, "This message's wake and read status are unconfirmed") ||
+			strings.Contains(note, "stale") || strings.Contains(note, "Wake age") {
+			t.Fatalf("send did not describe the earlier retained wake separately: %q", note)
+		}
 	}
 	if want := map[string]string{
 		"admitted": "queue_only", "not-listening": "queue_only",
