@@ -703,6 +703,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 
 		"OpAntigravityApprovalContact": {core.OpAntigravityApprovalContact, "antigravity_approval_contact"},
 		"OpAntigravityApprovalCleared": {core.OpAntigravityApprovalCleared, "antigravity_approval_cleared"},
+		"OpAntigravityQuotaContact":    {core.OpAntigravityQuotaContact, "antigravity_quota_contact"},
 
 		"OpRefreshSessionProcess": {core.OpRefreshSessionProcess, "refresh_session_process"},
 		"OpRespond":               {core.OpRespond, "respond"},

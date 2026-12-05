@@ -30,7 +30,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		return scopeMailbox, true
 	case core.OpAckMessage, core.OpOutcomeRead, core.OpContactEscalate, core.OpContactDiagnosed,
 		core.OpContactHosted, core.OpContactJoin,
-		core.OpAntigravityApprovalContact:
+		core.OpAntigravityApprovalContact, core.OpAntigravityQuotaContact:
 		return scopePoint, true
 	case core.OpMarkDelivered:
 		return scopeListed, true
