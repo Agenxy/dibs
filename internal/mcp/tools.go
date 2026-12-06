@@ -193,8 +193,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Update your name, purpose and session details. Renaming keeps your id and mailbox. " +
-				"Aliases persist until release_names. Harness and version come from the client.",
+			"name": "update", "description": "Update your name, purpose and session details. " +
+				"Renaming keeps your id and mailbox. Aliases persist until release_names. " +
+				"Harness and version come from the client.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"name": b.str("new current name and human-facing address. Refused if another " +
@@ -235,8 +236,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
-			"name": "retry_antigravity_quota", "description": "Coordinator: schedule one wake when a bound Antigravity agent's quota returns. " +
-				"One override per failure. Check diagnose_wake for delivery.",
+			"name": "retry_antigravity_quota", "description": "Coordinator: schedule one wake when a bound " +
+				"Antigravity agent's quota returns. One override per failure. Check diagnose_wake for delivery.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
