@@ -62,7 +62,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
-
+- A coordinator broadcast no longer sends the person a contact alert for
+  each recipient Dibs cannot wake. One fleet-wide question to 88 seats raised
+  about twenty alerts in two minutes. The coordinator still receives a delivery
+  note for every unreachable seat, and the same mail sent to one seat directly
+  still alerts the person.
 - Codex lifecycle hooks have their own content-versioned component. Upgrading
   the Dibs tool schema keeps the approved hook root for loaded threads. The
   first split carries prior approval for unchanged hooks with matching MCP

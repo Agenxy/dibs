@@ -1564,7 +1564,7 @@ func (s *State) finishSend(
 		Serial: serial, From: l.ID, To: to.ID, Type: op.MsgType, Body: op.Body,
 		State: MsgStatePending, Deadline: deadline, Attachments: op.Attachments,
 		SentAt: now, Choices: op.Choices, Grant: op.Grant, Adopt: op.Adopt, Milestones: op.Milestones, Tracked: op.Track,
-		RequestPriority: op.RequestPriority,
+		RequestPriority: op.RequestPriority, Broadcast: op.Broadcast,
 	}
 	if expecting && op.DeliveryStart {
 		m.ResponseWindowSec = int(responseWindow / time.Second)

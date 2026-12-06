@@ -79,6 +79,7 @@ func (e *Engine) Broadcast(ctx context.Context, token, msgType, body string) (co
 	for _, id := range ids {
 		res, err := e.Do(fanout, &core.Op{
 			Kind: core.OpSendMessage, Token: token, To: id, MsgType: msgType, Body: body,
+			Broadcast: true,
 		})
 		if err != nil {
 			// Honest partial delivery: say who did not get it and why, rather
