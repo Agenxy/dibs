@@ -63,8 +63,6 @@ jobs:
       - name: Playwright browser
         run: task e2e:deps
       - name: task ci
-        env:
-          PW_CHANNEL: ""
         run: mise exec -- task ci
       # govulncheck and the cross-compile matrix used to live here. They are
       # inside `task ci` now, which is what CONTRIBUTING.md always claimed, so

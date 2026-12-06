@@ -86,7 +86,6 @@ jobs:
     env:
       DIBS_RELEASE_REHEARSAL: ${{ inputs.rehearsal_fail }}
       DIBS_RELEASE_DELIVERY_REHEARSAL: ${{ inputs.delivery_rehearsal }}
-      PW_CHANNEL: ""
     steps:
       # Trusted workflow commit, NOT an arbitrary dispatch SHA before validation.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
