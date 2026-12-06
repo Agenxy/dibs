@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -208,6 +209,61 @@ func TestAbortedCodexWakeStartsNewContactAfterChangedEvidence(t *testing.T) {
 	}
 }
 
+func TestRestartedQueueContactWaitsForQueueObservationBeforeJoiningMail(t *testing.T) {
+	binary := abortedQueueFixture(t)
+	st := core.NewState("native-app", core.DefaultLimits())
+	const workerToken, senderToken = "tok-worker", "tok-sender"
+	base := time.Now().Add(-2 * time.Minute)
+	var history []core.Event
+	replay := func(op *core.Op) core.Result {
+		t.Helper()
+		res, events, err := st.Apply(op, base)
+		if err != nil {
+			t.Fatalf("replay %s: %v", op.Kind, err)
+		}
+		history = append(history, events...)
+		return res
+	}
+	replay(&core.Op{
+		Kind: core.OpRegister, Name: "worker", NewToken: workerToken, SessionID: testcodexipc.Thread,
+		Agent: &core.AgentInfo{Harness: "Codex", Surface: harnessenv.ChatGPTApp},
+	})
+	replay(&core.Op{Kind: core.OpRegister, Name: "sender", NewToken: senderToken})
+	first := replay(&core.Op{
+		Kind: core.OpSendMessage, AgentID: "sender", To: "worker",
+		MsgType: core.MsgNotify, RequestPriority: "high", Body: "already alerted",
+	})["msg_serial"].(uint64)
+	contact := replay(&core.Op{
+		Kind: core.OpContactDiagnosed, AgentID: "worker", MsgSerial: first, ContactReason: core.ContactQueueInterrupted,
+	})["contact_serial"].(uint64)
+	replay(&core.Op{Kind: core.OpContactNotified, ContactSerial: contact})
+	e := New(st, &memLedger{}, deadProber{}, history)
+	e.SetHumanNotifier(noContactDesktop{})
+	seedAbortedQueue(t, e, binary)
+	ctx, cancel := context.WithCancel(context.Background())
+	go e.Run(ctx)
+	t.Cleanup(func() { cancel(); <-e.Done() })
+	f := stalledWorkFixture{e: e, ctx: ctx, worker: workerToken, sender: senderToken}
+	next := sendAbortedQueueNotify(t, f)
+	joined := func() uint64 {
+		t.Helper()
+		r, err := e.query(ctx, func() core.Result {
+			return core.Result{"contact": e.state.Messages[next].ContactEscalatedAt}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r["contact"].(uint64)
+	}
+	if got := joined(); got != 0 {
+		t.Fatalf("restart joined new mail to contact %d before observing the queue", got)
+	}
+	sweepAbortedQueueContacts(t, f, time.Now().Add(harnessenv.AppOpenRetryAfter+time.Minute))
+	if got := joined(); got != contact {
+		t.Fatalf("verified queue recovery joined contact %d, want %d", got, contact)
+	}
+}
+
 func sendAbortedQueueNotify(t *testing.T, f stalledWorkFixture) uint64 {
 	t.Helper()
 	mail := contactReplayDo(t, f.e, f.ctx, &core.Op{
@@ -285,6 +341,15 @@ func TestAbortedCodexWakeAlertsCoordinatorForOwedWorkWithoutUnreadMail(t *testin
 
 func newAbortedQueueEngine(t *testing.T) (stalledWorkFixture, string) {
 	t.Helper()
+	binary := abortedQueueFixture(t)
+	e, ctx, worker, sender := nativeAppEngine(t)
+	e.SetHumanNotifier(noContactDesktop{})
+	e.SetWakeCommands(nil)
+	return stalledWorkFixture{e: e, ctx: ctx, worker: worker, sender: sender}, binary
+}
+
+func abortedQueueFixture(t *testing.T) string {
+	t.Helper()
 	binary := filepath.Join(t.TempDir(), "codex")
 	if out, err := exec.Command("go", "build", "-o", binary, "../wakeexec/testdata/codexqueue").CombinedOutput(); err != nil {
 		t.Fatalf("build queue fixture: %v: %s", err, out)
@@ -292,16 +357,13 @@ func newAbortedQueueEngine(t *testing.T) (stalledWorkFixture, string) {
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
 	t.Setenv("DIBS_DIR", t.TempDir())
 	testcodexipc.Start(t, "no-owner", nil)
-	e, ctx, worker, sender := nativeAppEngine(t)
-	e.SetHumanNotifier(noContactDesktop{})
-	e.SetWakeCommands(nil)
 	previous := shower
 	shower = &harnessenv.Shower{
 		Holds: func(string) bool { t.Error("interrupted queue recovery attempted app navigation"); return false },
 		Open:  func([]string) error { t.Error("interrupted queue recovery opened the app thread"); return nil },
 	}
 	t.Cleanup(func() { shower = previous })
-	return stalledWorkFixture{e: e, ctx: ctx, worker: worker, sender: sender}, binary
+	return binary
 }
 
 func seedAbortedQueue(t *testing.T, e *Engine, binary string) {

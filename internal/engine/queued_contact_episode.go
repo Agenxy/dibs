@@ -32,12 +32,16 @@ func (e *Engine) queuedContactEpisode(
 	if latest == nil || !latest.ResolvedAt.IsZero() {
 		return 0, nil
 	}
+	// A time ahead of this observation cannot establish a later turn.
 	if latest.Reason == reason && (lastStart.After(now) || !lastStart.After(latest.WindowStart)) {
 		return latest.Serial, nil
 	}
 	// A later turn start or changed diagnosis ends this episode. An app
 	// restart can leave the same queue stranded without either change.
 	op := &core.Op{Kind: core.OpContactResolved, ContactSerial: latest.Serial}
+	if err := e.state.Admit(op); err != nil {
+		return 0, err
+	}
 	if _, err := e.applyAndLedger(op, now); err != nil {
 		slog.Error("could not resolve superseded queue contact", "contact", latest.Serial, "err", err)
 		return 0, err
