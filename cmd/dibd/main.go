@@ -152,6 +152,7 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 }
 
 func run() error {
+	startedAt := time.Now()
 	// `-man` before anything else: it must work with no data directory, no
 	// configuration and no daemon, which is how somebody reads a manual.
 	if wantsMan() {
@@ -482,8 +483,21 @@ func run() error {
 		eng.SetRelocations(envs)
 		slog.Info("agents can be relocated to operator-configured environments", "environments", len(envs))
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, stop := context.WithCancel(context.Background())
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		select {
+		case received := <-signals:
+			// The servers close their listeners when this context is cancelled.
+			// Write the cause first, while the shutdown is still under our control.
+			slog.Info("dibd stopping", "signal", received.String(),
+				"version", build.Version, "uptime", time.Since(startedAt).Round(time.Millisecond))
+			stop()
+		case <-ctx.Done():
+		}
+	}()
 	go eng.Run(ctx)
 	defer func() {
 		stop()
