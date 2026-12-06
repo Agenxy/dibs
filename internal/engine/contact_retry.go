@@ -72,7 +72,7 @@ func (e *Engine) decorateContactAlerts(b core.Result) {
 		view := contactAlertView{
 			ContactEscalation: c, DeliveryAttempts: rec.count,
 			DeliveryFailure: rec.failure, RetryExhausted: rec.count >= 2 && rec.failure != "",
-			FailureHint: contactReasonText(c.Reason),
+			FailureHint: contactFailureHint(c),
 		}
 		l := e.state.Agents[c.Recipient]
 		if !c.MailboxFull && (chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l)) {

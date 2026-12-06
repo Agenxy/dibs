@@ -135,8 +135,7 @@ func (e *Engine) antigravityQuotaNotice(c *core.ContactEscalation) HumanNotice {
 		Contact: &humanask.Contact{
 			Recipient: strings.Join(names, ", "), Sender: "Dibs", Kind: "model quota exhausted",
 			Message: c.OldestSerial, Count: c.Count,
-			OpenHint: "Antigravity reports a model quota reset at " + wakeTime(c.Quota.ResetAt) +
-				". Change the model or plan to resume before the reset.",
+			OpenHint: contactFailureHint(c) + " Change the model or plan to resume before the reset.",
 		},
 	}
 }
