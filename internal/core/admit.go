@@ -108,6 +108,8 @@ func (s *State) admitContact(op *Op) error {
 		return s.admitAntigravityApprovalContact(op)
 	case OpAntigravityQuotaContact:
 		return s.admitAntigravityQuotaContact(op)
+	case OpAntigravityQuotaRetry:
+		return s.admitAntigravityQuotaRetry(op)
 	case OpMailboxFullEpisode:
 		return s.admitMailboxFullEpisode(op)
 	case OpContactJoin:

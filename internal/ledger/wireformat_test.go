@@ -112,7 +112,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// Three additive decisions: new send capacity, bulk FYI prefix, contact reason.
 		"mailbox_capacity": true, "mailbox_unread_only": true, "supersedes": true, "notify_through_serial": true, "contact_mailbox_full": true,
 		// The contact_diagnosed op adds its evidence class. Old contacts omit it.
-		"contact_reason": true, "antigravity_step": true, "quota_reset_at": true,
+		"contact_reason": true, "antigravity_step": true, "quota_reset_at": true, "quota_failed_at": true,
 		"codex_turn_report": true,
 		"notify_announced":  true, "notify_consumption": true,
 		// Atomic daemon stall notice and its request watermark, additive only.
@@ -499,7 +499,8 @@ const (
 	// required_features is additive; all earlier tags remain frozen.
 	// Adds quota_reset_at; all prior tags stay frozen.
 	// Adds codex_turn_report; all prior tags stay frozen.
-	frozenOpFingerprint       = "sha256:386c7813cc9799ed"
+	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
+	frozenOpFingerprint       = "sha256:d5b190fa9897d718"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -643,6 +644,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 	for name, pair := range map[string]struct{ got, want string }{
 		"OpRequireV17Features":        {core.OpRequireV17Features, "require_dibs_v0.0.17"},
 		"OpRequireV19Features":        {core.OpRequireV19Features, "require_dibs_v0.0.19"},
+		"OpRequireV20Features":        {core.OpRequireV20Features, "require_dibs_v0.0.20"},
 		"OpRegister":                  {core.OpRegister, "register"},
 		"OpResume":                    {core.OpResume, "resume"},
 		"OpWake":                      {core.OpWake, "wake"},
@@ -706,6 +708,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpAntigravityApprovalContact": {core.OpAntigravityApprovalContact, "antigravity_approval_contact"},
 		"OpAntigravityApprovalCleared": {core.OpAntigravityApprovalCleared, "antigravity_approval_cleared"},
 		"OpAntigravityQuotaContact":    {core.OpAntigravityQuotaContact, "antigravity_quota_contact"},
+		"OpAntigravityQuotaRetry":      {core.OpAntigravityQuotaRetry, "antigravity_quota_retry"},
 		"OpCodexTurnObserved":          {core.OpCodexTurnObserved, "codex_turn_observed"},
 
 		"OpRefreshSessionProcess": {core.OpRefreshSessionProcess, "refresh_session_process"},

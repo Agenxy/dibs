@@ -283,6 +283,10 @@ func (e *Engine) maybeWake(ev core.Event) {
 		e.handleMissingWakeRoute(l)
 		return
 	}
+	e.launchWake(l, cmd)
+}
+
+func (e *Engine) launchWake(l *core.Agent, cmd wakePlan) {
 	cause := e.failedDeliveryKeys(l.ID)
 	agent, stamp := l.ID, e.wakeStamp(l.ID)
 	thread := cmd.thread
@@ -1084,11 +1088,15 @@ func (e *Engine) buildWakePlan(
 			},
 		}, true
 	}
+	var mailArrival uint64
+	if ev.Type == "message.sent" {
+		mailArrival = ev.Serial
+	}
 	if binding := e.antigravityBinding(l); binding != 0 {
 		return wakePlan{
 			antigravity: binding, fields: f, thread: l.CurrentSession,
 			session: l.CurrentSession, createdSerial: l.CreatedSerial, commandEpoch: e.commandEpoch[l.ID],
-			agent: l.ID, cwd: cwdOf(l), kind: kind, cooldown: cooldown,
+			agent: l.ID, cwd: cwdOf(l), kind: kind, cooldown: cooldown, mailArrival: mailArrival,
 		}, true
 	}
 	if !configured {
@@ -1138,10 +1146,6 @@ func (e *Engine) buildWakePlan(
 	// The first version of that test called runWakeFor directly, so it passed
 	// against a plan that never carried a directory at all.
 	cmd := e.commandFor(l)
-	var mailArrival uint64
-	if ev.Type == "message.sent" {
-		mailArrival = ev.Serial
-	}
 	return wakePlan{
 		argv: f.Apply(cmd.argv), fallback: f.Apply(cmd.fallback),
 		fields: f, mailArrival: mailArrival,
@@ -1175,6 +1179,7 @@ func wakeSessionOf(l *core.Agent) string {
 // them would re-buy every one.
 type wakePlan struct {
 	antigravity    uint64
+	quotaRetry     uint64                     // this plan's one reserved retry of a known quota failure
 	fields         wakeexec.Fields            // private native notice facts, never a message body
 	nativeOutcome  *wakeexec.NativeOutcome    // shared with attempt's retry decision
 	queueOutcome   *wakeexec.QueueObservation // shared with the command attempt's retry decision

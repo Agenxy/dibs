@@ -47,9 +47,10 @@ type Op struct {
 	// A refused send records a contact failure against an existing blocking ask.
 	ContactMailboxFull bool          `json:"contact_mailbox_full,omitempty"`
 	ContactReason      ContactReason `json:"contact_reason,omitempty"`
-	// The step index for a positively observed Antigravity approval.
+	// The journal step for an observed Antigravity approval or quota failure.
 	AntigravityStep uint64           `json:"antigravity_step,omitempty"`
 	QuotaResetAt    time.Time        `json:"quota_reset_at,omitzero"`
+	QuotaFailedAt   time.Time        `json:"quota_failed_at,omitzero"`
 	CodexTurnReport *CodexTurnReport `json:"codex_turn_report,omitempty"`
 
 	// Historical check_in ops retain read-all semantics. An activity_checkpoint

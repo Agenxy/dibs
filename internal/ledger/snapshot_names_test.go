@@ -66,7 +66,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// The split mailbox budget adds the configured Limits.MaxAcceptedDebt.
 	// Codex terminal observations add Agent.CodexTurnReport and its five fields.
 	// Removing precisely those six names restores 43b16eb571dbb4b8.
-	const want = "sha256:a319373ffef8dd69"
+	// Antigravity quota recovery adds Agent.AntigravityQuotaAttempt and
+	// seven fields. Removing those eight names restores a319373ffef8dd69.
+	const want = "sha256:966858000a72a71e"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

@@ -1910,7 +1910,7 @@ an unfinished request and maps its tracked task to `cancelled`, with a factual
 result and optional replacement reference. Task listeners publish this terminal
 snapshot and stop following it. Neither operation stops an agent process.
 
-**Tools (55).** All take `token` except `register`, `resume`,
+**Tools (56).** All take `token` except `register`, `resume`,
 `hook_poll` and `guard_path` (the last two are lifecycle-hook surfaces and have
 no token to give: see SECURITY.md).
 
@@ -1928,6 +1928,12 @@ Unavailable fields are omitted, and foreign-host app metadata is unavailable.
 The tool does not send or consume mail, wake a thread, return input bodies, or
 record authenticated contact. A binding change during app observation requires
 a fresh call.
+
+`retry_antigravity_quota(token, agent)` requires a coordinator. It records
+the caller and reserves one wake for outstanding mail on the agent's verified
+local Antigravity conversation. A repeat for the same observed quota failure
+does not submit again. The receipt reports scheduling. `diagnose_wake` reports
+the subsequent delivery evidence.
 
 `mail_history(token, since_serial=0, limit=25, include_bodies=false, cursor?)`
 returns chronological committed audit units for the caller's sender/recipient
@@ -2588,7 +2594,7 @@ binaries (`dibd` and `dibs`) both CGO_ENABLED=0 and byte-reproducible.
 ledgered wake transitions; ephemeral + persistent agents; resume; awareness gate
 per activation; mailbox (full state machine, read_mail, op_id dedup,
 dormant-recipient semantics); claims (§9 matrix); bounded liveness with bounded
-restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (55 tools);
+restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (56 tools);
 local access secret + Origin validation; CLI (board/messages/log/verify/mcp-config);
 SSE web board; static binaries (`dibd` + `dibs`, no cgo, no runtime deps).
 

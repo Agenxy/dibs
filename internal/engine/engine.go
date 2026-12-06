@@ -430,11 +430,8 @@ func (e *Engine) execWithReceipt(
 			Hint: "use check_in to see the board's current work",
 		}
 	}
-	if daemonContactOperation(op.Kind) {
-		return nil, &core.Error{
-			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own contact observations",
-			Hint: "call check_in to inspect the board's contact observations",
-		}
+	if err := daemonContactIngressError(op.Kind); err != nil {
+		return nil, err
 	}
 	op.RequiredFeatures, op.CodexTurnReport = nil, nil // writer-owned evidence
 	op.FullBoardPolicy, op.Displaced = "", nil

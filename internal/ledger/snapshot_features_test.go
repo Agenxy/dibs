@@ -103,6 +103,12 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"contact-with-diagnosis", func(s *core.State) {
 			s.Contacts[1] = &core.ContactEscalation{Serial: 1, Reason: core.ContactContextFull}
 		}, []string{"native-turn-contact-reason/v1"}},
+		{"antigravity-quota-retry", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{AntigravityQuotaAttempt: &core.AntigravityQuotaAttempt{
+				Serial: 4, Binding: 2, Step: 3, Actor: "sender", FailedAt: t0,
+				At: t0.Add(time.Minute), ResetAt: t0.Add(time.Hour),
+			}}
+		}, []string{core.FeatureAntigravityQuotaRetry}},
 		{"antigravity-quota-contact", func(s *core.State) {
 			s.Contacts[1] = &core.ContactEscalation{
 				Serial: 1,

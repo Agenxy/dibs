@@ -21,6 +21,9 @@ func scopeOf(kind string) (mailScope, bool) {
 	if core.SendsMessage(kind) {
 		return scopeMailbox, true
 	}
+	if core.ReaderRequirement(kind) {
+		return scopeNone, true
+	}
 	switch kind {
 	case core.OpSweep, core.OpPrune, core.OpPruneOwn,
 		core.OpMergeAgents, core.OpAdoptAgent, core.OpSignOff,
@@ -35,7 +38,7 @@ func scopeOf(kind string) (mailScope, bool) {
 	case core.OpMarkDelivered:
 		return scopeListed, true
 	case core.OpActivityCheckpoint, core.OpAntigravityBinding, core.OpAntigravityApprovalCleared, core.OpCodexTurnObserved,
-		core.OpAppRestartObserved,
+		core.OpAppRestartObserved, core.OpAntigravityQuotaRetry,
 		core.OpBindSession, core.OpRefreshSessionProcess,
 		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot,
 		core.OpContactNotified, core.OpContactResolved, core.OpMailboxFullEpisode, core.OpForceRelease,
@@ -50,7 +53,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpSpaceJoin, core.OpSpaceLeave, core.OpSpaceMerge,
 		core.OpSpaceOpen, core.OpSpacePost, core.OpSpaceRetitle,
 		core.OpSpaceSubscribe, core.OpUpdate, core.OpVouchChild,
-		core.OpWake, core.OpRequireV17Features, core.OpRequireV19Features:
+		core.OpWake:
 		return scopeNone, true
 	default:
 		return scopeFull, false

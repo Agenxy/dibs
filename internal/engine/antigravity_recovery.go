@@ -283,7 +283,7 @@ func (e *Engine) finishAntigravityContactCheck(
 		return
 	}
 	l := e.state.Agents[agent]
-	e.rememberAntigravityModel(l, observed)
+	e.rememberAntigravityModel(l, observed, now)
 	e.reportAntigravityQuota(l, observed, now)
 	e.handleAntigravityContactObservation(agent, c, observed, now)
 }

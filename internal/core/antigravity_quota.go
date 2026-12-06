@@ -11,6 +11,55 @@ import (
 // OpAntigravityQuotaContact binds unread mail to an observed quota episode.
 const OpAntigravityQuotaContact = "antigravity_quota_contact"
 
+// OpAntigravityQuotaRetry reserves a single wake against an observed quota
+// row. A coordinator override carries its authenticated actor in AgentID.
+const OpAntigravityQuotaRetry = "antigravity_quota_retry"
+
+// AntigravityQuotaAttempt is the last reservation for a verified binding and journal row.
+type AntigravityQuotaAttempt struct {
+	Serial, Binding, Step uint64
+	At, ResetAt, FailedAt time.Time
+	Actor                 string
+}
+
+func (s *State) admitAntigravityQuotaRetry(op *Op) error {
+	if op.AgentID != "" {
+		if actor := s.Agents[op.AgentID]; actor == nil || !actor.IsCoordinator() {
+			return ErrNotCoordinator
+		}
+	}
+	l := s.Agents[op.To]
+	if l == nil || l.Retired() || l.AntigravityBindingSerial == 0 ||
+		!LooksLikeThreadID(op.SessionID) || l.CurrentSession != op.SessionID || op.QuotaResetAt.IsZero() {
+		return errf("E_BAD_QUOTA_RETRY", "inspect the active Antigravity binding with diagnose_wake",
+			"the quota retry does not match a verified conversation")
+	}
+	return nil
+}
+
+func (s *State) applyAntigravityQuotaRetry(op *Op, now time.Time) (Result, []Event, error) {
+	l := s.Agents[op.To]
+	if l == nil {
+		return nil, nil, errf("E_NO_AGENT", "inspect the quota retry's target", "quota retry recipient is missing")
+	}
+	actor := op.AgentID
+	if previous := l.AntigravityQuotaAttempt; actor == "" && previous != nil &&
+		previous.Binding == l.AntigravityBindingSerial && previous.Step == op.AntigravityStep &&
+		previous.ResetAt.Equal(op.QuotaResetAt) && previous.FailedAt.Equal(op.QuotaFailedAt) {
+		// Automatic retries still preserve the one explicit override for this row.
+		actor = previous.Actor
+	}
+	l.AntigravityQuotaAttempt = &AntigravityQuotaAttempt{
+		Serial: s.Serial + 1, Binding: l.AntigravityBindingSerial, Step: op.AntigravityStep,
+		At: now, ResetAt: op.QuotaResetAt, FailedAt: op.QuotaFailedAt, Actor: actor,
+	}
+	events := []Event{{Type: "antigravity.quota_retry", Agent: l.ID, Data: map[string]any{
+		"requested_by": op.AgentID,
+	}}}
+	s.finish(&events, now)
+	return Result{"ok": true, "retry_serial": s.Serial}, events, nil
+}
+
 // AntigravityQuota groups bound conversations on one host by their measured
 // reset epoch. The journal does not provide a verified account identifier.
 type AntigravityQuota struct {
