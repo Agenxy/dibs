@@ -72,8 +72,8 @@ func newToolSchemas() toolSchemas {
 	// agent pays on every cold connection.
 	msgType := map[string]any{
 		"type": "string", "enum": []string{"notify", "question", "request", "handoff"},
-		"description": "notify expects no reply. Mail arrives at the next turn, Dibs call or best-effort wake. " +
-			"Agent asks start their deadline on first read. Human requests show Approve.",
+		"description": "notify expects no reply. Mail arrives at NEXT ACTIVATION (turn, Dibs call or best-effort wake). " +
+			"Agent ask deadline starts at first read, not send. Human requests show Approve.",
 	}
 
 	return toolSchemas{obj: obj, str: str, stringArray: stringArray, num: num, tok: tok, msgType: msgType}
@@ -193,9 +193,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Update your name, purpose and session details. " +
-				"Renaming keeps your id and mailbox. Aliases persist until release_names. " +
-				"Harness and version come from the client.",
+			"name": "update", "description": "Update your identity and session details. Renaming keeps your id and mailbox. " +
+				"Aliases persist until release_names. The client reports harness and version.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"name": b.str("new current name and human-facing address. Refused if another " +
@@ -217,9 +216,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token"),
 		},
 		{
-			"name": "sign_off", "description": "Permanently close your identity, revoke its token and release its claims. " +
-				"Use undeclare when finishing a task. Returning needs a new identity and nonce. " +
-				"Coordinators retire spaces with close_space and the agent id.",
+			"name": "sign_off", "description": "Close yourself permanently, revoke your token and release claims. " +
+				"Your identity becomes unreachable. As a persistent agent, use undeclare when finishing a task. " +
+				"Returning needs a new identity and nonce. Coordinators retire spaces with close_space and the agent id.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok}, "token"),
 		},
 		{
@@ -236,8 +235,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
-			"name": "retry_antigravity_quota", "description": "Coordinator: schedule one wake when a bound " +
-				"Antigravity agent's quota returns. One override per failure. Check diagnose_wake for delivery.",
+			"name":        "retry_antigravity_quota",
+			"description": "Coordinator: after quota returns, schedule one Antigravity wake per failure. See diagnose_wake.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
