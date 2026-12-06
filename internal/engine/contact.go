@@ -13,6 +13,7 @@ import (
 type contactEvidence struct {
 	at      time.Time
 	created uint64
+	binding uint64
 }
 
 // Contact newer than the recorded process is remembered per activation,
@@ -41,7 +42,12 @@ func (e *Engine) noteAuthenticatedContact(l *core.Agent, process harnessenv.Sess
 	if e.contact == nil {
 		e.contact = map[string]contactEvidence{}
 	}
-	e.contact[l.ID] = contactEvidence{at: now, created: l.CreatedSerial}
+	contact := contactEvidence{at: now, created: l.CreatedSerial, binding: e.antigravityBinding(l)}
+	e.contact[l.ID] = contact
+	if model := e.cachedAntigravityModel(l); model.clearedBy(contact) {
+		model.recovered = true
+		e.antigravityModels[l.ID] = model
+	}
 	if l.PID > 1 && e.prober != nil && e.ownsHost(l) && e.contactOutranksProcess(l, now) {
 		if e.processContact == nil {
 			e.processContact = map[string]processActivation{}

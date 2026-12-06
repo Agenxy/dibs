@@ -39,6 +39,8 @@ type ConversationObservation struct {
 	State        ConversationState
 	ApprovalStep uint64
 	Stable       bool
+	Step         uint64
+	Progress     bool
 	ModelErrorAt time.Time
 	QuotaResetAt time.Time
 }
@@ -51,13 +53,14 @@ const recentWALWindow = 3 * time.Minute
 const conversationQuery = `
 SELECT coalesce((
   SELECT CASE
-    WHEN status IN (2, 8, 11) THEN 'busy'
+    WHEN status IN (2, 8) THEN 'progress:' || idx
+    WHEN status = 11 THEN 'busy'
     WHEN step_type = 132 AND status = 9 THEN 'approval:' || idx
     WHEN step_type = 17 THEN CASE
-      WHEN length(step_payload) <= 4096 THEN 'model:' || hex(step_payload)
+      WHEN length(step_payload) <= 4096 THEN 'model:' || idx || ':' || hex(step_payload)
       ELSE ''
     END
-    WHEN status = 3 THEN 'quiet'
+    WHEN status = 3 THEN 'quiet:' || idx
     ELSE ''
   END
   FROM (SELECT idx, step_type, status, step_payload FROM steps ORDER BY idx DESC LIMIT 32)
@@ -106,19 +109,32 @@ func readConversationSnapshot(ctx context.Context, path string, before fs.FileIn
 		return ConversationObservation{}
 	}
 	value := strings.TrimSpace(string(output))
-	if payload, ok := strings.CutPrefix(value, "model:"); ok {
-		return observeModelFailure(payload)
-	}
-	if step, ok := strings.CutPrefix(value, "approval:"); ok {
-		idx, err := strconv.ParseUint(step, 10, 64)
-		if err == nil {
-			return ConversationObservation{State: ConversationApproval, ApprovalStep: idx, Stable: true}
+	if model, ok := strings.CutPrefix(value, "model:"); ok {
+		index, payload, separated := strings.Cut(model, ":")
+		step, err := strconv.ParseUint(index, 10, 64)
+		if !separated || err != nil {
+			return ConversationObservation{}
 		}
-		return ConversationObservation{}
+		observation := observeModelFailure(payload)
+		observation.Step = step
+		return observation
 	}
-	state := ConversationState(value)
-	if state == ConversationBusy || state == ConversationQuiet {
-		return ConversationObservation{State: state, Stable: true}
+	switch kind, step, _ := strings.Cut(value, ":"); kind {
+	case "approval", "progress", "quiet":
+		idx, err := strconv.ParseUint(step, 10, 64)
+		if err != nil {
+			return ConversationObservation{}
+		}
+		switch kind {
+		case "approval":
+			return ConversationObservation{State: ConversationApproval, ApprovalStep: idx, Step: idx, Stable: true}
+		case "progress":
+			return ConversationObservation{State: ConversationBusy, Step: idx, Progress: true, Stable: true}
+		default:
+			return ConversationObservation{State: ConversationQuiet, Step: idx, Stable: true}
+		}
+	case "busy":
+		return ConversationObservation{State: ConversationBusy, Stable: true}
 	}
 	return ConversationObservation{}
 }

@@ -239,6 +239,12 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
+			"name": "retry_antigravity_quota", "description": "Coordinators only. Schedule one wake for an agent's " +
+				"verified Antigravity conversation after its quota returns early. Records the actor and " +
+				"rejects a repeat for the same observed quota failure. See diagnose_wake for the result.",
+			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
+		},
+		{
 			"name": "recover_agent", "description": "Recover a lost seat into YOUR identity. Preview with dry_run:true; " +
 				"its fence requests distinct coordinator approval. Read dibs://skills.",
 			"inputSchema": b.obj(map[string]any{

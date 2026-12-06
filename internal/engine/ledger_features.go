@@ -82,6 +82,11 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 	if err := e.requireReaderVersion(core.OpRequireV19Features, v19Requirements(op), now); err != nil {
 		return err
 	}
+	if op.Kind == core.OpAntigravityQuotaRetry {
+		if err := e.requireReaderVersion(core.OpRequireV20Features, []string{core.FeatureAntigravityQuotaRetry}, now); err != nil {
+			return err
+		}
+	}
 	return e.requireReaderFeatures(features, now)
 }
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/wakeexec"
@@ -46,8 +47,11 @@ func (e *Engine) recordNonRetryableWake(plan wakePlan) {
 	if plan.routeRefused {
 		return // known refusal before handoff; the binding alert retains the mail
 	}
-	if out := plan.nativeOutcome; out != nil && (out.Disposition == "turns_ended" || out.Disposition == "not_sent") {
-		return // no submission. Leave the mail eligible when the thread recovers.
+	if out := plan.nativeOutcome; out != nil {
+		switch out.Disposition {
+		case "turns_ended", "not_sent", string(antigravity.ConversationQuota):
+			return // no submission. Leave the mail eligible when the thread recovers.
+		}
 	}
 	switch {
 	case plan.queueThreadGone():

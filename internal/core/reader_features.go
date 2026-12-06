@@ -17,17 +17,21 @@ const OpRequireV17Features = "require_dibs_v0.0.17"
 // OpRequireV19Features fences changes to the v0.0.19 fold.
 const OpRequireV19Features = "require_dibs_v0.0.19"
 
+// OpRequireV20Features fences changes to the v0.0.20 fold.
+const OpRequireV20Features = "require_dibs_v0.0.20"
+
 // Feature names are shared by the writer and snapshot format.
 const (
-	FeatureDesktopApproval  = "desktop-approval-confirmation/v1"
-	FeatureMailboxRecovery  = "mailbox-recovery/v1"
-	FeatureRecoveryConsent  = "mailbox-recovery-consent/v3"
-	FeatureFullBoardPolicy  = "full-board-policy/v1"
-	FeatureUnreadMailbox    = "unread-mailbox-budget/v1"
-	FeatureSupersedingSend  = "superseding-send/v1"
-	FeatureMailboxEpisode   = "mailbox-full-episode/v1"
-	FeatureAntigravityQuota = "antigravity-quota-contact/v1"
-	FeatureCodexTurnReports = "codex-terminal-turn/v1"
+	FeatureDesktopApproval       = "desktop-approval-confirmation/v1"
+	FeatureMailboxRecovery       = "mailbox-recovery/v1"
+	FeatureRecoveryConsent       = "mailbox-recovery-consent/v3"
+	FeatureFullBoardPolicy       = "full-board-policy/v1"
+	FeatureUnreadMailbox         = "unread-mailbox-budget/v1"
+	FeatureSupersedingSend       = "superseding-send/v1"
+	FeatureMailboxEpisode        = "mailbox-full-episode/v1"
+	FeatureAntigravityQuota      = "antigravity-quota-contact/v1"
+	FeatureAntigravityQuotaRetry = "antigravity-quota-retry/v1"
+	FeatureCodexTurnReports      = "codex-terminal-turn/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -59,14 +63,15 @@ func SupportsV17Feature(feature string) bool {
 
 // ReaderRequirement identifies ledger reader-generation boundaries.
 func ReaderRequirement(kind string) bool {
-	return kind == OpRequireV17Features || kind == OpRequireV19Features
+	return kind == OpRequireV17Features || kind == OpRequireV19Features || kind == OpRequireV20Features
 }
 
 // SupportsReaderRequirement binds each known feature to its own generation.
 func SupportsReaderRequirement(kind, feature string) bool {
 	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
 		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
-			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports)
+			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports) ||
+		kind == OpRequireV20Features && feature == FeatureAntigravityQuotaRetry
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

@@ -617,6 +617,10 @@ receiving native peer turns, another watcher adds no delivery guarantee.
 - **Coordinators can call `diagnose_wake(agent)`** to inspect a binding and its
   last recorded wake, plus available local app evidence. The call provides
   counts and timestamps without reading mail or sending a wake.
+- **If Antigravity quota returns early**, a coordinator can call
+  `retry_antigravity_quota(agent)` for a seat with a reported quota hold and
+  outstanding mail. It records who requested one wake into the verified
+  conversation. Use `diagnose_wake(agent)` for the delivery result.
 - **Ask for a role, do not wait to be given one.** `send(to: <the human row>,
   type: "request", grant: "coordinator", body: why you need it)`. Their Approve
   IS the grant: nothing is left for them to run afterwards, and you hold the
@@ -955,7 +959,7 @@ the recipient from starting, declining or finishing work.
 ## Protocol version: what is actually true today
 
 Dibs targets **MCP 2026-07-28** (stateless core) and also serves the legacy
-**2025-11-25** path. Both work, all 55 tools behave identically on either, and
+**2025-11-25** path. Both work, all 56 tools behave identically on either, and
 you need do nothing.
 
 **Configured Codex reaches 2026-07-28.** Re-measured 2026-10-03 on the app's
@@ -982,7 +986,7 @@ infrastructure advice every session is an agent people turn off.
 
 **What changes if your operator does enable it:** nothing you call. You gain a
 protocol with no `initialize` handshake, so a reconnect costs nothing, and list
-results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 55 tool
+results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 56 tool
 descriptions on every cold start. Your own tool calls are unchanged.
 
 ## Reading the room before you act

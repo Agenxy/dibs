@@ -20,6 +20,33 @@ import (
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
+func TestAntigravityQuotaRetryMCPRequiresCoordinator(t *testing.T) {
+	srv, eng, _ := newServerWithEngine(t)
+	member := toolCall(t, srv, "register", map[string]any{"name": "quota-member"})
+	lead := toolCall(t, srv, "register", map[string]any{"name": "quota-coordinator"})
+	if member["token"] == nil || lead["token"] == nil {
+		t.Fatal("setup failed to register both callers")
+	}
+	if _, err := eng.GrantRole(context.Background(), "quota-coordinator", core.RoleCoordinator); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"2026-07-28", "2025-11-25"} {
+		t.Run(version, func(t *testing.T) {
+			call := func(token any) core.Result {
+				return toolCallOn(t, srv, version, "retry_antigravity_quota", map[string]any{
+					"token": token, "agent": "quota-member",
+				})
+			}
+			if got := call(member["token"]); got["code"] != "E_NOT_COORDINATOR" {
+				t.Fatalf("member quota override was not refused by the coordinator gate: %v", got)
+			}
+			if got := call(lead["token"]); got["code"] != "E_BAD_QUOTA_RETRY" {
+				t.Fatalf("verified route check did not run for the coordinator: %v", got)
+			}
+		})
+	}
+}
+
 func TestWakeDiagnosticsReadsAppMetadataThroughMCP(t *testing.T) {
 	const thread = "0199a0b1-c2d3-4e5f-8a9b-0c1d2e3f4a5b"
 	const notice = "Dibs: question notice issued at 2026-11-20T18:00:00Z. It may already be handled."

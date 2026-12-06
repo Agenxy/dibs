@@ -77,8 +77,20 @@ An unexpired quota failure suppresses further input to the affected
 conversation, preserves unread mail, and groups actionable contact by host
 and reset time. No verified account identifier is available in this evidence.
 The one contact names the seats observed in the episode and its reset time.
-On later sends the daemon checks the reset before suppressing input. It
-schedules no wake at the reset.
+An eligible new message can reserve one wake after an hour has elapsed
+since the last quota retry, or since the first failure when no retry was
+recorded. This lets the conversation recover before a days-long reported
+reset while keeping attempts bounded during an outage. There is no scheduled
+wake at the hour or at the reset. Authenticated model activity from the
+current binding after the failure, or a later running, generating or
+completed journal step from a stable snapshot, clears the stale hold. A
+queued step or an ambiguous WAL observation leaves it in place.
+
+A coordinator who learns that quota has returned can call
+`retry_antigravity_quota(agent)` to request one wake immediately. The board
+records the coordinator and the current verified binding before it prepares the
+wake. A new Antigravity quota error blocks further sends again. The one wake
+can proceed past the old error row, while an unresolved reply remains unknown.
 
 The `antigravity_wake` send, board and diagnostic fields report the known
 model outcome for the bound conversation, and include `retry_after` for

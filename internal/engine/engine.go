@@ -430,6 +430,12 @@ func (e *Engine) execWithReceipt(
 			Hint: "use check_in to see the board's current work",
 		}
 	}
+	if op.Kind == core.OpAntigravityQuotaRetry {
+		return nil, &core.Error{
+			Code: "E_NOT_PERMITTED", Msg: "the daemon records verified Antigravity quota retries",
+			Hint: "call retry_antigravity_quota with a coordinator token",
+		}
+	}
 	if daemonContactOperation(op.Kind) {
 		return nil, &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own contact observations",

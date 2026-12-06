@@ -91,7 +91,7 @@ routes or hub paths. Revoke
 with `dibs invite revoke <name>` or `--issued-by <issuer>`; closing the issuer
 also revokes its children. [Deployment and scope](NETWORK.md#9-agents-in-the-cloud).
 
-**If you are the operator:** there is no urgency. Dibs serves both paths, all 55
+**If you are the operator:** there is no urgency. Dibs serves both paths, all 56
 tools behave identically on either, and deprecated features are guaranteed for at
 least twelve months from the 2026-07-28 publication.
 
@@ -114,7 +114,7 @@ Verified against a running daemon, not assumed:
   (`HANDSHAKE_PROTOCOL_VERSIONS` vs `MODERN_PROTOCOL_VERSIONS`).
 - **Cacheable list results**: `ttlMs` and `cacheScope` on `server/discover`,
   `tools/list`, `resources/list` and `resources/read`. Dibs has more to re-fetch
-  than most servers: 55 tools whose descriptions carry real corrective detail, re-fetched on every
+  than most servers: 56 tools whose descriptions carry real corrective detail, re-fetched on every
   cold path once there is no session to hold them. Static results are hinted for
   an hour and marked `public`; the board is hinted for two seconds; **an agent's
   mailbox is `private`**, because `public` would let a shared gateway serve one
