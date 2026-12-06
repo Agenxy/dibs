@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -160,7 +161,7 @@ func checkRequired(tool string, raw json.RawMessage, bearerToken, agentNonce str
 			return nil
 		}
 		return fmt.Errorf("%s does not take %s%s: check the tool's schema; "+
-			"nothing was changed", tool, quoteList(extra), synonymHint(tool, extra))
+			"nothing was changed", tool, quoteList(extra), unknownParamHint(tool, extra))
 	}
 
 	msg := fmt.Sprintf("%s needs %s", tool, quoteList(missing))
@@ -169,7 +170,7 @@ func checkRequired(tool string, raw json.RawMessage, bearerToken, agentNonce str
 	// to diff two lists by eye.
 	if len(extra) > 0 {
 		msg += fmt.Sprintf(": you sent %s, which %s does not take%s",
-			quoteList(extra), tool, synonymHint(tool, extra))
+			quoteList(extra), tool, unknownParamHint(tool, extra))
 	}
 	return &missingRequired{message: msg, missing: missing}
 }
@@ -267,6 +268,23 @@ var wrongTool = map[string]map[string]string{
 
 // synonymHint names the parameter the caller probably meant, when this tool
 // actually has one, or the tool they probably wanted.
+// unknownParamHint names the fix when one is known, and otherwise the
+// parameters the tool does accept. "check the tool's schema" alone was not
+// enough: a ChatGPT seat ended its turn on a respond call it could not
+// correct, because the schema it was told to check was the one it had
+// already misread, and nothing in the error said what the right name was.
+func unknownParamHint(tool string, extra []string) string {
+	if hint := synonymHint(tool, extra); hint != "" {
+		return hint
+	}
+	accepted := slices.Clone(knownParams()[tool])
+	if len(accepted) == 0 {
+		return ""
+	}
+	slices.Sort(accepted)
+	return " (" + tool + " takes " + strings.Join(accepted, ", ") + ")"
+}
+
 func synonymHint(tool string, extra []string) string {
 	known := map[string]bool{}
 	for _, p := range knownParams()[tool] {
