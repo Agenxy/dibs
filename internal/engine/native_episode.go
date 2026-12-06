@@ -15,7 +15,8 @@ import (
 func (e *Engine) restoreNativeTurnHolds() {
 	for _, c := range e.state.Contacts {
 		l := e.state.Agents[c.Recipient]
-		if c.Reason == "" || !c.ResolvedAt.IsZero() || l.Retired() || l.CreatedSerial > c.Serial ||
+		if c.Reason == "" || queuedContactDiagnosis(c.Reason) || !c.ResolvedAt.IsZero() ||
+			l.Retired() || l.CreatedSerial > c.Serial ||
 			!e.ownsHost(l) || surfaceOf(l) != harnessenv.ChatGPTApp {
 			continue
 		}

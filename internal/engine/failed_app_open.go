@@ -199,8 +199,10 @@ func (e *Engine) finishQueuedOpenObservation(
 		delete(e.queuedOpenContacts, agent)
 		return
 	}
+	lastStart := turn.StartedAt
 	if cached := e.runningSenderWakeTurn(l, now); cached.ObservedAt.After(turn.ObservedAt) {
 		turn = cached
+		lastStart = laterContactTime(lastStart, turn.StartedAt)
 	}
 	e.settleQueuedOpenTurn(l, &pending, turn)
 	if recentWakeTurn(turn, now) {
@@ -215,7 +217,7 @@ func (e *Engine) finishQueuedOpenObservation(
 		e.queuedOpenContacts[agent] = pending
 		evidence = wakeexec.QueueContactActive
 	}
-	e.finishQueuedOpenContact(agent, pending.plan, evidence, now)
+	e.finishQueuedOpenContact(agent, pending.plan, evidence, lastStart, now)
 }
 
 func (e *Engine) settleQueuedOpenTurn(l *core.Agent, pending *queuedOpenContact, turn harnessenv.WakeTurn) {
@@ -232,7 +234,7 @@ func (e *Engine) settleQueuedOpenTurn(l *core.Agent, pending *queuedOpenContact,
 }
 
 func (e *Engine) finishQueuedOpenContact(
-	agent string, plan wakePlan, evidence wakeexec.QueueContactEvidence, now time.Time,
+	agent string, plan wakePlan, evidence wakeexec.QueueContactEvidence, lastStart, now time.Time,
 ) {
 	pending, ok := e.queuedOpenContacts[agent]
 	if !ok || !pending.checking || !sameQueuedOpen(pending.plan, plan) {
@@ -263,7 +265,7 @@ func (e *Engine) finishQueuedOpenContact(
 	}
 	if evidence == wakeexec.QueueContactReady || reason != "" {
 		delete(e.queuedOpenContacts, agent)
-		e.reportUndispatchedQueue(pending, l, reason, now)
+		e.reportUndispatchedQueue(pending, l, reason, lastStart, now)
 		return
 	}
 	pending.checking = false
@@ -272,14 +274,20 @@ func (e *Engine) finishQueuedOpenContact(
 }
 
 func (e *Engine) reportUndispatchedQueue(
-	pending queuedOpenContact, l *core.Agent, reason core.ContactReason, now time.Time,
+	pending queuedOpenContact, l *core.Agent, reason core.ContactReason, lastStart, now time.Time,
 ) {
 	if pending.plan.recoveringQueue() {
 		reason = core.ContactQueueInterrupted
 		e.noteUnconfirmedQueueRecovery(l, pending.plan)
 		e.observeStalledWorker(l, "", now)
 	}
-	e.escalateQueuedOpen(pending.plan, l, pending.failed, reason, now)
+	if observation := pending.plan.queueOutcome; observation != nil {
+		lastStart = laterContactTime(lastStart, observation.LastTurnStartedAt)
+	}
+	episode, err := e.queuedContactEpisode(l, reason, lastStart, now)
+	if err == nil {
+		e.escalateQueuedOpen(pending.plan, l, pending.failed, reason, episode, now)
+	}
 }
 
 func (e *Engine) queuedContactHasWork(plan wakePlan, l *core.Agent, now time.Time) bool {
@@ -297,23 +305,26 @@ func queuedContactMail(plan wakePlan, agent string, m *core.Message) bool {
 }
 
 func (e *Engine) escalateQueuedOpen(
-	plan wakePlan, l *core.Agent, failed bool, reason core.ContactReason, now time.Time,
+	plan wakePlan, l *core.Agent, failed bool, reason core.ContactReason, episode uint64, now time.Time,
 ) {
 	for _, m := range e.state.Inbox(l.ID) {
 		if queuedContactMail(plan, l.ID, m) {
-			e.escalateAppOpenMessage(l, m, failed, reason, now)
+			e.escalateAppOpenMessage(l, m, failed, reason, episode, now)
 		}
 	}
 }
 
 func (e *Engine) escalateAppOpenMessage(
-	l *core.Agent, m *core.Message, failed bool, diagnosis core.ContactReason, now time.Time,
+	l *core.Agent, m *core.Message, failed bool, diagnosis core.ContactReason, episode uint64, now time.Time,
 ) {
 	op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: m.Serial}
 	if diagnosis != "" {
 		op.Kind = core.OpContactDiagnosed
 		op.AgentID = l.ID
 		op.ContactReason = diagnosis
+	}
+	if episode != 0 {
+		op.Kind, op.ContactSerial = core.OpContactJoin, episode
 	}
 	if err := e.state.Admit(op); err != nil {
 		return

@@ -115,6 +115,136 @@ func TestAbortedCodexWakeReadmitsCurrentMailOnceAndRaisesContact(t *testing.T) {
 	}
 }
 
+func TestAbortedCodexWakeJoinsPostedContactAcrossRecoveryWindows(t *testing.T) {
+	f, binary := newAbortedQueueEngine(t)
+	e, ctx := f.e, f.ctx
+	seedAbortedQueue(t, e, binary)
+	alerts, detach := e.AttachHumanRelay()
+	defer detach()
+	posted := map[uint64]bool{}
+	due := time.Now().Add(harnessenv.AppOpenRetryAfter + time.Minute)
+	var lastContact uint64
+	for range 3 {
+		mail := sendAbortedQueueNotify(t, f)
+		sweepAbortedQueueContacts(t, f, due)
+		res, err := e.query(ctx, func() core.Result {
+			m := e.state.Messages[mail]
+			c := e.state.Contacts[m.ContactEscalatedAt]
+			if c == nil {
+				return nil
+			}
+			return core.Result{"serial": c.Serial, "reason": c.Reason, "count": c.Count}
+		})
+		if err != nil || res["reason"] != core.ContactQueueInterrupted {
+			t.Fatalf("recovery window did not account for the new mail: %v / %v", res, err)
+		}
+		lastContact = res["serial"].(uint64)
+		if !posted[lastContact] {
+			select {
+			case n := <-alerts:
+				if n.Type != "contact" || n.Serial != lastContact {
+					t.Fatalf("wrong person alert: %v", n)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("the contact did not reach the person route")
+			}
+			if err := e.ReportHumanDelivery(ctx, lastContact, "relay-fixture", "posted", ""); err != nil {
+				t.Fatal(err)
+			}
+			posted[lastContact] = true
+		}
+		due = due.Add(core.ContactWindow + time.Minute)
+	}
+	count, err := e.query(ctx, func() core.Result {
+		return core.Result{"mail": e.state.Contacts[lastContact].Count}
+	})
+	if err != nil || len(posted) != 1 || count["mail"] != 3 {
+		t.Fatalf("unchanged interruption posted %d alerts and the last covered %v mail: %v", len(posted), count["mail"], err)
+	}
+}
+
+func TestAbortedCodexWakeStartsNewContactAfterChangedEvidence(t *testing.T) {
+	for _, mode := range []string{"later turn", "different diagnosis"} {
+		t.Run(mode, func(t *testing.T) {
+			f, binary := newAbortedQueueEngine(t)
+			seedAbortedQueue(t, f.e, binary)
+			firstMail := sendAbortedQueueNotify(t, f)
+			reason := core.ContactQueueInterrupted
+			if mode == "different diagnosis" {
+				reason = core.ContactQueueStateUnknown
+			}
+			now := time.Now()
+			first, err := f.e.query(f.ctx, func() core.Result {
+				res, err := f.e.applyAndLedger(&core.Op{
+					Kind: core.OpContactDiagnosed, AgentID: "worker", MsgSerial: firstMail, ContactReason: reason,
+				}, now.Add(-5*time.Minute))
+				if err != nil {
+					return core.Result{"error": err}
+				}
+				return res
+			})
+			if err != nil || first["contact_serial"] == nil {
+				t.Fatalf("setup did not record a previous contact: %v / %v", first, err)
+			}
+			if mode == "later turn" {
+				appendAbortedQueueTurn(t, now.Add(-4*time.Minute))
+			}
+			newMail := sendAbortedQueueNotify(t, f)
+			sweepAbortedQueueContacts(t, f, now.Add(harnessenv.AppOpenRetryAfter+time.Minute))
+			firstSerial := first["contact_serial"].(uint64)
+			result, err := f.e.query(f.ctx, func() core.Result {
+				next := f.e.state.Messages[newMail].ContactEscalatedAt
+				out := core.Result{"new": next, "resolved": !f.e.state.Contacts[firstSerial].ResolvedAt.IsZero()}
+				if c := f.e.state.Contacts[next]; c != nil {
+					out["reason"] = c.Reason
+				}
+				return out
+			})
+			if err != nil || result["new"] == firstSerial || result["resolved"] != true ||
+				result["reason"] != core.ContactQueueInterrupted {
+				t.Fatalf("new evidence did not replace the old episode: %v / %v", result, err)
+			}
+		})
+	}
+}
+
+func sendAbortedQueueNotify(t *testing.T, f stalledWorkFixture) uint64 {
+	t.Helper()
+	mail := contactReplayDo(t, f.e, f.ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: f.sender, To: "worker",
+		MsgType: core.MsgNotify, RequestPriority: "high", Body: "new eligible mail",
+	})["msg_serial"].(uint64)
+	waitWakeDone(t, f.e, "worker")
+	return mail
+}
+
+func sweepAbortedQueueContacts(t *testing.T, f stalledWorkFixture, due time.Time) {
+	t.Helper()
+	if _, err := f.e.query(f.ctx, func() core.Result {
+		f.e.reconsiderQueuedOpenContacts(due)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	awaitQueuedContactProbe(t, f.e)
+}
+
+func appendAbortedQueueTurn(t *testing.T, started time.Time) {
+	t.Helper()
+	path := filepath.Join(os.Getenv("CODEX_HOME"), "sessions", "rollout-aborted-"+testcodexipc.Thread+".jsonl")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintf(f, `{"type":"event_msg","timestamp":%q,"payload":{"type":"task_started","turn_id":"later-turn"}}`+"\n"+
+		`{"type":"event_msg","timestamp":%q,"payload":{"type":"task_complete","turn_id":"later-turn"}}`+"\n",
+		started.UTC().Format(time.RFC3339Nano), started.Add(time.Minute).UTC().Format(time.RFC3339Nano))
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("append fixture turn: %v / %v", err, closeErr)
+	}
+}
+
 func TestAbortedCodexWakeAlertsCoordinatorForOwedWorkWithoutUnreadMail(t *testing.T) {
 	f, binary := newAbortedQueueEngine(t)
 	e, ctx := f.e, f.ctx
