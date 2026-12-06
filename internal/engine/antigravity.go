@@ -146,11 +146,15 @@ func antigravityLastWakeNote(outcome string) string {
 
 func (e *Engine) runAntigravityWake(plan *wakePlan, agent string) bool {
 	ctx := e.deliveryContext()
-	blocked, err := e.inspectAntigravityWake(ctx, *plan, agent)
+	blocked, retry, err := e.inspectAntigravityWake(ctx, *plan, agent)
 	if err != nil || blocked != antigravity.ConversationUnknown {
 		plan.commandOutcome.NoRetry = true
 		plan.nativeOutcome = &wakeexec.NativeOutcome{Disposition: string(blocked)}
 		return false
+	}
+	if retry != 0 {
+		plan.quotaRetry = retry
+		plan.commandOutcome.NoRetry = true
 	}
 	// The descriptor, its credentials and the exact conversation are checked
 	// outside the writer. Recheck the receiving incarnation and the original
@@ -216,7 +220,9 @@ func (e *Engine) prepareAntigravityNotice(
 func (e *Engine) antigravityWakeOwed(ctx context.Context, plan wakePlan, agent string) (bool, error) {
 	res, err := e.query(ctx, func() core.Result {
 		l := e.state.Agents[agent]
-		return core.Result{"owed": e.antigravityWakeMatches(plan, l) && !e.antigravityModelFor(l).blocks(time.Now())}
+		model := e.antigravityModelFor(l)
+		return core.Result{"owed": e.antigravityWakeMatches(plan, l) &&
+			(!model.blocks(time.Now()) || quotaRetryMaySubmit(plan, l, model))}
 	})
 	return res["owed"] == true, err
 }

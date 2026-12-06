@@ -6,6 +6,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Coordinators can request one Antigravity wake with
+  `retry_antigravity_quota` when quota returns early. The board records who
+  requested the retry.
 - `send(supersedes:[serials])` atomically replaces the sender's unfinished
   ordinary requests or questions to the same recipient and frees any unread
   slots they held.
@@ -59,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- New mail can trigger one Antigravity wake per hour while the recorded
+  model quota hold remains active. New journal progress or authenticated
+  activity from the same conversation clears the stale hold.
 - Later mail joins the existing unresolved ChatGPT queue alert while the
   diagnosis and stuck episode match, even after another recovery window.
 - Engine shutdown cancels scheduled failed-wake retries and includes an

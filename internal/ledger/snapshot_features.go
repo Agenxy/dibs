@@ -21,6 +21,22 @@ type snapshotFeature struct {
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name: core.FeatureAntigravityQuotaRetry,
+		fields: []string{
+			"core.Agent.AntigravityQuotaAttempt", "core.AntigravityQuotaAttempt.Serial", "core.AntigravityQuotaAttempt.Binding",
+			"core.AntigravityQuotaAttempt.Step", "core.AntigravityQuotaAttempt.At", "core.AntigravityQuotaAttempt.ResetAt",
+			"core.AntigravityQuotaAttempt.FailedAt", "core.AntigravityQuotaAttempt.Actor",
+		},
+		present: func(st *core.State) bool {
+			for _, agent := range st.Agents {
+				if agent != nil && agent.AntigravityQuotaAttempt != nil {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: core.FeatureCodexTurnReports,
 		fields: []string{
 			"core.Agent.CodexTurnReport", "core.CodexTurnReport.Session", "core.CodexTurnReport.Thread",

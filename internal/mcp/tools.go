@@ -72,9 +72,8 @@ func newToolSchemas() toolSchemas {
 	// agent pays on every cold connection.
 	msgType := map[string]any{
 		"type": "string", "enum": []string{"notify", "question", "request", "handoff"},
-		"description": "what it DOES. notify: no reply. All mail, including notify, arrives at NEXT ACTIVATION: " +
-			"turn boundary, next Dibs call, or best-effort configured wake/socket. Agent question/request " +
-			"deadline begins at first read, not send. Human request notifies with Approve.",
+		"description": "notify expects no reply. Mail arrives at NEXT ACTIVATION (turn, Dibs call or best-effort wake). " +
+			"Agent ask deadline starts at first read, not send. Human requests show Approve.",
 	}
 
 	return toolSchemas{obj: obj, str: str, stringArray: stringArray, num: num, tok: tok, msgType: msgType}
@@ -194,9 +193,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Revise YOUR name, purpose and self-reported identity. " +
-				"Renaming keeps the id and mailbox; former names remain aliases until release_names. " +
-				"Update branch/title as you move. Harness/version are the client's statement and cannot be changed here.",
+			"name": "update", "description": "Update your identity and session details. Renaming keeps your id and mailbox. " +
+				"Aliases persist until release_names. The client reports harness and version.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"name": b.str("new current name and human-facing address. Refused if another " +
@@ -218,11 +216,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token"),
 		},
 		{
-			"name": "sign_off", "description": "Close YOURSELF permanently: closes the CALLER, " +
-				"revokes your token, releases claims and makes you unreachable. For a persistent agent " +
-				"finishing a task, undeclare its slot and stay reachable. A closed identity cannot reopen; " +
-				"returning needs a new nonce and identity. To retire a space use close_space, " +
-				"which is coordinator-only and takes the agent id.",
+			"name": "sign_off", "description": "Close yourself permanently, revoke your token and release claims. " +
+				"Your identity becomes unreachable. As a persistent agent, use undeclare when finishing a task. " +
+				"Returning needs a new identity and nonce. Coordinators retire spaces with close_space and the agent id.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok}, "token"),
 		},
 		{
@@ -236,6 +232,11 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 		{
 			"name": "diagnose_wake", "description": "Inspect an agent's binding, last wake, " +
 				"local app evidence and current stale work. Coordinators only. Read-only.",
+			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
+		},
+		{
+			"name":        "retry_antigravity_quota",
+			"description": "Coordinator: after quota returns, schedule one Antigravity wake per failure. See diagnose_wake.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
