@@ -15,6 +15,7 @@ const OpAntigravityQuotaContact = "antigravity_quota_contact"
 // row. A coordinator override carries its authenticated actor in AgentID.
 const OpAntigravityQuotaRetry = "antigravity_quota_retry"
 
+// AntigravityQuotaAttempt is the last reservation for a verified binding and journal row.
 type AntigravityQuotaAttempt struct {
 	Serial, Binding, Step uint64
 	At, ResetAt, FailedAt time.Time

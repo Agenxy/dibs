@@ -20,14 +20,22 @@ const (
 	contactActivityGrace = 2 * time.Minute
 )
 
-func daemonContactOperation(kind string) bool {
+func daemonContactIngressError(kind string) error {
 	switch kind {
 	case core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin, core.OpMailboxFullEpisode,
 		core.OpAntigravityQuotaContact, core.OpAntigravityApprovalContact, core.OpAntigravityApprovalCleared,
 		core.OpCodexTurnObserved:
-		return true
+		return &core.Error{
+			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own contact observations",
+			Hint: "call check_in to inspect the board's contact observations",
+		}
+	case core.OpAntigravityQuotaRetry:
+		return &core.Error{
+			Code: "E_NOT_PERMITTED", Msg: "the daemon records verified Antigravity quota retries",
+			Hint: "call retry_antigravity_quota with a coordinator token",
+		}
 	default:
-		return false
+		return nil
 	}
 }
 
