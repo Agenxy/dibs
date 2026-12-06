@@ -21,6 +21,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The daemon logs Codex hook arrivals and whether they supplied finishing
   evidence for the current binding. Unmatched arrivals retain the session ID
   the hook supplied, so operators can diagnose them at the default log level.
+- The daemon logs the received signal, version and uptime before closing its
+  listeners on an orderly shutdown.
 - The board shows observed turn activity and its age separately from
   registration and reachability.
 - Hermes and OpenClaw plugin bundles provide the Dibs MCP server and
