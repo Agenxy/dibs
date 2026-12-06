@@ -109,6 +109,10 @@ func (d *diagnosis) checkCodexPluginVersion() {
 		return
 	}
 	d.ok("Codex's Dibs MCP plugin has the current verified version root")
+	d.checkCodexHookComponent(home)
+}
+
+func (d *diagnosis) checkCodexHookComponent(home string) {
 	if plugins.ReadCodexInstallReceipt(home).HooksMigrated {
 		d.ok(codexHookMigrationNotice)
 	}

@@ -19,6 +19,7 @@ import (
 // CodexUpdate explains how to refresh the installed Dibs plugin.
 const CodexUpdate = "Run `dibs codex-plugin install`."
 
+// These names identify the two Dibs components in the canonical marketplace.
 const (
 	CodexPluginName = "dibs"
 	CodexHooksName  = "dibs-hooks"
@@ -206,6 +207,7 @@ func CurrentCodexRoot(home, version string, files map[string]string) bool {
 		VerifyCodexFiles(filepath.Join(CodexCacheBase(home), version), files) == nil
 }
 
+// CodexInstallReceipt records the last verified MCP root and hook migration.
 type CodexInstallReceipt struct {
 	Version       string `json:"version"`
 	HooksMigrated bool   `json:"hooks_migrated,omitempty"`

@@ -139,7 +139,8 @@ func (p *codexPluginPlan) report(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "would install %s and verify hook component %s\n%q %q\nRunning chats retain their existing tool list.\n",
+	_, err = fmt.Fprintf(out, "would install %s and verify hook component %s\n"+
+		"%q %q\nRunning chats retain their existing tool list.\n",
 		p.version, hooksVersion, p.bin, p.args())
 	return err
 }

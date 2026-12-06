@@ -74,7 +74,7 @@ func (p *codexPluginPlan) current() bool {
 		verifyCodexComponent(p.cacheBase(), p.version, p.files) == nil
 }
 
-func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
+func (p *codexPluginPlan) install(out io.Writer) error {
 	if err := p.checkMarketplaceSource(); err != nil {
 		return err // before current(), locks, materialization or cache mutation
 	}
@@ -108,22 +108,37 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	}
 	_ = lock.Close()
 	defer func() { _ = os.Remove(lockPath) }() // #nosec G703 -- lock this call created
-	if err := p.materialize(hooks); err != nil {
+	mcpPart := codexInstallPart{plugins.CodexPluginName, p.version, p.files, mcpCurrent}
+	hookPart := codexInstallPart{plugins.CodexHooksName, hookVersion, hooks, hooksCurrent}
+	return p.installLocked(out, mcpPart, hookPart)
+}
+
+type codexInstallPart struct {
+	name, version string
+	files         map[string]string
+	current       bool
+}
+
+func (p *codexPluginPlan) installLocked(out io.Writer, mcpPart, hookPart codexInstallPart) (retErr error) {
+	if err := p.materialize(hookPart.files); err != nil {
 		return err
 	}
 	receipt := plugins.ReadCodexInstallReceipt(p.home)
 	receipt.Version = p.version
-	upgradingUnified := !mcpCurrent && hasUnifiedCodexHooks(p.cacheBase())
+	upgradingUnified := !mcpPart.current && hasUnifiedCodexHooks(p.cacheBase())
 	receipt.HooksMigrated = receipt.HooksMigrated || upgradingUnified
 	var previousApproval []codexHook
-	if upgradingUnified && !hooksCurrent {
+	if upgradingUnified && !hookPart.current {
 		previousApproval = p.previousHookApproval()
 	}
-	// Remove the unified plugin's hook declaration before installing the
-	// companion. On failure the defers restore the companion before the old
-	// unified root, so neither direction publishes two Stop hooks.
-	if !mcpCurrent {
-		rollback, cleanup, err := backupPluginRoot(p.cacheBase())
+	// Remove the unified plugin's declaration before installing the
+	// companion. Roll back in reverse order to preserve the same invariant.
+	for _, part := range []codexInstallPart{mcpPart, hookPart} {
+		if part.current {
+			continue
+		}
+		base := plugins.CodexComponentCache(p.home, part.name)
+		rollback, cleanup, err := backupPluginRoot(base)
 		if err != nil {
 			return err
 		}
@@ -133,28 +148,21 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 				retErr = errors.Join(retErr, rollback())
 			}
 		}()
-		if err := p.installComponent(plugins.CodexPluginName, p.version, p.files); err != nil {
-			return err
-		}
-		if installed, err := installedCodexPlugin(p.home); err != nil || !installed {
-			return errors.New("Codex did not leave dibs@dibs installed and enabled")
-		}
-	}
-	if !hooksCurrent {
-		rollback, cleanup, err := backupPluginRoot(hookBase)
-		if err != nil {
-			return err
-		}
-		defer cleanup()
-		defer func() {
-			if retErr != nil {
-				retErr = errors.Join(retErr, rollback())
-			}
-		}()
-		if err := p.installComponent(plugins.CodexHooksName, hookVersion, hooks); err != nil {
+		if err := p.installComponent(part.name, part.version, part.files); err != nil {
 			return err
 		}
 	}
+	installed, err := installedCodexPlugin(p.home)
+	if err != nil || !installed {
+		return errors.New("codex did not leave dibs@dibs installed and enabled")
+	}
+	return p.reportInstall(out, receipt, upgradingUnified, !hookPart.current, previousApproval)
+}
+
+func (p *codexPluginPlan) reportInstall(
+	out io.Writer, receipt plugins.CodexInstallReceipt, migrated, inspectHooks bool, previous []codexHook,
+) error {
+	parent := filepath.Dir(p.source)
 	body, _ := json.Marshal(receipt)
 	if err := atomicPluginReceipt(parent, body); err != nil {
 		return err
@@ -162,10 +170,10 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	_ = os.Remove(filepath.Join(parent, "refresh-failed")) // #nosec G703 -- own diagnostic marker
 	_, _ = fmt.Fprintf(out, "Codex plugin verified at %s. New chats/genuine app refreshes can load it; "+
 		"running chats retain their tool list. Hook approval is separate.\n", p.version)
-	if !hooksCurrent {
-		p.reportHookApproval(out, previousApproval)
+	if inspectHooks {
+		p.reportHookApproval(out, previous)
 	}
-	if upgradingUnified {
+	if migrated {
 		_, _ = fmt.Fprintln(out, codexHookMigrationNotice)
 	}
 	return nil
@@ -206,7 +214,7 @@ func (p *codexPluginPlan) installComponent(name, version string, files map[strin
 func verifyCodexComponent(base, version string, files map[string]string) error {
 	entries, err := os.ReadDir(base)
 	if err != nil || len(entries) != 1 || entries[0].Name() != version || !entries[0].IsDir() {
-		return errors.New("Codex did not activate one unambiguous plugin version root")
+		return errors.New("codex did not activate one unambiguous plugin version root")
 	}
 	root := filepath.Join(base, version)
 	if !exactApprovalInventory(root, files) {

@@ -181,31 +181,44 @@ func (p *codexPluginPlan) preserveHookApproval(
 	return verified
 }
 
-func eligibleHookApprovals(root string, previous, current []codexHook, state map[string]savedHookApproval) (refresh []codexHook, disabled []string) {
+func (a savedHookApproval) hasChoice() bool {
+	return a.Declaration != "" || a.Content != "" || a.Enabled != nil
+}
+
+func (a savedHookApproval) disabled() bool {
+	return a.Enabled != nil && !*a.Enabled
+}
+
+func eligibleHookApprovals(
+	root string, previous, current []codexHook, state map[string]savedHookApproval,
+) (refresh []codexHook, disabled []string) {
+	oldHooks := make(map[string]codexHook, len(previous))
+	for _, hook := range previous {
+		oldHooks[hook.Key] = hook
+	}
 	for _, h := range current {
 		suffix, exists := strings.CutPrefix(h.Key, "dibs-hooks@dibs:hooks.json:")
-		if !exists || !h.inDibsRoot("dibs-hooks@dibs", root) {
-			continue
-		}
-		priorKey := "dibs@dibs:hooks.json:" + suffix
-		saved, found := state[h.Key]
-		if found && (saved.Declaration != "" || saved.Content != "" || saved.Enabled != nil) {
+		if !exists || !h.inDibsRoot("dibs-hooks@dibs", root) || state[h.Key].hasChoice() {
 			continue // leave an existing choice for the companion alone
 		}
-		for _, old := range previous {
-			if old.Key != priorKey {
-				continue
-			}
-			if old.off() && state[priorKey].Enabled != nil && !*state[priorKey].Enabled {
-				disabled = append(disabled, h.Key)
-			} else if h.TrustStatus == "untrusted" && h.Enabled != nil && *h.Enabled &&
-				old.TrustStatus == "trusted" && !old.off() && priorHookApprovalMatches(h, old, state[priorKey]) {
-				refresh = append(refresh, h)
-			}
-			break
+		priorKey := "dibs@dibs:hooks.json:" + suffix
+		old, known := oldHooks[priorKey]
+		if !known {
+			continue
+		}
+		saved := state[priorKey]
+		if old.off() && saved.disabled() {
+			disabled = append(disabled, h.Key)
+		} else if canMigrateHookApproval(h, old, saved) {
+			refresh = append(refresh, h)
 		}
 	}
 	return refresh, disabled
+}
+
+func canMigrateHookApproval(h, old codexHook, saved savedHookApproval) bool {
+	return h.TrustStatus == "untrusted" && h.Enabled != nil && *h.Enabled &&
+		old.TrustStatus == "trusted" && !old.off() && priorHookApprovalMatches(h, old, saved)
 }
 
 func reportCarriedHookApprovals(out io.Writer, verified, updated []codexHook) {
