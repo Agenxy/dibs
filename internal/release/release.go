@@ -52,8 +52,6 @@ var Manifests = []string{
 	"internal/plugins/data/claude-code/.claude-plugin/plugin.json",
 	"plugins/codex/.codex-plugin/plugin.json",
 	"internal/plugins/data/codex/.codex-plugin/plugin.json",
-	"plugins/codex-hooks/.codex-plugin/plugin.json",
-	"internal/plugins/data/codex-hooks/.codex-plugin/plugin.json",
 	"plugins/claude-desktop/manifest.json",
 	"plugins/gemini-cli/gemini-extension.json",
 	"internal/plugins/data/gemini-cli/gemini-extension.json",

@@ -62,7 +62,7 @@ func TestShippedHooksUseOnlySupportedTypes(t *testing.T) {
 		// skips by name. And a build older than 2026-08-18 still drops
 		// mcp_tool, so the plugin text says which builds this needs rather than
 		// promising delivery everywhere.
-		"codex-hooks": {"command": true, "mcp_tool": true},
+		"codex": {"command": true, "mcp_tool": true},
 		// Gemini CLI: `command` only, per docs/hooks/reference.md ("Currently
 		// only \"command\" is supported"), measured against 0.54.0-nightly on
 		// 2026-09-12. Its hook is `dibs hook-poll`, a subprocess of the dibs

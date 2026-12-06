@@ -440,15 +440,6 @@ func load(harness, dir, buys, install, root, verify string, setup []Step, delive
 	if err != nil {
 		return Plugin{}, err
 	}
-	if harness == "codex" {
-		// The MCP resource still supports an operator writing a loose
-		// ~/.codex/hooks.json. Installed plugins use separate roots.
-		hooks, err := files.ReadFile("data/codex-hooks/hooks.json")
-		if err != nil {
-			return Plugin{}, err
-		}
-		p.Files["hooks.json"] = string(hooks)
-	}
 	return p, nil
 }
 

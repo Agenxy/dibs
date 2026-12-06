@@ -36,49 +36,29 @@ build. Fixing only the hook body or command cannot undo those content changes.
 
 ## Dibs content identity
 
-The MCP plugin, `dibs@dibs`, is versioned by its payload and tools fingerprint.
-The hook component, `dibs-hooks@dibs`, contains the three lifecycle
-declarations. Its version derives from that component's bytes. The Codex
-approval hash also covers those bytes, so changing the MCP plugin's skill,
-server configuration, or tools no longer changes the hook hash. A change
-to the hook component still requires a review.
+The installer derives its version from the actual plugin files and current
+tools fingerprint. Only generated manifest version and stamp fields are
+normalized away before computing the digest, avoiding self-reference. The
+emitted metadata contains the bundle digest and tools fingerprint, never the
+Dibs build/commit. Identical inputs produce identical files and version roots.
+That Dibs digest identifies the normalized payload inputs; it is not Codex's
+approval hash of the fully emitted bundle. Approval hashes are always read
+from Codex, never reconstructed or copied by Dibs.
+Tool, hook, skill, README, server-command or other payload changes remain real
+content changes. An existing stable executable entry is preferred only when
+file identity proves it names this binary; no launcher is created.
 
-The installer replaces the combined MCP plugin before activating the
-companion. During migration it reads approval through Codex and carries it
-over only for matching declarations in the verified companion with the same
-MCP wiring. It uses Codex's current config version as a write precondition.
-It preserves explicit disabled choices and respects an existing companion
-decision. `dibs codex-hooks --trust` and Codex `/hooks` remain the review paths
-for new or changed hooks.
+Doctor compares the expected content-derived root and verified files, including
+the tools stamp. Bridge schema-change tracking retains its own tools fingerprint;
+it does not depend on a plugin build stamp. An unchanged verified plugin is not
+reinstalled. Source-choice conflicts and failed-install rollback remain intact.
 
-## Loaded thread boundary
-
-An isolated fixture used ChatGPT's bundled Codex `0.174.0-alpha.17` and its
-normal plugin installer, with a local model response fixture and an MCP
-hook receipt recorder. After replacing the combined plugin, the already-loaded
-thread stopped calling Stop. A separate app-server could save approval for
-the new bundle and a new thread ran SessionStart and Stop. The original
-thread still missed Stop until the same approval write was submitted to its
-own app-server. The runtime could list the new root as trusted while actual
-hook execution was blocked.
-
-For the split fixture, an already-loaded thread ran Stop after the
-versioned MCP root changed. The same approved hook root remained in use.
-A fresh thread reported the updated MCP tools and ran SessionStart and Stop.
-The desktop app owns its loaded thread configurations over stdio. The initial
-migration therefore cannot restore hooks for threads loaded before the
-companion existed. New threads use the saved approval, and
-`dibs doctor` reports the migration boundary after a verified installation.
-
-The installed runtime matched
-[upstream Codex revision 097a2c3a](https://github.com/openai/codex/tree/097a2c3a077df104c771fd85e4707ed8030b0579).
-It checks for external plugin changes at turn construction, uses the loaded
-thread's configuration when rebuilding its hook runtime, and rechecks the
-selected bundle's content at execution. `config/batchWrite` with
-`reloadUserConfig` reloads threads owned by the app-server that received it.
-[Hook rebuild on turn entry](https://github.com/openai/codex/blob/097a2c3a077df104c771fd85e4707ed8030b0579/codex-rs/core/src/session/plugin_selection.rs#L22-L30),
-[approval enforcement](https://github.com/openai/codex/blob/097a2c3a077df104c771fd85e4707ed8030b0579/codex-rs/hooks/src/engine/plugin_trust.rs#L28-L49),
-[configuration reload](https://github.com/openai/codex/blob/097a2c3a077df104c771fd85e4707ed8030b0579/codex-rs/app-server/src/request_processors/config_processor.rs#L443-L467).
+The FIRST upgrade from an older build-stamped bundle changes the bytes once
+and needs one re-trust. Later upgrades with unchanged plugin contents do not.
+That first migration and later genuine content changes require a person's review through
+`dibs codex-hooks --trust` or Codex `/hooks`. Verification of installed files is
+reported separately from hook approval and from actual delivery. An unverified
+approval probe is reported as unknown, never as trusted.
 
 ## Stalled work notices
 
