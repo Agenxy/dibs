@@ -85,12 +85,12 @@ func corroborateQueueReceipt(parent context.Context, binary, thread string) queu
 }
 
 func (r queueRPC) admission(thread string, corroborate bool) queueProbe {
-	p := queueProbe{threadSource: r.threadSource(thread)}
-	if p.threadSource == QueueThreadExecSource {
-		return p
+	source := r.threadSource(thread)
+	if source == QueueThreadExecSource {
+		return queueProbe{threadSource: source}
 	}
-	p.pending, p.known = r.list(thread)
-	p.issuedAt = r.issuedAt
+	p := r.list(thread)
+	p.threadSource = source
 	if corroborate && !p.known && p.threadSource != "" {
 		// threadSource required the metadata reply to name this exact target.
 		observedAt := time.Now().UTC()
@@ -134,9 +134,8 @@ func withQueueRPC(ctx context.Context, binary string, read func(queueRPC)) {
 }
 
 type queueRPC struct {
-	enc      *json.Encoder
-	dec      *json.Decoder
-	issuedAt time.Time
+	enc *json.Encoder
+	dec *json.Decoder
 }
 
 func (r queueRPC) call(id int, method string, params any) (json.RawMessage, error) {
@@ -196,27 +195,49 @@ func (r queueRPC) threadSource(thread string) string {
 	}
 }
 
-func (r *queueRPC) list(thread string) (pending, known bool) {
+func (r queueRPC) list(thread string) queueProbe {
 	var cursor *string
+	var observed queueProbe
 	for page := 0; page < 16; page++ {
 		raw, er := r.call(page+2, "thread/queue/list", map[string]any{"threadId": thread, "limit": 100, "cursor": cursor})
 		if er != nil {
-			return false, false
+			break
 		}
-		p, k, next, issued := queuePageDetail(raw)
-		if !k {
-			return false, false
+		rows, next, known := decodeQueuePage(raw)
+		if !known {
+			break
 		}
-		if p {
-			r.issuedAt = issued
-			return true, true
-		}
+		observed.mergePage(observeQueueItems(rows))
 		if next == nil {
-			return false, true
+			observed.known = true
+			return observed
 		}
 		cursor = next
 	}
-	return false, false
+	// A positive row still proves retention. The newest item's age is
+	// unknown until all pages have been read, so recovery cannot re-enqueue.
+	observed.newestIssuedAt = time.Time{}
+	return observed
+}
+
+func (p *queueProbe) mergePage(page queueProbe) {
+	if !page.pending {
+		return
+	}
+	if !p.pending {
+		*p = page
+		return
+	}
+	if p.issuedAt.IsZero() || page.issuedAt.IsZero() {
+		p.issuedAt, p.newestIssuedAt = time.Time{}, time.Time{}
+		return
+	}
+	if page.issuedAt.Before(p.issuedAt) {
+		p.issuedAt = page.issuedAt
+	}
+	if page.newestIssuedAt.After(p.newestIssuedAt) {
+		p.newestIssuedAt = page.newestIssuedAt
+	}
 }
 
 func queuePage(raw json.RawMessage) (pending, known bool, next *string) {
@@ -261,9 +282,13 @@ func decodeQueuePage(raw json.RawMessage) (rows []queueItem, next *string, known
 // every bounded page and require exactly one Dibs item at the timestamp sent.
 // An item consumed before this observation is indistinguishable from missing.
 func (r queueRPC) receipt(thread string, expected time.Time) queueProbe {
+	return r.matchingReceipt(thread, expected, true)
+}
+
+func (r queueRPC) matchingReceipt(thread string, expected time.Time, sole bool) queueProbe {
 	var cursor *string
 	var found queueProbe
-	count := 0
+	count, matches := 0, 0
 	for page := 0; page < 16; page++ {
 		raw, err := r.call(page+2, "thread/queue/list", map[string]any{"threadId": thread, "limit": 100, "cursor": cursor})
 		if err != nil {
@@ -280,15 +305,18 @@ func (r queueRPC) receipt(thread string, expected time.Time) queueProbe {
 			}
 			count++
 			at, _ := noticeIssuedAt(notice)
-			found = queueProbe{issuedAt: at, itemID: row.ID}
+			if at.Equal(expected) {
+				matches++
+				found = queueProbe{issuedAt: at, itemID: row.ID}
+			}
 		}
 		if next == nil {
 			switch {
 			case count == 0:
 				return queueProbe{receipt: "missing_or_dispatched"}
-			case count != 1:
+			case matches > 1 || (sole && count != 1):
 				return queueProbe{receipt: "ambiguous"}
-			case !found.issuedAt.Equal(expected):
+			case matches == 0:
 				return queueProbe{receipt: "wrong_timestamp"}
 			default:
 				found.pending, found.known, found.receipt = true, true, "matched"
@@ -318,7 +346,7 @@ func (r queueItem) dibsNotice() (string, bool) {
 
 func observeQueueItems(rows []queueItem) queueProbe {
 	var pending bool
-	var issued time.Time
+	var issued, newest time.Time
 	legacyAge := false
 	for _, r := range rows {
 		if notice, ok := r.dibsNotice(); ok {
@@ -328,12 +356,15 @@ func observeQueueItems(rows []queueItem) queueProbe {
 			if !at.IsZero() && (issued.IsZero() || at.Before(issued)) {
 				issued = at
 			}
+			if at.After(newest) {
+				newest = at
+			}
 		}
 	}
 	if legacyAge {
-		issued = time.Time{} // do not date a legacy backlog from its newer sibling
+		issued, newest = time.Time{}, time.Time{} // legacy entries have unknown age
 	}
-	return queueProbe{pending: pending, known: true, issuedAt: issued}
+	return queueProbe{pending: pending, known: true, issuedAt: issued, newestIssuedAt: newest}
 }
 
 func isDibsWake(text string) bool {

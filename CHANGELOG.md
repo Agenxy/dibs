@@ -56,6 +56,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- A queued Codex wake that survives an interrupted turn or an observed
+  ChatGPT restart permits one replacement for current mail. If the app
+  leaves the replacement pending, contact alerts consider newer unread mail.
 - Recipients can acknowledge an expired unanswered request and clear it from
   their inbox.
 - Dibs reports Codex turns that end with a model refusal or error before a

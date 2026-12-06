@@ -45,6 +45,7 @@ type appEpochWatch struct {
 	previous, sample string
 	streak           int
 	before           []restartCandidate
+	previousSeen     time.Time
 }
 
 // Tests replace only this process-observation edge. Production always uses
@@ -95,31 +96,38 @@ func (w *appEpochWatch) observe(ctx context.Context, e *Engine, epoch string, kn
 	if w.streak < 2 {
 		return nil
 	}
+	observedAt := time.Now().UTC()
 	if epoch == w.previous {
 		// Last known state WHILE the old app ran, never after replacement.
 		_, err := e.query(ctx, func() core.Result {
-			w.before = e.snapshotAppRestart(time.Now().UTC())
+			w.before = e.snapshotAppRestart(observedAt)
 			return core.Result{"ok": true}
 		})
+		if err == nil {
+			w.previousSeen = observedAt
+		}
 		return err
 	}
-	_, err := e.query(ctx, func() core.Result {
-		plans, interval, applyErr := e.observeAppRestart(w.previous, epoch, time.Now().UTC(), w.before)
+	result, err := e.query(ctx, func() core.Result {
+		plans, interval, applyErr := e.observeAppRestart(w.previous, epoch, observedAt, w.before)
 		if applyErr != nil {
 			return core.Result{"error": applyErr}
 		}
-		if w.previous != "" && w.previous != epoch {
-			go e.afterAppReturn(ctx, epoch, plans, interval)
-		}
-		return core.Result{"ok": true}
+		return core.Result{"plans": plans, "interval": interval}
 	})
-	if err == nil {
-		if w.previous == "" {
-			e.appSettled.Store(epoch) // the app Dibs found running: its threads are as the person left them
-		}
-		w.previous, w.before = epoch, nil
+	if err != nil {
+		return err
 	}
-	return err
+	if w.previous == "" {
+		e.appSettled.Store(epoch) // the app Dibs found running: its threads are as the person left them
+	} else {
+		if err := wakeexec.NoteQueueAppRestart(w.previousSeen); err != nil {
+			slog.Warn("app restart boundary could not be saved for queue recovery", "err", err)
+		}
+		go e.afterAppReturn(ctx, epoch, result["plans"].([]wakePlan), result["interval"].(time.Duration))
+	}
+	w.previous, w.before, w.previousSeen = epoch, nil, observedAt
+	return nil
 }
 
 type restartCandidate struct {
@@ -344,6 +352,14 @@ func (e *Engine) finishRestartQueue(plan wakePlan, out wakeexec.RestartQueueOutc
 		return false // afterAppReturn reconsidering original mail is still due
 	}
 	e.noteCommandOutcome(plan.agent, plan.argv, out.OK)
+	if out.Observation.Recovery {
+		plan.queueOutcome = &out.Observation
+		e.noteQueueObservation(plan, plan.agent, out.Observation)
+		if !plan.queueThreadGone() {
+			e.contactAfterQueuedOpen(plan, plan.agent, false)
+		}
+		return out.OK
+	}
 	if !out.OK {
 		slog.Warn("app-restart queue command did not confirm admission; not retrying ambiguous outcome",
 			"agent", plan.agent)

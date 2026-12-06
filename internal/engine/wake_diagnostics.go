@@ -137,9 +137,13 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 		out["finishing_hook"] = e.codexFinishingHookEvidence(l)
 		now := time.Now()
 		if work := e.stalledWorkAt(l, e.obligationsOf(l.ID, now), now); len(work.slots) > 0 {
-			out["stalled_work"] = core.Result{
+			view := core.Result{
 				"request_serials": work.requestSerials(), "declaration_count": len(work.slots) - len(work.requests),
 			}
+			if hint := e.interruptedQueueWorkHint(l); hint != "" {
+				view["hint"] = hint
+			}
+			out["stalled_work"] = view
 		}
 	}
 	if c := e.antigravityAccepted[l.ID]; !c.nextCheck.IsZero() && c.matches(e, l) {

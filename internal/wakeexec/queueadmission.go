@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/paths"
 )
 
@@ -28,6 +30,7 @@ type queueCommandOutcome struct {
 // contention, which proves no command was run and permits one bounded retry.
 type RestartQueueOutcome struct {
 	OK, Retryable, Deferred bool
+	Observation             QueueObservation
 }
 
 // RunRestartQueue uses the same serialized native queue admission as ordinary
@@ -45,7 +48,10 @@ func RunRestartQueue(argv []string, agent, dir string) RestartQueueOutcome {
 		return RestartQueueOutcome{}
 	}
 	out := runQueuedCommand(argv, thread, agent, dir, Timeout, Grace)
-	return RestartQueueOutcome{OK: out.ok, Retryable: out.contended, Deferred: out.observation.Admission == "deferred"}
+	return RestartQueueOutcome{
+		OK: out.ok, Retryable: out.contended,
+		Deferred: out.observation.Admission == "deferred", Observation: out.observation,
+	}
 }
 
 // acquireQueueAdmission takes the board-wide admission lock. A busy writer is
@@ -88,8 +94,10 @@ func runQueuedCommandContext(
 	if observation.ThreadState == "gone" {
 		return queueCommandOutcome{observation: observation}
 	}
-	if retained, stop := retainedQueueAdmission(thread, agent, generation, probe, observation); stop {
-		return retained
+	if !recoverRetainedQueue(ctx, thread, agent, probe, &observation) {
+		if retained, stop := retainedQueueAdmission(thread, agent, generation, probe, observation); stop {
+			return retained
+		}
 	}
 	slog.Debug("admitting a wake to the app queue", "agent", agent, "observation_known", probe.known)
 	queuedAt := time.Now().UTC()
@@ -102,6 +110,9 @@ func runQueuedCommandContext(
 		retainQueueReceipt(thread, queueReceipt{QueuedAt: queuedAt, Generation: generation}, agent)
 		observation.Admission = "accepted"
 		observation.IssuedAt, observation.AgeSource = queuedAt, "local_admission"
+		if observation.Recovery {
+			observation.IssuedAt = queuedAt.Truncate(time.Second)
+		}
 	} else {
 		observation.Admission = "failed"
 		// -32603 alone also covers temporary thread-store failures. Only the
@@ -114,6 +125,53 @@ func runQueuedCommandContext(
 	// pending=true from exit zero, even when the pre-admission list was empty.
 	observation.At = time.Now().UTC()
 	return queueCommandOutcome{ok: ok, out: out, observation: observation}
+}
+
+// A complete, dated backlog can be bypassed once per interruption. Record
+// the attempt under the admission lock before invoking the queue executable,
+// so an ambiguous outcome or a daemon restart cannot buy another enqueue.
+func recoverRetainedQueue(ctx context.Context, thread, agent string, probe queueProbe, o *QueueObservation) bool {
+	if !probe.known || !probe.pending || probe.newestIssuedAt.IsZero() || !core.LooksLikeThreadID(thread) {
+		return false
+	}
+	turn := harnessenv.ReadRecentWakeTurn(ctx, thread, o.At)
+	path := receiptPath(thread) + ".recovery"
+	attempt := readReceiptFile(path).QueuedAt
+	cutoff := queueRecoveryCutoff(o.At, turn.AbortedAt, queueAppRestartBefore(), attempt)
+	if ctx.Err() != nil || !probe.issuedAt.Before(cutoff) {
+		return false
+	}
+	o.Recovery = true
+	freshPending := !probe.newestIssuedAt.Before(cutoff)
+	if freshPending {
+		// A newer input already covers the recovery. Observe that exact input
+		// for follow-up rather than testing the item from the interrupted turn.
+		o.IssuedAt = probe.newestIssuedAt
+	}
+	if turn.State == harnessenv.TurnInProgress || !attempt.Before(cutoff) {
+		return false
+	}
+	if err := writeReceiptFile(path, queueReceipt{QueuedAt: cutoff}); err != nil {
+		slog.Warn("could not record the interrupted wake's recovery attempt", "agent", agent, "err", err)
+		return false
+	}
+	if freshPending {
+		return false
+	}
+	slog.Info("recovering a queued wake retained across an interruption", "agent", agent, "interrupted_after", cutoff)
+	return true
+}
+
+// The old row can outlive the abort and the replacement. The saved cutoff
+// still applies in that case. Use whole seconds to match the wire timestamp.
+func queueRecoveryCutoff(now, abort, restart, attempt time.Time) time.Time {
+	cutoff := abort
+	for _, seen := range []time.Time{restart, attempt} {
+		if seen.After(cutoff) && !seen.After(now) {
+			cutoff = seen
+		}
+	}
+	return cutoff.Truncate(time.Second)
 }
 
 func retainedQueueAdmission(

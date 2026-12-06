@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -23,7 +24,8 @@ import (
 // A real held send must reach the ordinary queue/wake route afterward, without
 // any speculative pre-admission open. No test sets appSettled itself.
 func TestAppReturnHandshakeAllowsLaterUnownedMailToWake(t *testing.T) {
-	t.Setenv("DIBS_DIR", t.TempDir())
+	dir := t.TempDir()
+	t.Setenv("DIBS_DIR", dir)
 	app := testcodexipc.Start(t, "idle", nil)
 	app.Owns = func(string) bool { return false }
 	binary := filepath.Join(t.TempDir(), "codex")
@@ -77,6 +79,7 @@ func TestAppReturnHandshakeAllowsLaterUnownedMailToWake(t *testing.T) {
 	}
 	// Store real held mail before exposing the new epoch. The writer keeps
 	// the send's wake worker and the epoch watcher behind the same setup turn.
+	var returnedAt time.Time
 	result, err := e.query(ctx, func() core.Result {
 		r, err := e.exec(&core.Op{
 			Kind: core.OpSendMessage, Token: sender, To: "worker",
@@ -85,6 +88,7 @@ func TestAppReturnHandshakeAllowsLaterUnownedMailToWake(t *testing.T) {
 		if err != nil {
 			return core.Result{"error": err}
 		}
+		returnedAt = time.Now()
 		epoch.Store("app:B")
 		return r
 	})
@@ -105,6 +109,17 @@ func TestAppReturnHandshakeAllowsLaterUnownedMailToWake(t *testing.T) {
 	}
 	if passOpens.Load() != 0 {
 		t.Fatalf("return attempted an open before queue admission: %d", passOpens.Load())
+	}
+	boundary, err := os.ReadFile(filepath.Join(dir, "queued-wakes", "app-restart.json"))
+	if err != nil {
+		t.Fatalf("observed app return lost the previous incarnation's queue boundary: %v", err)
+	}
+	var restart struct {
+		PreviousSeen time.Time `json:"queued_at"`
+	}
+	if json.Unmarshal(boundary, &restart) != nil || restart.PreviousSeen.IsZero() ||
+		!restart.PreviousSeen.Before(returnedAt) {
+		t.Fatalf("queue recovery boundary does not date the older app: %s", boundary)
 	}
 	select {
 	case <-opened:
