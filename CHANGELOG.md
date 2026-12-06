@@ -63,7 +63,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - New mail can trigger one Antigravity wake per hour while the recorded
-  model quota hold remains active.
+  model quota hold remains active. New journal progress or authenticated
+  activity from the same conversation clears the stale hold.
 - Later mail joins the existing unresolved ChatGPT queue alert while the
   diagnosis and stuck episode match, even after another recovery window.
 - Engine shutdown cancels scheduled failed-wake retries and includes an
