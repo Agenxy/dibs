@@ -57,6 +57,47 @@ process.on("unhandledRejection", (reason) => {
   console.error(reason)
 })
 
+async function checkChromiumPanelFallback(browser: Browser, result: unknown, milestone: number) {
+  const page = await browser.newPage({
+    viewport: { width: 1000, height: 900 },
+    userAgent: `Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${milestone}.0.0.0 Safari/537.36`,
+    reducedMotion: "no-preference",
+  })
+  try {
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(String(error)))
+    await page.goto(`http://127.0.0.1:${SERVE}/`, { waitUntil: "load" })
+    await page.waitForFunction("window.__probe?.initialized === true")
+    await page.evaluate((board) => {
+      const host = window as any
+      const doc = host.__panelDoc()
+      if (typeof doc.startViewTransition !== "function") {
+        throw new Error("setup: Chromium must provide the native transition API")
+      }
+      host.__snapshotAttempts = 0
+      doc.startViewTransition = () => {
+        host.__snapshotAttempts++
+        throw new Error("test intercepted a document snapshot")
+      }
+      host.__deliver(board)
+    }, result)
+    const panel = page.frameLocator("#panel")
+    const activity = panel.locator('.views button[data-view="activity"]')
+    await activity.click()
+    await panel.locator("#pane-activity .event").first().waitFor({ timeout: 8000 })
+    check(`Chromium ${milestone} panel shows Activity after a board delivery`, await activity.getAttribute("aria-selected") === "true")
+    const board = panel.locator('.views button[data-view="board"]')
+    await board.click()
+    await panel.locator("#pane-board .entry").first().waitFor({ timeout: 8000 })
+    check(`Chromium ${milestone} panel tabs update without taking a document snapshot`,
+      await board.getAttribute("aria-selected") === "true" &&
+      (await page.evaluate("window.__snapshotAttempts")) === 0)
+    check(`Chromium ${milestone} panel fallback has no page errors`, errors.length === 0, errors.join(" | "))
+  } finally {
+    await page.close()
+  }
+}
+
 function livePipSnapshot() {
   // Playwright's locator resolves a handle before a separate evaluate call.
   // The panel may redraw in between. Query and measure the current node in
@@ -287,6 +328,9 @@ try {
     await checkCompactBoard(page, boardResult, me.agent_id, check, { tool, token: me.token, peerToken: peer.token })
     process.exit(failures ? 1 : 0)
   }
+  await checkChromiumPanelFallback(browser, boardResult, 159)
+  await checkChromiumPanelFallback(browser, boardResult, 160)
+
   // ── spaces in the panel ────────────────────────────────────────────────
   {
     await panel.locator('.views button[data-view="agents"]').click()

@@ -905,7 +905,12 @@ let stopTicker = null
 // Delegates to the shared runner (Board.transition): the guard, the feature
 // check and the data-transition contract are the same product decision on both
 // surfaces, and keeping a second copy here is how they stop being the same.
-const runPanelTransition = (kind, update) => Board.transition(kind, update)
+// 2026-12-06, Dibs #719: Chromium 159 can exit during a document snapshot in
+// the embedded panel. Keep the CSS fallback on newer Chromium versions until
+// an upstream fix is identified and the affected-browser panel flow passes.
+const chromiumMilestone = Number(navigator.userAgent.match(/\b(?:HeadlessChrome|Chrome|Chromium)\/(\d+)\./)?.[1] ?? 0)
+const runPanelTransition = (kind, update) =>
+  Board.transition(kind, update, { useViewTransitions: chromiumMilestone < 159 })
 
 // Dynamic records need stable, valid custom identifiers so the browser can
 // move an existing agent/message from its old geometry to its new one. Encoding
