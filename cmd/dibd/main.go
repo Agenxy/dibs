@@ -492,8 +492,7 @@ func run() error {
 		case received := <-signals:
 			// The servers close their listeners when this context is cancelled.
 			// Write the cause first, while the shutdown is still under our control.
-			slog.Info("dibd stopping", "signal", received.String(),
-				"version", build.Version, "uptime", time.Since(startedAt).Round(time.Millisecond))
+			logOrderlyShutdown(received, startedAt)
 			stop()
 		case <-ctx.Done():
 		}
@@ -717,6 +716,15 @@ func run() error {
 	default:
 	}
 	return nil
+}
+
+func logOrderlyShutdown(received os.Signal, startedAt time.Time) {
+	fields := []any{"signal", received.String(), "version", build.Version}
+	now := time.Now()
+	if received == syscall.SIGTERM && paths.RecentCLIStop(os.Getpid(), startedAt, now) {
+		fields = append(fields, "requested_by", "dibs stop")
+	}
+	slog.Info("dibd stopping", append(fields, "uptime", now.Sub(startedAt).Round(time.Millisecond))...)
 }
 
 // warnIfTheFirewallWillSwallowThis says so when this machine's own firewall

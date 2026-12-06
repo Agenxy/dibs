@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +30,44 @@ func TestBoardMarksOldPendingQueueObservationStale(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			assertRetainedQueueView(t, now, issued, tc.age, tc.started, tc.want)
 		})
+	}
+}
+
+func TestSendReceiptLabelsPreviousStaleWake(t *testing.T) {
+	e, ctx, _, sender := nativeAppEngine(t)
+	now := time.Now().UTC()
+	issued := now.Add(-time.Hour)
+	boardView, err := e.query(ctx, func() core.Result {
+		agent := e.state.Agents["worker"]
+		plan := wakePlan{
+			thread: threadIDOf(agent), session: wakeSessionOf(agent),
+			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch,
+			commandEpoch: e.commandEpoch[agent.ID],
+		}
+		e.noteQueueObservation(plan, agent.ID, wakeexec.QueueObservation{
+			Delivery: wakeexec.QueueOnly, Admission: "retained", Pending: "pending",
+			At: now.Add(-30 * time.Minute), IssuedAt: issued, AgeSource: "notice",
+		})
+		return e.queueWakeView(agent, now)
+	})
+	if err != nil || boardView["pending"] != "stale" || boardView["wake_age_seconds"] != int64(3600) {
+		t.Fatalf("setup did not observe a stale earlier wake on the board: %v / %v", boardView, err)
+	}
+	receipt, err := e.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgRequest, Body: "new request",
+	})
+	if _, ok := receipt["msg_serial"].(uint64); err != nil || !ok {
+		t.Fatalf("setup send did not store mail: %v / %v", receipt, err)
+	}
+	view, _ := receipt["queue_wake"].(core.Result)
+	if view["scope"] != "previous" || view["issued_at"] != issued {
+		t.Fatalf("receipt lost the historical observation: %v", view)
+	}
+	if view["pending"] == "stale" || view["wake_age_seconds"] != nil {
+		t.Errorf("send receipt displays stale state or age for an earlier wake: %v", view)
+	}
+	if note, _ := receipt["note"].(string); !strings.Contains(note, "earlier wake, before this message") {
+		t.Errorf("send note does not explicitly label the previous wake: %q", note)
 	}
 }
 

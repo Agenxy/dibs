@@ -27,16 +27,16 @@ func TestOrderlyShutdownLogsReceivedSignal(t *testing.T) {
 			t.Fatalf("dibs stop did not stop the test daemon: %v %s", err, out)
 		}
 		stop()
-		assertShutdownLog(t, logs(), syscall.SIGTERM.String(), version)
+		assertShutdownLog(t, logs(), syscall.SIGTERM.String(), version, true)
 	})
 	t.Run("interrupt", func(t *testing.T) {
 		_, interrupt, logs := qStartBoardCaptured(t, privateDaemonFixtureDir(t), "DIBS_TEST_DAEMON_BUILD="+version)
 		interrupt()
-		assertShutdownLog(t, logs(), os.Interrupt.String(), version)
+		assertShutdownLog(t, logs(), os.Interrupt.String(), version, false)
 	})
 }
 
-func assertShutdownLog(t *testing.T, logs, signal, version string) {
+func assertShutdownLog(t *testing.T, logs, signal, version string, cli bool) {
 	t.Helper()
 	var count int
 	for line := range strings.SplitSeq(logs, "\n") {
@@ -47,6 +47,9 @@ func assertShutdownLog(t *testing.T, logs, signal, version string) {
 		if !strings.Contains(line, "level=INFO ") || !strings.Contains(line, "signal="+signal+" ") ||
 			!strings.Contains(line, "version="+version+" ") {
 			t.Fatalf("shutdown line omitted its level, signal or version: %s", line)
+		}
+		if requested := strings.Contains(line, ` requested_by="dibs stop" `); requested != cli {
+			t.Errorf("shutdown line misstates the explicit stop request: %s", line)
 		}
 		_, uptime, ok := strings.Cut(line, " uptime=")
 		d, err := time.ParseDuration(uptime)
