@@ -462,3 +462,29 @@ func TestARefusalNamesTheToolTheCallerWanted(t *testing.T) {
 		t.Errorf("err = %v: it does not say where `view` lives", err)
 	}
 }
+
+// With no known fix for the field, the refusal lists what the tool DOES take.
+// A ChatGPT seat ended its turn on a respond call it could not correct: the
+// error named the field it sent and told it to "check the tool's schema",
+// which was the schema it had already misread.
+func TestAnUnknownParameterListsTheAcceptedOnes(t *testing.T) {
+	for _, c := range []struct{ tool, args string }{
+		{"respond", `{"token":"t","msg_serial":7,"disposition":"done","zzz":"x"}`},
+		{"respond", `{"token":"t","zzz":"x"}`},
+	} {
+		err := checkRequired(c.tool, json.RawMessage(c.args), "", "")
+		if err == nil {
+			t.Fatalf("%s(%s): accepted an argument it does not declare", c.tool, c.args)
+		}
+		for _, want := range append([]string{`"zzz"`, "respond takes"}, knownParams()["respond"]...) {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s(%s): error %q does not mention %q", c.tool, c.args, err, want)
+			}
+		}
+	}
+	// A known synonym keeps its specific fix instead of the whole list.
+	err := checkRequired("close_space", json.RawMessage(`{"token":"t","space":"s","reason":"done"}`), "", "")
+	if err == nil || !strings.Contains(err.Error(), `"reason" is "note"`) || strings.Contains(err.Error(), "close_space takes") {
+		t.Errorf("synonym fix was replaced by the full list: %v", err)
+	}
+}
