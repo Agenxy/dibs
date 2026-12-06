@@ -79,24 +79,33 @@ func TestABroadcastDoesNotPageThePersonForUnreachableSeats(t *testing.T) {
 				t.Fatal("setup send:", err)
 			}
 			// Arrivals are batched for wakeBurstWindow before the wake decision
-			// runs, so look for long enough that "none" is an answer.
+			// runs. Wait for the batch to be decided, not for a guessed time,
+			// so "no alert" is an answer rather than an early look.
+			wait, done := context.WithTimeout(ctx, 5*time.Second)
+			defer done()
+			tick := time.NewTicker(5 * time.Millisecond)
+			defer tick.Stop()
 			var r core.Result
-			deadline := time.Now().Add(10 * wakeBurstWindow)
 			for {
 				var err error
-				r, err = e.query(ctx, func() core.Result {
+				r, err = e.query(wait, func() core.Result {
 					return core.Result{
 						"route":    e.hasWakeRoute(e.state.Agents["closed"]),
+						"batched":  e.wakeBursts["closed"] != nil,
 						"contacts": len(e.state.Contacts),
 					}
 				})
 				if err != nil || r["route"] == true {
 					t.Fatalf("setup: the recipient has a wake route: %v %v", r, err)
 				}
-				if r["contacts"] != 0 || time.Now().After(deadline) {
+				if r["batched"] == false {
 					break
 				}
-				time.Sleep(20 * time.Millisecond)
+				select {
+				case <-tick.C:
+				case <-wait.Done():
+					t.Fatal("the wake decision for the new mail never ran")
+				}
 			}
 			if r["contacts"] != tc.contacts {
 				t.Fatalf("contact alerts = %v, want %d", r["contacts"], tc.contacts)
