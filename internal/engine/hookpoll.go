@@ -848,12 +848,13 @@ func (e *Engine) waiting(agent string, now time.Time) string {
 // notice view, deduplicated and ordered by their first outstanding event.
 func waitingReadHint(mail, announced int, notices []notice) string {
 	inbox := mail > 0 || announced > 0
-	contact := false
+	contact, standalone := false, false
 	at := map[uint64]int{}
 	var parents []string
 	for _, n := range notices {
 		if !n.ReadParent || n.Msg == 0 {
 			contact = contact || durableContactNotice(n.Kind)
+			standalone = true
 			inbox = true
 			continue
 		}
@@ -876,6 +877,13 @@ func waitingReadHint(mail, announced int, notices []notice) string {
 		reads = append(reads, "call inbox for contact alerts, mail, announcements and other updates")
 	} else if inbox {
 		reads = append(reads, "call inbox for mail, announcements and other updates")
+	}
+	if standalone {
+		// inbox shows these and consumes nothing; only the agent's own
+		// check_in clears them. Naming inbox alone sent an agent round the
+		// loop: it followed the hint, the update stayed, and every Stop
+		// repeated it (dibs-architect, 2026-12-06).
+		reads = append(reads, "updates with no message number clear at your next check_in")
 	}
 	if len(parents) > 0 {
 		// The cheap call first: ack reads the update units durably without

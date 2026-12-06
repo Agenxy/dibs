@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,32 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	}
 	waitStatus(complete("second", "other"), 2, 0)
 	waitStatus(complete("third", "cyber_policy"), 3, 1)
+	// The stuck notice has no message number. inbox shows it and consumes
+	// nothing, so the hint must name the call that clears it, or every Stop
+	// repeats it to an agent that did exactly what the hint said.
+	leadWaiting := func() string {
+		t.Helper()
+		var line string
+		if _, err := f.e.query(f.ctx, func() core.Result { line = f.e.waiting("lead", time.Now()); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return line
+	}
+	if line := leadWaiting(); !strings.Contains(line, "clear at your next check_in") {
+		t.Fatalf("stuck notice hint does not say how it clears: %q", line)
+	}
+	if _, err := f.e.Inbox(f.ctx, coordinator); err != nil {
+		t.Fatal(err)
+	}
+	if line := leadWaiting(); !strings.Contains(line, "consecutive Codex turn failures") && !strings.Contains(line, "check_in") {
+		t.Fatalf("setup: inbox was expected to leave the notice outstanding: %q", line)
+	}
+	if _, err := f.e.Do(f.ctx, &core.Op{Kind: core.OpAckBoard, Token: coordinator}); err != nil {
+		t.Fatal(err)
+	}
+	if line := leadWaiting(); strings.Contains(line, "check_in") {
+		t.Fatalf("check_in did not clear the stuck notice the hint pointed it at: %q", line)
+	}
 	waitStatus(complete("fourth", "other"), 3, 1)
 	diagnosis, err := f.e.DiagnoseWake(f.ctx, coordinator, "worker")
 	if err != nil || diagnosis["turn"] != "stuck" {
