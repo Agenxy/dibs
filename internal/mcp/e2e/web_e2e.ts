@@ -409,8 +409,7 @@ try {
   // the source, which is a much weaker claim than the board working. Since the
   // web board now renders client-side with the shared components, only a real
   // browser can tell the difference.
-  const space = process.env.PW_CHANNEL === undefined ? "chrome" : process.env.PW_CHANNEL
-  browser = await chromium.launch({ ...(space ? { space } : {}), headless: true })
+  browser = await chromium.launch({ headless: true }) // Playwright's Chromium; see panel_e2e.ts
   const ctx = await browser.newContext()
   const [name, value] = cookie.split("=")
   await ctx.addCookies([{ name, value, domain: "127.0.0.1", path: "/" }])
