@@ -281,8 +281,7 @@ server = Bun.serve({
   },
 })
 
-const space = process.env.PW_CHANNEL === undefined ? "chrome" : process.env.PW_CHANNEL
-browser = await chromium.launch({ ...(space ? { space } : {}), headless })
+browser = await chromium.launch({ headless }) // Playwright's Chromium, as in panel_e2e.ts
 // --light renders in the light theme.
 //
 // Worth a flag rather than a one-off check: this board once shipped a light

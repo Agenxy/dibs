@@ -226,10 +226,12 @@ try {
   })
 
   // ── a real browser ───────────────────────────────────────────────────────
-  // Locally this drives the system Chrome, so nothing has to be downloaded.
-  // CI sets PW_CHANNEL empty to use Playwright's own chromium instead.
-  const space = process.env.PW_CHANNEL === undefined ? "chrome" : process.env.PW_CHANNEL
-  browser = await chromium.launch({ ...(space ? { space } : {}), headless: true })
+  // Playwright's own Chromium, here and on CI (`task e2e:deps` installs it).
+  // A PW_CHANNEL switch to the system Chrome existed and was dead from the
+  // Lanes-to-spaces rename until its removal: the sweep turned the `channel`
+  // launch option into `space`, which Playwright ignores, so every run used
+  // this browser anyway and the suites were only ever proven against it.
+  browser = await chromium.launch({ headless: true })
   const page = await browser.newPage({ viewport: { width: 1000, height: 900 } })
   const consoleErrors: string[] = []
   page.on("pageerror", (e) => consoleErrors.push(String(e)))
