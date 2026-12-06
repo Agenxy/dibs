@@ -224,6 +224,76 @@ def install(cli, codex, project, env):
     ).stdout
 
 
+def approve_combined_hooks(app):
+    listing = app.call("hooks/list", {"cwds": [str(app.project)]})["data"]
+    hooks = [
+        hook
+        for group in listing
+        for hook in group["hooks"]
+        if hook.get("pluginId") == "dibs@dibs"
+    ]
+    assert {hook["eventName"] for hook in hooks} == {
+        "sessionStart",
+        "stop",
+        "subagentStop",
+    }
+    app.call(
+        "config/batchWrite",
+        {
+            "edits": [
+                {
+                    "keyPath": "hooks.state",
+                    "mergeStrategy": "upsert",
+                    "value": {
+                        hook["key"]: {"trusted_hash": hook["currentHash"]}
+                        for hook in hooks
+                    },
+                }
+            ],
+            "reloadUserConfig": True,
+        },
+    )
+
+
+def stage_cli(binary, dst):
+    staging = dst.with_name("new-dibs")
+    shutil.copy2(binary, staging)
+    staging.replace(dst)
+
+
+def round_trip_split(args, cli, app, env, before_log):
+    companion_cache = Path(env["CODEX_HOME"]) / "plugins/cache/dibs/dibs-hooks"
+    stage_cli(args.historical_split / "dibs", cli)
+    install(cli, args.codex, app.project, env)
+    assert companion_cache.is_dir(), "historical split did not install the companion"
+    companion_thread = app.new_thread()
+    app.turn(companion_thread, "confirm the companion runs before rollback")
+    assert hook_events(before_log, companion_thread) == ["SessionStart", "Stop"]
+    stage_cli(args.before / "dibs", cli)
+    install(cli, args.codex, app.project, env)
+    subprocess.run(
+        [args.codex, "plugin", "remove", "dibs-hooks@dibs"],
+        cwd=app.project,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=40,
+    )
+    assert not companion_cache.exists(), (
+        "historical rollback left the hook companion active"
+    )
+    with launch(
+        [args.codex, "app-server"],
+        app.project,
+        env,
+        Path(env["CODEX_HOME"]) / "rollback-approval.log",
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as process:
+        approve_combined_hooks(App(process, app.project))
+
+
 def exercise(root, args, response_port):
     project = root / "project"
     project.mkdir()
@@ -264,11 +334,9 @@ request_max_retries = 0
 stream_max_retries = 0
 """)
     dibs = root / "dibs"
-    new_dibs = root / "new-dibs"
     shutil.copy2(args.before / "dibs", dibs)
     install(dibs, args.codex, project, env)
     cache = root / "plugins/cache/dibs/dibs"
-    original = cache_snapshot(cache)
 
     def daemon(binary, log):
         return launch(
@@ -292,35 +360,7 @@ stream_max_retries = 0
         stdout=subprocess.PIPE,
     ) as process:
         app = App(process, project)
-        listing = app.call("hooks/list", {"cwds": [str(project)]})["data"]
-        hooks = [
-            hook
-            for group in listing
-            for hook in group["hooks"]
-            if hook.get("pluginId") == "dibs@dibs"
-        ]
-        assert {hook["eventName"] for hook in hooks} == {
-            "sessionStart",
-            "stop",
-            "subagentStop",
-        }
-        app.call(
-            "config/batchWrite",
-            {
-                "edits": [
-                    {
-                        "keyPath": "hooks.state",
-                        "mergeStrategy": "upsert",
-                        "value": {
-                            hook["key"]: {"trusted_hash": hook["currentHash"]}
-                            for hook in hooks
-                        },
-                    }
-                ],
-                "reloadUserConfig": True,
-            },
-        )
-        approved_config = config.read_bytes()
+        approve_combined_hooks(app)
         before_log = root / "before.log"
         with daemon(args.before / "dibd", before_log) as before:
             wait_listener(before, address)
@@ -330,18 +370,41 @@ stream_max_retries = 0
             assert not has_current_catalog(app.tools(loaded)), (
                 "catalog fixture did not change"
             )
-        shutil.copy2(args.after / "dibs", new_dibs)
-        new_dibs.replace(dibs)
+            preloaded = app.new_thread()
+            assert hook_events(before_log, preloaded) == [], (
+                "preloaded thread already started a task"
+            )
+            if args.historical_split:
+                round_trip_split(args, dibs, app, env, before_log)
+                app.turn(loaded, "confirm the original thread recovered after rollback")
+                assert hook_events(before_log, loaded) == [
+                    "SessionStart",
+                    "Stop",
+                    "Stop",
+                ]
+        original = cache_snapshot(cache)
+        approved_config = config.read_bytes()
+        stage_cli(args.after / "dibs", dibs)
 
         after_log = root / "after.log"
         with daemon(args.after / "dibd", after_log) as after:
             wait_listener(after, address)
             install(dibs, args.codex, project, env)
+            app.turn(loaded, "complete a turn in the same pre-upgrade thread")
             fresh = app.new_thread()
             app.turn(fresh, "inspect a fresh thread while the old thread stays loaded")
-            app.turn(loaded, "complete a turn in the same pre-upgrade thread")
             assert hook_events(after_log, loaded) == ["Stop"], (
                 "the pre-upgrade thread lost Stop"
+            )
+            app.turn(
+                preloaded, "start the first task in a thread loaded before upgrade"
+            )
+            assert hook_events(after_log, preloaded) == ["SessionStart", "Stop"], (
+                "the preloaded thread lost SessionStart or Stop"
+            )
+            app.turn(loaded, "complete another task in the original thread")
+            assert hook_events(after_log, loaded) == ["Stop", "Stop"], (
+                "a later task lost Stop or ran it more than once"
             )
             assert hook_events(after_log, fresh) == ["SessionStart", "Stop"]
             assert has_current_catalog(app.tools(fresh)), (
@@ -354,7 +417,7 @@ stream_max_retries = 0
                 "installer changed the saved approval"
             )
     print(
-        "Pre-upgrade Stop and fresh SessionStart/Stop used the original approved root. Fresh schema verified."
+        "Original thread kept Stop. Preloaded and fresh threads each fired SessionStart and Stop once. Fresh schema verified."
     )
 
 
@@ -368,6 +431,11 @@ def main():
     )
     parser.add_argument(
         "--after", required=True, type=lambda value: Path(value).resolve(strict=True)
+    )
+    parser.add_argument(
+        "--historical-split",
+        type=lambda value: Path(value).resolve(strict=True),
+        help="directory containing the #728 dibs binary, to exercise a prior split and rollback",
     )
     parser.add_argument(
         "--tool", required=True, help="tool added or changed by the after build"

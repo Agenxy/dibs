@@ -55,8 +55,10 @@ selection from the configuration its thread captured when it started.
 A thread configured with `dibs@dibs` alone cannot discover a second plugin
 added later. The regression probe starts the first thread and verifies its
 Stop hook before running the updated Dibs installer. Afterward it requires a
-Stop receipt from that same thread, SessionStart and Stop from a fresh thread,
-and the updated tool definition in the fresh thread. This passed on bundled
+Stop receipt on each task in that same thread. It starts the first task in a
+second thread that loaded before the install and requires one SessionStart
+and one Stop. A fresh thread must fire both hooks once and see the updated
+tool definition. This passed on bundled
 Codex `0.174.0-alpha.17` and standalone Codex `0.165.0`. It also checks the
 original directory identity, exact bytes and saved hook approval. The model
 response comes from an isolated loopback fixture.
@@ -70,8 +72,11 @@ uv run tools/codexhookcontinuity.py --codex "$CODEX_BIN" \
 ```
 
 If both catalogs have the tool, pass `--description-contains` with text from
-its changed description. The probe fails if the setup already sees that
-definition. Its private directory contains the daemon and app-server logs.
+its changed description. Pass `--historical-split` with the directory containing
+the #728 `dibs` binary to exercise its real install and rollback before the
+upgrade. The original app-server and threads stay loaded through the rollback.
+The probe fails if setup already sees the updated definition. Its private
+directory contains the daemon and app-server logs.
 
 ## Stalled work notices
 
