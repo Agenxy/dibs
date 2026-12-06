@@ -24,12 +24,23 @@ const missingAppThreadReason = "No local ChatGPT app thread is known for this ag
 
 // Send and board views share the recovery advice for an unusable local app
 // binding. A separate working socket can still reach the session.
+//
+// A cloud-environment Codex thread is unwakeable by provenance, not by a queue
+// refusal, so it takes the same advice without waiting for one. It was left
+// out once: send and the board both called such a seat merely dormant and told
+// senders delivery was in progress, while every wake ran a queue command that
+// could only answer "no rollout found".
 func (e *Engine) unavailableAppBindingAdvice(l *core.Agent) string {
-	if l.Retired() || surfaceOf(l) != harnessenv.ChatGPTApp || invitedAgent(l) || !e.ownsHost(l) {
+	surface := surfaceOf(l)
+	if l.Retired() || (surface != harnessenv.ChatGPTApp && surface != harnessenv.ChatGPTCloudExec) ||
+		invitedAgent(l) || !e.ownsHost(l) {
 		return ""
 	}
 	reason := missingAppThreadReason
-	if threadIDOf(l) != "" {
+	switch {
+	case surface == harnessenv.ChatGPTCloudExec:
+		reason = cloudBindingReason
+	case threadIDOf(l) != "":
 		reason = e.bindingRecoveryReason(l)
 		if reason == "" {
 			return ""
