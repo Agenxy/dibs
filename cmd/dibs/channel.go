@@ -5,8 +5,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 // Claude Code channels: the documented way for an MCP server to put an event
@@ -38,9 +40,47 @@ import (
 // DIBS_CLAUDE_CHANNEL=off is the operator's rollback: the bridge behaves
 // exactly as before, socket route included.
 
-// claudeChannel is decided once, from the parent's launch arguments, before
-// the handshake. Neither changes during a session.
-var claudeChannel = claudeChannelOptedIn(parentArgv(), os.Getenv("DIBS_CLAUDE_CHANNEL"))
+// claudeChannel is decided once per bridge, by decideClaudeChannel before the
+// handshake, from the parent's launch arguments. Neither changes during a
+// session.
+var claudeChannel bool
+
+// channelLaunchBudget is the most a bridge waits to learn how its harness was
+// launched before it answers as a bridge that was not opted in.
+//
+// THE CHANNEL IS ADDITIVE AND THE HANDSHAKE IS NOT, which is #482 again. The
+// parent's argv comes from KERN_PROCARGS2, the kernel call that took past
+// five seconds on a loaded Mac there, and it ran at package init with no
+// bound, before the bridge read a byte of stdin. A harness gives a server 30
+// seconds to answer and then will not retry it for fifteen minutes. Giving up
+// costs only the channel: a bridge that is not in channel mode delivers
+// through the session socket, the route every session that did not opt in
+// already uses, so nothing is dropped silently. It is never a guess TOWARD
+// channel mode, which would be the silent kind (see above).
+const channelLaunchBudget = 2 * time.Second
+
+// readParentArgv is parentArgv, behind a var so a test can make it hang.
+var readParentArgv = parentArgv
+
+func decideClaudeChannel() {
+	override := os.Getenv("DIBS_CLAUDE_CHANNEL")
+	if strings.EqualFold(strings.TrimSpace(override), "off") {
+		claudeChannel = false // the rollback reads no kernel state at all
+		return
+	}
+	argv := make(chan []string, 1) // buffered: a late answer must not strand the goroutine
+	go func() { argv <- readParentArgv() }()
+	wait := time.NewTimer(channelLaunchBudget)
+	defer wait.Stop()
+	select {
+	case a := <-argv:
+		claudeChannel = claudeChannelOptedIn(a, override)
+	case <-wait.C:
+		claudeChannel = false
+		fmt.Fprintf(os.Stderr, "dibs: the harness's launch arguments were not readable within %s; "+
+			"delivering through the session socket instead of a Claude Code channel\n", channelLaunchBudget)
+	}
+}
 
 // channelOut is where channel events are written: this bridge's own stdout,
 // the transport Claude Code reads. Set by runBridge in channel mode.

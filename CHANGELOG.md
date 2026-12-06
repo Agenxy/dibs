@@ -62,6 +62,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- A Dibs MCP server no longer misses its harness's 30-second startup window
+  while macOS is slow to report how the harness was launched. That kernel
+  read now has a two-second limit; a session that hits it delivers mail
+  through its session socket, like every session not using Claude Code
+  channels.
 - A coordinator broadcast no longer sends the person a contact alert for
   each recipient Dibs cannot wake. One fleet-wide question to 88 seats raised
   about twenty alerts in two minutes. The coordinator still receives a delivery
