@@ -62,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Codex tool-schema upgrades retain the verified Dibs plugin root and its
+  saved hook approval. This preserves Stop for already-loaded threads while
+  fresh threads can discover the current tool definitions.
 - A coordinator broadcast no longer sends the person a contact alert for
   each recipient Dibs cannot wake. One fleet-wide question to 88 seats raised
   about twenty alerts in two minutes. The coordinator still receives a delivery

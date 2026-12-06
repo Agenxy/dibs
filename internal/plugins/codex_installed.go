@@ -10,8 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -152,21 +155,75 @@ func VerifyCodexFiles(root string, files map[string]string) error {
 	return nil
 }
 
-// CurrentCodexRoot verifies one active cache root, its receipt and the expected files.
-func CurrentCodexRoot(home, version string, files map[string]string) bool {
+// ExactCodexInventory checks that a cache root contains only the expected regular files and directories.
+func ExactCodexInventory(root string, files map[string]string) bool {
+	// #nosec G703 -- inspect only the previous or verified new version below the local Dibs cache.
+	info, err := os.Lstat(root)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	count := 0
+	err = fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == "." {
+			return err
+		}
+		if entry.IsDir() {
+			for file := range files {
+				if strings.HasPrefix(file, path+"/") {
+					return nil
+				}
+			}
+			return fs.ErrInvalid
+		}
+		if _, expected := files[path]; !expected || !entry.Type().IsRegular() {
+			return fs.ErrInvalid
+		}
+		count++
+		return nil
+	})
+	return err == nil && count == len(files)
+}
+
+// CurrentCodexRoot returns the verified active version, accepting an older
+// tool stamp only when re-creating the full bundle with that stamp produces
+// the exact files installed by Dibs. Codex gets its actual tools from MCP.
+func CurrentCodexRoot(home string, files map[string]string) (string, error) {
 	installed, err := CodexInstalled(home)
 	if err != nil || !installed {
-		return false
+		return "", err
 	}
-	entries, err := os.ReadDir(CodexCacheBase(home))
-	if err != nil || len(entries) != 1 || entries[0].Name() != version || !entries[0].IsDir() {
-		return false
+	base := CodexCacheBase(home)
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return "", err
 	}
-	// #nosec G304 G703 -- own verified-install receipt
+	if len(entries) != 1 || !entries[0].IsDir() {
+		return "", errors.New("ambiguous Codex plugin activation root")
+	}
+	version := entries[0].Name()
+	const prefix = "content-tools-"
+	stamp, versioned := strings.CutPrefix(version, prefix)
+	separator := strings.LastIndexByte(stamp, '-')
+	if !versioned || separator <= 0 {
+		return "", nil
+	}
+	expected := maps.Clone(files)
+	wantVersion, err := StampCodex(expected, stamp[:separator])
+	if err != nil || version != wantVersion {
+		return "", err
+	}
+	root := filepath.Join(base, version)
+	if !ExactCodexInventory(root, expected) || VerifyCodexFiles(root, expected) != nil || !hasCodexReceipt(home, version) {
+		return "", errors.New("receipt or payload verification failed for the current Codex plugin root")
+	}
+	return version, nil
+}
+
+func hasCodexReceipt(home, version string) bool {
+	// #nosec G304 G703 -- own verified-install receipt, fixed relative path
 	b, err := os.ReadFile(filepath.Join(home, "dibs-marketplace", "receipt.json"))
 	var receipt struct{ Version string }
-	return err == nil && json.Unmarshal(b, &receipt) == nil && receipt.Version == version &&
-		VerifyCodexFiles(filepath.Join(CodexCacheBase(home), version), files) == nil
+	return err == nil && json.Unmarshal(b, &receipt) == nil && receipt.Version == version
 }
 
 // CodexRootStatus measures the installed content with the command from that
@@ -201,12 +258,10 @@ func CodexRootStatus(home, toolsHash string) (installed, current bool, err error
 	if command == "" {
 		return true, false, errors.New("missing Dibs command in Codex plugin")
 	}
-	files, version, err := CodexPayload(command, toolsHash)
-	if err != nil || entries[0].Name() != version {
+	files, _, err := CodexPayload(command, toolsHash)
+	if err != nil {
 		return true, false, err
 	}
-	if !CurrentCodexRoot(home, version, files) {
-		return true, false, errors.New("receipt or payload verification failed for the current Codex plugin root")
-	}
-	return true, true, nil
+	version, err := CurrentCodexRoot(home, files)
+	return true, version != "", err
 }

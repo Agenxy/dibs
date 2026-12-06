@@ -67,6 +67,15 @@ func TestCodexPluginContentIdentityIncludesEveryPayloadInput(t *testing.T) {
 }
 
 func TestCodexPluginBuildOnlyRefreshDoesNotInvokeInstaller(t *testing.T) {
+	testCodexPluginRefreshPreservesRoot(t, false)
+}
+
+func TestCodexPluginSchemaOnlyRefreshDoesNotInvokeInstaller(t *testing.T) {
+	testCodexPluginRefreshPreservesRoot(t, true)
+}
+
+func testCodexPluginRefreshPreservesRoot(t *testing.T, changedSchema bool) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", home)
 	t.Setenv("DIBS_PLUGIN_FIXTURE", "ok")
@@ -84,6 +93,14 @@ func TestCodexPluginBuildOnlyRefreshDoesNotInvokeInstaller(t *testing.T) {
 	first, err := planCodexPlugin(bin)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if changedSchema {
+		const oldHash = "1032547698badcfe"
+		first.version, err = stampCodexPlugin(first.files, oldHash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first.source = filepath.Join(home, "dibs-marketplace", first.version)
 	}
 	var out bytes.Buffer
 	if err := first.install(&out); err != nil {
@@ -112,10 +129,23 @@ func TestCodexPluginBuildOnlyRefreshDoesNotInvokeInstaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Error("build-only refresh invoked the installer again")
+		t.Error("refresh with unchanged plugin files invoked the installer again")
 	}
-	after, err := os.Stat(filepath.Join(second.cacheBase(), second.version))
-	if err != nil || !os.SameFile(before, after) || !reflect.DeepEqual(first.files, second.files) {
-		t.Errorf("build-only refresh replaced approved files/root: %v", err)
+	root := filepath.Join(first.cacheBase(), first.version)
+	after, err := os.Stat(root)
+	if err != nil || !os.SameFile(before, after) || plugins.VerifyCodexFiles(root, first.files) != nil {
+		t.Fatalf("refresh replaced approved files or their directory: %v", err)
+	}
+	if !changedSchema && !reflect.DeepEqual(first.files, second.files) {
+		t.Error("a build-only change altered the installer payload")
+	}
+	if installed, current, err := plugins.CodexRootStatus(home, "fedcba9876543210"); err != nil || !installed || !current {
+		t.Fatalf("drift status rejected the verified root after schema change: %v, %v, %v", installed, current, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "unexpected.txt"), []byte("extra file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if second.current() {
+		t.Error("the installer treated an unexpected file as approved bundle content")
 	}
 }
