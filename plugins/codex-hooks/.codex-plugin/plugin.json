@@ -1,7 +1,7 @@
 {
   "name": "dibs-hooks",
   "license": "GPL-3.0-or-later",
-  "version": "1.0.0",
+  "version": "0.0.19",
   "description": "Deliver Dibs mail at Codex lifecycle boundaries through the Dibs MCP server.",
   "hooks": "./hooks.json",
   "interface": {
