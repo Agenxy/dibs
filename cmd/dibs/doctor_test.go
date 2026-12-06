@@ -518,7 +518,7 @@ func TestEveryShippedHookIsJudgedByItsOwnHarnessConvention(t *testing.T) {
 	// everything would not pass this.
 	for file, want := range map[string]string{
 		filepath.Join("plugins", "claude-code", "hooks", "hooks.json"): wantServer,
-		filepath.Join("plugins", "codex", "hooks.json"):                codexServer,
+		filepath.Join("plugins", "codex-hooks", "hooks.json"):          codexServer,
 	} {
 		if got := serverIDFor(file); got != want {
 			t.Errorf("a hook in %s is expected to address %q, want %q", file, got, want)

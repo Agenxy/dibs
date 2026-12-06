@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/agenxy/dibs/internal/plugins"
 )
 
 // The previous approval comes from Codex itself, before replacing its cache.
@@ -37,7 +40,7 @@ func (p *codexPluginPlan) previousHookApproval() []codexHook {
 	}
 	var trusted []codexHook
 	for _, hook := range hooks {
-		if hook.TrustStatus == "trusted" && hook.Enabled != nil && *hook.Enabled && hook.inDibsRoot(root) {
+		if hook.inDibsRoot("dibs@dibs", root) && hook.Enabled != nil {
 			trusted = append(trusted, hook)
 		}
 	}
@@ -50,7 +53,10 @@ func (p *codexPluginPlan) previousApprovalRoot() string {
 		return ""
 	}
 	root := filepath.Join(p.cacheBase(), entries[0].Name())
-	if !exactApprovalInventory(root, p.files) {
+	legacy := maps.Clone(p.files)
+	legacy["hooks.json"] = ""
+	if !exactApprovalInventory(root, legacy) ||
+		!plugins.CodexHookSourceShipped(filepath.Join(root, "hooks.json")) {
 		return ""
 	}
 	// #nosec G304 G703 -- regular, fixed files in the preceding Dibs cache root.
@@ -95,27 +101,28 @@ func exactApprovalInventory(root string, files map[string]string) bool {
 }
 
 func sameApprovalManifest(old, new []byte) bool {
-	withoutVersion := func(data []byte) []byte {
-		var manifest map[string]json.RawMessage
-		if json.Unmarshal(data, &manifest) != nil || len(manifest) == 0 {
-			return nil
-		}
-		delete(manifest, "version")
-		body, _ := json.Marshal(manifest)
-		return body
+	var legacy, split map[string]json.RawMessage
+	if json.Unmarshal(old, &legacy) != nil || json.Unmarshal(new, &split) != nil ||
+		string(legacy["hooks"]) != `"./hooks.json"` {
+		return false
 	}
-	a, b := withoutVersion(old), withoutVersion(new)
-	return a != nil && bytes.Equal(a, b)
+	delete(legacy, "hooks")
+	delete(legacy, "version")
+	delete(split, "version")
+	a, _ := json.Marshal(legacy)
+	b, _ := json.Marshal(split)
+	return bytes.Equal(a, b)
 }
 
-func (h codexHook) inDibsRoot(root string) bool {
-	return h.PluginID == "dibs@dibs" && filepath.Base(h.SourcePath) == "hooks.json" &&
+func (h codexHook) inDibsRoot(pluginID, root string) bool {
+	return h.PluginID == pluginID && filepath.Base(h.SourcePath) == "hooks.json" &&
 		samePluginDirectory(filepath.Dir(h.SourcePath), root)
 }
 
 type savedHookApproval struct {
 	Declaration string `json:"trusted_hash"`
 	Content     string `json:"trusted_content_hash"`
+	Enabled     *bool  `json:"enabled"`
 }
 
 // Codex exposes the config version and the prior approval through config/read.
@@ -145,19 +152,21 @@ func (a *appServer) userHookApprovals(home string) (map[string]savedHookApproval
 func (p *codexPluginPlan) preserveHookApproval(
 	out io.Writer, app *appServer, previous, current []codexHook,
 ) []codexHook {
-	root := filepath.Join(p.cacheBase(), p.version)
-	if !exactApprovalInventory(root, p.files) || p.verifyFiles(root) != nil {
+	files, hookVersion, err := plugins.CodexHookPayload()
+	base := plugins.CodexComponentCache(p.home, plugins.CodexHooksName)
+	if err != nil || verifyCodexComponent(base, hookVersion, files) != nil {
 		return current
 	}
+	root := filepath.Join(base, hookVersion)
 	state, version := app.userHookApprovals(p.home)
 	if version == "" {
 		return current
 	}
-	refresh := eligibleHookApprovals(root, previous, current, state)
-	if len(refresh) == 0 {
+	refresh, disabled := eligibleHookApprovals(root, previous, current, state)
+	if len(refresh) == 0 && len(disabled) == 0 {
 		return current
 	}
-	if err := app.trustAtVersion(refresh, version); err != nil {
+	if err := app.writeHookState(refresh, disabled, version); err != nil {
 		_, _ = fmt.Fprintln(out, "Codex could not carry forward prior hook approval. "+
 			"Review approval with `dibs codex-hooks`.")
 		return current
@@ -172,15 +181,31 @@ func (p *codexPluginPlan) preserveHookApproval(
 	return verified
 }
 
-func eligibleHookApprovals(root string, previous, current []codexHook, state map[string]savedHookApproval) []codexHook {
-	var refresh []codexHook
+func eligibleHookApprovals(root string, previous, current []codexHook, state map[string]savedHookApproval) (refresh []codexHook, disabled []string) {
 	for _, h := range current {
-		if h.TrustStatus == "modified" && h.Enabled != nil && *h.Enabled && h.inDibsRoot(root) &&
-			priorHookApprovalMatches(h, previous, state[h.Key]) {
-			refresh = append(refresh, h)
+		suffix, exists := strings.CutPrefix(h.Key, "dibs-hooks@dibs:hooks.json:")
+		if !exists || !h.inDibsRoot("dibs-hooks@dibs", root) {
+			continue
+		}
+		priorKey := "dibs@dibs:hooks.json:" + suffix
+		saved, found := state[h.Key]
+		if found && (saved.Declaration != "" || saved.Content != "" || saved.Enabled != nil) {
+			continue // leave an existing choice for the companion alone
+		}
+		for _, old := range previous {
+			if old.Key != priorKey {
+				continue
+			}
+			if old.off() && state[priorKey].Enabled != nil && !*state[priorKey].Enabled {
+				disabled = append(disabled, h.Key)
+			} else if h.TrustStatus == "untrusted" && h.Enabled != nil && *h.Enabled &&
+				old.TrustStatus == "trusted" && !old.off() && priorHookApprovalMatches(h, old, state[priorKey]) {
+				refresh = append(refresh, h)
+			}
+			break
 		}
 	}
-	return refresh
+	return refresh, disabled
 }
 
 func reportCarriedHookApprovals(out io.Writer, verified, updated []codexHook) {
@@ -193,16 +218,8 @@ func reportCarriedHookApprovals(out io.Writer, verified, updated []codexHook) {
 	}
 }
 
-func priorHookApprovalMatches(h codexHook, previous []codexHook, stored savedHookApproval) bool {
+func priorHookApprovalMatches(h, previous codexHook, stored savedHookApproval) bool {
 	declaration, content, combined := strings.Cut(h.CurrentHash, "/")
-	if !combined || declaration == "" || content == "" || stored.Content == "" || stored.Content == content ||
-		stored.Declaration != declaration {
-		return false
-	}
-	for _, old := range previous {
-		if old.Key == h.Key && old.CurrentHash == stored.Declaration+"/"+stored.Content {
-			return true
-		}
-	}
-	return false
+	return combined && declaration != "" && content != "" && stored.Content != "" &&
+		stored.Declaration == declaration && previous.CurrentHash == stored.Declaration+"/"+stored.Content
 }

@@ -108,6 +108,24 @@ func (d *diagnosis) checkCodexPluginVersion() {
 		}
 		return
 	}
-	d.ok("Codex's Dibs plugin has the current verified version root; " +
-		"existing chats still require a genuine app refresh or to end")
+	d.ok("Codex's Dibs MCP plugin has the current verified version root")
+	if plugins.ReadCodexInstallReceipt(home).HooksMigrated {
+		d.ok(codexHookMigrationNotice)
+	}
+	disabled, err := plugins.CodexHooksDisabled(home)
+	if err != nil {
+		d.bad("cannot inspect the Dibs hook component switch: "+err.Error(), codexPluginRepair)
+		return
+	}
+	if disabled {
+		d.warn("The dibs-hooks@dibs component is disabled", "Enable it in Codex if you want lifecycle mail delivery.")
+		return
+	}
+	hooks, version, err := plugins.CodexHookPayload()
+	base := plugins.CodexComponentCache(home, plugins.CodexHooksName)
+	if err != nil || verifyCodexComponent(base, version, hooks) != nil {
+		d.bad("Codex's Dibs hook component does not have a verified current version root", codexPluginRepair)
+		return
+	}
+	d.ok("Codex's Dibs hook component has the current verified version root")
 }
