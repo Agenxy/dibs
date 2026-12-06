@@ -431,12 +431,15 @@ func (a *appServer) trustAtVersion(hooks []codexHook, version string) error {
 }
 
 func (a *appServer) writeHookState(hooks []codexHook, disabled []string, version string) error {
-	value := map[string]any{}
+	value := make(map[string]map[string]any, len(hooks)+len(disabled))
 	for _, h := range hooks {
 		value[h.Key] = map[string]any{"trusted_hash": h.CurrentHash}
 	}
 	for _, key := range disabled {
-		value[key] = map[string]any{"enabled": false}
+		if value[key] == nil {
+			value[key] = map[string]any{}
+		}
+		value[key]["enabled"] = false
 	}
 	params := map[string]any{
 		"edits": []map[string]any{{

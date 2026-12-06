@@ -58,12 +58,13 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 	t.Setenv("DIBS_TEST_APPROVAL_REFRESH", "1")
 	for _, tc := range []struct {
 		name, changedFile, before, after string
-		approved, carry                  bool
+		approved, carry, disabled        bool
 	}{
-		{"skill documentation", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", true, true},
-		{"hook definition", "hooks.json", "Checking Dibs", "Reading Dibs", true, false},
-		{"MCP wiring", ".mcp.json", "fixture-dibs", "another-dibs", true, false},
-		{"unapproved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", false, false},
+		{"skill documentation", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", true, true, false},
+		{"hook definition", "hooks.json", "Checking Dibs", "Reading Dibs", true, false, false},
+		{"MCP wiring", ".mcp.json", "fixture-dibs", "another-dibs", true, false, false},
+		{"unapproved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", false, false, false},
+		{"disabled approved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -105,6 +106,9 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 			if tc.approved {
 				approvePluginFixture(t, p)
 			}
+			if tc.disabled {
+				setFixtureHookDisabled(t, home)
+			}
 			if tc.changedFile == "skills/dibs/SKILL.md" {
 				files[tc.changedFile] += tc.after
 			}
@@ -126,6 +130,9 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 			}
 			if !strings.Contains(out.String(), codexHookMigrationNotice) {
 				t.Fatalf("install report omitted the existing-thread migration boundary: %s", out.String())
+			}
+			if tc.disabled && !strings.Contains(out.String(), "switched off") {
+				t.Fatalf("migration did not retain the disabled Stop: %s", out.String())
 			}
 			if tc.carry {
 				assertSchemaRefreshKeepsHookRoot(t, p)
@@ -152,6 +159,24 @@ func approvePluginFixture(t *testing.T, p codexPluginPlan) {
 	}
 	if hooks, err := app.dibsHooks(); err != nil || len(hooks) != 1 || hooks[0].TrustStatus != "trusted" {
 		t.Fatalf("fixture did not record prior approval: %v / %v", hooks, err)
+	}
+}
+
+func setFixtureHookDisabled(t *testing.T, home string) {
+	t.Helper()
+	path := filepath.Join(home, "fixture-hook-approval.json")
+	raw, err := os.ReadFile(path)
+	var state map[string]map[string]any
+	if err != nil || json.Unmarshal(raw, &state) != nil {
+		t.Fatalf("fixture has no saved hook approval: %v", err)
+	}
+	state["dibs@dibs:hooks.json:stop:0:0"]["enabled"] = false
+	raw, err = json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

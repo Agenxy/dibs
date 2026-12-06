@@ -207,9 +207,13 @@ func eligibleHookApprovals(
 			continue
 		}
 		saved := state[priorKey]
-		if old.off() && saved.disabled() {
+		if old.off() {
+			if !saved.disabled() {
+				continue
+			}
 			disabled = append(disabled, h.Key)
-		} else if canMigrateHookApproval(h, old, saved) {
+		}
+		if canMigrateHookApproval(h, old, saved) {
 			refresh = append(refresh, h)
 		}
 	}
@@ -218,7 +222,7 @@ func eligibleHookApprovals(
 
 func canMigrateHookApproval(h, old codexHook, saved savedHookApproval) bool {
 	return h.TrustStatus == "untrusted" && h.Enabled != nil && *h.Enabled &&
-		old.TrustStatus == "trusted" && !old.off() && priorHookApprovalMatches(h, old, saved)
+		old.TrustStatus == "trusted" && priorHookApprovalMatches(h, old, saved)
 }
 
 func reportCarriedHookApprovals(out io.Writer, verified, updated []codexHook) {

@@ -51,7 +51,7 @@ func approvalRefreshFixture(method string, params json.RawMessage) any {
 			panic("refresh did not fence the user config version")
 		}
 		for key, value := range write.Edits[0].Value {
-			if value.Enabled == nil {
+			if value.Declaration != "" {
 				declaration, content, found := strings.Cut(value.Declaration, "/")
 				if !found {
 					panic("approval write must use the compound value from hooks/list")
