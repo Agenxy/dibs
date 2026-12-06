@@ -67,6 +67,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about twenty alerts in two minutes. The coordinator still receives a delivery
   note for every unreachable seat, and the same mail sent to one seat directly
   still alerts the person.
+- Codex lifecycle hooks have their own content-versioned component. Upgrading
+  the Dibs tool schema keeps the approved hook root for loaded threads. The
+  first split carries prior approval for unchanged hooks with matching MCP
+  wiring. Threads loaded before that migration can miss Stop until their app
+  reloads their configuration. New threads use the saved approval.
 - The embedded board panel uses its CSS tab transition on Chromium 159 and
   later to avoid a renderer crash during document snapshots.
 - The board stops showing an older retained ChatGPT wake as pending after

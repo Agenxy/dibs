@@ -342,14 +342,15 @@ source pointing elsewhere, installation, upgrade and doctor name that source
 and preserve it: Codex's next sync would replace the installed build again.
 To choose this binary's plugin instead, run `codex plugin marketplace remove dibs`,
 then `dibs codex-plugin install`. A home with no saved source needs no change.
-The plugin version derives from its contents and tools, so an unchanged plugin
-keeps its approval across Dibs-only upgrades. Genuine content changes require a
-person to run `dibs codex-hooks --trust` or review `/hooks`; the verified receipt
-prints that corrective, and doctor treats untrusted enabled-plugin hooks as a
-problem. The older build-stamped bundle needs one review when migrating.
-New chats and genuine app refreshes can
-load current tools. Already running chats keep their existing tool list until
-they end or the app refreshes it. See [the plugin instructions](../plugins/codex/README.md).
+The MCP plugin version derives from its contents and tools. Dibs installs
+the lifecycle hooks in the independent `dibs-hooks@dibs` component so a tool
+update leaves the hook root and its approval intact. Migration carries prior
+approval for unchanged hooks with matching MCP wiring. For new or changed
+hooks, run `dibs codex-hooks --trust` or review them in Codex `/hooks`.
+
+Threads loaded before the split can miss Stop until the app reloads their
+configuration. New threads use the saved approval and can load the current
+tools. See [the plugin instructions](../plugins/codex/README.md).
 
 ### Verifying what you downloaded
 

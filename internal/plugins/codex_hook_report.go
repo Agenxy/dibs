@@ -46,6 +46,6 @@ func CodexHookSourceShipped(path string) bool {
 	if err != nil || len(body) > 64<<10 {
 		return false
 	}
-	want, err := files.ReadFile("data/codex/hooks.json")
+	want, err := files.ReadFile("data/codex-hooks/hooks.json")
 	return err == nil && bytes.Equal(body, want)
 }

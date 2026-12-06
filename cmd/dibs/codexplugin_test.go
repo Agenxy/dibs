@@ -34,7 +34,7 @@ func TestCodexPluginCommand(t *testing.T) {
 		}
 		testexec.PrepareExecutable(t, exec.Command(build.output, "--version"))
 	}
-	for _, mode := range []string{"dry", "ok", "fail", "late-fail", "partial", "wrong-receipt"} {
+	for _, mode := range []string{"dry", "ok", "fail", "late-fail", "partial", "wrong-receipt", "companion-fail", "companion-late-fail"} {
 		t.Run(mode, func(t *testing.T) {
 			home := t.TempDir()
 			config := []byte("[plugins.\"dibs@dibs\"]\nenabled = true\n")
@@ -84,6 +84,10 @@ func TestCodexPluginCommand(t *testing.T) {
 				t.Fatalf("ambiguous cache: %v %v", entries, err)
 			}
 			if mode != "ok" {
+				hookBase := filepath.Join(home, "plugins", "cache", "dibs", "dibs-hooks")
+				if _, err := os.Stat(hookBase); !os.IsNotExist(err) {
+					t.Fatalf("failed/dry install left an active hook component: %v", err)
+				}
 				got, err := os.ReadFile(filepath.Join(oldRoot, ".mcp.json"))
 				info, statErr := os.Stat(filepath.Join(oldRoot, ".mcp.json"))
 				if err != nil || string(got) != string(old) || statErr != nil ||
@@ -122,6 +126,24 @@ func TestCodexPluginCommand(t *testing.T) {
 				return
 			}
 			root := filepath.Join(base, entries[0].Name())
+			if _, err := os.Stat(filepath.Join(root, "hooks.json")); !os.IsNotExist(err) {
+				t.Fatal("installed MCP plugin still declares lifecycle hooks")
+			}
+			manifestBytes, err := os.ReadFile(filepath.Join(root, ".codex-plugin", "plugin.json"))
+			var mainManifest map[string]json.RawMessage
+			if err != nil || json.Unmarshal(manifestBytes, &mainManifest) != nil || mainManifest["hooks"] != nil {
+				t.Fatal("installed MCP manifest still refers to lifecycle hooks or cannot be parsed")
+			}
+			hookBase := filepath.Join(home, "plugins", "cache", "dibs", "dibs-hooks")
+			hookVersions, err := os.ReadDir(hookBase)
+			if err != nil || len(hookVersions) != 1 {
+				t.Fatalf("installer did not activate one hook companion: %v / %v", hookVersions, err)
+			}
+			hooksRoot := filepath.Join(hookBase, hookVersions[0].Name())
+			hooks, err := os.ReadFile(filepath.Join(hooksRoot, "hooks.json"))
+			if err != nil || !strings.Contains(string(hooks), `"Stop"`) {
+				t.Fatalf("hook companion did not supply the Stop hook: %v", err)
+			}
 			var stamp map[string]string
 			b, err := os.ReadFile(filepath.Join(root, ".dibs-tools.json"))
 			if err != nil || json.Unmarshal(b, &stamp) != nil || stamp["build"] != "" || stamp["tools_hash"] == "" || stamp["bundle_hash"] == "" {
