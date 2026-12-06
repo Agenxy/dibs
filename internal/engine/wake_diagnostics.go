@@ -75,6 +75,9 @@ func (e *Engine) DiagnoseWake(ctx context.Context, token, ref string) (core.Resu
 		}
 		res["app"] = app
 		e.cacheWakeDiagnosticTurn(target, app)
+		if q := e.queueWakeView(a, time.Now()); q != nil {
+			res["last_queue_observation"] = q
+		}
 		return res
 	})
 }
@@ -174,15 +177,20 @@ func (e *Engine) latestContactDiagnostic(l *core.Agent) core.Result {
 	}
 }
 
-// Evidence from this daemon's current binding. A missing observation says
-// nothing about whether the harness installed, approved or enabled a hook.
-func (e *Engine) codexFinishingHookEvidence(l *core.Agent) core.Result {
+func (e *Engine) currentDibsTurn(l *core.Agent) dibsTurnRecord {
 	e.wakers.mu.Lock()
 	record := e.wakers.dibsTurn[l.ID]
 	e.wakers.mu.Unlock()
 	if !record.matches(l.CreatedSerial, wakeSessionOf(l), e.remoteHostOf(l)) {
-		record = dibsTurnRecord{}
+		return dibsTurnRecord{}
 	}
+	return record
+}
+
+// Evidence from this daemon's current binding. A missing observation says
+// nothing about whether the harness installed, approved or enabled a hook.
+func (e *Engine) codexFinishingHookEvidence(l *core.Agent) core.Result {
+	record := e.currentDibsTurn(l)
 	result := core.Result{}
 	if !record.finishingHookAt.IsZero() {
 		result["last_observed_at"] = record.finishingHookAt

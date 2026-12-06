@@ -1634,9 +1634,13 @@ Cold accepted/retained queue outcomes confirm queue admission only. This derived
 the last adapter observation, never a fresh read: `admission` is accepted,
 retained, deferred, failed, not_attempted or unconfirmed. A pending observation
 is projected as `stale` after ten seconds without a newer observation.
-`behind_running_turn` identifies a retained admission when fresh turn evidence
-shows the thread is still running a turn that began after the wake was issued.
-It does not confirm that the app still holds the queued item.
+`behind_running_turn` identifies a retained admission observed during a turn
+that began after the wake was issued. Once a later turn start or a
+current-session finishing hook follows both the wake and the queue
+observation, the projection sets `scope: previous` and omits `pending`.
+The board clears the old queue badge. Diagnostics preserve the issued and
+observed timestamps alongside the later turn evidence. This does not
+attribute that turn to a specific queue item.
 `observed_at` and `observation_age_seconds` still date the original observation.
 The age changes only the display. Queue admission and retry decisions use their
 own evidence. When known,

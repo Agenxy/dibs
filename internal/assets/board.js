@@ -134,6 +134,7 @@ const Board = (() => {
     if (q.thread_state === "gone") {
       return explained("tag", "app thread gone", "No rollout found for this thread. No automatic retry; bind this agent from an existing app thread. Mail remains in its mailbox.")
     }
+    if (q.scope === "previous") return ""
     const age = q.issued_at ? ago(q.issued_at) : "age unknown"
     const queued = q.native_delivery === "queue_only" && (q.admission === "accepted" || q.admission === "retained")
     const state = q.pending === "stale" ? "observation stale" :
