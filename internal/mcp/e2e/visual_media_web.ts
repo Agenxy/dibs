@@ -317,6 +317,9 @@ async function checkMediaLifetime(page:Page,check:Check,tool:Tool,token:string,
   await scrollTo(page.locator(`#message-${registryOnly}`))
   await page.waitForFunction(id=>["failed","ready"].includes(document.querySelector(`#message-${id} [data-media-key]`)?.getAttribute("data-media-state")||""),registryOnly)
   check("server response refuses a sender-typed image Blob",await page.evaluate(()=>!(globalThis as any).__dibsMediaProbe.created.some((entry:any)=>entry.type==="application/octet-stream")))
+  // Keep the cache pressure fixture in the viewport's own test mail list.
+  // Unrelated board rows can change size while the live stream redraws them.
+  await page.getByRole("searchbox",{name:"Search Dibs"}).fill("preview ")
   for(const id of many){
     const row=page.locator(`#message-${id}`);await scrollTo(row)
     if(await row.locator('[data-media-state="evicted"]').count())await row.locator("[data-media-load]").click()
@@ -327,11 +330,23 @@ async function checkMediaLifetime(page:Page,check:Check,tool:Tool,token:string,
     return probe.created.filter((entry:any)=>!probe.revoked.includes(entry.url)).length
   })
   check("live preview URLs are capped at eight",live<=8,`live=${live}`)
-  // Let the real intersection observer start a full cache's worth of lazy
-  // requests. Hold their responses until the person explicitly reloads an image.
+  // The real intersection observer starts these requests. Keep centering its
+  // current node until it enters loading so a redraw cannot undo a one-shot
+  // Playwright scroll before the observer has run.
   for(const id of pending){
-    await scrollTo(page.locator(`#message-${id} [data-media-key]`))
-    await page.waitForFunction(id=>document.querySelector(`#message-${id} [data-media-key]`)?.getAttribute("data-media-state")==="loading",id)
+    await page.waitForFunction(id=>{
+      const node=document.querySelector<HTMLElement>(`#message-${id} [data-media-key]`)
+      if(node?.dataset.mediaState==="loading")return true
+      if(node&&!node.dataset.mediaState)node.scrollIntoView({block:"center",behavior:"instant"})
+      return false
+    },id).catch(async error=>{
+      const states=await page.evaluate(ids=>ids.map(id=>{
+        const node=document.querySelector<HTMLElement>(`#message-${id} [data-media-key]`)
+        const rect=node?.getBoundingClientRect()
+        return {id,state:node?.dataset.mediaState??"unseen",top:rect?.top,bottom:rect?.bottom,viewport:innerHeight}
+      }),pending)
+      throw new Error(`setup: pending preview ${id} did not begin its lazy read; ${JSON.stringify(states)}`,{cause:error})
+    })
   }
   const released=page.locator('[data-media-state="evicted"] [data-media-load]').first()
   const reloadable=await released.count()>0
