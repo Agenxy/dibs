@@ -19,6 +19,7 @@ const (
 	ContactCompactionFailed       ContactReason = "codex_compaction_failed"
 	ContactContextFull            ContactReason = "codex_context_full"
 	ContactQueueStateUnknown      ContactReason = "codex_queue_state_unknown"
+	ContactQueueInterrupted       ContactReason = "codex_queue_interrupted"
 	ContactClaudeUnavailable      ContactReason = "claude_desktop_unreachable"
 	ContactAntigravityApproval    ContactReason = "antigravity_command_approval"
 	ContactAntigravityQuota       ContactReason = "antigravity_model_quota"
@@ -69,7 +70,8 @@ func admitContactReason(op *Op) error {
 	if op.Kind == OpContactDiagnosed && !op.ContactMailboxFull {
 		switch op.ContactReason {
 		case ContactTurnsEnded, ContactCompactionFailed, ContactContextFull,
-			ContactQueueStateUnknown, ContactClaudeUnavailable, ContactAntigravityApproval, ContactAntigravityUnavailable:
+			ContactQueueStateUnknown, ContactQueueInterrupted, ContactClaudeUnavailable,
+			ContactAntigravityApproval, ContactAntigravityUnavailable:
 			return nil
 		case ContactHeadlessHosted, ContactMailboxEpisode, ContactAntigravityQuota:
 			// Each is recorded by its own operation, with its route.

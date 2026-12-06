@@ -474,6 +474,20 @@ After that a refused socket is the build, and mail takes the background queue
 route (`codex queue`, then `open -g` on the wake URL). That route confirms a
 queued item, not a turn: the turn runs when the app dispatches the queue.
 
+### Queue delivery after an interrupted turn
+
+On 2026-12-06, ChatGPT 26.1201.41126 (bundle 33981, bundled codex-cli
+0.174.0-alpha.17) retained a wake issued at 05:02:41 UTC after its thread
+recorded an interrupted turn at 05:11:50 UTC during an app restart. The
+configured queue CLI accepted one fresh factual notice at 05:47:55 UTC.
+A background wake URL also returned success. A read-only queue inspection
+still showed both items, and the rollout had no new turn.
+
+Dibs allows one replacement for a dated backlog across an interruption.
+If dispatch remains unconfirmed, it reports the interruption for newer
+eligible mail or stalled owed work. The recovery attempt uses the queue
+route without opening a window or moving focus.
+
 ## Hook approval on an already-running app (2026-11-30)
 
 ChatGPT 26.1120.50957 (bundle 30866,

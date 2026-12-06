@@ -16,6 +16,9 @@ import (
 
 const queuedContactUnknownAfter = 30 * time.Minute
 
+const interruptedQueueHint = "Dibs has not observed the ChatGPT app dispatch this thread's queue " +
+	"after a turn interruption or app restart."
+
 // A queued input is not a usable wake route after its app-open step failed.
 // The callback can arrive after a read, rebind or app-incarnation change.
 // Keep the original item fence, but do not use freshCommandKeys: acceptance
@@ -26,6 +29,10 @@ func (p wakePlan) strandedQueue() bool {
 	}
 	o := p.queueOutcome
 	return !o.IssuedAt.IsZero() && o.At.Sub(o.IssuedAt) >= harnessenv.AppOpenRetryAfter
+}
+
+func (p wakePlan) recoveringQueue() bool {
+	return p.queueOutcome != nil && p.queueOutcome.Recovery
 }
 
 // At most one unresolved recovery window or app query per agent. A due
@@ -145,7 +152,7 @@ func (e *Engine) checkQueuedOpenContact(agent string, pending queuedOpenContact,
 		delete(e.queuedOpenContacts, agent)
 		return
 	}
-	if !e.queuedContactHasMail(pending.plan, agent) {
+	if !e.queuedContactHasWork(pending.plan, l, now) {
 		delete(e.queuedOpenContacts, agent)
 		return
 	}
@@ -188,7 +195,7 @@ func (e *Engine) finishQueuedOpenObservation(
 		return
 	}
 	l := e.state.Agents[agent]
-	if !e.queuedOpenCurrent(pending.plan, l) || !e.queuedContactHasMail(pending.plan, agent) {
+	if !e.queuedOpenCurrent(pending.plan, l) || !e.queuedContactHasWork(pending.plan, l, now) {
 		delete(e.queuedOpenContacts, agent)
 		return
 	}
@@ -232,7 +239,7 @@ func (e *Engine) finishQueuedOpenContact(
 		return
 	}
 	l := e.state.Agents[agent]
-	if !e.queuedOpenCurrent(pending.plan, l) || !e.queuedContactHasMail(pending.plan, agent) {
+	if !e.queuedOpenCurrent(pending.plan, l) || !e.queuedContactHasWork(pending.plan, l, now) {
 		delete(e.queuedOpenContacts, agent)
 		return
 	}
@@ -256,7 +263,7 @@ func (e *Engine) finishQueuedOpenContact(
 	}
 	if evidence == wakeexec.QueueContactReady || reason != "" {
 		delete(e.queuedOpenContacts, agent)
-		e.escalateQueuedOpen(pending.plan, l, pending.failed, reason, now)
+		e.reportUndispatchedQueue(pending, l, reason, now)
 		return
 	}
 	pending.checking = false
@@ -264,18 +271,29 @@ func (e *Engine) finishQueuedOpenContact(
 	e.queuedOpenContacts[agent] = pending
 }
 
-func (e *Engine) queuedContactHasMail(plan wakePlan, agent string) bool {
-	for _, m := range e.state.Inbox(agent) {
-		if queuedContactMail(plan, agent, m) {
+func (e *Engine) reportUndispatchedQueue(
+	pending queuedOpenContact, l *core.Agent, reason core.ContactReason, now time.Time,
+) {
+	if pending.plan.recoveringQueue() {
+		reason = core.ContactQueueInterrupted
+		e.noteUnconfirmedQueueRecovery(l, pending.plan)
+		e.observeStalledWorker(l, "", now)
+	}
+	e.escalateQueuedOpen(pending.plan, l, pending.failed, reason, now)
+}
+
+func (e *Engine) queuedContactHasWork(plan wakePlan, l *core.Agent, now time.Time) bool {
+	for _, m := range e.state.Inbox(l.ID) {
+		if queuedContactMail(plan, l.ID, m) {
 			return true
 		}
 	}
-	return false
+	return plan.recoveringQueue() && len(openOf(workSlots(l, e.obligationsOf(l.ID, now), false))) > 0
 }
 
 func queuedContactMail(plan wakePlan, agent string, m *core.Message) bool {
 	return m.State == core.MsgStatePending && !m.Consumed && m.ContactEligible() &&
-		slices.Contains(plan.commandKeys, "mail:"+noticeKey(agent, m.Serial))
+		(plan.recoveringQueue() || slices.Contains(plan.commandKeys, "mail:"+noticeKey(agent, m.Serial)))
 }
 
 func (e *Engine) escalateQueuedOpen(

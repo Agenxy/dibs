@@ -108,6 +108,24 @@ func reconnectGeneration(thread string) string {
 	return readReceiptFile(receiptPath(thread) + ".reconnect").Generation
 }
 
+func queueAppRestartPath() string {
+	return filepath.Join(paths.DataDir(), "queued-wakes", "app-restart.json")
+}
+
+// NoteQueueAppRestart records the last observation of an app incarnation that
+// was subsequently replaced. Only inputs issued before that observation are
+// proved to belong to the prior incarnation.
+func NoteQueueAppRestart(previousSeen time.Time) error {
+	if previousSeen.IsZero() {
+		return nil
+	}
+	return writeReceiptFile(queueAppRestartPath(), queueReceipt{QueuedAt: previousSeen.UTC()})
+}
+
+func queueAppRestartBefore() time.Time {
+	return readReceiptFile(queueAppRestartPath()).QueuedAt
+}
+
 // NoteQueueReconnect invalidates inference, not a real pending app item. A
 // separate atomic record also handles a command that writes its old receipt
 // after the reconnect was observed, without making the writer wait on it.

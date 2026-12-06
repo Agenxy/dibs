@@ -44,7 +44,7 @@ func ObserveQueueContactTurn(
 	evidence := QueueContactWait
 	var turn harnessenv.WakeTurn
 	withQueueRPC(ctx, binary, func(rpc queueRPC) {
-		p := rpc.receipt(thread, issuedAt.Truncate(time.Second))
+		p := rpc.matchingReceipt(thread, issuedAt.Truncate(time.Second), false)
 		if p.receipt == "missing_or_dispatched" || p.receipt == "wrong_timestamp" {
 			evidence = QueueContactGone
 			return

@@ -55,12 +55,14 @@ func (e *Engine) stalledWorkCandidate(worker *core.Agent, now time.Time) (stalle
 	wake, turn := e.wakers.dibsTurn[worker.ID], e.boardTurnOf(worker)
 	e.wakers.mu.Unlock()
 	prior := worker.StalledWorkNotice
-	fresh := e.missingFinishForStalledWork(worker, wake, now)
+	hint := e.interruptedQueueWorkHint(worker)
+	fresh := hint != "" || e.missingFinishForStalledWork(worker, wake, now)
 	pending := e.pendingStalledWork(worker, wake, prior, now)
 	if !fresh && !pending {
 		return stalledWork{}, false
 	}
 	work := e.stalledWorkAt(worker, e.obligationsOf(worker.ID, now), now)
+	work.hint = hint
 	if prior != nil && !stalledWorkVersionEligible(prior, work.version, pending, fresh) {
 		return stalledWork{}, false
 	}
@@ -129,6 +131,7 @@ type stalledWork struct {
 	slots    []core.Slot
 	requests map[uint64]int64 // request serial to seconds since recipient activity
 	oldest   time.Time
+	hint     string
 }
 
 func (w stalledWork) requestSerials() []uint64 {
@@ -195,7 +198,12 @@ func (e *Engine) reportStalledWork(worker *core.Agent, work stalledWork, coordin
 
 func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time, limit int) string {
 	var body strings.Builder
-	fmt.Fprintf(&body, "Declared work for %q is stalled. No finishing hook was observed for this session.", worker.Name)
+	fmt.Fprintf(&body, "Declared work for %q is stalled. ", worker.Name)
+	if work.hint != "" {
+		body.WriteString(work.hint)
+	} else {
+		body.WriteString("No finishing hook was observed for this session.")
+	}
 	for _, slot := range work.slots[:min(3, len(work.slots))] {
 		text := trimRunes(squashSpace(slot.Text, 180), 180)
 		fmt.Fprintf(&body, "\n%s: %q", slot.ID, text)
@@ -204,14 +212,17 @@ func stalledWorkBody(worker *core.Agent, work stalledWork, now time.Time, limit 
 		len(work.slots), len(work.requests), len(work.slots)-len(work.requests))
 	body.WriteString(" Owed work also includes recent, queued and parked requests.")
 	fmt.Fprintf(&body, "\nThe oldest stalled item is unchanged for %s.", now.Sub(work.oldest).Truncate(time.Minute))
-	fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) for finishing_hook and the current stalled_work.request_serials.",
-		worker.ID)
-	body.WriteString(" On the agent's machine, a coordinator can check saved approval with " +
-		"`DIBS_ADMIN=1 dibs codex-hooks --json`. If the hooks are untrusted on disk, " +
-		"run `DIBS_ADMIN=1 dibs codex-hooks --trust` there. If disk trust is fine and " +
-		"finishing_hook is not_observed, the loaded ChatGPT thread can keep stale hooks " +
-		"until the app reloads them. The agent clears the stalled item by reporting " +
-		"progress or completion, or by parking it.")
+	if work.hint != "" {
+		fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) for the queue observation and current stalled work.", worker.ID)
+	} else {
+		fmt.Fprintf(&body, "\nCall diagnose_wake(agent:%q) for finishing_hook and the current stalled_work.request_serials.",
+			worker.ID)
+		body.WriteString(" On the agent's machine, a coordinator can check saved approval with " +
+			"`DIBS_ADMIN=1 dibs codex-hooks --json`. If the hooks are untrusted on disk, " +
+			"run `DIBS_ADMIN=1 dibs codex-hooks --trust` there. If disk trust is fine and " +
+			"finishing_hook is not_observed, the loaded ChatGPT thread can keep stale hooks until the app reloads them.")
+	}
+	body.WriteString(" The agent clears the stalled item by reporting progress or completion, or by parking it.")
 	requests := work.requestSerials()
 	line := stalledRequestLine(requests, limit-body.Len())
 	if len(requests) > 0 {

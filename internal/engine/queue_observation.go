@@ -80,6 +80,34 @@ func (e *Engine) noteQueueObservation(plan wakePlan, agent string, observation w
 	}
 }
 
+func (e *Engine) noteUnconfirmedQueueRecovery(l *core.Agent, plan wakePlan) {
+	e.wakers.mu.Lock()
+	defer e.wakers.mu.Unlock()
+	r := e.wakers.queueObserved[l.ID]
+	if r.createdSerial == l.CreatedSerial && r.thread == plan.thread && r.observation.Recovery &&
+		r.observation.At.Equal(plan.queueOutcome.At) {
+		r.observation.RecoveryUnconfirmed = true
+		e.wakers.queueObserved[l.ID] = r
+	}
+}
+
+func (e *Engine) interruptedQueueWorkHint(l *core.Agent) string {
+	if !e.queueWakeEligible(l) {
+		return ""
+	}
+	e.wakers.mu.Lock()
+	r := e.wakers.queueObserved[l.ID]
+	e.wakers.mu.Unlock()
+	if r.createdSerial != l.CreatedSerial || r.thread != threadIDOf(l) || !r.observation.RecoveryUnconfirmed {
+		return ""
+	}
+	seen, _ := e.evidenceWithSource(l, false)
+	if seen.After(r.observation.At) {
+		return ""
+	}
+	return interruptedQueueHint
+}
+
 // No I/O at board or send time. This is the last adapter observation, with its
 // age, never a fresh queue claim. The headless list interface supplies no state
 // of the app's running turn; only an explicit missing rollout marks it gone. Thread/item IDs
@@ -138,6 +166,9 @@ func queueWakeDetails(o wakeexec.QueueObservation, now time.Time) core.Result {
 	if !o.ReceiptAt.IsZero() {
 		v["retained_receipt_at"] = o.ReceiptAt
 		v["receipt_age_seconds"] = elapsedSeconds(o.ReceiptAt, now)
+	}
+	if o.RecoveryUnconfirmed {
+		v["hint"] = interruptedQueueHint
 	}
 	return v
 }

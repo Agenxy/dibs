@@ -1362,7 +1362,11 @@ func (e *Engine) runWakePlan(plan *wakePlan, agent string) (accepted bool) {
 		if !plan.queueThreadGone() && !plan.commandOutcome.NoRetry && !plan.commandOutcome.Deferred {
 			e.noteCommandOutcome(agent, plan.argv, plan.commandOutcome.OK)
 		}
-		if plan.commandOutcome.OK {
+		if plan.recoveringQueue() {
+			if !plan.queueThreadGone() {
+				e.contactAfterQueuedOpen(*plan, agent, false)
+			}
+		} else if plan.commandOutcome.OK {
 			e.showInApp(*plan, agent) // queued; now make sure its app will deliver it
 		}
 		return plan.commandOutcome.OK

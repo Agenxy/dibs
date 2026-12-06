@@ -28,6 +28,7 @@ type WakeTurn struct {
 	TurnActivity
 	ID        string
 	StartedAt time.Time
+	AbortedAt time.Time
 	Completed [core.CodexTurnFailureThreshold]WakeTurnCompletion // newest first
 }
 
@@ -163,6 +164,12 @@ func (r *reverseWakeRollout) visit(prefix []byte, now time.Time) bool {
 }
 
 func (r *reverseWakeRollout) track(row codexTurnRecord) bool {
+	if row.Payload.Type == "turn_aborted" {
+		if r.completions == 0 {
+			r.turn.apply(row)
+		}
+		return true // an abort interrupts the streak of typed completions
+	}
 	if r.completions == 0 {
 		r.turn.apply(row)
 		if r.turn.State == TurnInProgress {
@@ -315,7 +322,7 @@ func decodeWakeLifecycle(line []byte, now time.Time) (codexTurnRecord, bool) {
 		return row, false
 	}
 	switch row.Payload.Type {
-	case "task_started", "turn_started", "task_complete", "turn_completed":
+	case "task_started", "turn_started", "task_complete", "turn_completed", "turn_aborted":
 		return row, true
 	default:
 		return row, false
@@ -327,8 +334,21 @@ func wakeLifecycleStarts(row codexTurnRecord) bool {
 }
 
 func (turn *WakeTurn) apply(row codexTurnRecord) {
+	if row.Payload.Type == "turn_aborted" {
+		if turn.ID == "" || turn.ID == row.Payload.TurnID {
+			*turn = WakeTurn{
+				ID: row.Payload.TurnID, AbortedAt: row.Timestamp,
+				TurnActivity: TurnActivity{State: TurnBetween, ObservedAt: turn.ObservedAt},
+			}
+		}
+		return
+	}
 	if wakeLifecycleStarts(row) {
 		turn.ID, turn.StartedAt, turn.State = row.Payload.TurnID, row.Timestamp, TurnInProgress
+		turn.AbortedAt = time.Time{}
+		return
+	}
+	if !turn.AbortedAt.IsZero() && (row.Payload.TurnID == turn.ID || !row.Timestamp.After(turn.AbortedAt)) {
 		return
 	}
 	if slices.ContainsFunc(turn.Completed[1:], func(c WakeTurnCompletion) bool { return c.ID == row.Payload.TurnID }) ||
@@ -338,6 +358,7 @@ func (turn *WakeTurn) apply(row codexTurnRecord) {
 	if turn.ID != row.Payload.TurnID {
 		turn.StartedAt = time.Time{}
 	}
+	turn.AbortedAt = time.Time{}
 	turn.ID, turn.State = row.Payload.TurnID, TurnBetween
 	completion := row.wakeCompletion(turn.StartedAt)
 	if prior := &turn.Completed[0]; prior.ID == completion.ID {
