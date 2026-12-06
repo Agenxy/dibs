@@ -62,6 +62,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- The embedded board panel uses its CSS tab transition on Chromium 159 to
+  avoid a renderer crash during document snapshots.
 - The board stops showing an older retained ChatGPT wake as pending after
   it observes a later turn start or finishing hook.
 - New mail can trigger one Antigravity wake per hour while the recorded

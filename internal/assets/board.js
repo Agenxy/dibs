@@ -1153,9 +1153,10 @@ const Board = (() => {
    * moving and style the transition accordingly, and is removed afterwards so
    * it never describes a transition that already finished.
    *
-   * Motion is decoration here and never the only carrier of meaning: if the
-   * reader prefers reduced motion, the API is missing, or one is already
-   * running, the update simply happens. The caller is told which it got.
+   * Motion is decoration here and never the only carrier of meaning. The
+   * update runs plainly when the surface disables snapshots, the reader
+   * prefers reduced motion, the API is unavailable, or a transition is
+   * already running. The caller is told which path ran.
    */
   const reducedMotion = typeof matchMedia === "function"
     ? matchMedia("(prefers-reduced-motion: reduce)")
@@ -1165,9 +1166,9 @@ const Board = (() => {
   // is treated as hung. See transition().
   const transitionCeiling = 2000
 
-  function transition(kind, update) {
+  function transition(kind, update, { useViewTransitions = true } = {}) {
     const root = document.documentElement
-    if (typeof document.startViewTransition !== "function" ||
+    if (!useViewTransitions || typeof document.startViewTransition !== "function" ||
         reducedMotion.matches || running) {
       update(false)
       return false
