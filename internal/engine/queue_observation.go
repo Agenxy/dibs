@@ -6,6 +6,7 @@ package engine
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -95,9 +96,11 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 		return nil
 	}
 	if !found || r.createdSerial != agent.CreatedSerial || r.thread != threadIDOf(agent) {
-		return core.Result{
+		v := core.Result{
 			"admission": "unconfirmed", "pending": "unknown", "thread_state": "unknown", "age_source": "unknown",
 		}
+		e.decorateCodexTurnFailure(v, agent)
+		return v
 	}
 	v := queueWakeDetails(r.observation, now)
 	if r.observation.Pending == "pending" {
@@ -111,6 +114,7 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 			}
 		}
 	}
+	e.decorateCodexTurnFailure(v, agent)
 	return v
 }
 
@@ -152,11 +156,11 @@ func (e *Engine) sendQueueWakeView(agent *core.Agent, message *core.Message, now
 		return view
 	}
 	v := e.queueWakeView(agent, now)
-	if v != nil && v["observed_at"] != nil {
+	if v != nil && (v["observed_at"] != nil || v["turn_failed_at"] != nil) {
 		v["scope"] = "previous"
 	}
-	if v == nil || v["thread_state"] == "gone" || v["native_delivery"] != nil || message == nil ||
-		message.To != agent.ID ||
+	if v == nil || v["thread_state"] == "gone" || v["native_delivery"] != nil || v["turn_failed_at"] != nil ||
+		message == nil || message.To != agent.ID ||
 		e.sendWakeCauseNote(agent, message) != "" || !e.nativeAppRoute(agent) ||
 		!slices.Contains(e.freshCommandKeys(agent.ID, now), "mail:"+noticeKey(agent.ID, message.Serial)) {
 		return v
@@ -202,6 +206,12 @@ func queueWakeNote(v core.Result) string {
 	if v == nil {
 		return ""
 	}
+	if outcome, _ := v["outcome"].(string); strings.HasPrefix(outcome, "turn_failed:") {
+		if v["scope"] == "previous" {
+			return "A prior Codex turn failed (" + codexFailureLabel(outcome) + ") before this message."
+		}
+		return "The observed Codex turn failed (" + codexFailureLabel(outcome) + ")."
+	}
 	if v["thread_state"] == "gone" {
 		source, _ := v["thread_source"].(string)
 		return wakeexec.QueueUnavailableReason(source) + " No automatic retry will run for this binding. " +
@@ -228,6 +238,10 @@ func queueWakeNote(v core.Result) string {
 		text += fmt.Sprintf(" Last retained queue receipt: %ds ago.", age)
 	}
 	return text + " Thread state: unknown. Queue admission does not confirm a started turn or read mail."
+}
+
+func codexFailureLabel(outcome string) string {
+	return strings.ReplaceAll(strings.TrimPrefix(outcome, "turn_failed:"), "_", " ")
 }
 
 func nativeQueueWakeNote(delivery string, v core.Result) string {

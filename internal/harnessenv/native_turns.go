@@ -38,6 +38,26 @@ type CodexTurnReceipt struct {
 type CodexTurnObservation struct {
 	Failure core.ContactReason
 	Normal  bool
+	Outcome core.CodexTerminalOutcome
+}
+
+// Reply presence distinguishes explicit null from older records that omit the
+// field. The reply itself is never decoded or retained.
+type codexReplyPresence uint8
+
+const (
+	codexReplyMissing codexReplyPresence = iota
+	codexReplyNull
+	codexReplyPresent
+)
+
+func (p *codexReplyPresence) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		*p = codexReplyNull
+	} else if len(data) > 2 && data[0] == '"' {
+		*p = codexReplyPresent
+	}
+	return nil
 }
 
 const (
@@ -258,9 +278,10 @@ type codexTurnRecord struct {
 	Timestamp time.Time `json:"timestamp"`
 	Type      string    `json:"type"`
 	Payload   struct {
-		Type       string `json:"type"`
-		TurnID     string `json:"turn_id"`
-		DurationMS int64  `json:"duration_ms"`
+		Type       string             `json:"type"`
+		TurnID     string             `json:"turn_id"`
+		DurationMS int64              `json:"duration_ms"`
+		Reply      codexReplyPresence `json:"last_agent_message"`
 		Error      *struct {
 			Message string          `json:"message"`
 			Code    json.RawMessage `json:"codex_error_info"`
@@ -277,7 +298,6 @@ func classifyCodexTurnTail(tail []byte, turns [2]CodexTurnReceipt, result *[2]co
 		}
 		if active >= 0 && row.toolActivityFor(turns[active].ID) {
 			result[active].outcome.Normal = true
-			active = -1
 		}
 		if row.Type != "event_msg" {
 			continue
@@ -288,7 +308,10 @@ func classifyCodexTurnTail(tail []byte, turns [2]CodexTurnReceipt, result *[2]co
 			active = matchCodexTurnStart(row, turns, result)
 		case "task_complete":
 			if active >= 0 && row.Payload.TurnID == turns[active].ID {
-				result[active].outcome = row.completion(result[active].started)
+				observation := row.completion(result[active].started)
+				if observation.Outcome != "" || !result[active].outcome.Normal {
+					result[active].outcome = observation
+				}
 				clearCodexActiveStart(active, result)
 				active = -1
 			}
@@ -325,6 +348,9 @@ func (row codexTurnRecord) completion(started time.Time) CodexTurnObservation {
 	if row.Timestamp.Before(started) {
 		return CodexTurnObservation{}
 	}
+	if outcome := row.terminalOutcome(); outcome != "" {
+		return CodexTurnObservation{Normal: outcome == core.CodexTurnSucceeded, Outcome: outcome}
+	}
 	p := row.Payload
 	if p.Error == nil {
 		return CodexTurnObservation{Normal: true}
@@ -334,6 +360,23 @@ func (row codexTurnRecord) completion(started time.Time) CodexTurnObservation {
 		return CodexTurnObservation{Failure: reason}
 	}
 	return CodexTurnObservation{Normal: p.DurationMS > genericTurnFailureLimit.Milliseconds()}
+}
+
+func (row codexTurnRecord) terminalOutcome() core.CodexTerminalOutcome {
+	p := row.Payload
+	if p.Type != "task_complete" || p.Reply == codexReplyMissing {
+		return ""
+	}
+	if p.Reply == codexReplyPresent && p.Error == nil {
+		return core.CodexTurnSucceeded
+	}
+	if p.Reply != codexReplyNull || p.Error == nil {
+		return ""
+	}
+	if string(p.Error.Code) == `"cyber_policy"` {
+		return core.CodexTurnModelRefusal
+	}
+	return core.CodexTurnError
 }
 
 func codexTurnFailureFor(row codexTurnRecord) core.ContactReason {

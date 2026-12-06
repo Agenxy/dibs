@@ -113,7 +113,8 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		"mailbox_capacity": true, "mailbox_unread_only": true, "supersedes": true, "notify_through_serial": true, "contact_mailbox_full": true,
 		// The contact_diagnosed op adds its evidence class. Old contacts omit it.
 		"contact_reason": true, "antigravity_step": true, "quota_reset_at": true,
-		"notify_announced": true, "notify_consumption": true,
+		"codex_turn_report": true,
+		"notify_announced":  true, "notify_consumption": true,
 		// Atomic daemon stall notice and its request watermark, additive only.
 		"declaration_serial": true, "stalled_worker": true, "stalled_worker_host": true,
 		// App-restart observation and coordinator settings are new op kinds,
@@ -497,7 +498,8 @@ const (
 	// Recovery adds three op tags and one Message tag; no historical key changed.
 	// required_features is additive; all earlier tags remain frozen.
 	// Adds quota_reset_at; all prior tags stay frozen.
-	frozenOpFingerprint       = "sha256:9ed11119890a77a5"
+	// Adds codex_turn_report; all prior tags stay frozen.
+	frozenOpFingerprint       = "sha256:386c7813cc9799ed"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -704,6 +706,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpAntigravityApprovalContact": {core.OpAntigravityApprovalContact, "antigravity_approval_contact"},
 		"OpAntigravityApprovalCleared": {core.OpAntigravityApprovalCleared, "antigravity_approval_cleared"},
 		"OpAntigravityQuotaContact":    {core.OpAntigravityQuotaContact, "antigravity_quota_contact"},
+		"OpCodexTurnObserved":          {core.OpCodexTurnObserved, "codex_turn_observed"},
 
 		"OpRefreshSessionProcess": {core.OpRefreshSessionProcess, "refresh_session_process"},
 		"OpRespond":               {core.OpRespond, "respond"},
@@ -903,6 +906,9 @@ func TestMergeDecisionFieldsAreFrozen(t *testing.T) {
 		{"recovery effect", reflect.TypeOf(core.RecoveryRequest{}), map[string]bool{"from": true, "into": true, "source_created_serial": true, "survivor_created_serial": true, "coordinator_created_serial": true, "fence": true}, "sha256:ee4fe1d74c52ca59"},
 		{"recovered address", reflect.TypeOf(core.RecoveredAddress{}), map[string]bool{"source": true, "source_created_serial": true, "into": true, "survivor_created_serial": true, "by": true, "serial": true}, "sha256:47da394c6d3234ee"},
 		{"inherited declaration", reflect.TypeOf(core.InheritedDeclaration{}), map[string]bool{"source": true, "source_created_serial": true, "host": true, "recovered_serial": true, "updated_at": true, "declaration": true}, "sha256:3973358160c7aa37"},
+		{"Codex turn report", reflect.TypeOf(core.CodexTurnReport{}), map[string]bool{
+			"session": true, "thread": true, "completed_at": true, "outcome": true, "failures": true,
+		}, "sha256:aac5ca6dea472d57"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

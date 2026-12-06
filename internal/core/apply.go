@@ -151,6 +151,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyAntigravityApprovalCleared(op, now)
 	case OpStalledWorkObserved:
 		return s.applyStalledWorkObserved(op, now)
+	case OpCodexTurnObserved:
+		return s.applyCodexTurnObserved(op, now)
 	case OpMailboxFullEpisode:
 		return s.applyMailboxFullEpisode(op, now)
 	case OpContactEscalate, OpContactDiagnosed, OpContactHosted:

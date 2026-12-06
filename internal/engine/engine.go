@@ -430,15 +430,13 @@ func (e *Engine) execWithReceipt(
 			Hint: "use check_in to see the board's current work",
 		}
 	}
-	if op.Kind == core.OpContactDiagnosed || op.Kind == core.OpContactHosted || op.Kind == core.OpContactJoin ||
-		op.Kind == core.OpMailboxFullEpisode || op.Kind == core.OpAntigravityQuotaContact ||
-		op.Kind == core.OpAntigravityApprovalContact || op.Kind == core.OpAntigravityApprovalCleared {
+	if daemonContactOperation(op.Kind) {
 		return nil, &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "the daemon records its own contact observations",
-			Hint: "read the contact alert to inspect the diagnosis",
+			Hint: "call check_in to inspect the board's contact observations",
 		}
 	}
-	op.RequiredFeatures = nil // writer-owned compatibility evidence
+	op.RequiredFeatures, op.CodexTurnReport = nil, nil // writer-owned evidence
 	op.FullBoardPolicy, op.Displaced = "", nil
 	op.CapacityHuman = ""
 	// Surface vocabulary is resolved before admission; the ledger records the

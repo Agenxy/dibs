@@ -127,6 +127,10 @@ const Board = (() => {
     }
     const q = l.queue_wake
     if (!q) return ""
+    if (q.turn_failed_at) {
+      const reason = q.outcome === "turn_failed:model_refusal" ? "Model refusal" : "Codex turn error"
+      return explained("tag why", reason, `Turn failed at ${q.turn_failed_at}.`)
+    }
     if (q.thread_state === "gone") {
       return explained("tag", "app thread gone", "No rollout found for this thread. No automatic retry; bind this agent from an existing app thread. Mail remains in its mailbox.")
     }
@@ -259,6 +263,7 @@ const Board = (() => {
   // presses would also toggle the row.
   function turnHTML(l) {
     if (!l.turn) return ""
+    if (l.turn === "stuck") return explained("tag turn", "Stuck", "Consecutive Codex turns ended with errors and no reply.")
     const label = l.turn === "in_turn" ? "In turn" : l.turn === "between_turns" ? "Between turns" : "Turn unknown"
     const age = ago(l.turn_observed_at)
     const why = label === "Turn unknown" ? "No evidence of turn state." :
@@ -367,11 +372,13 @@ const Board = (() => {
     if (!filtered.length) return query.trim() ? noMatchesHTML() : empty
     const recent = (a, b) => Number(b.id === selfId) - Number(a.id === selfId) ||
       (Date.parse(b.last_coordination_at) || 0) - (Date.parse(a.last_coordination_at) || 0) || a.id.localeCompare(b.id)
+    const ordinary = filtered.filter(l => l.turn !== "stuck")
     const groups = [
-      ["gone", "Out of touch", filtered.filter((l) => l.status === "stale")],
-      ["working", "Active registrations", filtered.filter((l) => l.status === "active")],
-      ["idle", "Dormant", filtered.filter((l) => l.status === "dormant")],
-      ["other", "Other", filtered.filter((l) => !["active", "dormant", "stale"].includes(l.status))],
+      ["idle", "Stuck", filtered.filter(l => l.turn === "stuck")],
+      ["gone", "Out of touch", ordinary.filter((l) => l.status === "stale")],
+      ["working", "Active registrations", ordinary.filter((l) => l.status === "active")],
+      ["idle", "Dormant", ordinary.filter((l) => l.status === "dormant")],
+      ["other", "Other", ordinary.filter((l) => !["active", "dormant", "stale"].includes(l.status))],
     ]
     return groups.filter(([, , ls]) => ls.length).map(([cls, label, ls]) => {
       ls.sort(recent)

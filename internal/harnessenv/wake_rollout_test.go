@@ -11,7 +11,53 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/core"
 )
+
+func TestWakeTurnReportsTerminalRefusalsFromRollout(t *testing.T) {
+	const thread = "019ffe52-0eaf-7f60-81cc-6ab1298d76ec"
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	dir := filepath.Join(home, "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	end := start.Add(210096 * time.Millisecond)
+	rows := []map[string]any{
+		{"type": "session_meta", "payload": map[string]any{"id": thread}},
+		{"type": "event_msg", "timestamp": start, "payload": map[string]any{"type": "task_started", "turn_id": "refused"}},
+		{"type": "event_msg", "timestamp": end, "payload": map[string]any{
+			"type": "task_complete", "turn_id": "refused", "duration_ms": 210096, "last_agent_message": nil,
+			"error": map[string]any{"codex_error_info": "cyber_policy"},
+		}},
+	}
+	f, err := os.Create(filepath.Join(dir, "rollout-refusal-"+thread+".jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := json.NewEncoder(f)
+	for _, row := range rows {
+		if err := enc.Encode(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	turn := ReadWakeTurn(thread, time.Now())
+	if turn.State != TurnBetween || turn.ID != "refused" || !turn.StartedAt.Equal(start) {
+		t.Fatalf("setup: expected the identified terminal turn: %+v", turn)
+	}
+	observed := ObserveCodexTurns(thread, [2]CodexTurnReceipt{{ID: turn.ID, OfferedAt: start}})[0]
+	if observed.Normal || observed.Outcome != core.CodexTurnModelRefusal {
+		t.Fatalf("an explicit terminal refusal with no reply was misclassified: %+v", observed)
+	}
+	if got := turn.Completed[0]; got.Outcome != core.CodexTurnModelRefusal || !got.CompletedAt.Equal(end) || !got.StartedAt.Equal(start) {
+		t.Fatalf("rollout snapshot lost terminal evidence: %+v", got)
+	}
+}
 
 func TestFreshWakeWatchFindsLastLifecycleBeyondTail(t *testing.T) {
 	const thread = "019ffe52-0eaf-7f60-81cc-6ab1298d76ec"
@@ -87,7 +133,7 @@ func TestWakeRolloutCursorReadsOnlyAppendsAndCompletesPartialRecord(t *testing.T
 	}
 	c := wakeRolloutCursor{turn: turn, pending: pending, offset: int64(len(snapshot))}
 	onlyNew := wakeAppendReader{offset: c.offset, tail: strings.NewReader(finish[half:])}
-	if !c.advance(t.Context(), onlyNew, int64(len(start)+len(finish)), now) {
+	if !c.advance(t.Context(), onlyNew, int64(len(start)+len(finish)), now, nil) {
 		t.Fatal("append cursor tried to read bytes covered by the snapshot")
 	}
 	if c.turn.State != TurnBetween || c.turn.ID != "one" || !c.turn.StartedAt.Equal(now.Add(-time.Hour)) {
@@ -135,7 +181,7 @@ func TestWakeRolloutCursorResetsWhenFileShrinksOrChangesIdentity(t *testing.T) {
 		t.Fatalf("setup: expected the first rollout: %+v", cursor)
 	}
 	write(path, meta+row("truncated"))
-	cursor.update(t.Context(), thread, false)
+	cursor.update(t.Context(), thread, false, nil)
 	if cursor.turn.ID != "truncated" || cursor.offset >= 4096 {
 		t.Fatalf("truncation kept the old cursor: %+v", cursor)
 	}
@@ -144,7 +190,7 @@ func TestWakeRolloutCursorResetsWhenFileShrinksOrChangesIdentity(t *testing.T) {
 	if err := os.Rename(replacement, path); err != nil {
 		t.Fatal(err)
 	}
-	cursor.update(t.Context(), thread, false)
+	cursor.update(t.Context(), thread, false, nil)
 	if cursor.turn.ID != "replacement" || cursor.offset <= 4096 {
 		t.Fatalf("replacement appended to the old cursor: %+v", cursor)
 	}

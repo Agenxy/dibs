@@ -23,6 +23,7 @@ const (
 	senderWakeOutcome = "wake.outcome"
 	senderWakeDelayed = "wake.delayed"
 	senderWakeQueued  = "wake.queued"
+	senderWakeFailed  = "wake.turn_failed"
 )
 
 // Derived observations are scoped to a recipient binding and the exact
@@ -43,6 +44,7 @@ type senderWakeReceipt struct {
 	checkedTurn                      string
 	contactBusyAt                    time.Time
 	queueUpdateSettled               bool
+	failure                          harnessenv.WakeTurnCompletion
 	last                             string
 }
 
@@ -139,6 +141,7 @@ func (e *Engine) observeSenderWake(
 		now := time.Now()
 		watch.turn = turn
 		probe := e.updateSenderWakeWatch(l, watch, now)
+		e.recordCodexTurn(l, watch, now)
 		e.considerAcceptedContact(agent, now)
 		return core.Result{"probe": probe}
 	})
@@ -214,7 +217,8 @@ func (e *Engine) reportSenderQueueWake(
 			if state == wakeexec.SenderQueueAbsent && !turn.StartedAt.Before(r.offered) && !turn.StartedAt.Before(m.SentAt) {
 				// This dates the observed turn after the receipt. The
 				// command route does not say who submitted that turn.
-				r.started, r.delayed = turn.StartedAt, false
+				r.started, r.delayed, r.turnID = turn.StartedAt, false, turn.ID
+				r.captureFailure(latest, m.SentAt)
 				e.projectSenderWake(watch, m, r, now)
 			}
 			if state == wakeexec.SenderQueuePending && latest.State == harnessenv.TurnBetween {
@@ -242,6 +246,8 @@ func (e *Engine) projectSenderWake(watch *senderWakeWatch, m *core.Message, r *s
 	text := r.description(e.senderWakeDelay())
 	kind := senderWakeQueued
 	switch {
+	case r.failure.Failed():
+		kind = senderWakeFailed
 	case !r.started.IsZero():
 		kind = senderWakeOutcome
 	case r.delayed:
@@ -253,6 +259,12 @@ func (e *Engine) projectSenderWake(watch *senderWakeWatch, m *core.Message, r *s
 	if text != r.last {
 		r.last = text
 		e.replaceSenderWakeNotice(m, watch.fence, text, kind, r.behind, now)
+		if kind == senderWakeFailed {
+			e.coalesceEventWake(core.Event{
+				Type: kind, Agent: "dibs", To: m.From, Serial: m.Serial, TS: now,
+				Data: map[string]any{"from": "dibs", "msg_type": "notice"},
+			})
+		}
 	}
 }
 
@@ -261,6 +273,7 @@ func (r *senderWakeReceipt) updateTurn(turn harnessenv.WakeTurn, sent, now time.
 		!turn.StartedAt.Before(r.offered) && !turn.StartedAt.Before(sent) {
 		r.started, r.delayed = turn.StartedAt, false
 	}
+	r.captureFailure(turn, sent)
 	if turn.State == harnessenv.TurnBetween && !r.behind.IsZero() {
 		r.queueUpdateSettled = true
 	}
@@ -270,7 +283,24 @@ func (r *senderWakeReceipt) updateTurn(turn harnessenv.WakeTurn, sent, now time.
 	}
 }
 
+func (r *senderWakeReceipt) captureFailure(turn harnessenv.WakeTurn, sent time.Time) {
+	if r.turnID == "" || r.failure.Failed() {
+		return
+	}
+	for _, completion := range turn.Completed {
+		if completion.ID == r.turnID && completion.Failed() && !completion.StartedAt.IsZero() &&
+			!completion.StartedAt.Before(r.offered) && !completion.StartedAt.Before(sent) {
+			r.started, r.delayed, r.failure = completion.StartedAt, false, completion
+			return
+		}
+	}
+}
+
 func (r senderWakeReceipt) description(delay time.Duration) string {
+	if r.failure.Failed() {
+		reason := codexFailureLabel(string(r.failure.Outcome))
+		return "turn failed (" + reason + ") at " + wakeTime(r.failure.CompletedAt)
+	}
 	if !r.started.IsZero() {
 		return "turn started at " + wakeTime(r.started)
 	}
@@ -297,7 +327,8 @@ func (r senderWakeReceipt) description(delay time.Duration) string {
 func wakeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 func senderWakeNotice(n notice) bool {
-	return n.Kind == senderWakeOutcome || n.Kind == senderWakeDelayed || n.Kind == senderWakeQueued
+	return n.Kind == senderWakeOutcome || n.Kind == senderWakeDelayed || n.Kind == senderWakeQueued ||
+		n.Kind == senderWakeFailed
 }
 
 func (e *Engine) senderWakeNoticeObsolete(agent string, n notice, m *core.Message) bool {
@@ -310,7 +341,7 @@ func (e *Engine) senderWakeNoticeObsolete(agent string, n notice, m *core.Messag
 		!recipient.SessionIsCurrent(n.WakeBinding.session) || threadIDOf(recipient) != n.WakeBinding.thread {
 		return true
 	}
-	return n.Kind != senderWakeOutcome && (m.State != core.MsgStatePending || m.Consumed)
+	return n.Kind != senderWakeOutcome && n.Kind != senderWakeFailed && (m.State != core.MsgStatePending || m.Consumed)
 }
 
 type senderWakeTurnGroup struct {
@@ -342,7 +373,7 @@ func (e *Engine) replaceSenderWakeNotice(
 	delete(e.noticePresented, noticeKey(m.From, m.Serial))
 	e.pushNoticeEntry(m.From, notice{
 		Msg: m.Serial, Serial: m.Serial, Text: fmt.Sprintf("Message #%d: %s", m.Serial, text),
-		Kind: kind, Blocking: kind == senderWakeDelayed, At: now, WakeBehind: behind,
+		Kind: kind, Blocking: kind == senderWakeDelayed || kind == senderWakeFailed, At: now, WakeBehind: behind,
 		WakeRecipient: m.To, WakeBinding: binding,
 	})
 }
@@ -381,7 +412,7 @@ func (e *Engine) trimSenderWakeWatches() {
 					delete(watch.items, id)
 				}
 			}
-			if len(watch.items) != 0 {
+			if len(watch.items) != 0 || e.codexTurnReport(l).Stuck() {
 				continue
 			}
 		}
@@ -460,6 +491,10 @@ func (r senderWakeReceipt) view(delay time.Duration, now time.Time) core.Result 
 		v = queueWakeDetails(*o, now)
 	}
 	v["scope"], v["outcome"] = "message", outcome
+	if r.failure.Failed() {
+		v["outcome"] = "turn_failed:" + string(r.failure.Outcome)
+		v["turn_failed_at"] = r.failure.CompletedAt.UTC()
+	}
 	if r.retained {
 		if !r.queued.IsZero() {
 			v["covered_by_queued_wake_at"] = r.queued.UTC()

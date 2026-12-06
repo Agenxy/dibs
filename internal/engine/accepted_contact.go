@@ -105,7 +105,7 @@ func (e *Engine) considerAcceptedContact(agent string, now time.Time) {
 		return
 	}
 	l := e.state.Agents[agent]
-	if !e.acceptedContactMatches(c.fence, l) {
+	if !e.acceptedContactMatches(c.fence, l) || e.codexTurnReport(l).Stuck() {
 		delete(e.acceptedContacts, agent)
 		return
 	}
@@ -116,7 +116,8 @@ func (e *Engine) considerAcceptedContact(agent string, now time.Time) {
 	slices.Sort(ids) // stable contact oldest/high-water order, independent of maps
 	for _, id := range ids {
 		m := e.state.Messages[id]
-		if !unreadContactAsk(m) || !e.mailBelongsTo(m, l) || m.ContactEscalatedAt != 0 {
+		if !unreadContactAsk(m) || !e.mailBelongsTo(m, l) || m.ContactEscalatedAt != 0 ||
+			e.failedSenderWake(agent, c.fence, id) {
 			delete(c.items, id)
 			continue
 		}

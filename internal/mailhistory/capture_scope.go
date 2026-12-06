@@ -34,7 +34,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		return scopePoint, true
 	case core.OpMarkDelivered:
 		return scopeListed, true
-	case core.OpActivityCheckpoint, core.OpAntigravityBinding, core.OpAntigravityApprovalCleared,
+	case core.OpActivityCheckpoint, core.OpAntigravityBinding, core.OpAntigravityApprovalCleared, core.OpCodexTurnObserved,
 		core.OpAppRestartObserved,
 		core.OpBindSession, core.OpRefreshSessionProcess,
 		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot,
