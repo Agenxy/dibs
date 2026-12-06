@@ -15,6 +15,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   alert the sender if the same wake remains queued past the configured
   threshold. Send replies label historical observations as previous and
   describe what the app observed since an earlier retained wake was issued.
+  A stale historical wake keeps its timestamp without attaching pending
+  status or wake age to the new send.
   Sender updates group messages behind the same running turn, clear when the
   queue condition ends or the recipient reads the mail, and are presented once.
   The sender can acknowledge an update when its original envelope has expired.
@@ -22,7 +24,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   evidence for the current binding. Unmatched arrivals retain the session ID
   the hook supplied, so operators can diagnose them at the default log level.
 - The daemon logs the received signal, version and uptime before closing its
-  listeners on an orderly shutdown.
+  listeners on an orderly shutdown. When it observes a recent stop request
+  from `dibs stop`, the same line names the command.
 - The board shows observed turn activity and its age separately from
   registration and reachability.
 - Hermes and OpenClaw plugin bundles provide the Dibs MCP server and
@@ -56,6 +59,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Engine shutdown cancels scheduled failed-wake retries and includes an
+  in-flight peer refresh in the delivery shutdown grace period.
 - A queued Codex wake that survives an interrupted turn or an observed
   ChatGPT restart permits one replacement for current mail. If the app
   leaves the replacement pending, contact alerts consider newer unread mail.

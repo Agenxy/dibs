@@ -170,6 +170,7 @@ func liveDaemonsLocked() ([]Daemon, error) {
 		}
 		if !alive {
 			_ = os.Remove(path) // its owner released the lock; nobody is running it
+			_ = os.Remove(strings.TrimSuffix(path, ".json") + ".stop")
 			continue
 		}
 		live = append(live, d)
@@ -324,6 +325,7 @@ func Claim(d Daemon, allowParallel bool) (release func(), err error) {
 		return nil, err
 	}
 	return func() {
+		_ = os.Remove(stopRequestPath(d.PID))
 		_ = UnlockAndClose(f)
 		_ = os.Remove(path)
 	}, nil

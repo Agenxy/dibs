@@ -175,30 +175,42 @@ func (e *Engine) sendAdvisories(op *core.Op, res core.Result, now time.Time) {
 	if route == "desktop" || route == "relay" {
 		delete(res, "note")
 	} else {
-		serial, _ := res["msg_serial"].(uint64)
-		agent, message := e.state.Agents[op.To], e.state.Messages[serial]
-		if model := e.antigravityModelView(agent, now); model != nil {
-			res["antigravity_wake"] = model
-		}
-		view := e.sendQueueWakeView(agent, message, now)
-		if view != nil {
-			res["queue_wake"] = view
-		}
-		if outcome, ok := view["outcome"].(string); ok {
-			note := "Stored in the mailbox for " + agent.ID + ". " + outcome + "."
-			if view["admission"] != nil && view["turn_started_at"] == nil {
-				note += " Queue admission does not confirm a started turn or read mail."
-			}
-			res["note"] = note
-		} else if view["native_delivery"] == "in_progress" {
-			res["note"] = "Stored in the mailbox for " + agent.ID + ". " + queueWakeNote(view)
-		} else if note := e.sendDeliveryNote(agent, message); note != "" {
-			res["note"] = note
-		}
+		e.sendAgentAdvisories(op.To, res, now)
 	}
 	if actor := e.state.AgentByToken(op.Token); actor != nil {
 		if note := unansweredNote(e.state, actor.ID, op.To, now); note != "" {
 			res["unanswered"] = note
+		}
+	}
+}
+
+func (e *Engine) sendAgentAdvisories(to string, res core.Result, now time.Time) {
+	serial, _ := res["msg_serial"].(uint64)
+	agent, message := e.state.Agents[to], e.state.Messages[serial]
+	if model := e.antigravityModelView(agent, now); model != nil {
+		res["antigravity_wake"] = model
+	}
+	view := e.sendQueueWakeView(agent, message, now)
+	if view != nil {
+		res["queue_wake"] = view
+	}
+	if outcome, ok := view["outcome"].(string); ok {
+		note := "Stored in the mailbox for " + agent.ID + ". " + outcome + "."
+		if view["admission"] != nil && view["turn_started_at"] == nil {
+			note += " Queue admission does not confirm a started turn or read mail."
+		}
+		res["note"] = note
+	} else if view["native_delivery"] == "in_progress" {
+		res["note"] = "Stored in the mailbox for " + agent.ID + ". " + queueWakeNote(view)
+	} else if note := e.sendDeliveryNote(agent, message); note != "" {
+		res["note"] = note
+	}
+	if view["scope"] == "previous" {
+		note, _ := res["note"].(string)
+		if view["outcome"] != nil {
+			res["note"] = "The reported turn failure occurred before this message. " + note
+		} else {
+			res["note"] = "The queue details describe an earlier wake, before this message. " + note
 		}
 	}
 }

@@ -189,6 +189,14 @@ func (e *Engine) sendQueueWakeView(agent *core.Agent, message *core.Message, now
 	v := e.queueWakeView(agent, now)
 	if v != nil && (v["observed_at"] != nil || v["turn_failed_at"] != nil) {
 		v["scope"] = "previous"
+		// Staleness belongs to the board's earlier observation. A receipt
+		// for this send can retain its timestamp without importing its status.
+		if v["pending"] == "stale" {
+			delete(v, "pending")
+			delete(v, "wake_age_seconds")
+			delete(v, "receipt_age_seconds")
+			delete(v, "age_source")
+		}
 	}
 	if v == nil || v["thread_state"] == "gone" || v["native_delivery"] != nil || v["turn_failed_at"] != nil ||
 		message == nil || message.To != agent.ID ||

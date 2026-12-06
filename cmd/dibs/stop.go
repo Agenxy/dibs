@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"syscall"
 	"time"
@@ -76,7 +77,7 @@ func stop(args []string) error {
 		fmt.Print(stopHelp)
 		return nil
 	}
-	return stopDaemon(paths.DataDir())
+	return stopDaemonWithRequest(paths.DataDir(), true)
 }
 
 const stopHelp = `dibs stop: stop the daemon serving this data directory
@@ -102,6 +103,10 @@ const stopHelp = `dibs stop: stop the daemon serving this data directory
 // The registry already knows which process holds which directory: it is how a
 // second daemon is refused, so a precise stop needs no new bookkeeping.
 func stopDaemon(dir string) error {
+	return stopDaemonWithRequest(dir, false)
+}
+
+func stopDaemonWithRequest(dir string, explicit bool) error {
 	live, err := paths.LiveDaemons()
 	if err != nil {
 		return fmt.Errorf("reading the daemon registry: %w", err)
@@ -122,6 +127,11 @@ func stopDaemon(dir string) error {
 	proc, err := os.FindProcess(d.PID)
 	if err != nil {
 		return fmt.Errorf("pid %d from the registry: %w", d.PID, err)
+	}
+	if explicit {
+		if err := paths.RecordCLIStop(d.PID); err != nil {
+			slog.Debug("could not record the dibs stop request", "pid", d.PID, "error", err)
+		}
 	}
 	// SIGTERM, not SIGKILL. The daemon closes its ledger and releases its claims
 	// on the way out; killing it outright leaves a torn tail for the next start

@@ -58,14 +58,19 @@ func (e *Engine) armFirstFailedWake(attempt int, agent string, keys []string, af
 	}
 }
 
-// The only wake timer: one retry after a failed kernel/command delivery. The
-// caller's attempt counter caps execution at two; refusal never rearms it.
+// One timed retry after a failed kernel or command delivery. The caller's
+// attempt counter caps execution at two.
 func (e *Engine) armFailedWake(agent string, keys []string, after time.Duration) {
 	if len(keys) == 0 {
 		return
 	}
 	e.wakers.mu.Lock()
 	defer e.wakers.mu.Unlock()
+	select {
+	case <-e.stopping:
+		return
+	default:
+	}
 	if e.wakers.failedCauses == nil {
 		e.wakers.failedCauses = map[string]failedDelivery{}
 	}
@@ -79,12 +84,41 @@ func (e *Engine) armFailedWake(agent string, keys []string, after time.Duration)
 	version := e.wakers.retryVersion
 	e.wakers.failedCauses[agent] = failedDelivery{version: version, keys: append([]string(nil), keys...)}
 	e.wakers.deferred[agent] = time.AfterFunc(after+50*time.Millisecond, func() {
-		_ = e.peerSessions()
 		e.retryFailedDelivery(agent, version)
 	})
 }
 
+func (e *Engine) stopFailedWakeRetries() {
+	e.wakers.mu.Lock()
+	defer e.wakers.mu.Unlock()
+	for _, timer := range e.wakers.deferred {
+		timer.Stop()
+	}
+	clear(e.wakers.deferred)
+	clear(e.wakers.failedCauses)
+}
+
 func (e *Engine) retryFailedDelivery(agent string, version uint64) {
+	// A fired timer must enter through the writer before it touches the peer
+	// adapter. Run can then refuse the callback or join its in-flight scan.
+	var finish func()
+	_, _ = e.query(context.Background(), func() core.Result {
+		e.wakers.mu.Lock()
+		defer e.wakers.mu.Unlock()
+		if e.wakers.failedCauses[agent].version == version {
+			finish = e.startWakeWorker(agent, "failed-wake retry")
+		}
+		return nil
+	})
+	if finish == nil {
+		return
+	}
+	defer finish()
+	if e.deliveryContext().Err() != nil {
+		return
+	}
+	_ = e.peerSessions()
+
 	_, _ = e.query(context.Background(), func() core.Result {
 		e.wakers.mu.Lock()
 		failed := e.wakers.failedCauses[agent]

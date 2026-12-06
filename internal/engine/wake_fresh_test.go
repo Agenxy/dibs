@@ -45,7 +45,7 @@ func TestSocketWakeDropsMailAcknowledgedAfterPlanning(t *testing.T) {
 		t.Fatalf("setup did not compose the mail into a socket plan: %+v", plan)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	t.Cleanup(func() { cancel(); <-e.Done() })
 	go e.Run(ctx)
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpAckMessage, Token: "tok-sleeper", MsgSerial: serial}); err != nil {
 		t.Fatal("ack setup:", err)
@@ -99,8 +99,7 @@ func TestCommandWakeDropsMailAcknowledgedAfterPlanning(t *testing.T) {
 		t.Fatal("setup: no command plan")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	stopWakeTimersOnCleanup(t, e)
+	t.Cleanup(func() { cancel(); <-e.Done() })
 	go e.Run(ctx)
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpAckMessage, Token: "tok-worker", MsgSerial: res["msg_serial"].(uint64)}); err != nil {
 		t.Fatal("ack setup:", err)

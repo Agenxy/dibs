@@ -47,6 +47,9 @@ refuses late result queries, so they cannot append the ledger or leave an
 operation half-written. The ten-second grace leaves room for HTTP shutdown
 within our twenty-second service-stop budget. The platform's `ExitTimeOut`
 default is system-defined; Dibs does not change it or claim a numeric OS guarantee.
+Pending failed-wake timers stop when the writer exits. A fired timer gets
+writer admission before refreshing peer sessions, so an in-flight refresh shares
+the delivery worker shutdown bound.
 Joining never blocks a running writer. This boundary matters to
 the daemon as well as fixtures: waiting for the loop alone used to leave a wake
 using the app adapter after its owner had finished cleanup.
