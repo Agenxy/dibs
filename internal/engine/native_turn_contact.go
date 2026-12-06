@@ -244,6 +244,14 @@ func (e *Engine) escalateNativeTurnMail(l *core.Agent, reason core.ContactReason
 	return alerted
 }
 
+func contactFailureHint(c *core.ContactEscalation) string {
+	hint := contactReasonText(c.Reason)
+	if c.Quota != nil && !c.Quota.ResetAt.IsZero() {
+		hint += " The reported quota reset is at " + wakeTime(c.Quota.ResetAt) + "."
+	}
+	return hint
+}
+
 func contactReasonText(reason core.ContactReason) string {
 	const remedy = " Compact the original thread and have it check Dibs, or move the agent to a new thread."
 	switch reason {

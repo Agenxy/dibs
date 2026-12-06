@@ -175,7 +175,7 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 	}
 	if ev.Type == "contact.escalated" {
 		if c := e.state.Contacts[ev.Serial]; c != nil && c.Reason != "" && c.HostAgent == "" {
-			text += " " + contactReasonText(c.Reason)
+			text += " " + contactFailureHint(c)
 		}
 		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l) {
 			text += " " + e.contactOpenHint(e.agentName(ev.Agent), l) + "."

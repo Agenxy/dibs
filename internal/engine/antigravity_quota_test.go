@@ -29,6 +29,8 @@ func TestAntigravityQuotaGroupsSeatsAndDefersTheirWakes(t *testing.T) {
 	writeQuotaFixtureSQL(t, secondDB,
 		"CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)")
 	resetAt := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	quotaHint := "Antigravity reports that the model quota is exhausted. The reported quota reset is at " +
+		wakeTime(resetAt) + "."
 	quotaRow := quotaFixtureStep(resetAt)
 	for _, db := range []string{workerDB, secondDB} {
 		writeQuotaFixtureSQL(t, db, "INSERT INTO steps VALUES(2,17,3,X'"+hex.EncodeToString(quotaRow)+"')")
@@ -55,7 +57,7 @@ func TestAntigravityQuotaGroupsSeatsAndDefersTheirWakes(t *testing.T) {
 		t.Fatal("known quota exhaustion still submitted a wake")
 	case posted := <-f.posted:
 		if text := fmt.Sprint(posted.Contact); !strings.Contains(text, "worker") ||
-			!strings.Contains(text, "second") || !strings.Contains(text, wakeTime(resetAt)) {
+			!strings.Contains(text, "second") || !strings.Contains(text, quotaHint) {
 			t.Fatalf("quota contact did not name both seats and the reset: %v", posted.Contact)
 		}
 	case <-t.Context().Done():
@@ -65,6 +67,22 @@ func TestAntigravityQuotaGroupsSeatsAndDefersTheirWakes(t *testing.T) {
 	}
 	waitWakeDone(t, f.e, "worker")
 	waitWakeDone(t, f.e, "second")
+	inbox, err := f.e.Inbox(f.ctx, f.sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates, _ := inbox["agent_updates"].([]string)
+	if !strings.Contains(strings.Join(updates, "\n"), quotaHint) {
+		t.Fatalf("coordinator inbox did not show the quota reset time: %v", updates)
+	}
+	board, err := f.e.Board(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alerts, _ := board["contact_alerts"].([]contactAlertView)
+	if len(alerts) != 1 || alerts[0].FailureHint != quotaHint {
+		t.Fatalf("board contact alert did not show the quota reset time: %+v", alerts)
+	}
 	if len(f.accepted) != 0 {
 		t.Fatal("known quota exhaustion still submitted a wake")
 	}
