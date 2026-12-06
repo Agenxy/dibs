@@ -82,21 +82,7 @@ func (p *codexPluginPlan) install(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	hookBase := plugins.CodexComponentCache(p.home, plugins.CodexHooksName)
-	mcpCurrent := p.current()
-	hooksDisabled, err := plugins.CodexHooksDisabled(p.home)
-	if err != nil {
-		return err
-	}
-	hooksCurrent := hooksDisabled || verifyCodexComponent(hookBase, hookVersion, hooks) == nil
 	parent := filepath.Dir(p.source)
-	if mcpCurrent && hooksCurrent {
-		// #nosec G703 -- verified repair clears own failure marker
-		_ = os.Remove(filepath.Join(parent, "refresh-failed"))
-		_, err := fmt.Fprintf(out, "Codex plugin already verified at %s; files unchanged. "+
-			"Running chats retain their tool list. Hook approval is separate (`dibs codex-hooks`).\n", p.version)
-		return err
-	}
 	if err := os.MkdirAll(parent, 0o700); err != nil { // #nosec G703 -- operator's Codex plugin state directory
 		return err
 	}
@@ -108,6 +94,21 @@ func (p *codexPluginPlan) install(out io.Writer) error {
 	}
 	_ = lock.Close()
 	defer func() { _ = os.Remove(lockPath) }() // #nosec G703 -- lock this call created
+	// Observe the active roots under the same lock that protects the writes.
+	hookBase := plugins.CodexComponentCache(p.home, plugins.CodexHooksName)
+	mcpCurrent := p.current()
+	hooksDisabled, err := plugins.CodexHooksDisabled(p.home)
+	if err != nil {
+		return err
+	}
+	hooksCurrent := hooksDisabled || verifyCodexComponent(hookBase, hookVersion, hooks) == nil
+	if mcpCurrent && hooksCurrent {
+		// #nosec G703 -- verified repair clears own failure marker
+		_ = os.Remove(filepath.Join(parent, "refresh-failed"))
+		_, err := fmt.Fprintf(out, "Codex plugin already verified at %s; files unchanged. "+
+			"Running chats retain their tool list. Hook approval is separate (`dibs codex-hooks`).\n", p.version)
+		return err
+	}
 	mcpPart := codexInstallPart{plugins.CodexPluginName, p.version, p.files, mcpCurrent}
 	hookPart := codexInstallPart{plugins.CodexHooksName, hookVersion, hooks, hooksCurrent}
 	return p.installLocked(out, mcpPart, hookPart)
