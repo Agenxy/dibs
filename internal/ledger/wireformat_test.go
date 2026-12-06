@@ -126,7 +126,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// Former-name release is one additive effect; no historical tag changes.
 		"release_names": true,
 		// New task-queue decisions; historical tags below stay byte-for-byte.
-		"request_priority": true, "queue_debt": true, "queue_priority": true, "queue_reset_priority": true, "queue_before": true, "queue_tail": true, "permission_actor": true, "permission_actor_created": true,
+		"request_priority": true, "broadcast": true, "queue_debt": true, "queue_priority": true, "queue_reset_priority": true, "queue_before": true, "queue_tail": true, "permission_actor": true, "permission_actor_created": true,
 		// A new response's recorded review-retention decision. Older operations
 		// omit it and retain their historical GC semantics; never rename it.
 		"retain_until": true,
@@ -500,7 +500,7 @@ const (
 	// Adds quota_reset_at; all prior tags stay frozen.
 	// Adds codex_turn_report; all prior tags stay frozen.
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
-	frozenOpFingerprint       = "sha256:d5b190fa9897d718"
+	frozenOpFingerprint       = "sha256:c368bb2cb888ae3e"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -515,7 +515,7 @@ const (
 	// FYI receipts add an announcement serial and consumption reason only.
 	// Merge adds typed effect and sender-ownership tags; no historical tag renamed.
 	// Finished wake notices add finished_wake_notice_serial only.
-	frozenMessageFingerprint = "sha256:6be2369bd6c9cd6e"
+	frozenMessageFingerprint = "sha256:7c2f5351005e0bf1"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
 	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
@@ -768,7 +768,7 @@ func TestLedgerMessageFieldNamesAreFrozen(t *testing.T) {
 		// Additive withdrawal receipt; existing response/progress remain intact.
 		"withdrawal_reason": true, "withdrawn_by": true, "superseded_by": true,
 		// Additive task queue state: no historical field renamed.
-		"request_priority": true, "queue_priority": true, "queue_debt": true, "queue_rank": true, "queue_by": true, "queue_changed_at": true, "queue_changed_serial": true, "queue_order_locked": true, "queue_lock_by": true,
+		"request_priority": true, "broadcast": true, "queue_priority": true, "queue_debt": true, "queue_rank": true, "queue_by": true, "queue_changed_at": true, "queue_changed_serial": true, "queue_order_locked": true, "queue_lock_by": true,
 		"retain_until": true, // originating response decision, absent on legacy mail
 		// The agent an adoption moved this message FROM, set by the fold on the
 		// move so read_mail can tell mail an heir was given from mail a reused id

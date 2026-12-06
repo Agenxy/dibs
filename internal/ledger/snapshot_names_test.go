@@ -58,6 +58,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// restores 82f7dcda94fcbe20; old snapshots decode an empty reason.
 	// Finished execution notices add only Message.FinishedWakeNotice. Removing
 	// it restores fb5263b37eb09620. Old snapshots have no notice marker.
+	// Broadcast legs add only Message.Broadcast. Removing it restores
+	// 966858000a72a71e; old snapshots decode ordinary, contact-eligible mail.
 	// Antigravity wake enrollment adds only Agent.AntigravityBindingSerial.
 	// Removing it restores 4c79f8fd8ce73852. Older rows have no app attestation.
 	// Stalled work adds an agent notice receipt and its five fields.
@@ -68,7 +70,7 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing precisely those six names restores 43b16eb571dbb4b8.
 	// Antigravity quota recovery adds Agent.AntigravityQuotaAttempt and
 	// seven fields. Removing those eight names restores a319373ffef8dd69.
-	const want = "sha256:966858000a72a71e"
+	const want = "sha256:504859e8f0cf0596"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

@@ -62,6 +62,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- A coordinator broadcast no longer sends the person a contact alert for
+  each recipient Dibs cannot wake. One fleet-wide question to 88 seats raised
+  about twenty alerts in two minutes. The coordinator still receives a delivery
+  note for every unreachable seat, and the same mail sent to one seat directly
+  still alerts the person.
 - The embedded board panel uses its CSS tab transition on Chromium 159 and
   later to avoid a renderer crash during document snapshots.
 - The board stops showing an older retained ChatGPT wake as pending after
