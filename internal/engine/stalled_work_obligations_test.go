@@ -95,6 +95,9 @@ func TestStalledWorkProgressStartsANewEpisode(t *testing.T) {
 	f.stalledTestOpAt(t, progressAt.Add(workingWithin), &core.Op{
 		Kind: core.OpRespond, Token: f.sender, MsgSerial: request, Disposition: "flag", Milestone: 1, Body: "recheck setup",
 	})
+	// The flag sends a wake. Let the mock app finish the response before
+	// fixture cleanup cancels the engine's delivery context.
+	waitWakeDone(t, f.e, "worker")
 	f.stalledTestCheckIn(t, coordinator, progressAt.Add(workingWithin+time.Minute))
 	second := f.stalledTestReadNotice(t, coordinator)
 	if second.Serial <= first.Serial {

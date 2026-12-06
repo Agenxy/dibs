@@ -59,6 +59,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Later mail joins the existing unresolved ChatGPT queue alert while the
+  diagnosis and stuck episode match, even after another recovery window.
 - Engine shutdown cancels scheduled failed-wake retries and includes an
   in-flight peer refresh in the delivery shutdown grace period.
 - A queued Codex wake that survives an interrupted turn or an observed
