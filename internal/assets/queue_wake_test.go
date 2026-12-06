@@ -15,7 +15,7 @@ func TestSharedRendererShowsObservedQueueWakeAndUnknownAge(t *testing.T) {
 	if err != nil {
 		t.Skip("bun unavailable")
 	}
-	for _, kind := range []string{"pending", "unknown", "stale", "queue-only", "queue-failed"} {
+	for _, kind := range []string{"pending", "unknown", "stale", "queue-only", "queue-failed", "previous"} {
 		t.Run(kind, func(t *testing.T) {
 			js := BoardJS() + `
 const kind = "` + kind + `";
@@ -30,8 +30,17 @@ if (kind.startsWith("queue-")) {
   queue.native_delivery = "queue_only";
   queue.admission = kind === "queue-only" ? "accepted" : "failed";
 }
+if (kind === "previous") {
+  queue.scope = "previous";
+  queue.native_delivery = "queue_only";
+  delete queue.pending;
+}
 const html = Board.laneHTML({id:"worker", queue_wake:queue});
-if (!html.includes("Thread state unknown") || !html.includes("does not confirm a started turn or read mail")) throw new Error(html);
+if (kind === "previous") {
+  if (!html.includes("worker") || html.includes("wake last queued") || html.includes("wake pending unknown")) throw new Error(html);
+} else if (!html.includes("Thread state unknown") || !html.includes("does not confirm a started turn or read mail")) {
+  throw new Error(html);
+}
 if (kind === "pending" && (!html.includes("wake last seen pending") || !html.includes("13h"))) throw new Error(html);
 if (kind === "unknown" && (!html.includes("pending unknown") || !html.includes("age unknown"))) throw new Error(html);
 if (kind === "stale" && (!html.includes("wake observation stale") ||

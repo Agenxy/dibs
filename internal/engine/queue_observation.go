@@ -136,14 +136,49 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 			v["pending"] = "stale"
 		}
 		if r.observation.Admission == "retained" && !r.observation.IssuedAt.IsZero() {
-			turn := e.retainedQueueTurn(agent)
-			if recentWakeTurn(turn, now) && turn.StartedAt.After(r.observation.IssuedAt) {
-				v["pending"] = "behind_running_turn"
-			}
+			e.decorateRetainedQueueView(v, agent, r.observation, now)
 		}
 	}
 	e.decorateCodexTurnFailure(v, agent)
 	return v
+}
+
+// A later start or finishing hook makes the retained snapshot historical.
+// Keep the timestamps for diagnosis without claiming that the turn took that
+// particular input. A queue snapshot taken after the turn is still evidence.
+func (e *Engine) decorateRetainedQueueView(
+	view core.Result, agent *core.Agent, observation wakeexec.QueueObservation, now time.Time,
+) {
+	turn := e.retainedQueueTurn(agent)
+	hook := e.currentDibsTurn(agent).finishingHookAt
+	cutoff := observation.At
+	if observation.IssuedAt.After(cutoff) {
+		cutoff = observation.IssuedAt
+	}
+
+	started := turn.StartedAt.After(cutoff) && !turn.StartedAt.After(now)
+	finished := hook.After(cutoff) && !hook.After(now)
+	if started || finished {
+		view["scope"] = "previous"
+		clearQueuePending(view)
+		if started {
+			view["turn_started_at"] = turn.StartedAt
+		}
+		if finished {
+			view["finishing_hook_at"] = hook
+		}
+		return
+	}
+	if recentWakeTurn(turn, now) && turn.StartedAt.After(observation.IssuedAt) {
+		view["pending"] = "behind_running_turn"
+	}
+}
+
+func clearQueuePending(view core.Result) {
+	delete(view, "pending")
+	delete(view, "wake_age_seconds")
+	delete(view, "receipt_age_seconds")
+	delete(view, "age_source")
 }
 
 func queueWakeDetails(o wakeexec.QueueObservation, now time.Time) core.Result {
@@ -192,10 +227,7 @@ func (e *Engine) sendQueueWakeView(agent *core.Agent, message *core.Message, now
 		// Staleness belongs to the board's earlier observation. A receipt
 		// for this send can retain its timestamp without importing its status.
 		if v["pending"] == "stale" {
-			delete(v, "pending")
-			delete(v, "wake_age_seconds")
-			delete(v, "receipt_age_seconds")
-			delete(v, "age_source")
+			clearQueuePending(v)
 		}
 	}
 	if v == nil || v["thread_state"] == "gone" || v["native_delivery"] != nil || v["turn_failed_at"] != nil ||

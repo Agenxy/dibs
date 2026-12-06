@@ -4,12 +4,14 @@
 package engine
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/testcodexipc"
 	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
@@ -20,15 +22,19 @@ func TestBoardMarksOldPendingQueueObservationStale(t *testing.T) {
 		name    string
 		age     time.Duration
 		started time.Time
+		state   string
 		want    string
 	}{
-		{"no turn evidence", 26 * time.Minute, time.Time{}, "stale"},
-		{"fresh queue admission", 0, time.Time{}, "pending"},
-		{"turn predates wake", 26 * time.Minute, issued.Add(-time.Minute), "stale"},
-		{"running turn followed wake", 26 * time.Minute, now.Add(-time.Minute), "behind_running_turn"},
+		{"no turn evidence", 26 * time.Minute, time.Time{}, "", "stale"},
+		{"fresh queue admission", 0, time.Time{}, "", "pending"},
+		{"turn predates wake", 26 * time.Minute, issued.Add(-time.Minute), harnessenv.TurnInProgress, "stale"},
+		{"pending after start", 26 * time.Minute, now.Add(-30 * time.Minute), harnessenv.TurnInProgress, "behind_running_turn"},
+		{"later turn started", 26 * time.Minute, now.Add(-time.Minute), harnessenv.TurnInProgress, ""},
+		{"later turn finished", 26 * time.Minute, now.Add(-20 * time.Minute), harnessenv.TurnBetween, ""},
+		{"future turn evidence", 26 * time.Minute, now.Add(time.Minute), harnessenv.TurnInProgress, "stale"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assertRetainedQueueView(t, now, issued, tc.age, tc.started, tc.want)
+			assertRetainedQueueView(t, now, issued, tc.age, tc.started, tc.state, tc.want)
 		})
 	}
 }
@@ -72,7 +78,7 @@ func TestSendReceiptLabelsPreviousStaleWake(t *testing.T) {
 }
 
 func assertRetainedQueueView(
-	t *testing.T, now, issued time.Time, age time.Duration, started time.Time, want string,
+	t *testing.T, now, issued time.Time, age time.Duration, started time.Time, state, want string,
 ) {
 	t.Helper()
 	e, ctx, _, _ := nativeAppEngine(t)
@@ -90,7 +96,7 @@ func assertRetainedQueueView(
 		if !started.IsZero() {
 			e.wakers.mu.Lock()
 			e.wakers.noteAppBoardTurnLocked(agent.ID, plan.nativeContactFence(), harnessenv.TurnActivity{
-				State: harnessenv.TurnInProgress, ObservedAt: now,
+				State: state, ObservedAt: now,
 			}, started)
 			e.wakers.mu.Unlock()
 		}
@@ -98,20 +104,62 @@ func assertRetainedQueueView(
 	}); err != nil {
 		t.Fatal("setup queue observation:", err)
 	}
+	view := workerBoardQueue(t, e, ctx)
+	if view["admission"] != "retained" || view["observed_at"] != observed || view["issued_at"] != issued {
+		t.Fatalf("board lost the queue observation or changed its timestamps: %v", view)
+	}
+	if want == "" {
+		if view["scope"] != "previous" || view["pending"] != nil || view["turn_started_at"] != started {
+			t.Fatalf("later turn did not retire the stale observation: %v", view)
+		}
+	} else if view["pending"] != want {
+		t.Errorf("board pending = %v for observation aged %v, want %q", view["pending"], age, want)
+	}
+}
+
+func TestBoardRetiresQueueObservationAfterFinishingHook(t *testing.T) {
+	e, ctx, _, _ := nativeAppEngine(t)
+	now := time.Now().UTC()
+	issued, observed := now.Add(-time.Hour), now.Add(-30*time.Minute)
+	if _, err := e.query(ctx, func() core.Result {
+		agent := e.state.Agents["worker"]
+		plan := wakePlan{
+			thread: threadIDOf(agent), session: wakeSessionOf(agent),
+			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch,
+			commandEpoch: e.commandEpoch[agent.ID],
+		}
+		e.noteQueueObservation(plan, agent.ID, wakeexec.QueueObservation{
+			Admission: "retained", Pending: "pending", At: observed, IssuedAt: issued,
+		})
+		return nil
+	}); err != nil {
+		t.Fatal("setup queue observation:", err)
+	}
+	if got := workerBoardQueue(t, e, ctx)["pending"]; got != "stale" {
+		t.Fatalf("setup board pending = %v, want stale", got)
+	}
+	if r, err := e.HookPoll(ctx, testcodexipc.Thread, "Stop", "", true, true); err != nil || r["error"] != nil {
+		t.Fatalf("setup finishing hook: %v / %v", r, err)
+	}
+	view := workerBoardQueue(t, e, ctx)
+	finished, _ := view["finishing_hook_at"].(time.Time)
+	if view["scope"] != "previous" || view["pending"] != nil || !finished.After(now) || view["issued_at"] != issued {
+		t.Fatalf("finishing hook did not retire the stale observation: %v", view)
+	}
+}
+
+func workerBoardQueue(t *testing.T, e *Engine, ctx context.Context) core.Result {
+	t.Helper()
 	board, err := e.Board(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var view core.Result
 	for _, row := range board["agents"].([]map[string]any) {
 		if row["id"] == "worker" {
-			view, _ = row["queue_wake"].(core.Result)
+			view, _ := row["queue_wake"].(core.Result)
+			return view
 		}
 	}
-	if view["admission"] != "retained" || view["observed_at"] != observed || view["issued_at"] != issued {
-		t.Fatalf("board lost the queue observation or changed its timestamps: %v", view)
-	}
-	if view["pending"] != want {
-		t.Errorf("board pending = %v for observation aged %v, want %q", view["pending"], age, want)
-	}
+	t.Fatal("board omitted the worker")
+	return nil
 }

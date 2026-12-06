@@ -62,6 +62,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- The board stops showing an older retained ChatGPT wake as pending after
+  it observes a later turn start or finishing hook.
 - New mail can trigger one Antigravity wake per hour while the recorded
   model quota hold remains active. New journal progress or authenticated
   activity from the same conversation clears the stale hold.
