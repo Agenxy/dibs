@@ -8,12 +8,7 @@
     {
       "name": "dibs",
       "source": "./plugins/codex",
-      "description": "Machine-local AI-agent coordination via the Dibs board."
-    },
-    {
-      "name": "dibs-hooks",
-      "source": "./plugins/codex-hooks",
-      "description": "Deliver Dibs mail at Codex lifecycle boundaries."
+      "description": "Machine-local AI-agent coordination via the Dibs board, with mail delivered at Codex lifecycle boundaries."
     }
   ]
 }

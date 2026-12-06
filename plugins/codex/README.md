@@ -16,40 +16,69 @@ dibs codex-plugin install
 dibs codex-hooks --trust
 ```
 
-The installer uses Codex's local marketplace installer for two components.
-`dibs@dibs` provides the MCP server and skill. Its version includes the tool
-schema so new chats can load the current tools. `dibs-hooks@dibs` provides
-SessionStart, Stop and SubagentStop. Its version depends only on its own
-manifest and hook definitions. A tool-schema update leaves the installed hook
-root and its approval intact.
+The installer materializes this binary's embedded plugin under
+`$CODEX_HOME/dibs-marketplace/<content-and-tools-version>` (by default
+`~/.codex/dibs-marketplace/`) and uses `codex plugin add dibs@dibs`. Per-command
+local-source overrides preserve your configured marketplace source and plugin
+identity. Codex owns the active cache root; Dibs verifies the returned identity,
+version and installed files before recording a successful installation. A
+failed or incomplete install restores the prior plugin files. `--dry-run`
+prints the plan without writing files or invoking the installer; `--codex PATH`
+selects a particular Codex executable.
 
-The installer keeps a verified receipt and restores prior cache files if a
-component fails verification. `--dry-run` prints the plan without writing
-files. `--codex PATH` selects the executable. `dibs upgrade` refreshes an already
-installed and enabled Dibs MCP plugin. A refresh failure appears in
-`dibs doctor`, and `dibs codex-plugin install` retries it.
+`dibs upgrade` refreshes an already installed, enabled `dibs@dibs`, including
+when the daemon already serves the new build. It leaves an absent or disabled
+integration alone. If refresh fails, the daemon upgrade continues with a loud
+warning, and `dibs doctor` reports a problem naming `dibs codex-plugin install`.
+Identical plugin files, tool schema and server command keep the same version
+and approved bytes across Dibs-only upgrades; that refresh is a no-op. The
+version and tool stamp contain no Dibs build or commit. An existing stable
+invocation link is kept only after file identity proves it names this binary.
+The bridge retains its in-place re-exec; exiting it is not a measured refresh
+trigger in Codex.
 
-The first upgrade from the combined plugin removes its hook declarations
-before installing the independent component. Approval carries forward when
-Codex confirms prior approval of the same hook declarations and the MCP
-wiring matches. A disabled hook stays disabled. Fresh installs and changed
-hook content need review through `dibs codex-hooks --trust` or Codex `/hooks`.
+**The tool-list boundary is a new chat or a genuine app-owned refresh.** A
+changed active version root invalidates Codex's parsed-plugin cache at its next
+lookup and gives the MCP connection a changed plugin root. Installing files
+does not refresh an already running chat: its existing tool list remains until
+the chat ends or the app actually refreshes it. Server refusals with corrective
+hints remain the backstop for stale calls. `notifications/tools/list_changed`
+is still emitted, but no externally reachable loaded-chat reload has been
+measured. The separately prepared upstream reload draft remains unposted.
 
-Threads loaded before that migration can miss Stop until the app reloads
-their configuration. New threads use the saved approval. Dibs reports the
-migration in the install receipt and in `dibs doctor`. Subsequent MCP schema
-updates preserve hooks for threads already using the companion. See
-[Codex hook approval and plugin identity](../../docs/CODEX-HOOK-TRUST.md).
+That gives a Codex session the MCP server (over stdio, on MCP 2026-07-28), the
+skill, and the three lifecycle hooks that deliver mail. The trust command is
+not optional, and it is the one this file did not know about for a month:
+**since Codex 0.153 a hook from anything but an OpenAI-hosted plugin is
+untrusted until a person reviews it, and an untrusted hook is dropped at
+discovery without a word.** The review lives in the TUI (`/hooks`, or the
+prompt at startup) and never appears in `codex exec` or the ChatGPT app, so a
+plugin installed from the command line delivers nothing. Measured 2026-09-19 on
+0.155.0-alpha.9.2: zero `hook_poll` calls per session with the plugin
+installed, two (SessionStart, Stop) after trust, and `dibs codex-hooks`
+records that trust through Codex's own app-server protocol, exactly as the
+TUI's trust button does: it asks Codex for each Dibs hook's key and hash and
+writes `hooks.state` with them, touching nothing that is not a Dibs hook.
+`dibs doctor` reports untrusted or modified hooks as a problem while this plugin
+is enabled. A genuine plugin-content change needs a new review: install and
+upgrade print `dibs codex-hooks --trust` beside the verified-file receipt. A
+person runs that command or reviews the Dibs hooks in `/hooks`; Dibs never
+approves new contents automatically. Migration from the old build-stamped
+bundle changes its bytes once and needs that review too.
 
-New chats and app-owned MCP refreshes can pick up the changed tool list.
-Existing tool registrations remain subject to the harness's refresh behavior.
-Dibs still emits `notifications/tools/list_changed` and returns corrective
-hints for stale calls.
+Measured 2026-10-29 with bundled Codex `0.165.0-alpha.1.2`: changing only the
+old Dibs build stamp kept all hook keys and declaration hashes identical but
+changed the bundle hash and marked all three hooks modified. Current Codex
+approves the declaration **and bundle contents**, so a stable hook command or
+version-root spelling alone cannot preserve approval. Content-derived plugin
+bytes remove the needless build-only changes while retaining that security
+boundary. See [the trust contract and sources](https://github.com/Agenxy/dibs/blob/main/docs/CODEX-HOOK-TRUST.md).
 
-**For a manual configuration**, copy
-[`../codex-hooks/hooks.json`](../codex-hooks/hooks.json) to
-`~/.codex/hooks.json` and add the MCP server below. Run
-`dibs codex-hooks --trust` to review the saved hook configuration.
+**By hand instead**, when a plugin is not wanted: the MCP server below in
+`~/.codex/config.toml`, this directory's `hooks.json` copied to
+`~/.codex/hooks.json` (the ROOT of the config directory: `hooks/hooks.json` is
+Claude Code's layout and a path Codex does not read), and the same
+`dibs codex-hooks --trust`.
 
 In `~/.codex/config.toml`:
 

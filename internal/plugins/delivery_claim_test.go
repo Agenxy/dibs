@@ -45,14 +45,9 @@ func TestNoPluginAdvertisesAWakeEventItDoesNotBind(t *testing.T) {
 		var raw []byte
 		var err error
 		hooksPath := ""
-		dir := p.dir
-		if p.harness == "codex" {
-			// The hook component is the Codex delivery entry point.
-			dir = "codex-hooks"
-		}
 		for _, candidate := range []string{
-			filepath.Join("..", "..", "plugins", dir, "hooks", "hooks.json"),
-			filepath.Join("..", "..", "plugins", dir, "hooks.json"),
+			filepath.Join("..", "..", "plugins", p.dir, "hooks", "hooks.json"),
+			filepath.Join("..", "..", "plugins", p.dir, "hooks.json"),
 		} {
 			if b, rerr := os.ReadFile(candidate); rerr == nil { // #nosec G304 -- a path in this repository
 				raw, err, hooksPath = b, nil, candidate

@@ -52,9 +52,6 @@ ChatGPT app. Trusts nothing that is not a Dibs hook.
 ` + codexHookReloadNotice + `
 `
 
-const codexHookMigrationNotice = "Threads loaded before the Dibs hook migration can miss Stop " +
-	"until the app reloads their configuration. New threads use the saved hook approval."
-
 const codexHookReloadNotice = "Already-loaded ChatGPT threads may keep stale hooks " +
 	"until the app reloads their hook configuration."
 
@@ -131,8 +128,9 @@ func codexHooks(out io.Writer, trust bool) error {
 		return err
 	}
 	if len(hooks) == 0 {
-		_, _ = fmt.Fprintln(out, "Codex reports no Dibs hooks. Run `dibs codex-plugin install` "+
-			"or put plugins/codex-hooks/hooks.json at ~/.codex/hooks.json.")
+		_, _ = fmt.Fprintln(out, "Codex reports no Dibs hooks: install the plugin (`codex plugin marketplace add "+
+			"<path to the dibs checkout>` then `codex plugin add dibs@dibs`), or put plugins/codex/hooks.json "+
+			"at ~/.codex/hooks.json")
 		return nil
 	}
 	_, _ = fmt.Fprintf(out, "codex: %s\n", bin)
@@ -427,19 +425,9 @@ func (a *appServer) trust(hooks []codexHook) error {
 }
 
 func (a *appServer) trustAtVersion(hooks []codexHook, version string) error {
-	return a.writeHookState(hooks, nil, version)
-}
-
-func (a *appServer) writeHookState(hooks []codexHook, disabled []string, version string) error {
-	value := make(map[string]map[string]any, len(hooks)+len(disabled))
+	value := map[string]any{}
 	for _, h := range hooks {
 		value[h.Key] = map[string]any{"trusted_hash": h.CurrentHash}
-	}
-	for _, key := range disabled {
-		if value[key] == nil {
-			value[key] = map[string]any{}
-		}
-		value[key]["enabled"] = false
 	}
 	params := map[string]any{
 		"edits": []map[string]any{{

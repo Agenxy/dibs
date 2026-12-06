@@ -36,7 +36,7 @@ func main() {
 		return
 	}
 	if len(os.Args) != 9 || os.Args[1] != "-c" || os.Args[2] != `marketplaces.dibs.source_type="local"` ||
-		os.Args[3] != "-c" || os.Args[5] != "plugin" || os.Args[6] != "add" || (os.Args[7] != "dibs@dibs" && os.Args[7] != "dibs-hooks@dibs") || os.Args[8] != "--json" {
+		os.Args[3] != "-c" || os.Args[5] != "plugin" || os.Args[6] != "add" || os.Args[7] != "dibs@dibs" || os.Args[8] != "--json" {
 		os.Exit(3)
 	}
 	home := os.Getenv("CODEX_HOME")
@@ -45,27 +45,14 @@ func main() {
 		panic(err)
 	}
 	mode := os.Getenv("DIBS_PLUGIN_FIXTURE")
-	hookPart := os.Args[7] == "dibs-hooks@dibs"
-	if hookPart && mode == "companion-fail" || mode == "fail" {
+	if mode == "fail" {
 		os.Exit(4)
 	}
 	source, err := strconv.Unquote(strings.TrimPrefix(os.Args[4], "marketplaces.dibs.source="))
 	if err != nil {
 		panic(err)
 	}
-	part := "dibs"
 	plugin := filepath.Join(source, "plugin")
-	if hookPart {
-		part = "dibs-hooks"
-		plugin = filepath.Join(source, "hooks")
-		legacy, err := filepath.Glob(filepath.Join(home, "plugins", "cache", "dibs", "dibs", "*", "hooks.json"))
-		if err != nil || len(legacy) != 0 {
-			panic("companion installed while the unified plugin still declares Stop")
-		}
-		if err := os.WriteFile(filepath.Join(home, "companion-installer-called"), nil, 0o600); err != nil {
-			panic(err)
-		}
-	}
 	b, err := os.ReadFile(filepath.Join(plugin, ".codex-plugin", "plugin.json"))
 	if err != nil {
 		panic(err)
@@ -74,7 +61,7 @@ func main() {
 	if err := json.Unmarshal(b, &manifest); err != nil {
 		panic(err)
 	}
-	base := filepath.Join(home, "plugins", "cache", "dibs", part)
+	base := filepath.Join(home, "plugins", "cache", "dibs", "dibs")
 	if err := os.RemoveAll(base); err != nil {
 		panic(err)
 	}
@@ -105,7 +92,7 @@ func main() {
 			panic(err)
 		}
 	}
-	if mode == "late-fail" || hookPart && mode == "companion-late-fail" {
+	if mode == "late-fail" {
 		os.Exit(5)
 	}
 	receiptVersion := manifest.Version
@@ -123,7 +110,7 @@ func main() {
 		receiptRoot = filepath.Dir(root) // exists, but is not this installed directory
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]string{
-		"pluginId": os.Args[7], "version": receiptVersion, "installedPath": receiptRoot,
+		"pluginId": "dibs@dibs", "version": receiptVersion, "installedPath": receiptRoot,
 	}); err != nil {
 		panic(err)
 	}

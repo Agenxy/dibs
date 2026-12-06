@@ -21,18 +21,18 @@ import (
 
 const codexPluginHelp = `dibs codex-plugin install [--dry-run] [--codex PATH]
 
-Installs the Dibs MCP plugin and the independent Dibs hook component through
-Codex's plugin installer. Tool changes select the dibs@dibs version, and hook
-contents select the dibs-hooks@dibs version. No running app is needed.
+Installs this binary's embedded Codex plugin through Codex's plugin installer.
+Its contents and tool fingerprint select the version root, preserving dibs@dibs
+and the configured marketplace source. No network fetch or running app is needed.
 An explicit source for another root is preserved and refused: Codex would
 replace the installed plugin from that source on its next sync. The error
 prints how to remove that source if you choose this binary's plugin instead.
 
 New chats and genuine app refreshes can load the changed definition. Running
 chats keep their existing tool list until they end or the app refreshes it.
-Unchanged components skip reinstallation. On migration, prior approval for
-unchanged hooks with matching MCP wiring carries forward. The installer
-reports hooks that need review with dibs codex-hooks --trust or Codex /hooks.
+Unchanged contents skip reinstallation. A verified refresh can preserve prior
+approval for unchanged hooks with matching MCP wiring. The installer reports
+hooks that still need review with dibs codex-hooks --trust or Codex /hooks.
 
   --dry-run     print the version and installer command; change nothing
   --codex PATH  use this Codex executable instead of the discovered one
@@ -121,27 +121,18 @@ func planCodexPlugin(bin string) (*codexPluginPlan, error) {
 }
 
 func (p *codexPluginPlan) args() []string {
-	return p.componentArgs(plugins.CodexPluginName)
-}
-
-func (p *codexPluginPlan) componentArgs(name string) []string {
 	// Overrides affect this installer only. They neither replace the person's
 	// marketplace source nor create a second Dibs plugin ID.
 	source, _ := json.Marshal(p.source)
 	return []string{
 		"-c", `marketplaces.dibs.source_type="local"`, "-c", "marketplaces.dibs.source=" + string(source),
-		"plugin", "add", name + "@dibs", "--json",
+		"plugin", "add", "dibs@dibs", "--json",
 	}
 }
 
 func (p *codexPluginPlan) report(out io.Writer) error {
-	_, hooksVersion, err := plugins.CodexHookPayload()
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "would install %s and verify hook component %s\n"+
-		"%q %q\nRunning chats retain their existing tool list.\n",
-		p.version, hooksVersion, p.bin, p.args())
+	_, err := fmt.Fprintf(out, "would install %s\n%q %q\nRunning chats retain their existing tool list.\n",
+		p.version, p.bin, p.args())
 	return err
 }
 
