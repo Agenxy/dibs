@@ -28,6 +28,13 @@ func newAcceptedContactFixture(t *testing.T) *acceptedContactFixture {
 	s := testcodexipc.Start(t, "idle", nil)
 	e, ctx, worker, sender := nativeAppEngine(t)
 	e.SetHumanNotifier(noContactDesktop{})
+	// Registered after the engine's own cleanup, so it runs BEFORE the engine
+	// stops. A withdraw, a flag or a respond can start a wake the test never
+	// waits for; stopping the engine under it closes the client mid-exchange,
+	// and the mock app then fails its reply write with EPIPE. That is the
+	// fixture's teardown racing the delivery, not a product fault, and it
+	// failed about 1 run in 20 in TestSenderWakeQueueUpdatesSettle/withdraw.
+	t.Cleanup(func() { waitWakeDone(t, e, "worker") })
 	return &acceptedContactFixture{e, ctx, s, worker, sender}
 }
 
