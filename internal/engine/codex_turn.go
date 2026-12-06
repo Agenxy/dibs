@@ -42,19 +42,26 @@ func (e *Engine) recordCodexTurn(l *core.Agent, watch *senderWakeWatch, now time
 			Session: watch.fence.session, Thread: watch.fence.thread, CompletedAt: turn.CompletedAt,
 			Outcome: turn.Outcome, Failures: consecutiveCodexFailures(completed[i:]),
 		}
-		op := &core.Op{Kind: core.OpCodexTurnObserved, AgentID: l.ID, CodexTurnReport: report}
-		if report.Stuck() && !prior.Stuck() {
-			op.To = e.stalledWorkCoordinator(l.ID, "")
-		}
-		if err := e.state.Admit(op); err != nil {
-			slog.Error("could not admit Codex terminal observation", "agent", l.ID, "err", err)
-			return
-		}
-		if _, err := e.applyAndLedger(op, now); err != nil {
-			slog.Error("could not record Codex terminal observation", "agent", l.ID, "err", err)
+		if !e.applyCodexTurnReport(l, prior, report, now) {
 			return
 		}
 	}
+}
+
+func (e *Engine) applyCodexTurnReport(l *core.Agent, prior, report *core.CodexTurnReport, now time.Time) bool {
+	op := &core.Op{Kind: core.OpCodexTurnObserved, AgentID: l.ID, CodexTurnReport: report}
+	if report.Stuck() && !prior.Stuck() {
+		op.To = e.stalledWorkCoordinator(l.ID, "")
+	}
+	if err := e.state.Admit(op); err != nil {
+		slog.Error("could not admit Codex terminal observation", "agent", l.ID, "err", err)
+		return false
+	}
+	if _, err := e.applyAndLedger(op, now); err != nil {
+		slog.Error("could not record Codex terminal observation", "agent", l.ID, "err", err)
+		return false
+	}
+	return true
 }
 
 func newCodexCompletion(turn harnessenv.WakeTurnCompletion, prior *core.CodexTurnReport, offer time.Time) bool {

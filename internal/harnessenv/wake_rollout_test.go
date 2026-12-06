@@ -104,6 +104,9 @@ func TestFreshWakeWatchFindsLastLifecycleBeyondTail(t *testing.T) {
 			if err := f.Close(); err != nil {
 				t.Fatal(err)
 			}
+			if turn := ReadRecentWakeTurn(t.Context(), thread, time.Now()); turn.State != TurnUnknown || turn.ID != "" {
+				t.Fatalf("startup observation read past its tail budget: %+v", turn)
+			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var initial WakeTurn
@@ -176,7 +179,7 @@ func TestWakeRolloutCursorResetsWhenFileShrinksOrChangesIdentity(t *testing.T) {
 		}
 	}
 	write(path, meta+row("first")+strings.Repeat("\n", 4096))
-	cursor := findWakeRollout(t.Context(), thread, time.Now())
+	cursor := findWakeRollout(t.Context(), thread, time.Now(), wakeTurnLookback)
 	if cursor.turn.ID != "first" || cursor.offset <= 4096 {
 		t.Fatalf("setup: expected the first rollout: %+v", cursor)
 	}
