@@ -92,10 +92,16 @@ func TestChannelModeDeliversAsAChannelEventAndNotThroughTheSocket(t *testing.T) 
 }
 
 func TestChannelBridgeHelper(t *testing.T) {
-	if os.Getenv("DIBS_TEST_CHANNEL_BRIDGE") != "1" {
+	switch os.Getenv("DIBS_TEST_CHANNEL_BRIDGE") {
+	case "1":
+		readParentArgv = func() []string { // an interactive session that opted in
+			return []string{"claude", "--dangerously-load-development-channels", "plugin:dibs@dibs"}
+		}
+	case "hang":
+		readParentArgv = func() []string { <-time.After(time.Hour); return nil } // a kernel read that does not return
+	default:
 		return
 	}
-	claudeChannel = true // what the parent's launch arguments decide in production
 	if err := runBridge(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +112,39 @@ func TestChannelBridgeHelper(t *testing.T) {
 // register the channel, and initialize carries the channel capability while
 // keeping the daemon's own instructions and tools.
 func TestChannelBridgeStaysOnTheHandshakeThatRegistersAChannel(t *testing.T) {
+	call := startChannelBridge(t, "1", 10*time.Second)
+
+	probe := call(1, "server/discover", map[string]any{"_meta": map[string]any{"protocolVersion": "2026-07-28"}})
+	if e, _ := probe["error"].(map[string]any); e == nil || e["code"] != float64(-32601) || probe["id"] != float64(1) {
+		t.Fatalf("the 2026 probe was not declined as a pre-2026 server declines it: %v", probe)
+	}
+	init := call(2, "initialize", map[string]any{
+		"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "claude-code", "version": "2.1.233"},
+	})
+	result, _ := init["result"].(map[string]any)
+	caps, _ := result["capabilities"].(map[string]any)
+	experimental, _ := caps["experimental"].(map[string]any)
+	if _, ok := experimental["claude/channel"]; !ok {
+		t.Fatalf("initialize does not declare the channel capability: %v", init)
+	}
+	if caps["tools"] == nil {
+		t.Fatalf("the daemon's own capabilities were lost: %v", caps)
+	}
+	instructions, _ := result["instructions"].(string)
+	if !strings.Contains(instructions, "<channel") || len(instructions) <= len(channelInstructions) {
+		t.Fatalf("instructions should keep the daemon's and add the channel's: %q", instructions)
+	}
+	tools := call(3, "tools/list", map[string]any{})
+	if list, _ := tools["result"].(map[string]any)["tools"].([]any); len(list) == 0 {
+		t.Fatalf("tools were not discovered after the channel handshake: %v", tools)
+	}
+}
+
+// startChannelBridge runs this test binary as a bridge in the given helper
+// mode against a real daemon, and returns a call that waits at most limit.
+func startChannelBridge(t *testing.T, mode string, limit time.Duration) func(int, string, map[string]any) map[string]any {
+	t.Helper()
 	dir := cliIPCProfile(t)
 	if err := os.WriteFile(filepath.Join(dir, "local.secret"), []byte(strings.Repeat("a", 64)), 0o600); err != nil {
 		t.Fatal(err)
@@ -113,7 +152,7 @@ func TestChannelBridgeStaysOnTheHandshakeThatRegistersAChannel(t *testing.T) {
 	srv, addr := startupDaemon(t, dir)
 	t.Cleanup(func() { _ = srv.Close() })
 	cmd := exec.Command(os.Args[0], "-test.run=^TestChannelBridgeHelper$") // own test binary
-	cmd.Env = append(os.Environ(), "DIBS_TEST_CHANNEL_BRIDGE=1", "DIBS_DIR="+dir, "DIBS_ADDR=http://"+addr)
+	cmd.Env = append(os.Environ(), "DIBS_TEST_CHANNEL_BRIDGE="+mode, "DIBS_DIR="+dir, "DIBS_ADDR=http://"+addr)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -141,35 +180,32 @@ func TestChannelBridgeStaysOnTheHandshakeThatRegistersAChannel(t *testing.T) {
 				t.Fatalf("%s: invalid reply %v %s", method, err, line)
 			}
 			return reply
-		case <-time.After(10 * time.Second):
+		case <-time.After(limit):
 			t.Fatalf("%s: no reply", method)
 			return nil
 		}
 	}
+	return call
+}
 
+// A bridge answers its harness's first request even when the kernel will not
+// say how the harness was launched.
+//
+// Whether the session opted into Claude Code channels is read from the
+// parent's argv with KERN_PROCARGS2, the same kernel call #482 measured
+// taking past five seconds on a loaded Mac. It ran at package init, before
+// the bridge read a byte of stdin, with no bound. On 2026-12-06 a Claude app
+// restart spawned a burst of sessions and one of them never got its Dibs
+// handshake answered: CONNECT_TIMEOUT at 30 seconds, and the harness then
+// refused to retry the server for fifteen minutes while dibd, the CLI and the
+// sibling sessions spawned in the same second were all fine. The read is now
+// bounded, and the bridge that gives up on it takes the socket route, which
+// is what every session that did not opt in uses: a slower decision costs a
+// channel, never the board.
+func TestABridgeAnswersWhenTheLaunchArgumentsNeverArrive(t *testing.T) {
+	call := startChannelBridge(t, "hang", channelLaunchBudget+5*time.Second)
 	probe := call(1, "server/discover", map[string]any{"_meta": map[string]any{"protocolVersion": "2026-07-28"}})
-	if e, _ := probe["error"].(map[string]any); e == nil || e["code"] != float64(-32601) || probe["id"] != float64(1) {
-		t.Fatalf("the 2026 probe was not declined as a pre-2026 server declines it: %v", probe)
-	}
-	init := call(2, "initialize", map[string]any{
-		"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "claude-code", "version": "2.1.233"},
-	})
-	result, _ := init["result"].(map[string]any)
-	caps, _ := result["capabilities"].(map[string]any)
-	experimental, _ := caps["experimental"].(map[string]any)
-	if _, ok := experimental["claude/channel"]; !ok {
-		t.Fatalf("initialize does not declare the channel capability: %v", init)
-	}
-	if caps["tools"] == nil {
-		t.Fatalf("the daemon's own capabilities were lost: %v", caps)
-	}
-	instructions, _ := result["instructions"].(string)
-	if !strings.Contains(instructions, "<channel") || len(instructions) <= len(channelInstructions) {
-		t.Fatalf("instructions should keep the daemon's and add the channel's: %q", instructions)
-	}
-	tools := call(3, "tools/list", map[string]any{})
-	if list, _ := tools["result"].(map[string]any)["tools"].([]any); len(list) == 0 {
-		t.Fatalf("tools were not discovered after the channel handshake: %v", tools)
+	if probe["error"] != nil || probe["result"] == nil {
+		t.Fatalf("a bridge that could not read its launch arguments should answer as a non-channel bridge: %v", probe)
 	}
 }
