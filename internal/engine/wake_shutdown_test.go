@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -23,21 +24,102 @@ import (
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
-func shutdownWakeEngine(t *testing.T, binary string) (*Engine, context.Context, context.CancelFunc, string) {
+func shutdownWakeEngine(
+	t *testing.T, binary string, cooldown time.Duration,
+) (*Engine, context.Context, context.CancelFunc, string) {
 	t.Helper()
 	e := New(core.NewState("wake-shutdown", core.DefaultLimits()), &memLedger{}, deadProber{})
-	e.SetWakeCommands(map[string]WakeCommand{"codex": {Cooldown: time.Millisecond, Argv: []string{
+	e.SetWakeCommands(map[string]WakeCommand{"codex": {Cooldown: cooldown, Argv: []string{
 		binary, "queue", "--thread", "{thread}", "--message", "{message}",
 	}}})
 	ctx, cancel := context.WithCancel(context.Background())
 	go e.Run(ctx)
-	t.Cleanup(cancel)
+	t.Cleanup(func() { cancel(); <-e.Done() })
 	contactReplayDo(t, e, ctx, &core.Op{
 		Kind: core.OpRegister, Name: "worker", SessionID: testcodexipc.Thread,
 		Agent: &core.AgentInfo{Harness: "Codex", Surface: harnessenv.ChatGPTApp},
 	})
 	sender := contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
 	return e, ctx, cancel, sender
+}
+
+func TestShutdownStopsArmedFailedWakeRetry(t *testing.T) {
+	e, cancel, timer := armFailedWakeForShutdown(t)
+	cancel()
+	select {
+	case <-e.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("engine did not stop with a retry armed")
+	}
+	if timer.Stop() {
+		t.Error("engine shutdown left the failed-wake timer scheduled")
+	}
+}
+
+func TestShutdownJoinsFailedWakeRetryPeerRefresh(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses a Unix session socket")
+	}
+	e, cancel, timer := armFailedWakeForShutdown(t)
+	listeningSession(t)
+	var block atomic.Bool
+	entered, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	defer unblock()
+	prev := peerAlive
+	peerAlive = func(int, string) bool {
+		if block.CompareAndSwap(true, false) {
+			close(entered)
+			<-release
+			close(returned)
+		}
+		return true
+	}
+	t.Cleanup(func() { cancel(); <-e.Done(); peerAlive = prev })
+	e.peers.mu.Lock()
+	e.peers.at = time.Time{}
+	e.peers.mu.Unlock()
+	block.Store(true)
+	if !timer.Reset(0) {
+		t.Fatal("setup: the failed wake timer was no longer armed")
+	}
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("setup: the retry did not enter peer discovery")
+	}
+	cancel()
+	<-e.stopping
+	select {
+	case <-e.Done():
+		t.Error("engine finished while its retry was still refreshing peer sessions")
+	case <-time.After(25 * time.Millisecond):
+	}
+	unblock()
+	<-returned
+	select {
+	case <-e.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("engine did not finish after the retry released peer discovery")
+	}
+}
+
+func armFailedWakeForShutdown(t *testing.T) (*Engine, context.CancelFunc, *time.Timer) {
+	t.Helper()
+	t.Setenv("DIBS_DIR", t.TempDir())
+	testcodexipc.Start(t, "no-owner", nil)
+	e, ctx, cancel, sender := shutdownWakeEngine(t, filepath.Join(t.TempDir(), "codex"), time.Hour)
+	nativeAppSend(t, e, ctx, sender)
+	waitWakeDone(t, e, "worker")
+	e.wakers.mu.Lock()
+	timer := e.wakers.deferred["worker"]
+	e.wakers.mu.Unlock()
+	if timer == nil {
+		t.Fatal("setup: the failed delivery did not arm a retry")
+	}
+	t.Cleanup(func() { timer.Stop() })
+	return e, cancel, timer
 }
 
 func TestShutdownJoinsWakeInsideAppCallback(t *testing.T) {
@@ -73,7 +155,7 @@ func testShutdownJoinsWakeInsideAppCallback(t *testing.T, mode string) {
 		return true
 	}}
 	defer func() { shower = previous }()
-	e, ctx, cancel, sender := shutdownWakeEngine(t, binary)
+	e, ctx, cancel, sender := shutdownWakeEngine(t, binary, time.Millisecond)
 	nativeAppSend(t, e, ctx, sender)
 	select {
 	case <-entered:
@@ -137,7 +219,7 @@ func TestShutdownCancelsRunningQueueCommand(t *testing.T) {
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
 	marker := filepath.Join(t.TempDir(), "blocked-command")
 	t.Setenv("DIBS_TEST_QUEUE_BLOCK", marker)
-	e, ctx, cancel, sender := shutdownWakeEngine(t, binary)
+	e, ctx, cancel, sender := shutdownWakeEngine(t, binary, time.Millisecond)
 	nativeAppSend(t, e, ctx, sender)
 	var pid int
 	until := time.Now().Add(5 * time.Second)
@@ -210,7 +292,7 @@ func TestShutdownCancelsUnresponsiveNativeApp(t *testing.T) {
 		accepted <- conn
 		_, _ = io.Copy(io.Discard, conn) // app accepts bytes but NEVER answers
 	}()
-	e, ctx, cancel, sender := shutdownWakeEngine(t, filepath.Join(t.TempDir(), "codex"))
+	e, ctx, cancel, sender := shutdownWakeEngine(t, filepath.Join(t.TempDir(), "codex"), time.Millisecond)
 	nativeAppSend(t, e, ctx, sender)
 	var conn net.Conn
 	select {

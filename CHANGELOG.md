@@ -59,6 +59,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Engine shutdown cancels scheduled failed-wake retries and includes an
+  in-flight peer refresh in the delivery shutdown grace period.
 - A queued Codex wake that survives an interrupted turn or an observed
   ChatGPT restart permits one replacement for current mail. If the app
   leaves the replacement pending, contact alerts consider newer unread mail.

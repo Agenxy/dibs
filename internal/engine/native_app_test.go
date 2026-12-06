@@ -31,10 +31,8 @@ func nativeAppEngineWithLedger(t *testing.T, ledger Ledger) (*Engine, context.Co
 		filepath.Join(t.TempDir(), "codex"), "queue", "--thread", "{thread}", "--message", "{message}",
 	}}})
 	ctx, cancel := context.WithCancel(context.Background())
-	joined := make(chan struct{})
-	go func() { e.Run(ctx); close(joined) }()
-	t.Cleanup(func() { waitWakeDone(t, e, "worker"); cancel(); <-joined })
-	stopWakeTimersOnCleanup(t, e)
+	go e.Run(ctx)
+	t.Cleanup(func() { cancel(); <-e.Done() })
 	do := func(op *core.Op) core.Result {
 		t.Helper()
 		r, err := e.Do(ctx, op)
