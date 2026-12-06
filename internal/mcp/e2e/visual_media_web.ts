@@ -268,6 +268,8 @@ async function checkMediaLifetime(page:Page,check:Check,tool:Tool,token:string,
   const oversized=await send(clip,"oversized metadata fixture","notify")
   const expired=await send(image,"expired metadata fixture","notify")
   const registryOnly=await send(image,"response type is authoritative","notify")
+  const pending:number[]=[]
+  for(let i=0;i<8;i++)pending.push(await send(image,`pending preview ${i}`,"notify"))
   const many:number[]=[]
   for(let i=0;i<9;i++)many.push(await send(image,`bounded preview ${i}`,"notify"))
   // Real mail/server authority, with two explicitly synthetic presentation
@@ -283,6 +285,13 @@ async function checkMediaLifetime(page:Page,check:Check,tool:Tool,token:string,
   await page.route(`**/api/messages/${registryOnly}/attachments/0`,async route=>{
     const response=await route.fetch()
     await route.fulfill({response,headers:{...response.headers(),"content-type":"application/octet-stream","x-dibs-media-kind":""}})
+  })
+  const pendingPreviews=new RegExp(`/api/messages/(${pending.join("|")})/attachments/0$`)
+  const responses=Promise.withResolvers<void>()
+  await page.route(pendingPreviews,async route=>{
+    const response=await route.fetch()
+    await responses.promise
+    await route.fulfill({response})
   })
   // Only the reloaded document's reads count. The page before the reload got
   // the expired fixture without its synthetic marker, so its lazy loader may
@@ -308,6 +317,9 @@ async function checkMediaLifetime(page:Page,check:Check,tool:Tool,token:string,
   await scrollTo(page.locator(`#message-${registryOnly}`))
   await page.waitForFunction(id=>["failed","ready"].includes(document.querySelector(`#message-${id} [data-media-key]`)?.getAttribute("data-media-state")||""),registryOnly)
   check("server response refuses a sender-typed image Blob",await page.evaluate(()=>!(globalThis as any).__dibsMediaProbe.created.some((entry:any)=>entry.type==="application/octet-stream")))
+  // Keep the cache pressure fixture in the viewport's own test mail list.
+  // Unrelated board rows can change size while the live stream redraws them.
+  await page.getByRole("searchbox",{name:"Search Dibs"}).fill("preview ")
   for(const id of many){
     const row=page.locator(`#message-${id}`);await scrollTo(row)
     if(await row.locator('[data-media-state="evicted"]').count())await row.locator("[data-media-load]").click()
@@ -318,21 +330,50 @@ async function checkMediaLifetime(page:Page,check:Check,tool:Tool,token:string,
     return probe.created.filter((entry:any)=>!probe.revoked.includes(entry.url)).length
   })
   check("live preview URLs are capped at eight",live<=8,`live=${live}`)
+  // The real intersection observer starts these requests. Keep centering its
+  // current node until it enters loading so a redraw cannot undo a one-shot
+  // Playwright scroll before the observer has run.
+  for(const id of pending){
+    await page.waitForFunction(id=>{
+      const node=document.querySelector<HTMLElement>(`#message-${id} [data-media-key]`)
+      if(node?.dataset.mediaState==="loading")return true
+      if(node&&!node.dataset.mediaState)node.scrollIntoView({block:"center",behavior:"instant"})
+      return false
+    },id).catch(async error=>{
+      const states=await page.evaluate(ids=>ids.map(id=>{
+        const node=document.querySelector<HTMLElement>(`#message-${id} [data-media-key]`)
+        const rect=node?.getBoundingClientRect()
+        return {id,state:node?.dataset.mediaState??"unseen",top:rect?.top,bottom:rect?.bottom,viewport:innerHeight}
+      }),pending)
+      throw new Error(`setup: pending preview ${id} did not begin its lazy read; ${JSON.stringify(states)}`,{cause:error})
+    })
+  }
   const released=page.locator('[data-media-state="evicted"] [data-media-load]').first()
   const reloadable=await released.count()>0
   check("a released image keeps a way to load it again",reloadable)
   if(reloadable){
     const id=await released.locator("..").getAttribute("data-serial")
     await page.locator(`#message-${id} [data-media-load]`).click()
-    // Cache maintenance can evict the image between Playwright calls.
-    // Observe the loaded image and its ready state in the same browser turn.
+    // Observe successful image decoding and the ready state together.
     const loaded=await page.waitForFunction(id=>{
       const image=document.querySelector<HTMLImageElement>(
         `#message-${id} [data-media-state="ready"] img[src^="blob:"]`)
       return !!image?.checkVisibility()&&image.complete&&image.naturalWidth>0
     },id)
     check("released image can be loaded again",await loaded.jsonValue())
-  }
+    responses.resolve()
+    await page.waitForFunction(ids=>ids.every(id=>{
+      const state=document.querySelector(`#message-${id} [data-media-key]`)?.getAttribute("data-media-state")
+      return state==="ready"||state==="evicted"
+    }),pending)
+    const retained=await page.evaluate(id=>{
+      const image=document.querySelector<HTMLImageElement>(`#message-${id} [data-media-state="ready"] img[src^="blob:"]`)
+      const probe=(globalThis as any).__dibsMediaProbe
+      return {loaded:!!image?.checkVisibility()&&image.complete&&image.naturalWidth>0,
+        live:probe.created.filter((entry:any)=>!probe.revoked.includes(entry.url)).length}
+    },id)
+    check("pending lazy previews keep the requested image loaded within the eight-URL cap",retained.loaded&&retained.live<=8,`live=${retained.live}`)
+  }else responses.resolve()
   await page.getByRole("searchbox",{name:"Search Dibs"}).fill("a search that removes every media node")
   await page.waitForFunction(()=>document.querySelectorAll("#pane-mail [data-media-key]").length===0)
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
@@ -341,5 +382,6 @@ async function checkMediaLifetime(page:Page,check:Check,tool:Tool,token:string,
     return probe.created.length>8&&probe.created.every((entry:any)=>probe.revoked.includes(entry.url))
   }))
   await page.unroute("**/api/messages");await page.unroute(`**/api/messages/${registryOnly}/attachments/0`)
+  await page.unroute(pendingPreviews)
   await page.getByRole("searchbox",{name:"Search Dibs"}).fill("")
 }
