@@ -65,7 +65,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Antigravity wakes distinguish a model retry, terminal model failure and
   quota exhaustion from a completed turn. Dibs leaves mail unread, suppresses
   input during a known retry or unexpired quota failure, and groups quota
-  alerts by host and reset time. Senders can see the known reset time.
+  alerts by host and reset time. Senders and coordinators can see the known
+  reset time.
 - An unread mailbox that remains full produces one contact per episode for the
   recipient and coordinator. Refused senders get a corrective error, and the
   person's desktop and relay receive no alert.

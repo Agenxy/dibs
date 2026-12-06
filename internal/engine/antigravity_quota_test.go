@@ -65,6 +65,15 @@ func TestAntigravityQuotaGroupsSeatsAndDefersTheirWakes(t *testing.T) {
 	}
 	waitWakeDone(t, f.e, "worker")
 	waitWakeDone(t, f.e, "second")
+	inbox, err := f.e.Inbox(f.ctx, f.sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates, _ := inbox["agent_updates"].([]string)
+	if !strings.Contains(strings.Join(updates, "\n"), "Antigravity reports that the model quota is exhausted. "+
+		"The reported quota reset is at "+wakeTime(resetAt)+".") {
+		t.Fatalf("coordinator inbox did not show the quota reset time: %v", updates)
+	}
 	if len(f.accepted) != 0 {
 		t.Fatal("known quota exhaustion still submitted a wake")
 	}
