@@ -109,6 +109,9 @@ func (m *Message) HighPriorityNotify() bool {
 // ContactEligible is still only about reachability, never an instruction to
 // answer or a deadline. A high-priority notify warrants finding its recipient.
 func (m *Message) ContactEligible() bool {
+	if m.Broadcast {
+		return false
+	}
 	switch m.Type {
 	case MsgQuestion, MsgRequest, MsgHandoff:
 		return true

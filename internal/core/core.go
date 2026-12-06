@@ -685,9 +685,15 @@ type Message struct {
 	StallNotifiedDeclaration uint64 `json:"stall_notified_declaration_serial,omitempty"`
 	// Serial of the durable sender notice for a finished one-shot binding.
 	FinishedWakeNotice uint64 `json:"finished_wake_notice_serial,omitempty"`
-	WithdrawalReason   string `json:"withdrawal_reason,omitempty"`
-	WithdrawnBy        string `json:"withdrawn_by,omitempty"`
-	SupersededBy       uint64 `json:"superseded_by,omitempty"`
+	// One leg of a coordinator broadcast. Such mail never raises human
+	// contact for an unreachable recipient: the coordinator gets a delivery
+	// note per seat and decides which ones matter, and one fleet-wide
+	// question paged the person about twenty times on 2026-12-06. Zero in
+	// every historical message, which keeps their contact behaviour.
+	Broadcast        bool   `json:"broadcast,omitempty"`
+	WithdrawalReason string `json:"withdrawal_reason,omitempty"`
+	WithdrawnBy      string `json:"withdrawn_by,omitempty"`
+	SupersededBy     uint64 `json:"superseded_by,omitempty"`
 	// Historical JSON tag is frozen; this sender priority now applies to notify too.
 	RequestPriority    string    `json:"request_priority,omitempty"`
 	QueuePriority      string    `json:"queue_priority,omitempty"`

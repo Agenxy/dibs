@@ -279,12 +279,15 @@ type Op struct {
 	StalledWorkerHost string `json:"stalled_worker_host,omitempty"`
 	// Zero keeps historical read_mail's read-all semantics. A bounded inline
 	// delivery records only the fully quoted prefix, never a later pointer.
-	OutcomeThroughSerial   uint64       `json:"outcome_through_serial,omitempty"`
-	ReviewReadCutoff       uint64       `json:"review_read_cutoff_serial,omitempty"`
-	SupersededBy           uint64       `json:"superseded_by,omitempty"`
-	Supersedes             []uint64     `json:"supersedes,omitempty"`
-	Disposition            string       `json:"disposition,omitempty"`
-	RequestPriority        string       `json:"request_priority,omitempty"`
+	OutcomeThroughSerial uint64   `json:"outcome_through_serial,omitempty"`
+	ReviewReadCutoff     uint64   `json:"review_read_cutoff_serial,omitempty"`
+	SupersededBy         uint64   `json:"superseded_by,omitempty"`
+	Supersedes           []uint64 `json:"supersedes,omitempty"`
+	Disposition          string   `json:"disposition,omitempty"`
+	RequestPriority      string   `json:"request_priority,omitempty"`
+	// One leg of a coordinator broadcast. Set only by Engine.Broadcast; see
+	// Message.Broadcast for what it changes.
+	Broadcast              bool         `json:"broadcast,omitempty"`
 	QueueDebt              bool         `json:"queue_debt,omitempty"`
 	QueuePriority          string       `json:"queue_priority,omitempty"`
 	QueueResetPriority     bool         `json:"queue_reset_priority,omitempty"`

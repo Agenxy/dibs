@@ -139,6 +139,20 @@ var snapshotFeatures = []snapshotFeature{
 		},
 	},
 	{
+		// A broadcast leg raises no human contact. An older reader would
+		// decode it as ordinary mail and page the person for it.
+		name:   "broadcast-leg/v1",
+		fields: []string{"core.Message.Broadcast"},
+		present: func(st *core.State) bool {
+			for _, message := range st.Messages {
+				if message != nil && message.Broadcast {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name:   "native-turn-contact-reason/v1",
 		fields: []string{"core.ContactEscalation.Reason"},
 		present: func(st *core.State) bool {
