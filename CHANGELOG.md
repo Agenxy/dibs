@@ -59,6 +59,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Dibs reports Codex turns that end with a model refusal or error before a
   reply. Senders can see failed wake outcomes, and repeated failures mark the
   thread as stuck and notify a coordinator.
+- Daemon startup checks recent turn history for bound local Codex threads.
+  The board and `diagnose_wake` can show a thread stuck before the restart
+  without waiting for a new delivery.
 - Antigravity wakes distinguish a model retry, terminal model failure and
   quota exhaustion from a completed turn. Dibs leaves mail unread, suppresses
   input during a known retry or unexpired quota failure, and groups quota

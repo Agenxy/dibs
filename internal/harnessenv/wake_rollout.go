@@ -48,7 +48,13 @@ func (c WakeTurnCompletion) Failed() bool {
 // ReadWakeTurn takes a one-off snapshot. Long-lived observers use the append
 // cursor so they do not have to rediscover the same turn for every write.
 func ReadWakeTurn(thread string, now time.Time) WakeTurn {
-	return findWakeRollout(context.Background(), thread, now).turn
+	return findWakeRollout(context.Background(), thread, now, wakeTurnLookback).turn
+}
+
+// ReadRecentWakeTurn reads at most one tail chunk of lifecycle metadata for a
+// thread. It does not search deeper for a turn whose start is outside the tail.
+func ReadRecentWakeTurn(ctx context.Context, thread string, now time.Time) WakeTurn {
+	return findWakeRollout(ctx, thread, now, codexTurnTailBytes).turn
 }
 
 type wakeRolloutCursor struct {
@@ -59,19 +65,19 @@ type wakeRolloutCursor struct {
 	pending wakeRolloutLine
 }
 
-func findWakeRollout(ctx context.Context, thread string, now time.Time) wakeRolloutCursor {
-	if !core.LooksLikeThreadID(thread) {
+func findWakeRollout(ctx context.Context, thread string, now time.Time, limit int64) wakeRolloutCursor {
+	if ctx.Err() != nil || !core.LooksLikeThreadID(thread) {
 		return wakeRolloutCursor{}
 	}
 	for _, path := range codexTurnRollouts(codexHome(), thread) {
-		if cursor, found := openWakeCursor(ctx, path, thread, now); found {
+		if cursor, found := openWakeCursor(ctx, path, thread, now, limit); found {
 			return cursor
 		}
 	}
 	return wakeRolloutCursor{}
 }
 
-func openWakeCursor(ctx context.Context, path, thread string, now time.Time) (wakeRolloutCursor, bool) {
+func openWakeCursor(ctx context.Context, path, thread string, now time.Time, limit int64) (wakeRolloutCursor, bool) {
 	f, info := openCodexTurnRollout(path, thread)
 	if f == nil {
 		return wakeRolloutCursor{}, false
@@ -80,7 +86,7 @@ func openWakeCursor(ctx context.Context, path, thread string, now time.Time) (wa
 	if info.ModTime().After(now) {
 		return wakeRolloutCursor{}, false
 	}
-	turn, pending := scanWakeRollout(ctx, f, info.Size(), wakeTurnLookback, now)
+	turn, pending := scanWakeRollout(ctx, f, info.Size(), limit, now)
 	turn.ObservedAt = info.ModTime()
 	return wakeRolloutCursor{path: path, info: info, offset: info.Size(), turn: turn, pending: pending}, true
 }
@@ -227,7 +233,7 @@ func (l *wakeRolloutLine) append(b []byte) {
 func (c *wakeRolloutCursor) update(ctx context.Context, thread string, refresh bool, observe func(WakeTurn)) {
 	now := time.Now()
 	if refresh || c.path == "" || !c.readAppend(ctx, now, observe) {
-		*c = findWakeRollout(ctx, thread, now)
+		*c = findWakeRollout(ctx, thread, now, wakeTurnLookback)
 	}
 }
 
@@ -366,7 +372,7 @@ func WatchWakeTurn(ctx context.Context, thread string, observe func(WakeTurn)) e
 	if err := attachWakeRollout(w, thread, dirs); err != nil {
 		return err
 	}
-	cursor := findWakeRollout(ctx, thread, time.Now())
+	cursor := findWakeRollout(ctx, thread, time.Now(), wakeTurnLookback)
 	observe(cursor.turn)
 	for {
 		select {

@@ -47,6 +47,7 @@ func (e *Engine) Run(ctx context.Context) {
 	if n := e.rearmDeferredWakes(); n > 0 {
 		slog.Info("wake: reconsidered blocking mail at the daemon reconnect event", "agents", n)
 	}
+	e.startCodexTurnRecovery(reconcileContext)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	reconcileTick := time.NewTicker(30 * time.Second)
