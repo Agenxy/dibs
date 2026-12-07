@@ -312,6 +312,11 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		// Found by the pre-release review, round seven.
 		l.GuessedSessions = withoutString(l.GuessedSessions, op.SessionID)
 		l.setCurrentSession(op.SessionID) // reported as bound, so it is the one to wake
+		// Only new bind ops carry a verified host observation. A historical
+		// bind without one retains the identity it left in the ledger.
+		if op.Agent != nil && op.Agent.HostedBy != "" && op.Agent.HostedByCreated != 0 {
+			l.mergeIdentity(op.Agent)
+		}
 		res = Result{"ok": true, "agent": l.ID, "session_id": l.SessionID, "bound": true}
 		evs = []Event{{Type: "agent.updated", Agent: l.ID}}
 	case OpClaimCoordinator:
@@ -366,6 +371,10 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	// advanced, so the two can never disagree.
 	if evs == nil {
 		return res, nil, nil
+	}
+	switch op.Kind {
+	case OpAckMessage, OpRespond, OpOutcomeRead:
+		l.noteGuestMailRead()
 	}
 	if op.Kind == OpRespond && op.RetainUntil != nil {
 		if m := s.Messages[op.MsgSerial]; m != nil {
@@ -460,7 +469,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 	if op.Nonce != "" {
 		if id, ok := s.Nonces[op.Nonce]; ok {
 			l := s.Agents[id]
-			if l != nil && l.Status == StatusActive && now.Sub(l.LastCoordination) <= s.Limits.AgentTTL && l.CreatedSerial > 0 {
+			if s.isLiveRegisterRetry(l, now) {
 				res, evs := s.resumeLiveAgent(l, op, now)
 				return res, evs, nil
 			}
@@ -495,6 +504,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 			// was bound to; pointing it at a second name is not recovery, it is two
 			// identities sharing one credential, and the honest answer is no.
 			if l != nil && l.Name == op.Name {
+				s.applyReattachVouch(l, op)
 				l.Token = op.NewToken
 				l.LastCoordination = now
 				l.Status, l.StaleReason = StatusActive, ""
@@ -1134,6 +1144,7 @@ func (s *State) applyAckBoard(l *Agent, op *Op, now time.Time) (Result, []Event)
 		if m.State == MsgStatePending {
 			m.State = MsgStateDelivered
 			m.DeliveredAt = s.Serial + 1
+			l.noteGuestMailRead()
 			if m.ResponseWindowSec > 0 {
 				m.DeliveredTime = now
 				startResponseClock(m, now)
@@ -1962,6 +1973,7 @@ func (s *State) applyMarkDelivered(op *Op, now time.Time) (Result, []Event, erro
 		}
 		m.State = MsgStateDelivered
 		m.DeliveredAt = s.Serial + 1
+		s.Agents[m.To].noteGuestMailRead()
 		// `now` is the ledgered timestamp on replay, so this reconstructs
 		// identically rather than stamping the moment of replay.
 		m.DeliveredTime = now

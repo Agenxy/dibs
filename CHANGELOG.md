@@ -62,6 +62,25 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Dibs reconnects a restarted Claude Desktop conversation to its original
+  mailbox when its live sidecar confirms the new CLI session. An observed
+  running conversation without a background socket keeps its mail for the
+  next poll without a false closed-session alert. Ambient token calls keep
+  their established harness binding when a bridge reports only a process ID.
+  Nonce recovery can move the agent to a new activation.
+- A send to an invited guest with no session or recorded mail reads advises the
+  sender to use another recipient for a reply and leaves the mail in the
+  guest's inbox without paging the person.
+- Mailbox pages show unseen requests, questions and handoffs before unseen
+  FYIs, so a notification backlog no longer hides new asks.
+- A withdrawn guest address stops accepting connections before the board
+  reports it withdrawn, so a guest cannot connect in the moment between.
+- An existing agent can use a fresh parent voucher when re-registering. A
+  child without its own wake route can then have contact directed to its
+  vouched parent.
+- The board, wake diagnostics and contact alerts report when a registering
+  process exited without binding a harness session. They show how to
+  recover the agent's mailbox from its own session.
 - Codex tool-schema upgrades retain the verified Dibs plugin root and its
   saved hook approval. This preserves Stop for already-loaded threads while
   fresh threads can discover the current tool definitions.
@@ -107,14 +126,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   person's desktop and relay receive no alert.
 - The board keeps a manually reloaded image available when other previews
   finish loading in the background.
+- A vouched subagent with no wake route of its own sends contact to its open
+  parent. The board and wake diagnostics show who can resume it, and the mail
+  stays in the child's inbox.
 - Reading an ask or accepting work frees its slot in the unread mailbox.
   Accepted queue and work debt has its own 1,024-item default limit; at 80%,
   the worker and coordinator receive a stalled-work warning. The accepted
   budget never blocks incoming mail.
 
-- A verified headless Codex, Antigravity, or Claude Code registration names
-  its hosting agent and explains that mail waits for its next run. Dibs sends
-  the host a contact notice and keeps the child's mail in its own inbox.
+- Verified headless Codex, Antigravity, and Claude Code forks can identify
+  their hosting agent through local CLI or MCP registration and session
+  rebinding. The host receives a contact notice while the child's mail waits
+  in its own inbox for its next run.
 - Approved requests in `owed_work` and coordinator stalled-work notices show
   the `declare` call for parking a request, including its `request:<serial>` ref.
 - Codex agents can see which of their owed requests meet the stalled-work

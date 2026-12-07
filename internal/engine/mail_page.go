@@ -28,6 +28,19 @@ type mailCursor struct {
 	Serial  uint64 `json:"serial"`
 	Agent   string `json:"agent"`
 	Created uint64 `json:"created"`
+
+	asksFirst bool
+}
+
+// A prefixed cursor uses the split unseen ranks. Bare cursors issued before
+// the change can finish their walk in the previous order across an upgrade.
+const asksFirstCursorPrefix = "asks-first."
+
+func (c mailCursor) orderRank(rank int) int {
+	if c.asksFirst {
+		return rank
+	}
+	return max(0, rank-1)
 }
 
 type mailPage struct {
@@ -43,10 +56,9 @@ func badMailPage() error {
 	}
 }
 
-// mailboxRank orders a page: mail the agent has not been shown, then work it
-// owes and asks it has seen but not answered, then other retained mail, then
-// FYIs. Oldest first within a rank, so nothing in a rank is pushed back for
-// ever.
+// mailboxRank puts unseen asks first, then unseen FYIs, work the agent owes
+// and asks it has seen but not answered, and other retained mail. Oldest first
+// within each rank, so nothing in a rank is pushed back forever.
 //
 // Two failures bound this. Owed work once ranked above new mail with eight
 // items to a page, so an agent with eight open requests never saw new mail on
@@ -67,26 +79,32 @@ func badMailPage() error {
 // mail because announced FYIs can pile up by the hundred and must not bury a
 // new question.
 //
+// On 2026-12-07, Supply had about 880 unseen items. A single unseen rank
+// left 15 admission requests behind roughly 110 pages of FYIs. Splitting
+// unseen asks from unannounced FYIs lets the oldest asks reach page one.
+//
 // "Not yet shown" is fixed at the traversal's cutoff: reading page one marks
 // its mail delivered, and an item must not change rank mid-traversal.
 // maxMailRank is mailboxRank's last rank, which a cursor may carry. A literal
 // in the cursor parser silently refused every cursor past page one the day a
 // rank was added.
-const maxMailRank = 4
+const maxMailRank = 5
 
 func mailboxRank(m *core.Message, cut uint64, now time.Time) int {
 	unseen := m.State == core.MsgStatePending || m.DeliveredAt > cut
 	announcedOnly := m.Type == core.MsgNotify &&
 		m.NotifyAnnouncedAt >= max(m.AdoptedAt, 1) && m.NotifyAnnouncedAt <= cut
 	switch {
-	case unseen && !announcedOnly:
+	case unseen && (m.Expecting() || m.Type == core.MsgHandoff):
 		return 0
-	case unseen:
+	case unseen && !announcedOnly:
 		return 1
-	case m.Owed(now) || m.Expecting() && !m.Terminal():
+	case unseen:
 		return 2
-	case m.Type != core.MsgNotify:
+	case m.Owed(now) || m.Expecting() && !m.Terminal():
 		return 3
+	case m.Type != core.MsgNotify:
+		return 4
 	}
 	return maxMailRank
 }
@@ -128,11 +146,11 @@ func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, now time.T
 	if err != nil {
 		return mailPage{}, err
 	}
-	mail := e.mailboxItems(l, c.Cut, now)
+	mail := e.mailboxItems(l, c, now)
 	p := mailPage{}
 	used := 0
 	for _, m := range mail {
-		rank := mailboxRank(m, c.Cut, now)
+		rank := c.orderRank(mailboxRank(m, c.Cut, now))
 		if m.Serial > c.Cut || rank < c.Rank || rank == c.Rank && m.Serial <= c.Serial {
 			continue
 		}
@@ -169,12 +187,15 @@ func encodeMailPage(p mailPage, c mailCursor, now time.Time) (mailPage, error) {
 		return p, nil
 	}
 	last := p.mail[len(p.mail)-1]
-	c.Rank, c.Serial = mailboxRank(last, c.Cut, now), last.Serial
+	c.Rank, c.Serial = c.orderRank(mailboxRank(last, c.Cut, now)), last.Serial
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return mailPage{}, err
 	}
 	p.next = base64.RawURLEncoding.EncodeToString(raw)
+	if c.asksFirst {
+		p.next = asksFirstCursorPrefix + p.next
+	}
 	return p, nil
 }
 

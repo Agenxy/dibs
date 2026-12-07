@@ -264,6 +264,11 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   With no such actor, old binaries still refuse but may report `E_BAD_TOKEN`
   instead of the minimum version in the unknown-kind diagnostic.
 
+  A parent voucher accepted during reattachment records the issuing parent's
+  creation serial. Earlier register ops without that field keep their original
+  fold. The writer records `reattach-parent-vouch/v1` before the first such
+  registration so earlier binaries refuse the board rather than lose the proof.
+
   A native app turn diagnosis uses the distinct `contact_diagnosed` op and requires the `native-turn-contact-reason/v1` snapshot feature while
   that diagnosis is retained. Existing contact ops and snapshots without a
   diagnosis keep their earlier format. A reader that cannot preserve the
@@ -1014,14 +1019,17 @@ recipient's `respond` (responding proves receipt). GC eligibility requires
 - `inbox(cursor?,limit?)` and the mailbox in `check_in(cursor?,limit?)` return
   compact envelopes: non-terminal plus unconsumed terminal mail, and accepted
   requests still owed. At most eight items (default eight) and a 4 KiB summary
-  budget, aliased as `inbox` and `messages`; owed/open requests and questions
-  lead new mail, then already-presented FYIs. Only returned pending items become
-  delivered. Full bodies, attachments and histories stay in `read_mail`.
+  budget, aliased as `inbox` and `messages`. Unseen requests, questions and
+  handoffs lead unannounced FYIs, announced-only FYIs, owed and open asks,
+  other retained mail and seen FYIs. Items are oldest first within each rank.
+  Only returned pending items become delivered. Full bodies, attachments and
+  histories stay in `read_mail`.
   Per-item delivery, ack, response and outcome/review read receipts remain.
   `more_messages` and `next_cursor` name the remainder. The cursor binds the
-  recipient incarnation and upper serial; a fresh traversal includes arrivals
-  above that cut. Owed/queue projections describe the current page with omitted
-  counts; announcement summaries are bounded and name `read_space` for full text.
+  recipient incarnation, upper serial and ranking order. A fresh traversal
+  includes arrivals above that cut. Owed and queue projections describe the
+  current page with omitted counts. Announcement summaries are bounded and
+  name `read_space` for full text.
   A compact atomic checkpoint uses the existing `activity_checkpoint` carrier
   with additive `mailbox_serials`, including an explicit empty list. Historical
   `check_in` operations retain their read-all fold. Older folds record only

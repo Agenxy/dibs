@@ -69,7 +69,7 @@ func TestAnAmbientRepairDoesNotOverwriteABindingMadeMeanwhile(t *testing.T) {
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: tok, SessionAlias: real}); err != nil {
 		t.Fatal("setup:", err)
 	}
-	adopted, err := e.AdoptSession(ctx, tok, ambient)
+	adopted, err := e.AdoptSession(ctx, tok, ambient, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

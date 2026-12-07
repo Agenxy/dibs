@@ -278,6 +278,8 @@ func contactReasonText(reason core.ContactReason) string {
 		return "The recipient can read mail to free capacity."
 	case core.ContactHeadlessHosted:
 		return "The recipient runs headlessly and its mail waits for its next run."
+	case core.ContactVouchedParentHosted:
+		return "The recipient's mail waits for its parent to resume it."
 	}
 	return ""
 }

@@ -123,7 +123,14 @@ func (s *State) resumeLiveAgent(l *Agent, op *Op, now time.Time) (Result, []Even
 	// provenance; the gate has to let it run for that case too. Found by the
 	// pre-release review, round two.
 	held, changed, restoreNonce := l.resumeWork(op)
+	if op.ReattachParentCreated != 0 && !changed {
+		s.applyReattachVouch(l, op)
+		evs := []Event{{Type: "agent.resumed", Agent: l.ID, Data: map[string]any{"via": "nonce"}}}
+		serial := s.finish(&evs, now)
+		return Result{"agent_id": l.ID, "token": l.Token, "serial": serial, "resumed": true}, evs
+	}
 	if op.V7Semantics && changed {
+		s.applyReattachVouch(l, op)
 		if restoreNonce {
 			l.Nonce = op.Nonce
 		}
