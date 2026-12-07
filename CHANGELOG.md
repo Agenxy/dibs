@@ -62,6 +62,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Mailbox pages show unseen requests, questions and handoffs before unseen
+  FYIs, so a notification backlog no longer hides new asks.
 - The board, wake diagnostics and contact alerts report when a registering
   process exited without binding a harness session. They show how to
   recover the agent's mailbox from its own session.
