@@ -44,7 +44,7 @@ func (e *Engine) claudeDesktopTarget(obs harnessenv.ClaudeDesktopSession) *core.
 }
 
 func (e *Engine) matchesClaudeDesktop(a *core.Agent, obs harnessenv.ClaudeDesktopSession) bool {
-	anchor := claudeDesktopAnchor(a)
+	anchor := threadIDOf(a)
 	if surfaceOf(a) != harnessenv.ClaudeDesktop || anchor == "" || a.GuessedSession(anchor) {
 		return false
 	}
@@ -53,15 +53,6 @@ func (e *Engine) matchesClaudeDesktop(a *core.Agent, obs harnessenv.ClaudeDeskto
 	}
 	alert := e.appBindings[a.ID]
 	return alert.created == a.CreatedSerial && alert.thread == threadIDOf(a) && alert.appSession == obs.App
-}
-
-// An older bridge could make a process placeholder current after a real
-// bind. The stated primary still identifies the app conversation in that row.
-func claudeDesktopAnchor(a *core.Agent) string {
-	if processSessionPlaceholder(a.CurrentSession) && looksLikeThreadID(a.SessionID) {
-		return a.SessionID
-	}
-	return threadIDOf(a)
 }
 
 func (e *Engine) rebindClaudeDesktop(obs harnessenv.ClaudeDesktopSession, expected *core.Agent) {

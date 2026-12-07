@@ -24,7 +24,7 @@ const (
 )
 
 func TestClaudeDesktopRestartKeepsTheOriginalMailbox(t *testing.T) {
-	for _, via := range []string{"SessionStart", "sidecar on send", "historical placeholder"} {
+	for _, via := range []string{"SessionStart", "sidecar on send"} {
 		t.Run(via, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { testClaudeDesktopRestart(t, via) })
 		})
@@ -53,20 +53,7 @@ func testClaudeDesktopRestart(t *testing.T, via string) {
 			t.Fatalf("setup: old session did not have a closed route: %v / %v", old, err)
 		}
 	}
-	wantCLI := restartClaudeNew
-	if via == "historical placeholder" {
-		wantCLI = restartClaudeOld
-		_, err := f.e.query(f.ctx, func() core.Result {
-			_, err := f.e.applyAndLedger(&core.Op{
-				Kind: core.OpAckBoard, Token: f.recipient, SessionAlias: "host-67330", V7Semantics: true,
-			}, time.Now())
-			return core.Result{"error": err}
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeRestartedClaudeSidecar(t, restartClaudeApp, wantCLI, process)
+	writeRestartedClaudeSidecar(t, restartClaudeApp, restartClaudeNew, process)
 	const message = "mail for the original desktop conversation"
 	sent := f.do(t, &core.Op{
 		Kind: core.OpSendMessage, Token: f.sender, To: "lead", MsgType: core.MsgRequest,
@@ -91,7 +78,7 @@ func testClaudeDesktopRestart(t *testing.T, via string) {
 			"session": l.CurrentSession, "closed": closed, "created": l.CreatedSerial, "contact": m.ContactEscalatedAt,
 		}
 	})
-	if err != nil || got["session"] != wantCLI || got["created"] != f.created {
+	if err != nil || got["session"] != restartClaudeNew || got["created"] != f.created {
 		t.Errorf("desktop restart did not rebind the original identity: %v / %v", got, err)
 	}
 	if got["closed"] != false || got["contact"] != uint64(0) {
@@ -99,7 +86,7 @@ func testClaudeDesktopRestart(t *testing.T, via string) {
 	}
 	rebinds := 0
 	for _, op := range f.ledger.ops {
-		if op.Kind == core.OpRefreshSessionProcess && op.SessionID == wantCLI {
+		if op.Kind == core.OpRefreshSessionProcess && op.SessionID == restartClaudeNew {
 			rebinds++
 		}
 	}
@@ -112,7 +99,7 @@ func testClaudeDesktopRestart(t *testing.T, via string) {
 			t.Fatalf("replay of %s: %v", op.Kind, err)
 		}
 	}
-	if l := replayed.Agents["lead"]; l.CurrentSession != wantCLI || l.CreatedSerial != f.created {
+	if l := replayed.Agents["lead"]; l.CurrentSession != restartClaudeNew || l.CreatedSerial != f.created {
 		t.Errorf("replay lost the same-seat rebind: session=%s created=%d", l.CurrentSession, l.CreatedSerial)
 	}
 	select {
@@ -175,4 +162,44 @@ func TestClaudeDesktopRestartRefusesAConflictingIdentity(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestClaudeDesktopSidecarDoesNotUndoNonceRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		process, err := procinfo.Inspect(os.Getpid())
+		if err != nil {
+			t.Skipf("fixture requires a kernel start stamp: %v", err)
+		}
+		f := newReopenContactFixture(t)
+		const moved = "host-67330"
+		f.do(t, &core.Op{
+			Kind: core.OpResume, Nonce: "reopen-contact-lead", ResumeID: "fixture-activation",
+			SessionAlias: moved,
+		})
+		// The previous app conversation restarts while the recovered agent
+		// is in its new activation and has unread mail.
+		writeRestartedClaudeSidecar(t, restartClaudeApp, restartClaudeNew, process)
+		const body = "mail for the recovered activation"
+		f.do(t, &core.Op{
+			Kind: core.OpSendMessage, Token: f.sender, To: "lead", MsgType: core.MsgRequest, Body: body,
+		})
+		out, err := f.e.HookPollFrom(f.ctx, restartClaudeNew, "SessionStart", "", f.e.HostID(), false, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hook, _ := out["hookSpecificOutput"].(map[string]any)
+		content, _ := hook["additionalContext"].(string)
+		if strings.Contains(content, body) {
+			t.Fatal("the previous app conversation received mail for the recovered agent")
+		}
+		synctest.Sleep(time.Second)
+		synctest.Wait()
+		got, err := f.e.query(f.ctx, func() core.Result {
+			row := f.e.state.Agents["lead"]
+			return core.Result{"session": row.CurrentSession, "primary": row.SessionID}
+		})
+		if err != nil || got["session"] != moved || got["primary"] != restartClaudeOld {
+			t.Fatalf("the old sidecar changed the explicit recovery: %v / %v", got, err)
+		}
+	})
 }

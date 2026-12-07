@@ -12,15 +12,21 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-// A bridge's fallback names its process. Preserve any session the harness
-// already stated, even when the fallback comes through a recovery call.
+// Ambient token calls can arrive through a short-lived bridge. Its process
+// fallback supplies no new harness binding. Nonce recovery selects an
+// activation through the normal register or resume path.
 func (e *Engine) preserveBoundSessionOnPlaceholder(op *core.Op) {
+	switch op.Kind {
+	case core.OpAckBoard, core.OpUpdate, core.OpBindSession:
+	default:
+		return
+	}
 	primary := processSessionPlaceholder(op.SessionID)
 	alias := processSessionPlaceholder(op.SessionAlias)
 	if !primary && !alias {
 		return
 	}
-	l := e.placeholderCaller(op)
+	l := e.state.AgentByToken(op.Token)
 	if l == nil {
 		return
 	}
@@ -38,26 +44,7 @@ func (e *Engine) preserveBoundSessionOnPlaceholder(op *core.Op) {
 	if alias {
 		op.SessionAlias = ""
 	}
-	if op.SessionID == "" && op.SessionAlias == "" {
-		preserveBoundProcess(op, l)
-	}
-}
-
-func (e *Engine) placeholderCaller(op *core.Op) *core.Agent {
-	switch op.Kind {
-	case core.OpRegister, core.OpResume:
-		return e.state.Agents[e.state.Nonces[op.Nonce]]
-	case core.OpAckBoard, core.OpUpdate, core.OpBindSession:
-		return e.state.AgentByToken(op.Token)
-	}
-	return nil
-}
-
-func preserveBoundProcess(op *core.Op, l *core.Agent) {
-	if op.Kind == core.OpRegister || op.Kind == core.OpResume {
-		op.PID, op.ProcStart = l.PID, l.ProcStart
-	}
-	if op.Agent != nil {
+	if op.SessionID == "" && op.SessionAlias == "" && op.Agent != nil {
 		info := *op.Agent
 		info.HostID, info.Host, info.Surface = "", "", ""
 		op.Agent = &info

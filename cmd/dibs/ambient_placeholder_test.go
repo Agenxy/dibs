@@ -11,7 +11,7 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
-func TestRealBridgeProcessPlaceholderKeepsBoundHarnessSession(t *testing.T) {
+func TestRealBridgeDistinguishesAmbientPlaceholderFromNonceRecovery(t *testing.T) {
 	for _, tool := range []string{"check_in", "update", "register", "resume", "bind_session"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newRecoveryStdio(t)
@@ -55,14 +55,20 @@ func TestRealBridgeProcessPlaceholderKeepsBoundHarnessSession(t *testing.T) {
 			case "bind_session":
 				args["session_id"] = "bridge-67330"
 			}
-			recoveryStdioOK(t, f.call(tool, args))
+			res := recoveryStdioOK(t, f.call(tool, args))
 			meta, _ := f.session.Load().(string)
 			if !strings.HasPrefix(meta, "host-") && !strings.HasPrefix(meta, "bridge-") {
 				t.Fatalf("setup: the real bridge did not emit a process fallback: %q", meta)
 			}
-			diagnosis := diagnose()
-			if diagnosis["session"] != recoveryFixtureThread {
-				t.Errorf("%s displaced the verified session with %v", tool, diagnosis["session"])
+			want := recoveryFixtureThread
+			if tool == "register" || tool == "resume" {
+				want = meta
+				if res["agent_id"] != registered["agent_id"] || res["token"] == nil || res["token"] == token {
+					t.Fatalf("nonce recovery did not move the original seat: %v", res)
+				}
+			}
+			if diagnosis := diagnose(); diagnosis["session"] != want {
+				t.Errorf("%s left session %v, want %q", tool, diagnosis["session"], want)
 			}
 		})
 	}
