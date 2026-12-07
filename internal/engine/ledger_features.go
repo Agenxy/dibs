@@ -82,11 +82,8 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 	if err := e.requireReaderVersion(core.OpRequireV19Features, v19Requirements(op), now); err != nil {
 		return err
 	}
-	if op.Kind == core.OpAntigravityQuotaRetry {
-		quota := []string{core.FeatureAntigravityQuotaRetry}
-		if err := e.requireReaderVersion(core.OpRequireV20Features, quota, now); err != nil {
-			return err
-		}
+	if err := e.requireReaderVersion(core.OpRequireV20Features, v20Requirements(op), now); err != nil {
+		return err
 	}
 	return e.requireReaderFeatures(features, now)
 }
@@ -107,6 +104,17 @@ func v19Requirements(op *core.Op) []string {
 	}
 	if op.Kind == core.OpCodexTurnObserved {
 		current = append(current, core.FeatureCodexTurnReports)
+	}
+	return current
+}
+
+func v20Requirements(op *core.Op) []string {
+	var current []string
+	if op.Kind == core.OpAntigravityQuotaRetry {
+		current = append(current, core.FeatureAntigravityQuotaRetry)
+	}
+	if op.ReattachParentCreated != 0 {
+		current = append(current, core.FeatureReattachParentVouch)
 	}
 	return current
 }

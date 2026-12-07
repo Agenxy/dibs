@@ -856,11 +856,7 @@ func (s *State) speaksFor(ch *Space, agent string) string {
 			return "" // cycle
 		}
 		seen[id] = true
-		l := s.Agents[id]
-		if l == nil || !l.ParentProven {
-			return "" // an unvouched lineage inherits nothing
-		}
-		id = l.Parent
+		id = s.provenParentID(s.Agents[id])
 	}
 	return ""
 }
@@ -884,15 +880,8 @@ func (s *State) DescendsFrom(agent, ancestor string) bool {
 			return false // cycle
 		}
 		seen[id] = true
-		l := s.Agents[id]
-		// An unvouched parent is a claim, not a fact, and this function decides
-		// whether the guard waives somebody's exclusive claim. Walking an
-		// unproven link would let any agent name a victim as its parent and
-		// write inside that victim's claim.
-		if l == nil || !l.ParentProven {
-			return false
-		}
-		id = l.Parent
+		// The guard waives exclusive claims only through proven lineage.
+		id = s.provenParentID(s.Agents[id])
 	}
 	return false
 }

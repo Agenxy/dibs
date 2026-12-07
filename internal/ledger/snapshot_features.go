@@ -21,6 +21,18 @@ type snapshotFeature struct {
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name:   core.FeatureReattachParentVouch,
+		fields: []string{"core.Agent.VouchedParentCreated"},
+		present: func(st *core.State) bool {
+			for _, agent := range st.Agents {
+				if agent != nil && agent.VouchedParentCreated != 0 {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: core.FeatureAntigravityQuotaRetry,
 		fields: []string{
 			"core.Agent.AntigravityQuotaAttempt", "core.AntigravityQuotaAttempt.Serial", "core.AntigravityQuotaAttempt.Binding",

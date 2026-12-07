@@ -952,6 +952,10 @@ func (e *Engine) execWithReceipt(
 		return nil, pageErr
 	}
 	if op.Kind == core.OpRegister {
+		// Recovery has resolved the effective nonce and session by this point.
+		if err := e.state.AdmitRegisterVouch(op, now); err != nil {
+			return nil, err
+		}
 		if err := e.admitRegisterCapacity(op, capacity); err != nil {
 			return nil, err
 		}

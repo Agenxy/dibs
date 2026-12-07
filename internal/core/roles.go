@@ -667,7 +667,7 @@ func (a *Agent) SameHands(other *Agent) bool {
 	if a == nil || other == nil || a.ID == other.ID {
 		return a != nil && other != nil
 	}
-	if (other.ParentProven && other.Parent == a.ID) || (a.ParentProven && a.Parent == other.ID) {
+	if other.provenChildOf(a) || a.provenChildOf(other) {
 		return true
 	}
 	// Session evidence speaks for ONE MACHINE. `host-<ppid>` and the
