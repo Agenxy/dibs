@@ -62,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- The board, wake diagnostics and contact alerts report when a registering
+  process exited without binding a harness session. They show how to
+  recover the agent's mailbox from its own session.
 - Codex tool-schema upgrades retain the verified Dibs plugin root and its
   saved hook approval. This preserves Stop for already-loaded threads while
   fresh threads can discover the current tool definitions.

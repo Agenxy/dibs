@@ -28,6 +28,9 @@ func (e *Engine) decorateQueueWake(row map[string]any, agent *core.Agent, now ti
 	if view := e.queueWakeView(agent, now); view != nil {
 		row["queue_wake"] = view
 	}
+	if e.decorateExitedRegistration(row, agent) {
+		return
+	}
 	if advice := e.unavailableAppBindingAdvice(agent); advice != "" {
 		// An active lease reports current contact even if the wake route is unavailable.
 		if agent.Sleeping() || agent.Status == core.StatusArchived {

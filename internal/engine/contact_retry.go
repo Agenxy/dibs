@@ -75,7 +75,7 @@ func (e *Engine) decorateContactAlerts(b core.Result) {
 			FailureHint: contactFailureHint(c),
 		}
 		l := e.state.Agents[c.Recipient]
-		if !c.MailboxFull && (chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l)) {
+		if !c.MailboxFull && (chatGPTContactURL(l) != "" || e.contactRecoveryAdvice(l) != "") {
 			view.OpenHint = e.contactOpenHint(e.agentName(c.Recipient), l)
 		}
 		views = append(views, view)
