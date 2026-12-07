@@ -297,10 +297,12 @@ func startGuestMonitor(ctx context.Context, c publicConfig, dir string, srv *htt
 	srv.TLSConfig = c.TLS.Clone()
 	srv.TLSConfig.GetConfigForClient = func(_ *tls.ClientHelloInfo) (*tls.Config, error) { return current.Load(), nil }
 	withdraw := func(err error) {
+		// Close before publishing: a snapshot that reports the endpoint
+		// withdrawn must mean the address no longer accepts a handshake.
+		closePublicConnections(srv, ln)
 		c.Endpoint.Withdraw(err.Error())
 		slog.Warn("public guest endpoint withdrawn", "reason", err.Error(), "hint",
 			"fix the assigned public-ip; changed scope requires fresh guest CA trust and invitations, not fleet CA rotation")
-		closePublicConnections(srv, ln)
 	}
 	go monitorGuest(ctx, c, dir, current, withdraw)
 }
