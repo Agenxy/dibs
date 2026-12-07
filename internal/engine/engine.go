@@ -589,7 +589,7 @@ func (e *Engine) execWithReceipt(
 	// once it is checked. Native Codex calls send `threadId`, and it is
 	// the id `codex resume` takes, so this is the identity rather than a
 	// correlation. Vetted, not trusted: see mayClaimSession.
-	e.preserveAppThreadOnAmbientCall(op)
+	e.preserveBoundSessionOnPlaceholder(op)
 	if claimed := op.SessionAlias; claimed != "" {
 		host := e.hostOfOp(op)
 		ok, takenFrom := e.mayClaimSession(claimed, op.Token, op.Nonce, host)

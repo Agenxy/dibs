@@ -252,6 +252,9 @@ type claudeSessionSidecar struct {
 	PID           int    `json:"pid"`
 	SessionID     string `json:"sessionId"`
 	HostSessionID string `json:"hostSessionId"`
+	Entrypoint    string `json:"entrypoint"`
+	ProcStart     string `json:"procStart"`
+	filename      string
 }
 
 func claudeSessionSidecars(yield func(claudeSessionSidecar) bool) {
@@ -265,7 +268,7 @@ func claudeSessionSidecars(yield func(claudeSessionSidecar) bool) {
 		if err != nil {
 			continue
 		}
-		var s claudeSessionSidecar
+		s := claudeSessionSidecar{filename: filepath.Base(f)}
 		if json.Unmarshal(raw, &s) == nil && s.SessionID != "" && !yield(s) {
 			return
 		}

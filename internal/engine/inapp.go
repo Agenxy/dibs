@@ -113,6 +113,8 @@ func (e *Engine) openClosedSession(l *core.Agent) {
 		e.noteAppBinding(l, "archived")
 	}
 	agent, created, thread, session := l.ID, l.CreatedSerial, threadIDOf(l), wakeSessionOf(l)
+	alert, _ := e.closedClaudeBinding(l)
+	anchor := claudeDesktopAnchor(l)
 	finished := e.startWakeWorker(agent, "claude-lineage")
 	go func() {
 		defer finished()
@@ -125,12 +127,16 @@ func (e *Engine) openClosedSession(l *core.Agent) {
 			Route: "claude_desktop", Outcome: "no_background_input_route",
 			created: created, session: session, thread: thread, attemptedAt: time.Now(),
 		}
-		local, current := harnessenv.ClaudeAppSessionNow("", known...)
-		if current != "" && claudeRunning(current) && e.deliverToRunningSession(agent, created, thread, known) {
-			return
+		local, current := harnessenv.ClaudeAppSessionNow("", anchor)
+		if sidecar := harnessenv.ClaudeHostSession(anchor); sidecar != "" && sidecar != local {
+			local, current = sidecar, ""
+		} else if local == "" && alert.created == created && alert.thread == thread {
+			local = alert.appSession
 		}
-		if sidecar := harnessenv.ClaudeHostSession(known...); sidecar != "" {
-			local = sidecar
+		desktop := harnessenv.ObserveClaudeDesktop(local, "")
+		if desktop.Process.PID != 0 || (current != "" && claudeRunning(current)) {
+			e.deliverToObservedClaude(agent, attempt, desktop, known)
+			return
 		}
 		_, _ = e.query(e.deliveryContext(), func() core.Result {
 			e.recordClosedClaudeRoute(agent, attempt, local)
@@ -139,11 +145,33 @@ func (e *Engine) openClosedSession(l *core.Agent) {
 	}()
 }
 
+// Liveness confirms that the app process exists. Socket discovery separately
+// decides whether the running process can receive a background wake.
+func (e *Engine) deliverToObservedClaude(
+	agent string, attempt wakeDiagnostic, desktop harnessenv.ClaudeDesktopSession, known []string,
+) {
+	r, err := e.query(e.deliveryContext(), func() core.Result {
+		l := e.state.Agents[agent]
+		if !e.claudeRouteStillCurrent(l, attempt) {
+			return nil
+		}
+		e.rebindClaudeDesktop(desktop, l)
+		delete(e.appBindings, agent)
+		return core.Result{"thread": threadIDOf(l)}
+	})
+	if thread, ok := r["thread"].(string); err == nil && ok {
+		e.deliverToRunningSession(agent, attempt.created, thread, append(known, thread))
+	}
+}
+
+func (e *Engine) claudeRouteStillCurrent(l *core.Agent, attempt wakeDiagnostic) bool {
+	return l != nil && !l.Retired() && l.CreatedSerial == attempt.created && threadIDOf(l) == attempt.thread &&
+		wakeSessionOf(l) == attempt.session && surfaceOf(l) == harnessenv.ClaudeDesktop && e.ownsHost(l)
+}
+
 func (e *Engine) recordClosedClaudeRoute(agent string, attempt wakeDiagnostic, appSession string) {
 	l := e.state.Agents[agent]
-	if l == nil || l.Retired() || l.CreatedSerial != attempt.created || threadIDOf(l) != attempt.thread ||
-		wakeSessionOf(l) != attempt.session || surfaceOf(l) != harnessenv.ClaudeDesktop || e.remoteHostOf(l) != "" ||
-		e.noCurrentWakeWork(l) || e.hasWakeRoute(l) || e.socketOwnsDelivery(l) ||
+	if !e.claudeRouteStillCurrent(l, attempt) || e.noCurrentWakeWork(l) || e.hasWakeRoute(l) || e.socketOwnsDelivery(l) ||
 		e.lastEvidenceOf(l).After(attempt.attemptedAt) {
 		return
 	}

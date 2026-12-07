@@ -10,27 +10,57 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
-	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
-// A check-in or update can arrive through a short-lived shell bridge. Its
-// process placeholder alone is no evidence that the agent left the app thread.
-// Resolve that uncertainty at ingress. Explicit activation moves still record
-// their new session, and replay applies the alias that its own op recorded.
-func (e *Engine) preserveAppThreadOnAmbientCall(op *core.Op) {
-	if op.Kind != core.OpAckBoard && op.Kind != core.OpUpdate {
+// A bridge's fallback names its process. Preserve any session the harness
+// already stated, even when the fallback comes through a recovery call.
+func (e *Engine) preserveBoundSessionOnPlaceholder(op *core.Op) {
+	primary := processSessionPlaceholder(op.SessionID)
+	alias := processSessionPlaceholder(op.SessionAlias)
+	if !primary && !alias {
 		return
 	}
-	if op.SessionID != "" || !processSessionPlaceholder(op.SessionAlias) {
+	l := e.placeholderCaller(op)
+	if l == nil {
 		return
 	}
-	if op.Agent != nil && op.Agent.Surface != "" && op.Agent.Surface != harnessenv.ChatGPTApp {
+	bound := wakeSessionOf(l)
+	if bound == "" || processSessionPlaceholder(bound) || l.GuessedSession(bound) {
 		return
 	}
-	a := e.state.AgentByToken(op.Token)
-	if a != nil && surfaceOf(a) == harnessenv.ChatGPTApp && looksLikeThreadID(a.CurrentSession) &&
-		!a.GuessedSession(a.CurrentSession) {
+	if op.Kind == core.OpBindSession && primary {
+		op.BindIfUnbound = true
+		return
+	}
+	if primary {
+		op.SessionID = ""
+	}
+	if alias {
 		op.SessionAlias = ""
+	}
+	if op.SessionID == "" && op.SessionAlias == "" {
+		preserveBoundProcess(op, l)
+	}
+}
+
+func (e *Engine) placeholderCaller(op *core.Op) *core.Agent {
+	switch op.Kind {
+	case core.OpRegister, core.OpResume:
+		return e.state.Agents[e.state.Nonces[op.Nonce]]
+	case core.OpAckBoard, core.OpUpdate, core.OpBindSession:
+		return e.state.AgentByToken(op.Token)
+	}
+	return nil
+}
+
+func preserveBoundProcess(op *core.Op, l *core.Agent) {
+	if op.Kind == core.OpRegister || op.Kind == core.OpResume {
+		op.PID, op.ProcStart = l.PID, l.ProcStart
+	}
+	if op.Agent != nil {
+		info := *op.Agent
+		info.HostID, info.Host, info.Surface = "", "", ""
+		op.Agent = &info
 	}
 }
 
