@@ -19,7 +19,21 @@ type snapshotFeature struct {
 	present func(*core.State) bool
 }
 
+const guestMailReadFeature = "guest-mail-read/v1"
+
 var snapshotFeatures = []snapshotFeature{
+	{
+		name:   guestMailReadFeature,
+		fields: []string{"core.Agent.GuestMailRead"},
+		present: func(st *core.State) bool {
+			for _, agent := range st.Agents {
+				if agent != nil && agent.GuestMailRead {
+					return true
+				}
+			}
+			return false
+		},
+	},
 	{
 		name:   core.FeatureReattachParentVouch,
 		fields: []string{"core.Agent.VouchedParentCreated"},

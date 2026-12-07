@@ -85,6 +85,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
+		{"guest mail read", func(s *core.State) {
+			s.Agents["guest"] = &core.Agent{GuestMailRead: true}
+		}, []string{guestMailReadFeature}},
 		{"codex-terminal-turn", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{ID: "worker", CodexTurnReport: &core.CodexTurnReport{
 				Session: "session", Thread: "01a10520-0000-7000-8000-000000000025", CompletedAt: t0,

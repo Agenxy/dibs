@@ -72,7 +72,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// seven fields. Removing those eight names restores a319373ffef8dd69.
 	// Reattachment vouchers add Agent.VouchedParentCreated only.
 	// Removing that name restores 504859e8f0cf0596.
-	const want = "sha256:1a0658d97632ae19"
+	// Guest mailbox evidence adds only Agent.GuestMailRead.
+	// Removing it restores 1a0658d97632ae19.
+	const want = "sha256:5cd2d006b067363d"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

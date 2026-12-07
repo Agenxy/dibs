@@ -426,6 +426,9 @@ func (e *Engine) escalateContact(agent string) {
 		e.escalateHostedContact(l, parent, core.ContactVouchedParentHosted)
 		return
 	}
+	if unboundGuestWithoutMailReads(l) {
+		return
+	}
 	alert, closedClaude := e.closedClaudeBinding(l)
 	for _, m := range e.state.Inbox(agent) {
 		if m.State != core.MsgStatePending || m.ContactEscalatedAt != 0 || !m.ContactEligible() {

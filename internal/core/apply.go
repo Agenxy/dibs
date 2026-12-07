@@ -372,6 +372,10 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	if evs == nil {
 		return res, nil, nil
 	}
+	switch op.Kind {
+	case OpAckMessage, OpRespond, OpOutcomeRead:
+		l.noteGuestMailRead()
+	}
 	if op.Kind == OpRespond && op.RetainUntil != nil {
 		if m := s.Messages[op.MsgSerial]; m != nil {
 			m.RetainUntil = op.RetainUntil.UTC()
@@ -1140,6 +1144,7 @@ func (s *State) applyAckBoard(l *Agent, op *Op, now time.Time) (Result, []Event)
 		if m.State == MsgStatePending {
 			m.State = MsgStateDelivered
 			m.DeliveredAt = s.Serial + 1
+			l.noteGuestMailRead()
 			if m.ResponseWindowSec > 0 {
 				m.DeliveredTime = now
 				startResponseClock(m, now)
@@ -1968,6 +1973,7 @@ func (s *State) applyMarkDelivered(op *Op, now time.Time) (Result, []Event, erro
 		}
 		m.State = MsgStateDelivered
 		m.DeliveredAt = s.Serial + 1
+		s.Agents[m.To].noteGuestMailRead()
 		// `now` is the ledgered timestamp on replay, so this reconstructs
 		// identically rather than stamping the moment of replay.
 		m.DeliveredTime = now
