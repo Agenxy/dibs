@@ -17,11 +17,12 @@ import (
 // FindHeadlessHost matches the already observed native parent chain against
 // local registrations. PID reuse and shared runtime PIDs cannot pick an agent.
 func (e *Engine) FindHeadlessHost(
-	ctx context.Context, name, nonce string, ancestors []harnessenv.SessionProcess,
+	ctx context.Context, name, nonce, token string, ancestors []harnessenv.SessionProcess,
 ) (string, uint64) {
 	res, err := e.query(ctx, func() core.Result {
+		caller := e.state.AgentByToken(token)
 		for _, p := range ancestors {
-			host, ambiguous := e.hostingAgentAt(p, name, nonce)
+			host, ambiguous := e.hostingAgentAt(p, name, nonce, caller)
 			if ambiguous {
 				return nil // this process alone cannot identify a thread
 			}
@@ -39,10 +40,12 @@ func (e *Engine) FindHeadlessHost(
 	return id, created
 }
 
-func (e *Engine) hostingAgentAt(p harnessenv.SessionProcess, name, nonce string) (*core.Agent, bool) {
+func (e *Engine) hostingAgentAt(
+	p harnessenv.SessionProcess, name, nonce string, caller *core.Agent,
+) (*core.Agent, bool) {
 	var host *core.Agent
 	for _, a := range e.state.Agents {
-		if a.Retired() || a.Name == name || (nonce != "" && a.Nonce == nonce) || a.PID != p.PID ||
+		if a.Retired() || a == caller || a.Name == name || (nonce != "" && a.Nonce == nonce) || a.PID != p.PID ||
 			a.ProcStart != p.Start || a.Agent == nil || a.Agent.HostID == "" || !e.ownsHost(a) || invitedAgent(a) {
 			continue
 		}
@@ -55,7 +58,9 @@ func (e *Engine) hostingAgentAt(p harnessenv.SessionProcess, name, nonce string)
 }
 
 func hostedHeadlessly(a *core.Agent) bool {
-	return a != nil && a.Agent != nil && a.Agent.HostedBy != "" && surfaceOf(a) == harnessenv.Headless
+	// The host ID and incarnation come from native ancestry. A surface label
+	// can describe the outer desktop app even when it hosts a headless fork.
+	return a != nil && a.Agent != nil && a.Agent.HostedBy != "" && a.Agent.HostedByCreated != 0
 }
 
 // A nested bridge can inherit the outer app's label even without enough
@@ -73,6 +78,9 @@ func compatibleHarnessSurface(harness, surface string) string {
 func prepareSurfaceUpdate(op *core.Op, actor *core.Agent) bool {
 	if op.Agent == nil || (op.Kind != core.OpUpdate && op.Kind != core.OpBindSession) {
 		return false
+	}
+	if op.Agent.HostedBy != "" && op.Agent.HostedByCreated != 0 {
+		return false // this call observed the hosting runtime itself
 	}
 	if !hostedHeadlessly(actor) {
 		op.Agent.Surface = compatibleHarnessSurface(wakeHarness(actor), op.Agent.Surface)
@@ -114,7 +122,10 @@ func (e *Engine) addHeadlessAdvice(res core.Result, a *core.Agent) {
 }
 
 func (e *Engine) escalateHeadlessContact(a *core.Agent) {
-	host := e.headlessHost(a)
+	e.escalateHostedContact(a, e.headlessHost(a), "")
+}
+
+func (e *Engine) escalateHostedContact(a, host *core.Agent, reason core.ContactReason) {
 	if a.Retired() || host == nil {
 		return
 	}
@@ -123,11 +134,11 @@ func (e *Engine) escalateHeadlessContact(a *core.Agent) {
 			continue
 		}
 		op := &core.Op{
-			Kind: core.OpContactHosted, AgentID: a.ID, To: host.ID, MsgSerial: m.Serial,
+			Kind: core.OpContactHosted, AgentID: a.ID, To: host.ID, MsgSerial: m.Serial, ContactReason: reason,
 		}
 		if e.state.Admit(op) == nil {
 			if _, err := e.applyAndLedger(op, time.Now()); err != nil {
-				slog.Error("could not record headless hosting contact", "agent", a.ID, "host_agent", host.ID, "err", err)
+				slog.Error("could not record hosting contact", "agent", a.ID, "host_agent", host.ID, "err", err)
 			}
 		}
 	}

@@ -53,7 +53,7 @@ func TestAnAgentWithNoSessionIsAttachedToTheOneItRunsIn(t *testing.T) {
 		t.Fatalf("hook_poll resolved %v before anything bound the session", got["agent"])
 	}
 
-	adopted, err := e.AdoptSession(ctx, tok, sid)
+	adopted, err := e.AdoptSession(ctx, tok, sid, nil)
 	if err != nil {
 		t.Fatalf("AdoptSession: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestAnAgentWithNoSessionIsAttachedToTheOneItRunsIn(t *testing.T) {
 	// by the path that knows best, its own registration; letting an ambient
 	// header overwrite that would let one bridge steal another agent's wake
 	// path, which is worse than the problem being solved.
-	again, err := e.AdoptSession(ctx, tok, "somebody-elses-session")
+	again, err := e.AdoptSession(ctx, tok, "somebody-elses-session", nil)
 	if err != nil {
 		t.Fatalf("AdoptSession: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestOnlyOneAmbientCallerAdoptsASession(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			if ok, err := e.AdoptSession(ctx, tok, sid); err == nil && ok {
+			if ok, err := e.AdoptSession(ctx, tok, sid, nil); err == nil && ok {
 				mu.Lock()
 				adopted = append(adopted, sid)
 				mu.Unlock()

@@ -14,6 +14,9 @@ import (
 // friendly label, with a neutral fallback while the lookup is unavailable.
 func (e *Engine) contactOpenHint(name string, l *core.Agent) string {
 	host, app, session, thread := e.contactHost(l), "its original harness", "", ""
+	if advice := e.contactRecoveryAdvice(l); advice != "" {
+		return "Cannot wake " + name + " on " + host + ": " + advice
+	}
 	if l != nil {
 		thread, session = threadIDOf(l), l.CurrentSession
 		if session == "" {
@@ -32,9 +35,6 @@ func (e *Engine) contactOpenHint(name string, l *core.Agent) string {
 		}
 	}
 	location := name + " in " + app + " on " + host
-	if reason := e.bindingRecoveryReason(l); reason != "" {
-		return "Cannot wake " + name + " on " + host + ": " + reason + " " + bindingRemedy
-	}
 	if url := chatGPTContactURL(l); url != "" {
 		return "Open " + location + " at " + url + " (original session " + thread + ")"
 	}
@@ -46,6 +46,16 @@ func (e *Engine) contactOpenHint(name string, l *core.Agent) string {
 			"; find or restart the agent there, or reassign the work"
 	}
 	return "no thread or session is known for " + location + "; find or restart the agent there, or reassign the work"
+}
+
+func (e *Engine) contactRecoveryAdvice(l *core.Agent) string {
+	if advice := e.exitedRegistrationAdvice(l); advice != "" {
+		return advice
+	}
+	if reason := e.bindingRecoveryReason(l); reason != "" {
+		return reason + " " + bindingRemedy
+	}
+	return ""
 }
 
 func contactSurface(l *core.Agent) string {

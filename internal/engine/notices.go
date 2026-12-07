@@ -177,8 +177,8 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 		if c := e.state.Contacts[ev.Serial]; c != nil && c.Reason != "" && c.HostAgent == "" {
 			text += " " + contactFailureHint(c)
 		}
-		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l) {
-			text += " " + e.contactOpenHint(e.agentName(ev.Agent), l) + "."
+		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.contactRecoveryAdvice(l) != "" {
+			text += " " + strings.TrimSuffix(e.contactOpenHint(e.agentName(ev.Agent), l), ".") + "."
 		}
 	}
 	// The message this notice points at, when it points at one. ev.Serial is
@@ -280,6 +280,10 @@ func specialSituationalNotice(ev core.Event) (who, text string, blocking, handle
 		return ev.To, mailboxFullNoticeText(ev), true, true
 	}
 	if ev.Type == "contact.escalated" {
+		if parent, _ := ev.Data["vouched_parent"].(string); parent != "" {
+			text := fmt.Sprintf("%q is hosted by %q. Its unread mail waits for its parent to resume it.", ev.Agent, parent)
+			return ev.To, text, true, true
+		}
 		if host, _ := ev.Data["headless_host"].(string); host != "" {
 			text := fmt.Sprintf("%q is running headlessly under %q. Dibs cannot wake it. "+
 				"Its unread mail waits for its next run.", ev.Agent, host)

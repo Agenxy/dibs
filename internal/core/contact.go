@@ -25,6 +25,7 @@ const (
 	ContactAntigravityQuota       ContactReason = "antigravity_model_quota"
 	ContactAntigravityUnavailable ContactReason = "antigravity_model_unavailable"
 	ContactHeadlessHosted         ContactReason = "headless_hosted"
+	ContactVouchedParentHosted    ContactReason = "vouched_parent_hosted"
 	ContactMailboxEpisode         ContactReason = "mailbox_full_episode"
 )
 
@@ -49,6 +50,19 @@ type ContactEscalation struct {
 	Quota    *AntigravityQuota    `json:"-"`
 }
 
+// OpenVouchedParent resolves the parent that proved this child's lineage.
+// A later incarnation reusing the same ID did not issue the child's vouch.
+func (s *State) OpenVouchedParent(child *Agent) *Agent {
+	if child.Retired() || !child.ParentProven {
+		return nil
+	}
+	parent := s.Agents[child.Parent]
+	if parent.Retired() || parent.Status == StatusArchived || !child.vouchedBy(parent) {
+		return nil
+	}
+	return parent
+}
+
 func (s *State) latestContact(recipient string) *ContactEscalation {
 	var latest *ContactEscalation
 	for _, c := range s.Contacts {
@@ -64,7 +78,8 @@ func admitContactReason(op *Op) error {
 	if op.Kind == OpContactEscalate && op.ContactReason == "" {
 		return nil
 	}
-	if op.Kind == OpContactHosted && op.To != "" && !op.ContactMailboxFull && op.ContactReason == "" {
+	if op.Kind == OpContactHosted && op.To != "" && !op.ContactMailboxFull &&
+		(op.ContactReason == "" || op.ContactReason == ContactVouchedParentHosted) {
 		return nil
 	}
 	if op.Kind == OpContactDiagnosed && !op.ContactMailboxFull {
@@ -73,7 +88,7 @@ func admitContactReason(op *Op) error {
 			ContactQueueStateUnknown, ContactQueueInterrupted, ContactClaudeUnavailable,
 			ContactAntigravityApproval, ContactAntigravityUnavailable:
 			return nil
-		case ContactHeadlessHosted, ContactMailboxEpisode, ContactAntigravityQuota:
+		case ContactHeadlessHosted, ContactVouchedParentHosted, ContactMailboxEpisode, ContactAntigravityQuota:
 			// Each is recorded by its own operation, with its route.
 		}
 	}
@@ -97,6 +112,9 @@ func (s *State) applyContactEscalate(op *Op, now time.Time) (Result, []Event, er
 	host := ""
 	if op.Kind == OpContactHosted {
 		reason = ContactHeadlessHosted
+		if op.ContactReason == ContactVouchedParentHosted {
+			reason = op.ContactReason
+		}
 		host = op.To
 	}
 	// An unposted contact remains one outstanding plea for help. A quiet
@@ -158,7 +176,9 @@ func (s *State) recordNewContact(
 	if c.MailboxFull {
 		ev[0].Data["mailbox_full"] = true
 	}
-	if c.HostAgent != "" {
+	if c.Reason == ContactVouchedParentHosted {
+		ev[0].Data["vouched_parent"] = c.HostAgent
+	} else if c.HostAgent != "" {
 		ev[0].Data["headless_host"] = c.HostAgent
 	}
 	if previous != nil && previous.ResolvedAt.IsZero() {
