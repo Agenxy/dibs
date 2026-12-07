@@ -114,7 +114,10 @@ func (e *Engine) addHeadlessAdvice(res core.Result, a *core.Agent) {
 }
 
 func (e *Engine) escalateHeadlessContact(a *core.Agent) {
-	host := e.headlessHost(a)
+	e.escalateHostedContact(a, e.headlessHost(a), "")
+}
+
+func (e *Engine) escalateHostedContact(a, host *core.Agent, reason core.ContactReason) {
 	if a.Retired() || host == nil {
 		return
 	}
@@ -123,11 +126,11 @@ func (e *Engine) escalateHeadlessContact(a *core.Agent) {
 			continue
 		}
 		op := &core.Op{
-			Kind: core.OpContactHosted, AgentID: a.ID, To: host.ID, MsgSerial: m.Serial,
+			Kind: core.OpContactHosted, AgentID: a.ID, To: host.ID, MsgSerial: m.Serial, ContactReason: reason,
 		}
 		if e.state.Admit(op) == nil {
 			if _, err := e.applyAndLedger(op, time.Now()); err != nil {
-				slog.Error("could not record headless hosting contact", "agent", a.ID, "host_agent", host.ID, "err", err)
+				slog.Error("could not record hosting contact", "agent", a.ID, "host_agent", host.ID, "err", err)
 			}
 		}
 	}
