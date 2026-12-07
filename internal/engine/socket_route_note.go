@@ -25,7 +25,7 @@ func (e *Engine) sendDeliveryNote(l *core.Agent, m *core.Message) string {
 	if note, remote := e.remotePullOnlyNote(l); remote {
 		return note
 	}
-	if note := e.unavailableAppBindingSendNote(l); note != "" {
+	if note := e.unavailableBindingSendNote(l); note != "" {
 		return note
 	}
 	if e.antigravityBinding(l) != 0 && !e.socketOwnsDelivery(l) {

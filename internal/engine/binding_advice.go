@@ -22,6 +22,31 @@ const cloudBindingReason = "Bound to a cloud-environment Codex thread; Dibs can 
 
 const missingAppThreadReason = "No local ChatGPT app thread is known for this agent."
 
+// A host-PID placeholder can be the only session name a short-lived
+// registering process supplied. Report recovery only with local exit
+// evidence and no current alternate route.
+func (e *Engine) exitedRegistrationAdvice(l *core.Agent) string {
+	if l.Retired() || invitedAgent(l) || hostedHeadlessly(l) || !hasParentPlaceholder(wakeSessionOf(l)) ||
+		l.PID <= 1 || e.prober == nil || !e.ownsHost(l) ||
+		e.prober.Alive(l.PID) || e.sessionMovedProcess(l) {
+		return ""
+	}
+	if self, _ := e.SelfWaking(l.ID); self || e.hasWakeRoute(l) {
+		return ""
+	}
+	return "No harness session is bound. The registering process exited. " +
+		"Register from the agent's own harness session with its saved nonce, " +
+		"or call bind_session(token, session_id:<actual harness session ID>) with its current token."
+}
+
+func (e *Engine) decorateExitedRegistration(view map[string]any, l *core.Agent) bool {
+	if advice := e.exitedRegistrationAdvice(l); advice != "" {
+		view["status"], view["wake"] = core.StatusUnreachable, advice
+		return true
+	}
+	return false
+}
+
 // Send and board views share the recovery advice for an unusable local app
 // binding. A separate working socket can still reach the session.
 //
@@ -53,8 +78,12 @@ func (e *Engine) unavailableAppBindingAdvice(l *core.Agent) string {
 	return reason + " " + bindingRemedy
 }
 
-func (e *Engine) unavailableAppBindingSendNote(l *core.Agent) string {
-	if advice := e.unavailableAppBindingAdvice(l); advice != "" {
+func (e *Engine) unavailableBindingSendNote(l *core.Agent) string {
+	advice := e.exitedRegistrationAdvice(l)
+	if advice == "" {
+		advice = e.unavailableAppBindingAdvice(l)
+	}
+	if advice != "" {
 		return "Stored in the mailbox for " + l.ID + ". " + advice
 	}
 	return ""
