@@ -201,7 +201,8 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// release to v0.0.4.
 		"description": true, "proc_start": true, "resume_id": true,
 		"parent": true, "parent_nonce": true, "claim_verified": true,
-		"activity": true, "holds": true, "disposition": true,
+		"reattach_parent_created": true,
+		"activity":                true, "holds": true, "disposition": true,
 		"msg_serial": true, "msg_serials": true, "attachments": true,
 		"blob": true, "mime": true, "size": true,
 		"dead_agents": true, "give_up_announce": true,
@@ -500,7 +501,8 @@ const (
 	// Adds quota_reset_at; all prior tags stay frozen.
 	// Adds codex_turn_report; all prior tags stay frozen.
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
-	frozenOpFingerprint       = "sha256:c368bb2cb888ae3e"
+	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
+	frozenOpFingerprint       = "sha256:e8494ad266521b15"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`

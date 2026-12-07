@@ -56,6 +56,7 @@ type recoveryStdio struct {
 	stripBuild atomic.Bool
 	refuse     atomic.Bool
 	registers  atomic.Int64
+	session    atomic.Value
 	thread     string
 }
 
@@ -93,6 +94,18 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
+		var wire struct {
+			Params struct {
+				Meta struct {
+					Session string `json:"com.dibs/session"`
+				} `json:"_meta"`
+			} `json:"params"`
+		}
+		// The fixture observes the metadata emitted by the actual subprocess.
+		_ = json.Unmarshal(b, &wire)
+		if session := wire.Params.Meta.Session; session != "" {
+			f.session.Store(session)
+		}
 		register := bytes.Contains(b, []byte(`"name":"register"`))
 		if f.refuse.Load() {
 			if register {

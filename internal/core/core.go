@@ -502,6 +502,9 @@ type Agent struct {
 	// on the board as the lineage the agent asserts: useful for a human
 	// reading a fleet, and grants nothing.
 	ParentProven bool `json:"parent_proven,omitempty"`
+	// VouchedParentCreated identifies a parent that vouched on reattachment.
+	// Creation-time proofs used the order of the parent and child serials.
+	VouchedParentCreated uint64 `json:"-"`
 
 	// ChildNonces are one-time secrets this agent has issued to subagents it is
 	// spawning, each burned on first use.
@@ -525,6 +528,9 @@ type Agent struct {
 	// AckedSerial is the awareness-gate watermark; 0 = gate not passed in the
 	// current activation (cleared by every dormant/stale transition and wake).
 	AckedSerial uint64 `json:"acked_serial"`
+	// GuestMailRead retains actual mailbox receipt evidence after mail expires
+	// and after the guest starts a new activation.
+	GuestMailRead bool `json:"-"`
 	// ContactNoticeReadAt survives credential rotation, unlike the awareness
 	// gate. It belongs to this incarnation and consumes no source mail or alert.
 	ContactNoticeReadAt uint64 `json:"contact_notice_read_serial,omitempty"`

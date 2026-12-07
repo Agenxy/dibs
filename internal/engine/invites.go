@@ -22,13 +22,17 @@ type Invitation struct {
 type invitationKey struct{}
 
 // InvitationHostPrefix is transport-established locality, never client input.
-const InvitationHostPrefix = "invite:"
+const InvitationHostPrefix = core.InvitationHostPrefix
 
 // InvitationHost scopes an invited agent's absolute paths to its own host.
 func InvitationHost(name string) string { return InvitationHostPrefix + name }
 
 func invitedAgent(a *core.Agent) bool {
-	return a != nil && a.Agent != nil && strings.HasPrefix(a.Agent.HostID, InvitationHostPrefix)
+	return a.Invited()
+}
+
+func unboundGuestWithoutMailReads(a *core.Agent) bool {
+	return invitedAgent(a) && !a.GuestMailRead && len(sessionsOf(a)) == 0
 }
 
 func (e *Engine) invitedOperation(op *core.Op) bool {

@@ -114,9 +114,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 					"the harness process"),
 				"parent": b.str("the agent that spawned you, if you are a subagent. Pass `parent_nonce` " +
 					"too: without one, naming a parent grants nothing, because anyone can type any name"),
-				"parent_nonce": b.str("the one-time secret your parent issued via vouch_child, " +
-					"proving `parent`: you then speak under its memberships, skip an exclusive " +
-					"queue, and are exempt from its claims"),
+				"parent_nonce": b.str("One-time secret from your parent's vouch_child. " +
+					"Proves `parent` on reattach too. Use its memberships and bypass its exclusive queues and claims."),
 				"model": b.str("the model you are, e.g. 'claude-opus-5'. No harness puts this on the " +
 					"wire, so only you can say it"),
 				"provider": b.str("model provider, e.g. 'anthropic' (optional)"),

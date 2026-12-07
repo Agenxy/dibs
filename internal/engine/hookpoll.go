@@ -282,7 +282,9 @@ func (e *Engine) HookPollFrom(
 	// As the fold spelled the cwd it is matched against, and only for a
 	// caller on this machine: see foldFor.
 	cwd = e.foldFor(host, cwd)
+	desktop := e.observeClaudeStart(sessionID, host, event)
 	return e.query(ctx, func() core.Result {
+		e.rebindClaudeDesktop(desktop, nil)
 		e.announceHookSessionFrom(sessionID, cwd, event, host)
 		l := e.resolveHook(sessionID, cwd, host)
 		// ANY HOOK AT ALL IS PROOF OF LIFE, and this is the one place every
@@ -481,7 +483,7 @@ func (e *Engine) deliverHookDigest(
 // by the path that knows best (its own registration), and overwriting that from
 // an ambient header would let one bridge redirect another agent's wake path. So
 // this heals the empty case and refuses to touch anything else.
-func (e *Engine) AdoptSession(ctx context.Context, token, sessionID string) (bool, error) {
+func (e *Engine) AdoptSession(ctx context.Context, token, sessionID string, identity *core.AgentInfo) (bool, error) {
 	if token == "" || sessionID == "" {
 		return false, nil
 	}
@@ -503,7 +505,9 @@ func (e *Engine) AdoptSession(ctx context.Context, token, sessionID string) (boo
 	// ONE TRIP. "Is it unbound?" and "bind it" were two trips through the
 	// loop, and a check_in between them bound the real session, which this
 	// then overwrote and ledgered. The fold answers both together.
-	res, err := e.Do(ctx, &core.Op{Kind: core.OpBindSession, Token: token, SessionID: sessionID, BindIfUnbound: true})
+	res, err := e.Do(ctx, &core.Op{
+		Kind: core.OpBindSession, Token: token, SessionID: sessionID, BindIfUnbound: true, Agent: identity,
+	})
 	if err != nil {
 		return false, err
 	}

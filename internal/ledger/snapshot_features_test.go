@@ -85,6 +85,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
+		{"guest mail read", func(s *core.State) {
+			s.Agents["guest"] = &core.Agent{GuestMailRead: true}
+		}, []string{guestMailReadFeature}},
 		{"codex-terminal-turn", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{ID: "worker", CodexTurnReport: &core.CodexTurnReport{
 				Session: "session", Thread: "01a10520-0000-7000-8000-000000000025", CompletedAt: t0,
@@ -106,6 +109,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"contact-with-diagnosis", func(s *core.State) {
 			s.Contacts[1] = &core.ContactEscalation{Serial: 1, Reason: core.ContactContextFull}
 		}, []string{"native-turn-contact-reason/v1"}},
+		{"reattachment-parent-vouch", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{VouchedParentCreated: 2}
+		}, []string{core.FeatureReattachParentVouch}},
 		{"antigravity-quota-retry", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{AntigravityQuotaAttempt: &core.AntigravityQuotaAttempt{
 				Serial: 4, Binding: 2, Step: 3, Actor: "sender", FailedAt: t0,

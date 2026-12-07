@@ -118,6 +118,7 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 		"agent": l.ID, "harness": wakeHarness(l), "surface": surfaceOf(l),
 		"session": target.session, "thread": target.thread, "serial": e.state.Serial,
 	}
+	e.decorateExitedRegistration(out, l)
 	if surfaceOf(l) == harnessenv.ChatGPTCloudExec {
 		out["thread_source"] = "cloud"
 	}
@@ -158,6 +159,7 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	if contact := e.latestContactDiagnostic(l); contact != nil {
 		out["contact_escalation"] = contact
 	}
+	e.decorateVouchedContact(out, l)
 	return out
 }
 

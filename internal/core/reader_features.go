@@ -32,6 +32,7 @@ const (
 	FeatureAntigravityQuota      = "antigravity-quota-contact/v1"
 	FeatureAntigravityQuotaRetry = "antigravity-quota-retry/v1"
 	FeatureCodexTurnReports      = "codex-terminal-turn/v1"
+	FeatureReattachParentVouch   = "reattach-parent-vouch/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -71,7 +72,7 @@ func SupportsReaderRequirement(kind, feature string) bool {
 	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
 		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
 			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports) ||
-		kind == OpRequireV20Features && feature == FeatureAntigravityQuotaRetry
+		kind == OpRequireV20Features && (feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch)
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

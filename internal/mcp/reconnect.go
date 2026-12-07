@@ -221,14 +221,25 @@ func (s *Server) probeBridges(
 }
 
 func bridgeProcessMetadata(params json.RawMessage) (int, string) {
+	pid, started, _ := suppliedBridgeProcess(params)
+	return pid, started
+}
+
+func suppliedBridgeProcess(params json.RawMessage) (int, string, bool) {
 	var p struct {
 		Meta map[string]json.RawMessage `json:"_meta"`
 	}
+	if json.Unmarshal(params, &p) != nil {
+		return 0, "", true
+	}
+	if p.Meta[BridgePIDMetaKey] == nil && p.Meta[BridgeStartMetaKey] == nil {
+		return 0, "", false
+	}
 	var pid int
 	var started string
-	if json.Unmarshal(params, &p) != nil || json.Unmarshal(p.Meta[BridgePIDMetaKey], &pid) != nil ||
+	if json.Unmarshal(p.Meta[BridgePIDMetaKey], &pid) != nil ||
 		json.Unmarshal(p.Meta[BridgeStartMetaKey], &started) != nil || len(started) > 64 {
-		return 0, ""
+		return 0, "", true
 	}
-	return pid, started
+	return pid, started, true
 }
