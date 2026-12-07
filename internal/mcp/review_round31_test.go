@@ -20,6 +20,11 @@ import (
 
 func newServerWithEngine(t *testing.T) (*httptest.Server, *engine.Engine, *Server) {
 	t.Helper()
+	return newServerWithProber(t, nil)
+}
+
+func newServerWithProber(t *testing.T, prober engine.Prober) (*httptest.Server, *engine.Engine, *Server) {
+	t.Helper()
 	dir := t.TempDir()
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -33,7 +38,7 @@ func newServerWithEngine(t *testing.T) (*httptest.Server, *engine.Engine, *Serve
 	if _, err := led.Replay(st); err != nil {
 		t.Fatal(err)
 	}
-	eng := engine.New(st, led, nil)
+	eng := engine.New(st, led, prober)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()

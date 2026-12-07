@@ -177,8 +177,8 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 		if c := e.state.Contacts[ev.Serial]; c != nil && c.Reason != "" && c.HostAgent == "" {
 			text += " " + contactFailureHint(c)
 		}
-		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.bindingNeedsRecovery(l) {
-			text += " " + e.contactOpenHint(e.agentName(ev.Agent), l) + "."
+		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.contactRecoveryAdvice(l) != "" {
+			text += " " + strings.TrimSuffix(e.contactOpenHint(e.agentName(ev.Agent), l), ".") + "."
 		}
 	}
 	// The message this notice points at, when it points at one. ev.Serial is
