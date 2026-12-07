@@ -312,6 +312,11 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		// Found by the pre-release review, round seven.
 		l.GuessedSessions = withoutString(l.GuessedSessions, op.SessionID)
 		l.setCurrentSession(op.SessionID) // reported as bound, so it is the one to wake
+		// Only new bind ops carry a verified host observation. A historical
+		// bind without one retains the identity it left in the ledger.
+		if op.Agent != nil && op.Agent.HostedBy != "" && op.Agent.HostedByCreated != 0 {
+			l.mergeIdentity(op.Agent)
+		}
 		res = Result{"ok": true, "agent": l.ID, "session_id": l.SessionID, "bound": true}
 		evs = []Event{{Type: "agent.updated", Agent: l.ID}}
 	case OpClaimCoordinator:

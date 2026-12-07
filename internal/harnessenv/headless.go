@@ -16,17 +16,24 @@ import (
 // Headless is a runtime launched without a durable interactive session.
 const Headless = "headless"
 
-// HeadlessBridge observes a local bridge's own runtime and its potential hosts
-// nearest first. The caller must supply the kernel-authenticated peer PID.
+// HeadlessPeer observes a local peer's own runtime and its potential hosts
+// nearest first. The caller supplies the kernel-authenticated peer PID and
+// the connection's captured incarnation, the bridge's start stamp, or both.
 // No command arguments survive the observation.
-func HeadlessBridge(ctx context.Context, peer int, start string) (runtime SessionProcess, ancestors []SessionProcess) {
-	if peer <= 1 || start == "" || !procinfo.Native {
+func HeadlessPeer(
+	ctx context.Context, peer int, connectedAt time.Time, stamp string,
+) (runtime SessionProcess, ancestors []SessionProcess) {
+	if peer <= 1 || (connectedAt.IsZero() && stamp == "") || !procinfo.Native {
 		return runtime, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	p, err := processInventoryContext(ctx)
-	if err != nil || p.rows[peer].start != start {
+	if err != nil {
+		return runtime, nil
+	}
+	row, ok := p.rows[peer]
+	if !ok || (!connectedAt.IsZero() && !row.kernel.Start.Equal(connectedAt)) || (stamp != "" && row.start != stamp) {
 		return runtime, nil
 	}
 	if live, err := p.present(peer); err != nil || !live {

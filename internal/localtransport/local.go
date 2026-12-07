@@ -14,6 +14,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/agenxy/dibs/internal/procinfo"
 )
 
 // Kind states which authority the caller is addressing, independently of a
@@ -53,9 +56,10 @@ const MissingHint = "start or upgrade dibd for this data directory; for a remote
 	"including through an HTTPS SSH forward; plaintext TCP fallback is refused"
 
 type (
-	localKey   struct{}
-	auditKey   struct{}
-	peerPIDKey struct{}
+	localKey     struct{}
+	auditKey     struct{}
+	peerPIDKey   struct{}
+	peerStartKey struct{}
 )
 
 // PeerAuditToken is kernel connection evidence, never a request header. Empty
@@ -78,6 +82,13 @@ func PeerPID(ctx context.Context) int {
 	return pid
 }
 
+// PeerStart is the process incarnation observed when the local connection was
+// accepted. A request arriving later cannot substitute a reused PID.
+func PeerStart(ctx context.Context) time.Time {
+	start, _ := ctx.Value(peerStartKey{}).(time.Time)
+	return start
+}
+
 // ConnContext is installed only on a daemon's local listener. Verification
 // precedes net/http reading application bytes; an unverified peer is closed.
 func ConnContext(ctx context.Context, conn net.Conn) context.Context {
@@ -91,6 +102,9 @@ func ConnContext(ctx context.Context, conn net.Conn) context.Context {
 	ctx = context.WithValue(ctx, localKey{}, true)
 	if pid := peerPID(conn); pid > 1 {
 		ctx = context.WithValue(ctx, peerPIDKey{}, pid)
+		if start, err := procinfo.Start(pid); err == nil {
+			ctx = context.WithValue(ctx, peerStartKey{}, start)
+		}
 	}
 	if token := peerAuditToken(conn); len(token) == 32 {
 		ctx = context.WithValue(ctx, auditKey{}, token)

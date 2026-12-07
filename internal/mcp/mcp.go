@@ -823,7 +823,9 @@ func (s *Server) adoptSession(ctx context.Context, token string, params json.Raw
 	if _, seen := s.adopted.LoadOrStore(key, true); seen {
 		return
 	}
-	adopted, err := s.eng.AdoptSession(ctx, token, sid)
+	op := &core.Op{Kind: core.OpBindSession, Token: token, SessionID: sid}
+	s.prepareHostedIdentity(ctx, params, op)
+	adopted, err := s.eng.AdoptSession(ctx, token, sid, op.Agent)
 	if err != nil {
 		// Never fail a tool call over this: the call the agent actually made is
 		// what it is waiting on, and an unbound session is the state it was
@@ -1233,9 +1235,9 @@ func (s *Server) run(
 	case "invite":
 		return s.issueInvite(ctx, a)
 	case "register":
-		s.prepareAgentRegistration(ctx, params, a, sessionClient, op)
 		op.Kind, op.Name, op.Description, op.PID = core.OpRegister, a.Name, a.Description, a.PID
 		op.Nonce, op.AgentKind, op.SessionID = a.Nonce, core.AgentKind(a.Kind), a.SessionID
+		s.prepareAgentRegistration(ctx, params, a, sessionClient, op)
 		op.RecoveryNonces = a.RecoveryNonces
 		op.RecoverFrom = a.RecoverFrom
 		op.Parent, op.ParentNonce = a.Parent, a.ParentNonce
@@ -1249,6 +1251,7 @@ func (s *Server) run(
 	case "resume":
 		op.Kind, op.Nonce, op.ResumeID, op.PID = core.OpResume, a.Nonce, a.ResumeID, a.PID
 		op.Agent = resumeIdentity(ctx, params)
+		s.prepareHostedIdentity(ctx, params, op)
 	case "check_in":
 		op.Kind = core.OpAckBoard
 		op.MailboxPage, op.MailboxCursor, op.MailboxLimit = true, a.HistoryCursor, a.Limit
@@ -1277,6 +1280,7 @@ func (s *Server) run(
 			resolveLocationFor(ctx, params, op.Agent, a.CWD)
 		}
 		stampHost(ctx, params, op)
+		s.prepareHostedIdentity(ctx, params, op)
 		// Omitting `description` means "leave it alone", not "erase it".
 		//
 		// The tool invites branch-only and title-only updates, and decoding into
@@ -1401,7 +1405,8 @@ func (s *Server) run(
 	case "board":
 		return s.showBoard(ctx, a.Token, a.View)
 	case "bind_session":
-		return s.eng.BindSession(ctx, a.Token, a.SessionID)
+		op = &core.Op{Kind: core.OpBindSession, Token: a.Token, SessionID: a.SessionID}
+		s.prepareHostedIdentity(ctx, params, op)
 
 	// Spaces. The scoring fields are recorded, not recomputed: whatever
 	// scorer produced them ran at the edge, and Apply takes them as fact so the
