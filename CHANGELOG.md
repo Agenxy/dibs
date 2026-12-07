@@ -65,6 +65,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A send to an invited guest with no session or recorded mail reads advises the
   sender to use another recipient for a reply and leaves the mail in the
   guest's inbox without paging the person.
+- Mailbox pages show unseen requests, questions and handoffs before unseen
+  FYIs, so a notification backlog no longer hides new asks.
 - A withdrawn guest address stops accepting connections before the board
   reports it withdrawn, so a guest cannot connect in the moment between.
 - An existing agent can use a fresh parent voucher when re-registering. A
