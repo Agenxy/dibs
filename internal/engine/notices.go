@@ -280,6 +280,10 @@ func specialSituationalNotice(ev core.Event) (who, text string, blocking, handle
 		return ev.To, mailboxFullNoticeText(ev), true, true
 	}
 	if ev.Type == "contact.escalated" {
+		if parent, _ := ev.Data["vouched_parent"].(string); parent != "" {
+			text := fmt.Sprintf("%q is hosted by %q. Its unread mail waits for its parent to resume it.", ev.Agent, parent)
+			return ev.To, text, true, true
+		}
 		if host, _ := ev.Data["headless_host"].(string); host != "" {
 			text := fmt.Sprintf("%q is running headlessly under %q. Dibs cannot wake it. "+
 				"Its unread mail waits for its next run.", ev.Agent, host)

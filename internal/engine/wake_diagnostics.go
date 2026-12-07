@@ -159,6 +159,7 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	if contact := e.latestContactDiagnostic(l); contact != nil {
 		out["contact_escalation"] = contact
 	}
+	e.decorateVouchedContact(out, l)
 	return out
 }
 

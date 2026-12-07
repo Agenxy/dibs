@@ -386,6 +386,26 @@ func (e *Engine) contactRouteMissingNow(l *core.Agent) bool {
 	return !e.hasWakeRoute(l) && !e.socketMayHaveAppeared(l)
 }
 
+func (e *Engine) vouchedContactParent(l *core.Agent) *core.Agent {
+	parent := e.state.OpenVouchedParent(l)
+	// An independent binding can still recover its own socket or app route.
+	if parent == nil || hostedHeadlessly(l) || threadIDOf(l) != "" ||
+		e.socketOwnsDelivery(l) || !e.contactRouteMissingNow(l) {
+		return nil
+	}
+	return parent
+}
+
+func (e *Engine) decorateVouchedContact(view map[string]any, l *core.Agent) bool {
+	if parent := e.vouchedContactParent(l); parent != nil {
+		view["status"] = l.Status
+		view["wake"] = "hosted by " + parent.ID + ". Mail waits for the parent to resume it."
+		view["host_agent"] = parent.ID
+		return true
+	}
+	return false
+}
+
 // escalateContact runs only on the writer, after wake route classification.
 // The system op contains a source serial, never a participant's text.
 func (e *Engine) escalateContact(agent string) {
@@ -400,6 +420,10 @@ func (e *Engine) escalateContact(agent string) {
 	}
 	if l == nil || l.Retired() || agent == e.humanIdentityLocked() ||
 		e.hasWakeRoute(l) || e.recentlyInTouch(l) || e.contactLooksLive(l) {
+		return
+	}
+	if parent := e.vouchedContactParent(l); parent != nil {
+		e.escalateHostedContact(l, parent, core.ContactVouchedParentHosted)
 		return
 	}
 	alert, closedClaude := e.closedClaudeBinding(l)
