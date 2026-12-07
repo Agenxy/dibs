@@ -137,8 +137,7 @@ func (s *State) admitContact(op *Op) error {
 		}
 		if op.Kind == OpContactHosted {
 			host := s.Agents[op.To]
-			if host.Retired() || host == l || l.Agent == nil ||
-				l.Agent.HostedBy != host.ID || l.Agent.HostedByCreated != host.CreatedSerial {
+			if !s.validContactHost(l, host, op.ContactReason) {
 				return errf("E_BAD_CONTACT", "check the recipient's recorded hosting agent",
 					"hosting agent for %d changed", op.MsgSerial)
 			}
@@ -149,6 +148,16 @@ func (s *State) admitContact(op *Op) error {
 		}
 	}
 	return nil
+}
+
+func (s *State) validContactHost(child, host *Agent, reason ContactReason) bool {
+	if host.Retired() || host == child {
+		return false
+	}
+	if reason == ContactVouchedParentHosted {
+		return s.OpenVouchedParent(child) == host
+	}
+	return child.Agent != nil && child.Agent.HostedBy == host.ID && child.Agent.HostedByCreated == host.CreatedSerial
 }
 
 // Admit validates a caller op's shape. State.Admit adds current-state checks.
