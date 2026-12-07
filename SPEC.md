@@ -1019,14 +1019,17 @@ recipient's `respond` (responding proves receipt). GC eligibility requires
 - `inbox(cursor?,limit?)` and the mailbox in `check_in(cursor?,limit?)` return
   compact envelopes: non-terminal plus unconsumed terminal mail, and accepted
   requests still owed. At most eight items (default eight) and a 4 KiB summary
-  budget, aliased as `inbox` and `messages`; owed/open requests and questions
-  lead new mail, then already-presented FYIs. Only returned pending items become
-  delivered. Full bodies, attachments and histories stay in `read_mail`.
+  budget, aliased as `inbox` and `messages`. Unseen requests, questions and
+  handoffs lead unannounced FYIs, announced-only FYIs, owed and open asks,
+  other retained mail and seen FYIs. Items are oldest first within each rank.
+  Only returned pending items become delivered. Full bodies, attachments and
+  histories stay in `read_mail`.
   Per-item delivery, ack, response and outcome/review read receipts remain.
   `more_messages` and `next_cursor` name the remainder. The cursor binds the
-  recipient incarnation and upper serial; a fresh traversal includes arrivals
-  above that cut. Owed/queue projections describe the current page with omitted
-  counts; announcement summaries are bounded and name `read_space` for full text.
+  recipient incarnation, upper serial and ranking order. A fresh traversal
+  includes arrivals above that cut. Owed and queue projections describe the
+  current page with omitted counts. Announcement summaries are bounded and
+  name `read_space` for full text.
   A compact atomic checkpoint uses the existing `activity_checkpoint` carrier
   with additive `mailbox_serials`, including an explicit empty list. Historical
   `check_in` operations retain their read-all fold. Older folds record only

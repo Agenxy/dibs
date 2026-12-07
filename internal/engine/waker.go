@@ -1450,6 +1450,10 @@ func (e *Engine) localCommandConfigured(harness string) bool {
 // while nothing could reach it. Round nine of the pre-release review.
 func (e *Engine) remotePullOnlyNote(l *core.Agent) (note string, remote bool) {
 	if invitedAgent(l) {
+		if unboundGuestWithoutMailReads(l) {
+			return "Stored for " + l.ID + ", an invited guest with no session and no recorded mail reads. " +
+				"Delivery is pull-only by design. For a reply, send to another agent.", true
+		}
 		return "delivered to " + l.ID + ", an invited cloud agent: pull-only by design. " +
 			"It arrives when that agent next calls inbox or check_in; a host bridge cannot wake it", true
 	}
