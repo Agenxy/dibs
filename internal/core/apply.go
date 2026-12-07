@@ -465,7 +465,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 	if op.Nonce != "" {
 		if id, ok := s.Nonces[op.Nonce]; ok {
 			l := s.Agents[id]
-			if l != nil && l.Status == StatusActive && now.Sub(l.LastCoordination) <= s.Limits.AgentTTL && l.CreatedSerial > 0 {
+			if s.isLiveRegisterRetry(l, now) {
 				res, evs := s.resumeLiveAgent(l, op, now)
 				return res, evs, nil
 			}
@@ -500,6 +500,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 			// was bound to; pointing it at a second name is not recovery, it is two
 			// identities sharing one credential, and the honest answer is no.
 			if l != nil && l.Name == op.Name {
+				s.applyReattachVouch(l, op)
 				l.Token = op.NewToken
 				l.LastCoordination = now
 				l.Status, l.StaleReason = StatusActive, ""

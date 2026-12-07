@@ -57,7 +57,7 @@ func (s *State) OpenVouchedParent(child *Agent) *Agent {
 		return nil
 	}
 	parent := s.Agents[child.Parent]
-	if parent.Retired() || parent.Status == StatusArchived || parent.CreatedSerial >= child.CreatedSerial {
+	if parent.Retired() || parent.Status == StatusArchived || !child.vouchedBy(parent) {
 		return nil
 	}
 	return parent

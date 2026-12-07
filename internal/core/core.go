@@ -502,6 +502,9 @@ type Agent struct {
 	// on the board as the lineage the agent asserts: useful for a human
 	// reading a fleet, and grants nothing.
 	ParentProven bool `json:"parent_proven,omitempty"`
+	// VouchedParentCreated identifies a parent that vouched on reattachment.
+	// Creation-time proofs used the order of the parent and child serials.
+	VouchedParentCreated uint64 `json:"-"`
 
 	// ChildNonces are one-time secrets this agent has issued to subagents it is
 	// spawning, each burned on first use.

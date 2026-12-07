@@ -33,6 +33,7 @@ func (s *State) reattachBySessionID(op *Op, now time.Time) (Result, []Event) {
 	if l == nil {
 		return nil, nil
 	}
+	s.applyReattachVouch(l, op)
 	held := l.holdsSession(op.SessionID) // the target was picked by this id
 	l.Token = op.NewToken
 	l.LastCoordination = now

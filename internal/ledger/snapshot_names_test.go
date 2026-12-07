@@ -70,7 +70,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing precisely those six names restores 43b16eb571dbb4b8.
 	// Antigravity quota recovery adds Agent.AntigravityQuotaAttempt and
 	// seven fields. Removing those eight names restores a319373ffef8dd69.
-	const want = "sha256:504859e8f0cf0596"
+	// Reattachment vouchers add Agent.VouchedParentCreated only.
+	// Removing that name restores 504859e8f0cf0596.
+	const want = "sha256:1a0658d97632ae19"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

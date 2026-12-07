@@ -108,8 +108,7 @@ func (s *State) applyPruneOwn(op *Op, actor *Agent, now time.Time) (Result, []Ev
 	// role gets that. A record whose agent has stopped shows nothing and blocks
 	// the tidying that the role was created for: a fleet with nobody at the
 	// keyboard could otherwise never clear debris at all.
-	mine := target.ID == actor.ID ||
-		(target.Parent == actor.ID && target.ParentProven)
+	mine := target.ID == actor.ID || target.provenChildOf(actor)
 	if !mine && !actor.IsCoordinator() {
 		return nil, nil, errf("E_NOT_YOURS",
 			"you can prune your own record and children you vouched for. Ask the "+
