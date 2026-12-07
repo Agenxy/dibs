@@ -1541,7 +1541,7 @@ func (e *Engine) PullOnlyNote(l *core.Agent) string {
 	if note, remote := e.remotePullOnlyNote(l); remote {
 		return note
 	}
-	if note := e.unavailableAppBindingSendNote(l); note != "" {
+	if note := e.unavailableBindingSendNote(l); note != "" {
 		return note
 	}
 	if note, handled := e.antigravityPullOnlyNote(l, harness); handled {
