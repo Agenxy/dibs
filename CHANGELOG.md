@@ -112,9 +112,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the worker and coordinator receive a stalled-work warning. The accepted
   budget never blocks incoming mail.
 
-- A verified headless Codex, Antigravity, or Claude Code registration names
-  its hosting agent and explains that mail waits for its next run. Dibs sends
-  the host a contact notice and keeps the child's mail in its own inbox.
+- Verified headless Codex, Antigravity, and Claude Code forks can identify
+  their hosting agent through local CLI or MCP registration and session
+  rebinding. The host receives a contact notice while the child's mail waits
+  in its own inbox for its next run.
 - Approved requests in `owed_work` and coordinator stalled-work notices show
   the `declare` call for parking a request, including its `request:<serial>` ref.
 - Codex agents can see which of their owed requests meet the stalled-work

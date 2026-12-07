@@ -20,6 +20,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/procinfo"
@@ -45,16 +46,21 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		executable, harness string
-		args                []string
-		hosted              bool
+		name, executable, harness, repair string
+		args                              []string
+		hosted, noMetadata                bool
 	}{
-		{"codex", "Codex", []string{"-c", "fixture=true", "exec", "resume", "app-server"}, true},
-		{"agy", "antigravity-client", []string{"--print", "fixture"}, true},
-		{"claude", "Claude Code", []string{"-p", "fixture"}, true},
-		{"codex", "codex-mcp-client", []string{"resume", "thread", "exec"}, false},
+		{"Codex", "codex", "Codex", "", []string{"-c", "fixture=true", "exec", "resume", "app-server"}, true, false},
+		{"Antigravity", "agy", "antigravity-client", "", []string{"--print", "fixture"}, true, false},
+		{"Claude Code", "claude", "Claude Code", "", []string{"-p", "fixture"}, true, false},
+		{"interactive Codex", "codex", "codex-mcp-client", "", []string{"resume", "thread", "exec"}, false, false},
+		{"register without bridge metadata", "claude", "Claude Code", "", []string{"-p", "fixture"}, true, true},
+		{"update", "claude", "Claude Code", "update", []string{"-p", "fixture"}, true, false},
+		{"bind_session", "claude", "Claude Code", "bind_session", []string{"-p", "fixture"}, true, false},
+		{"ambient binding", "claude", "Claude Code", "check_in", []string{"-p", "fixture"}, true, false},
+		{"resume", "claude", "Claude Code", "resume", []string{"-p", "fixture"}, true, false},
 	} {
-		t.Run(tc.harness, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			eng, replay := sessionRefreshEngine(t)
 			socketDir, err := os.MkdirTemp("", "dibs-uds-")
 			if err != nil {
@@ -105,6 +111,13 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 				t.Fatalf("register hosting agent: %v / %v", host, err)
 			}
 			meta := map[string]any{BridgePIDMetaKey: pid, BridgeStartMetaKey: procinfo.Stamp(start), SurfaceMetaKey: "claude-desktop"}
+			if tc.noMetadata {
+				delete(meta, BridgePIDMetaKey)
+				delete(meta, BridgeStartMetaKey)
+			}
+			if tc.repair == "check_in" {
+				meta[SessionMetaKey] = "119a51a8-e244-4424-bd12-3c0a7c497652"
+			}
 			call := func(name string, args map[string]any) map[string]any {
 				t.Helper()
 				request := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{
@@ -129,11 +142,7 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 				}
 				return res
 			}
-			reg := call("register", map[string]any{"name": "worker", "harness": tc.harness, "pid": pid})
-			token, _ := reg["token"].(string)
-			if token == "" {
-				t.Fatalf("registration should succeed: %v", reg)
-			}
+			token, reg := registerHeadlessFixtureWorker(t, eng, call, tc.harness, tc.repair, pid)
 			worker := replay().Agents["worker"]
 			if !tc.hosted {
 				if worker.Agent.Surface != "unknown" || reg["binding_warning"] != nil {
@@ -144,7 +153,11 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 			if worker.Agent.Surface != "headless" {
 				t.Fatalf("replayed worker surface = %q, want headless", worker.Agent.Surface)
 			}
-			for _, res := range []map[string]any{reg, call("check_in", map[string]any{"token": token})} {
+			replies := []map[string]any{call("check_in", map[string]any{"token": token})}
+			if reg != nil {
+				replies = append(replies, reg)
+			}
+			for _, res := range replies {
 				advice, _ := res["binding_warning"].(map[string]any)
 				message, _ := advice["message"].(string)
 				if advice["host_agent"] != "hosting" || !strings.Contains(message, "headlessly") ||
@@ -165,6 +178,46 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 			assertHeadlessContact(t, eng, replay, host["token"].(string))
 		})
 	}
+}
+
+func registerHeadlessFixtureWorker(
+	t *testing.T, eng *engine.Engine, call func(string, map[string]any) map[string]any, harness, repair string, pid int,
+) (string, map[string]any) {
+	t.Helper()
+	if repair == "" {
+		r := call("register", map[string]any{"name": "worker", "harness": harness, "pid": pid})
+		token, _ := r["token"].(string)
+		if token == "" {
+			t.Fatalf("setup: register worker: %v", r)
+		}
+		return token, r
+	}
+	// The old registration had no daemon-verifiable ancestry. The new call
+	// comes from the real fixture's kernel-attested local connection.
+	r, err := eng.Do(t.Context(), &core.Op{
+		Kind: core.OpRegister, Name: "worker", Nonce: "fixture-worker", AgentKind: core.KindPersistent,
+		Agent: &core.AgentInfo{HostID: eng.HostID(), Harness: harness, Surface: harnessenv.ClaudeDesktop},
+	})
+	token, _ := r["token"].(string)
+	if err != nil || token == "" {
+		t.Fatalf("setup: register unattributed worker: %v / %v", r, err)
+	}
+	if repair == "resume" {
+		resumed := call(repair, map[string]any{"nonce": "fixture-worker", "resume_id": "fixture-resume"})
+		token, _ = resumed["token"].(string)
+		if token == "" {
+			t.Fatalf("setup: resume worker: %v", resumed)
+		}
+		return token, nil
+	}
+	args := map[string]any{"token": token}
+	if repair == "bind_session" {
+		args["session_id"] = "e378cb45-03b5-4667-938b-6abb4545397d"
+	}
+	if got := call(repair, args); (repair != "check_in" && got["ok"] != true) || got["error"] != nil {
+		t.Fatalf("setup: %s worker: %v", repair, got)
+	}
+	return token, nil
 }
 
 func assertHeadlessContact(t *testing.T, eng *engine.Engine, replay func() *core.State, hostToken string) {
