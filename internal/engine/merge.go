@@ -80,7 +80,7 @@ func (e *Engine) mergeLocked(token, from, into string, options []MergeOptions) (
 	if err != nil {
 		return nil, err
 	}
-	if opt.Fence == "" || opt.Fence != plan["fence"] {
+	if !core.MatchesDirectMergeFence(opt.Fence, plan["fence"].(string)) {
 		return nil, mergeStale()
 	}
 	op.MergeActor = actor
@@ -238,6 +238,7 @@ func (e *Engine) mergePreview(
 			plan["recovery_refusal"] = refusal
 		}
 	}
+	plan["fence"] = e.state.MergePreviewFence(from, into, plan["fence"].(string))
 	plan["coordinator_eligible"] = eligible == nil
 	if eligible != nil {
 		plan["reason"] = eligible.Error()

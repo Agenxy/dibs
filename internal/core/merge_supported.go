@@ -3,10 +3,7 @@
 
 package core
 
-import (
-	"strings"
-	"time"
-)
+import "time"
 
 func admitMergeRequest(op *Op, lim Limits) error {
 	if op.Merge == nil {
@@ -17,11 +14,12 @@ func admitMergeRequest(op *Op, lim Limits) error {
 			"merge must be the request's only effect")
 	}
 	m := op.Merge
-	if m.From == "" || m.Into == "" || m.From == m.Into || !strings.HasPrefix(m.Fence, "sha256:") || len(m.Fence) != 71 {
+	_, _, versioned := splitMergePreviewFence(m.Fence)
+	if m.From == "" || m.Into == "" || m.From == m.Into || !versioned && !validMergeHash(m.Fence) {
 		return errf("E_BAD_ARG", "get a fresh merge_agents(dry_run:true) preview and copy its ordered IDs and fence",
 			"invalid merge request")
 	}
-	return boundStrings(lim.MaxIDBytes, "merge", []string{m.From, m.Into, m.Fence})
+	return boundStrings(lim.MaxIDBytes, "merge", []string{m.From, m.Into})
 }
 
 // moveOwnedMailRecord is shared with adoption. Selection belongs to each verb:

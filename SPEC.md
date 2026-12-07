@@ -672,9 +672,14 @@ changed fence refuses before any effect and requires a fresh preview.
 An execution refusal offers a concrete `send(to:"human", type:"request",
 merge:{from,into,fence}, body:...)`. The effect is mutually exclusive with
 `grant`, `adopt` and work milestones, and only the human can approve it.
-Approval performs the repair and records the response in ONE transition;
-a stale approval leaves the request open. The request stores its fence after
-its own send changes the pair, excluding only its own control envelope.
+Approval performs the repair and records the response in ONE transition.
+The versioned preview fence also binds the human decision: the identities,
+credentials, declarations, claims, space memberships, owed work, pending
+privileged effects and outgoing rewrites. Ordinary inbound mail can arrive
+between preview, request and approval. The merge moves the source mail owned
+at commit time. A stale approval leaves the request open and gives a fresh
+summary with the changed categories. Older pending approvals keep their
+original strict fence and need a fresh preview if those inputs have changed.
 `op_id` retries remain digest-bound, including after the repair. Notification
 and board text name the actual typed direction/effect, not just sender prose.
 OS notification acceptance still does not prove human visibility.

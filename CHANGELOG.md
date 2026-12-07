@@ -62,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- A human-approved merge includes ordinary mail that arrives after the preview
+  or approval request. If the inputs to the human decision change, Approve
+  leaves the request open and shows what changed with a fresh preview summary.
 - Dibs reconnects a restarted Claude Desktop conversation to its original
   mailbox when its live sidecar confirms the new CLI session. An observed
   running conversation without a background socket keeps its mail for the
