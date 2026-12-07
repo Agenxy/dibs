@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -156,6 +157,9 @@ func readSnapshot(path string, box *Box) (SnapshotHeader, *core.State, bool, err
 	}
 	if st.Serial != h.Serial {
 		return SnapshotHeader{}, nil, false, fmt.Errorf("snapshot header says serial %d, its state %d", h.Serial, st.Serial)
+	}
+	if !slices.Contains(h.Features, guestMailReadFeature) {
+		st.RestoreGuestMailReads()
 	}
 	return h, st, true, nil
 }

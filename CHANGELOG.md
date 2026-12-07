@@ -62,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- A send to an invited guest with no session or recorded mail reads advises the
+  sender to use another recipient for a reply and leaves the mail in the
+  guest's inbox without paging the person.
 - Mailbox pages show unseen requests, questions and handoffs before unseen
   FYIs, so a notification backlog no longer hides new asks.
 - A withdrawn guest address stops accepting connections before the board
