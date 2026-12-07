@@ -17,13 +17,15 @@ import (
 // activation through the normal register or resume path.
 func (e *Engine) preserveBoundSessionOnPlaceholder(op *core.Op) {
 	switch op.Kind {
-	case core.OpAckBoard, core.OpUpdate, core.OpBindSession:
+	case core.OpAckBoard, core.OpUpdate:
+		if !processSessionPlaceholder(op.SessionAlias) {
+			return
+		}
+	case core.OpBindSession:
+		if !processSessionPlaceholder(op.SessionID) {
+			return
+		}
 	default:
-		return
-	}
-	primary := processSessionPlaceholder(op.SessionID)
-	alias := processSessionPlaceholder(op.SessionAlias)
-	if !primary && !alias {
 		return
 	}
 	l := e.state.AgentByToken(op.Token)
@@ -34,17 +36,12 @@ func (e *Engine) preserveBoundSessionOnPlaceholder(op *core.Op) {
 	if bound == "" || processSessionPlaceholder(bound) || l.GuessedSession(bound) {
 		return
 	}
-	if op.Kind == core.OpBindSession && primary {
+	if op.Kind == core.OpBindSession {
 		op.BindIfUnbound = true
 		return
 	}
-	if primary {
-		op.SessionID = ""
-	}
-	if alias {
-		op.SessionAlias = ""
-	}
-	if op.SessionID == "" && op.SessionAlias == "" && op.Agent != nil {
+	op.SessionAlias = ""
+	if op.SessionID == "" && op.Agent != nil {
 		info := *op.Agent
 		info.HostID, info.Host, info.Surface = "", "", ""
 		op.Agent = &info
