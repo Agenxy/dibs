@@ -341,6 +341,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A withdrawn guest address stops accepting connections before the board
+  reports it withdrawn, so a guest cannot connect in the moment between.
 - ChatGPT contact alerts wait while the app thread shows recent activity.
   Dibs checks the original queue item and the thread's activity before asking
   the person to open it. If repeated checks remain inconclusive after the
