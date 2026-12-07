@@ -103,16 +103,18 @@ func (e *Engine) openClosedSession(l *core.Agent) {
 	if surfaceOf(l) != harnessenv.ClaudeDesktop || e.remoteHostOf(l) != "" {
 		return
 	}
-	known := knownHarnessSessions(l)
-	if len(known) == 0 {
-		// There is no CLI session to look up and no background route to recover.
+	thread := threadIDOf(l)
+	if thread == "" {
+		// A nonce recovery may leave an old app alias on a different activation.
+		// Only the current thread can identify the app to recover.
 		e.escalateContact(l.ID)
 		return
 	}
 	if l.Status == core.StatusArchived {
 		e.noteAppBinding(l, "archived")
 	}
-	agent, created, thread, session := l.ID, l.CreatedSerial, threadIDOf(l), wakeSessionOf(l)
+	agent, created, session := l.ID, l.CreatedSerial, wakeSessionOf(l)
+	alert, _ := e.closedClaudeBinding(l)
 	finished := e.startWakeWorker(agent, "claude-lineage")
 	go func() {
 		defer finished()
@@ -125,12 +127,16 @@ func (e *Engine) openClosedSession(l *core.Agent) {
 			Route: "claude_desktop", Outcome: "no_background_input_route",
 			created: created, session: session, thread: thread, attemptedAt: time.Now(),
 		}
-		local, current := harnessenv.ClaudeAppSessionNow("", known...)
-		if current != "" && claudeRunning(current) && e.deliverToRunningSession(agent, created, thread, known) {
-			return
+		local, current := harnessenv.ClaudeAppSessionNow("", thread)
+		if sidecar := harnessenv.ClaudeHostSession(thread); sidecar != "" && sidecar != local {
+			local, current = sidecar, ""
+		} else if local == "" && alert.created == created && alert.thread == thread {
+			local = alert.appSession
 		}
-		if sidecar := harnessenv.ClaudeHostSession(known...); sidecar != "" {
-			local = sidecar
+		desktop := harnessenv.ObserveClaudeDesktop(local, "")
+		if desktop.Process.PID != 0 || (current != "" && claudeRunning(current)) {
+			e.deliverToObservedClaude(agent, attempt, desktop)
+			return
 		}
 		_, _ = e.query(e.deliveryContext(), func() core.Result {
 			e.recordClosedClaudeRoute(agent, attempt, local)
@@ -139,11 +145,33 @@ func (e *Engine) openClosedSession(l *core.Agent) {
 	}()
 }
 
+// Liveness confirms that the app process exists. Socket discovery separately
+// decides whether the running process can receive a background wake.
+func (e *Engine) deliverToObservedClaude(
+	agent string, attempt wakeDiagnostic, desktop harnessenv.ClaudeDesktopSession,
+) {
+	r, err := e.query(e.deliveryContext(), func() core.Result {
+		l := e.state.Agents[agent]
+		if !e.claudeRouteStillCurrent(l, attempt) {
+			return nil
+		}
+		e.rebindClaudeDesktop(desktop, l)
+		delete(e.appBindings, agent)
+		return core.Result{"thread": threadIDOf(l)}
+	})
+	if thread, ok := r["thread"].(string); err == nil && ok {
+		e.deliverToRunningSession(agent, attempt.created, thread, []string{thread})
+	}
+}
+
+func (e *Engine) claudeRouteStillCurrent(l *core.Agent, attempt wakeDiagnostic) bool {
+	return l != nil && !l.Retired() && l.CreatedSerial == attempt.created && threadIDOf(l) == attempt.thread &&
+		wakeSessionOf(l) == attempt.session && surfaceOf(l) == harnessenv.ClaudeDesktop && e.ownsHost(l)
+}
+
 func (e *Engine) recordClosedClaudeRoute(agent string, attempt wakeDiagnostic, appSession string) {
 	l := e.state.Agents[agent]
-	if l == nil || l.Retired() || l.CreatedSerial != attempt.created || threadIDOf(l) != attempt.thread ||
-		wakeSessionOf(l) != attempt.session || surfaceOf(l) != harnessenv.ClaudeDesktop || e.remoteHostOf(l) != "" ||
-		e.noCurrentWakeWork(l) || e.hasWakeRoute(l) || e.socketOwnsDelivery(l) ||
+	if !e.claudeRouteStillCurrent(l, attempt) || e.noCurrentWakeWork(l) || e.hasWakeRoute(l) || e.socketOwnsDelivery(l) ||
 		e.lastEvidenceOf(l).After(attempt.attemptedAt) {
 		return
 	}
@@ -179,20 +207,4 @@ func (e *Engine) deliverToRunningSession(agent string, created uint64, thread st
 		return nil
 	})
 	return err == nil && res["reachable"] == true
-}
-
-// knownHarnessSessions is every thread-shaped session id Dibs has recorded for
-// an agent, oldest first: the bound one, its aliases, then the current one.
-// Lineage matching wants all of them, unlike the socket route, which must
-// reach only the current activation (sessionsOf).
-func knownHarnessSessions(l *core.Agent) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, s := range append(append([]string{l.SessionID}, l.SessionAliases...), l.CurrentSession) {
-		if looksLikeThreadID(s) && !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
 }

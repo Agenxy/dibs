@@ -62,6 +62,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Dibs reconnects a restarted Claude Desktop conversation to its original
+  mailbox when its live sidecar confirms the new CLI session. An observed
+  running conversation without a background socket keeps its mail for the
+  next poll without a false closed-session alert. Ambient token calls keep
+  their established harness binding when a bridge reports only a process ID.
+  Nonce recovery can move the agent to a new activation.
 - A send to an invited guest with no session or recorded mail reads advises the
   sender to use another recipient for a reply and leaves the mail in the
   guest's inbox without paging the person.

@@ -146,10 +146,15 @@ func TestDeadPlaceholderDoesNotHideLivePrimarySession(t *testing.T) {
 	if err != nil {
 		t.Fatal("setup: register worker:", err)
 	}
-	if _, err := e.Do(ctx, &core.Op{
-		Kind: core.OpAckBoard, Token: worker["token"].(string), SessionAlias: "host-424244",
+	// A historical checkpoint already on disk could bind the placeholder.
+	if _, err := e.query(ctx, func() core.Result {
+		_, err := e.applyAndLedger(&core.Op{
+			Kind: core.OpAckBoard, Token: worker["token"].(string),
+			SessionAlias: "host-424244", V7Semantics: true,
+		}, time.Now())
+		return core.Result{"error": err}
 	}); err != nil {
-		t.Fatal("setup: bind the cached bridge placeholder:", err)
+		t.Fatal("setup: replay the cached bridge placeholder:", err)
 	}
 	board, err := e.Board(ctx)
 	if err != nil {

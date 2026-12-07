@@ -54,10 +54,12 @@ func TestAppThreadSurvivesPlaceholderOnlyCheckIn(t *testing.T) {
 
 	// Existing rows can already be displaced. A call that actually names
 	// the app thread repairs them; the repair never scans the old aliases.
-	displaced := toolCall(t, srv, "bind_session", map[string]any{"token": token, "session_id": "host-69125"})
-	if displaced["bound"] != true {
-		t.Fatalf("setup: could not reproduce an already-displaced binding: %v", displaced)
+	displaced := toolCallWithMeta(t, srv, "resume", map[string]any{"nonce": nonce, "resume_id": "fixture-move"},
+		map[string]any{SessionMetaKey: "host-69125"})
+	if displaced["agent_id"] != reg["agent_id"] || displaced["token"] == nil || displaced["token"] == token {
+		t.Fatalf("setup: nonce resume did not move the same agent: %v", displaced)
 	}
+	token = displaced["token"]
 	current("host-69125", "")
 	repaired := toolCallWithMeta(t, srv, "check_in", map[string]any{"token": token}, app)
 	if repaired["ok"] != true {
@@ -69,10 +71,10 @@ func TestAppThreadSurvivesPlaceholderOnlyCheckIn(t *testing.T) {
 	// leaves its retired app alias behind, even if it states no new surface.
 	body["session_id"] = "host-88201"
 	moved := toolCallWithMeta(t, srv, "register", body, map[string]any{SessionMetaKey: "host-88201"})
-	token = moved["token"]
-	if token == nil || token == reg["token"] || moved["agent_id"] != reg["agent_id"] {
+	if moved["token"] == nil || moved["token"] == token || moved["agent_id"] != reg["agent_id"] {
 		t.Fatalf("setup: nonce recovery did not move the same identity: %v", moved)
 	}
+	token = moved["token"]
 	current("host-88201", "")
 	checkIn("host-89913")
 	current("host-89913", "")

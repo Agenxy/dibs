@@ -282,7 +282,9 @@ func (e *Engine) HookPollFrom(
 	// As the fold spelled the cwd it is matched against, and only for a
 	// caller on this machine: see foldFor.
 	cwd = e.foldFor(host, cwd)
+	desktop := e.observeClaudeStart(sessionID, host, event)
 	return e.query(ctx, func() core.Result {
+		e.rebindClaudeDesktop(desktop, nil)
 		e.announceHookSessionFrom(sessionID, cwd, event, host)
 		l := e.resolveHook(sessionID, cwd, host)
 		// ANY HOOK AT ALL IS PROOF OF LIFE, and this is the one place every
