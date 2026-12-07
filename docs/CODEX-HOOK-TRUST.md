@@ -36,29 +36,47 @@ build. Fixing only the hook body or command cannot undo those content changes.
 
 ## Dibs content identity
 
-The installer derives its version from the actual plugin files and current
-tools fingerprint. Only generated manifest version and stamp fields are
-normalized away before computing the digest, avoiding self-reference. The
-emitted metadata contains the bundle digest and tools fingerprint, never the
-Dibs build/commit. Identical inputs produce identical files and version roots.
-That Dibs digest identifies the normalized payload inputs; it is not Codex's
-approval hash of the fully emitted bundle. Approval hashes are always read
-from Codex, never reconstructed or copied by Dibs.
-Tool, hook, skill, README, server-command or other payload changes remain real
-content changes. An existing stable executable entry is preferred only when
-file identity proves it names this binary; no launcher is created.
+The installer stamps new roots with the plugin contents and the tool schema
+fingerprint at installation. The fingerprint in a verified root is provenance.
+For a subsequent install, Dibs reconstructs the expected bundle using that
+root's existing stamp and verifies its receipt, exact file inventory and
+every byte. When the result matches, the installer keeps the original
+`dibs@dibs` root and its approval. Doctor uses the same comparison.
 
-Doctor compares the expected content-derived root and verified files, including
-the tools stamp. Bridge schema-change tracking retains its own tools fingerprint;
-it does not depend on a plugin build stamp. An unchanged verified plugin is not
-reinstalled. Source-choice conflicts and failed-install rollback remain intact.
+A modified hook, skill, README, MCP command or other payload input still
+changes the plugin version. Codex controls approval of those bytes. A configured
+marketplace source outside the verified install remains an explicit conflict.
+The legacy build-stamped bundle still follows its migration and review path.
 
-The FIRST upgrade from an older build-stamped bundle changes the bytes once
-and needs one re-trust. Later upgrades with unchanged plugin contents do not.
-That first migration and later genuine content changes require a person's review through
-`dibs codex-hooks --trust` or Codex `/hooks`. Verification of installed files is
-reported separately from hook approval and from actual delivery. An unverified
-approval probe is reported as unknown, never as trusted.
+### Verify a thread loaded before the install
+
+On bundled Codex `0.174.0-alpha.17`, the running app-server builds plugin
+selection from the configuration its thread captured when it started.
+A thread configured with `dibs@dibs` alone cannot discover a second plugin
+added later. The regression probe starts the first thread and verifies its
+Stop hook before running the updated Dibs installer. Afterward it requires a
+Stop receipt on each task in that same thread. It starts the first task in a
+second thread that loaded before the install and requires one SessionStart
+and one Stop. A fresh thread must fire both hooks once and see the updated
+tool definition. This passed on bundled
+Codex `0.174.0-alpha.17` and standalone Codex `0.165.0`. It also checks the
+original directory identity, exact bytes and saved hook approval. The model
+response comes from an isolated loopback fixture.
+
+Use two directories containing `dibs` and `dibd` builds with the same plugin
+payload and a different served tool schema:
+
+```sh
+uv run tools/codexhookcontinuity.py --codex "$CODEX_BIN" \
+  --before "$BEFORE_BIN_DIR" --after "$AFTER_BIN_DIR" --tool "$CHANGED_TOOL"
+```
+
+If both catalogs have the tool, pass `--description-contains` with text from
+its changed description. Pass `--historical-split` with the directory containing
+the #728 `dibs` binary to exercise its real install and rollback before the
+upgrade. The original app-server and threads stay loaded through the rollback.
+The probe fails if setup already sees the updated definition. Its private
+directory contains the daemon and app-server logs.
 
 ## Stalled work notices
 

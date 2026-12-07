@@ -48,8 +48,14 @@ func (p *codexPluginPlan) checkMarketplaceSource() error {
 	if !exists {
 		return nil // Codex preserves a cached non-curated plugin with no source.
 	}
-	if source.SourceType == "local" && samePluginDirectory(source.Source, p.source) {
-		return nil
+	if source.SourceType == "local" {
+		if samePluginDirectory(source.Source, p.source) {
+			return nil
+		}
+		if version := p.currentVersion(); version != "" &&
+			samePluginDirectory(source.Source, filepath.Join(filepath.Dir(p.source), version)) {
+			return nil
+		}
 	}
 	return &codexMarketplaceConflict{source.SourceType, source.Source, p.source}
 }

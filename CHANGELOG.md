@@ -62,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Codex tool-schema upgrades retain the verified Dibs plugin root and its
+  saved hook approval. This preserves Stop for already-loaded threads while
+  fresh threads can discover the current tool definitions.
 - A Dibs MCP server no longer misses its harness's 30-second startup window
   while macOS is slow to report how the harness was launched. That kernel
   read now has a two-second limit; a session that hits it delivers mail

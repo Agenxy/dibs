@@ -59,19 +59,20 @@ func (p *codexPluginPlan) verifyFiles(root string) error {
 }
 
 func (p *codexPluginPlan) current() bool {
-	return plugins.CurrentCodexRoot(p.home, p.version, p.files)
+	return p.currentVersion() != ""
+}
+
+func (p *codexPluginPlan) currentVersion() string {
+	version, _ := plugins.CurrentCodexRoot(p.home, p.files)
+	return version
 }
 
 func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	if err := p.checkMarketplaceSource(); err != nil {
 		return err // before current(), locks, materialization or cache mutation
 	}
-	if p.current() {
-		// #nosec G703 -- verified repair clears own failure marker
-		_ = os.Remove(filepath.Join(p.home, "dibs-marketplace", "refresh-failed"))
-		_, err := fmt.Fprintf(out, "Codex plugin already verified at %s; files unchanged. "+
-			"Running chats retain their tool list. Hook approval is separate (`dibs codex-hooks`).\n", p.version)
-		return err
+	if version := p.currentVersion(); version != "" {
+		return p.reportExisting(out, version)
 	}
 	parent := filepath.Dir(p.source)
 	if err := os.MkdirAll(parent, 0o700); err != nil { // #nosec G703 -- operator's Codex plugin state directory
@@ -85,6 +86,12 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	}
 	_ = lock.Close()
 	defer func() { _ = os.Remove(lockPath) }() // #nosec G703 -- lock this call created
+	if err := p.checkMarketplaceSource(); err != nil {
+		return err
+	}
+	if version := p.currentVersion(); version != "" {
+		return p.reportExisting(out, version)
+	}
 	if err := p.materialize(); err != nil {
 		return err
 	}
@@ -116,6 +123,14 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 		"running chats retain their tool list. Hook approval is separate.\n", p.version)
 	p.reportHookApproval(out, previousApproval)
 	return nil
+}
+
+func (p *codexPluginPlan) reportExisting(out io.Writer, version string) error {
+	// #nosec G703 -- verified repair clears own failure marker
+	_ = os.Remove(filepath.Join(p.home, "dibs-marketplace", "refresh-failed"))
+	_, err := fmt.Fprintf(out, "Codex plugin already verified at %s; files unchanged. "+
+		"Running chats retain their tool list. Hook approval is separate (`dibs codex-hooks`).\n", version)
+	return err
 }
 
 func (p *codexPluginPlan) verifyInstallReceipt(b []byte) error {

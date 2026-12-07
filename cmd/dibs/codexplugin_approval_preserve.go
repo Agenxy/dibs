@@ -9,11 +9,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/agenxy/dibs/internal/plugins"
 )
 
 // The previous approval comes from Codex itself, before replacing its cache.
@@ -50,7 +51,7 @@ func (p *codexPluginPlan) previousApprovalRoot() string {
 		return ""
 	}
 	root := filepath.Join(p.cacheBase(), entries[0].Name())
-	if !exactApprovalInventory(root, p.files) {
+	if !plugins.ExactCodexInventory(root, p.files) {
 		return ""
 	}
 	// #nosec G304 G703 -- regular, fixed files in the preceding Dibs cache root.
@@ -64,34 +65,6 @@ func (p *codexPluginPlan) previousApprovalRoot() string {
 		return ""
 	}
 	return root
-}
-
-func exactApprovalInventory(root string, files map[string]string) bool {
-	// #nosec G703 -- inspect only the previous or verified new version below the local Dibs cache.
-	info, err := os.Lstat(root)
-	if err != nil || !info.IsDir() {
-		return false
-	}
-	count := 0
-	err = fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || path == "." {
-			return err
-		}
-		if entry.IsDir() {
-			for file := range files {
-				if strings.HasPrefix(file, path+"/") {
-					return nil
-				}
-			}
-			return fs.ErrInvalid
-		}
-		if _, expected := files[path]; !expected || !entry.Type().IsRegular() {
-			return fs.ErrInvalid
-		}
-		count++
-		return nil
-	})
-	return err == nil && count == len(files)
 }
 
 func sameApprovalManifest(old, new []byte) bool {
@@ -146,7 +119,7 @@ func (p *codexPluginPlan) preserveHookApproval(
 	out io.Writer, app *appServer, previous, current []codexHook,
 ) []codexHook {
 	root := filepath.Join(p.cacheBase(), p.version)
-	if !exactApprovalInventory(root, p.files) || p.verifyFiles(root) != nil {
+	if !plugins.ExactCodexInventory(root, p.files) || p.verifyFiles(root) != nil {
 		return current
 	}
 	state, version := app.userHookApprovals(p.home)

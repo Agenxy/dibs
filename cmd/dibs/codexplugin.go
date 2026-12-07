@@ -22,8 +22,8 @@ import (
 const codexPluginHelp = `dibs codex-plugin install [--dry-run] [--codex PATH]
 
 Installs this binary's embedded Codex plugin through Codex's plugin installer.
-Its contents and tool fingerprint select the version root, preserving dibs@dibs
-and the configured marketplace source. No network fetch or running app is needed.
+It preserves an existing verified dibs@dibs root when only the tool schema
+changes. No network fetch or running app is needed.
 An explicit source for another root is preserved and refused: Codex would
 replace the installed plugin from that source on its next sync. The error
 prints how to remove that source if you choose this binary's plugin instead.
@@ -131,6 +131,10 @@ func (p *codexPluginPlan) args() []string {
 }
 
 func (p *codexPluginPlan) report(out io.Writer) error {
+	if version := p.currentVersion(); version != "" {
+		_, err := fmt.Fprintf(out, "would keep verified Codex plugin %s; files unchanged.\n", version)
+		return err
+	}
 	_, err := fmt.Fprintf(out, "would install %s\n%q %q\nRunning chats retain their existing tool list.\n",
 		p.version, p.bin, p.args())
 	return err
