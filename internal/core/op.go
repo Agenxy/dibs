@@ -229,8 +229,11 @@ type Op struct {
 	// Parent alone is a claim anyone can make; this is the proof. A parent that
 	// actually spawned a child can hand it a secret: same process, same trust
 	// domain, and nobody else has it.
-	ParentNonce string    `json:"parent_nonce,omitempty"`
-	AgentKind   AgentKind `json:"agent_kind,omitempty"`
+	ParentNonce string `json:"parent_nonce,omitempty"`
+	// ReattachParentCreated records the parent incarnation admitted for this
+	// registration. Older reattach ops ignored the parent fields.
+	ReattachParentCreated uint64    `json:"reattach_parent_created,omitempty"`
+	AgentKind             AgentKind `json:"agent_kind,omitempty"`
 
 	// declare / undeclare
 	SlotID string   `json:"slot_id,omitempty"`

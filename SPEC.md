@@ -264,6 +264,11 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   With no such actor, old binaries still refuse but may report `E_BAD_TOKEN`
   instead of the minimum version in the unknown-kind diagnostic.
 
+  A parent voucher accepted during reattachment records the issuing parent's
+  creation serial. Earlier register ops without that field keep their original
+  fold. The writer records `reattach-parent-vouch/v1` before the first such
+  registration so earlier binaries refuse the board rather than lose the proof.
+
   A native app turn diagnosis uses the distinct `contact_diagnosed` op and requires the `native-turn-contact-reason/v1` snapshot feature while
   that diagnosis is retained. Existing contact ops and snapshots without a
   diagnosis keep their earlier format. A reader that cannot preserve the

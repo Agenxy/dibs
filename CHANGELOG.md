@@ -66,6 +66,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   FYIs, so a notification backlog no longer hides new asks.
 - A withdrawn guest address stops accepting connections before the board
   reports it withdrawn, so a guest cannot connect in the moment between.
+- An existing agent can use a fresh parent voucher when re-registering. A
+  child without its own wake route can then have contact directed to its
+  vouched parent.
 - The board, wake diagnostics and contact alerts report when a registering
   process exited without binding a harness session. They show how to
   recover the agent's mailbox from its own session.
