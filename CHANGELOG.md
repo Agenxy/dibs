@@ -112,6 +112,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   person's desktop and relay receive no alert.
 - The board keeps a manually reloaded image available when other previews
   finish loading in the background.
+- A vouched subagent with no wake route of its own sends contact to its open
+  parent. The board and wake diagnostics show who can resume it, and the mail
+  stays in the child's inbox.
 - Reading an ask or accepting work frees its slot in the unread mailbox.
   Accepted queue and work debt has its own 1,024-item default limit; at 80%,
   the worker and coordinator receive a stalled-work warning. The accepted

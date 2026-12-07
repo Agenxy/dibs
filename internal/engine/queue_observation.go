@@ -25,6 +25,9 @@ type queueWakeRecord struct {
 }
 
 func (e *Engine) decorateQueueWake(row map[string]any, agent *core.Agent, now time.Time) {
+	if e.decorateVouchedContact(row, agent) {
+		return
+	}
 	if view := e.queueWakeView(agent, now); view != nil {
 		row["queue_wake"] = view
 	}
