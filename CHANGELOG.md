@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-07
+
 ### Added
 - Coordinators can request one Antigravity wake with
   `retry_antigravity_quota` when quota returns early. The board records who
