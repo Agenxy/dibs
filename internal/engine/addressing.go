@@ -161,6 +161,18 @@ func (e *Engine) resolveRecoveredMail(op *core.Op, resolved map[string]string) (
 	return resolved, nil
 }
 
+// The pre-authentication admission must compare superseded messages against the
+// existing human mailbox. Leave the original address intact so the authenticated
+// send still goes through prepareHumanRecipient, including reattachment on demand.
+func (e *Engine) admitAddressedOp(op *core.Op) error {
+	if op.Kind == core.OpSendMessage && op.To == core.HumanActor && len(op.Supersedes) > 0 {
+		candidate := *op
+		candidate.To = e.humanRowLocked()
+		return e.state.Admit(&candidate)
+	}
+	return e.state.Admit(op)
+}
+
 // addressedNote tells a caller which id its written reference reached.
 //
 // Said out loud for the reason every honesty rule here exists: the caller wrote

@@ -62,6 +62,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- `send(supersedes:[serials])` resolves recipient aliases before comparing
+  conversations. A fresh human merge request can replace an unfinished merge
+  request for the same pair in one send.
 - A human-approved merge includes ordinary mail that arrives after the preview
   or approval request. If the inputs to the human decision change, Approve
   leaves the request open and shows what changed with a fresh preview summary.

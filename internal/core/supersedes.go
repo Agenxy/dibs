@@ -43,17 +43,21 @@ func (s *State) admitSupersedes(op *Op) error {
 			return errf("E_NOT_SENDER", "use read_mail to select your earlier asks to this same recipient",
 				"superseded ask is outside this send's conversation")
 		}
-		if err := supersessionEligibility(m); err != nil {
+		if err := supersessionEligibility(m, op.Merge); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func supersessionEligibility(m *Message) error {
-	if m.Type != MsgRequest && m.Type != MsgQuestion || m.Grant != "" || m.Adopt != "" || m.RetiresIdentity() {
-		return errf("E_BAD_DISPOSITION", "supersede only ordinary unfinished questions or requests",
-			"superseded message is not an ordinary ask")
+func supersessionEligibility(m *Message, replacement *MergeRequest) error {
+	matchingMerge := m.Merge != nil && replacement != nil &&
+		m.Merge.From == replacement.From && m.Merge.Into == replacement.Into
+	if m.Type != MsgRequest && m.Type != MsgQuestion || m.Grant != "" || m.Adopt != "" ||
+		m.Recovery != nil || m.Merge != nil && !matchingMerge {
+		return errf("E_BAD_DISPOSITION",
+			"supersede an ordinary unfinished ask, or send a fresh merge request for the same source and survivor",
+			"superseded message is neither an ordinary ask nor a matching merge request")
 	}
 	return withdrawalEligibility(m)
 }
