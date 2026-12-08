@@ -240,3 +240,38 @@ func TestBootRearmsTheWakeForArchivedAgentsHoldingMail(t *testing.T) {
 		e.wakers.deferred[a].Stop()
 	}
 }
+
+// waitAllWakesDone drains every wake a test may still owe, for any agent: a
+// test's last action can start a wake for an agent it never names (a recipient
+// reading its mail wakes the SENDER), and a wake can still be pending in its
+// arrival batch, which launches it after the running set looked empty.
+func waitAllWakesDone(t *testing.T, e *Engine) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		got, err := e.query(context.Background(), func() core.Result {
+			e.wakers.mu.Lock()
+			defer e.wakers.mu.Unlock()
+			busy := len(e.wakeBursts)
+			for _, running := range e.wakers.running {
+				if running {
+					busy++
+				}
+			}
+			return core.Result{"busy": busy}
+		})
+		if err != nil {
+			t.Fatalf("draining wakes: %v", err)
+		}
+		if got["busy"] == 0 {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-deadline:
+			t.Fatalf("wakes still pending at teardown: %v", got)
+		}
+	}
+}

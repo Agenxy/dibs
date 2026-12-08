@@ -206,6 +206,9 @@ func TestStrandedQueueOpenHasRecoveryWindow(t *testing.T) {
 				Open:  func([]string) error { opens++; return nil },
 			}
 			t.Cleanup(func() { shower = previous })
+			// Runs before the restore above: a wake still in flight must finish on
+			// the fake opener, never reach the real one.
+			t.Cleanup(func() { waitAllWakesDone(t, e) })
 			send := func() uint64 {
 				t.Helper()
 				r, err := e.Do(ctx, &core.Op{
