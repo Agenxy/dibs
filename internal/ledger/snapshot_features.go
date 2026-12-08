@@ -19,8 +19,10 @@ type snapshotFeature struct {
 	present func(*core.State) bool
 }
 
-const guestMailReadFeature = "guest-mail-read/v1"
-const mailExpiryReceiptsFeature = "mail-expiry-receipts/v1"
+const (
+	guestMailReadFeature      = "guest-mail-read/v1"
+	mailExpiryReceiptsFeature = "mail-expiry-receipts/v1"
+)
 
 var snapshotFeatures = []snapshotFeature{
 	{
