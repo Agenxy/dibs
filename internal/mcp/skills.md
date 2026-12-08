@@ -238,6 +238,8 @@ Mail is a compact page, at most eight envelopes and a 4 KiB summary budget
 requests/questions come first, then new mail, then already-seen FYIs. Follow
 `next_cursor` with `inbox(cursor:...)`; omit it to start a new traversal. The
 cursor fixes the upper serial, so new arrivals appear in the next traversal.
+The top-level `serial` tracks the board checkpoint. Unseen items can have
+smaller serials. Deduplicate by the item serials you have actually received.
 `read_mail(msg_serial)` leads with unread updates when you read mail you sent:
 `message.response` and `message.deliverable` retain the current answer or work,
 with state and verdict receipts. `updates` carries exact unread progress text

@@ -78,7 +78,7 @@ func (e *Engine) countsTextSkipping(agent string, skip ...string) string {
 // wake freshness. No continuation, no human-facing field, and no read prefix
 // is advanced for a compact pointer or shortened body.
 func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
-	p, err := e.mailboxPage(l, "", 0, now)
+	p, err := e.mailboxPage(l, "", 0, false, now)
 	if err != nil {
 		return ""
 	}

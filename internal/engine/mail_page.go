@@ -44,9 +44,10 @@ func (c mailCursor) orderRank(rank int) int {
 }
 
 type mailPage struct {
-	mail []*core.Message
-	next string
-	more int
+	mail       []*core.Message
+	previewFYI map[uint64]bool
+	next       string
+	more       int
 }
 
 func badMailPage() error {
@@ -135,7 +136,9 @@ func roughAge(d time.Duration) string {
 	return strconv.Itoa(int(d/time.Minute)) + " minutes"
 }
 
-func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, now time.Time) (mailPage, error) {
+func (e *Engine) mailboxPage(
+	l *core.Agent, cursor string, limit int, checkpoint bool, now time.Time,
+) (mailPage, error) {
 	if limit == 0 {
 		limit = mailPageLimit
 	}
@@ -148,28 +151,37 @@ func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, now time.T
 	}
 	mail := e.mailboxItems(l, c, now)
 	p := mailPage{}
+	sizes := make([]int, 0, limit)
 	used := 0
 	for _, m := range mail {
 		rank := c.orderRank(mailboxRank(m, c.Cut, now))
 		if m.Serial > c.Cut || rank < c.Rank || rank == c.Rank && m.Serial <= c.Serial {
 			continue
 		}
-		size, err := e.compactMailSize(m, len(p.mail) == 0, now)
+		if p.more > 0 || len(p.mail) == limit {
+			p.more++
+			continue
+		}
+		size, err := e.compactMailSize(m, len(p.mail) == 0, !checkpoint, now)
 		if err != nil {
 			return mailPage{}, err
 		}
-		if p.more > 0 || len(p.mail) == limit || used+size > mailPageBytes {
+		if used+size > mailPageBytes {
 			p.more++
 			continue
 		}
 		p.mail = append(p.mail, m)
+		sizes = append(sizes, size)
 		used += size
+	}
+	if err := e.expandCheckpointFYIs(&p, sizes, mailPageBytes-used, checkpoint, now); err != nil {
+		return mailPage{}, err
 	}
 	return encodeMailPage(p, c, now)
 }
 
-func (e *Engine) compactMailSize(m *core.Message, first bool, now time.Time) (int, error) {
-	raw, err := json.Marshal(e.compactMail(m, now))
+func (e *Engine) compactMailSize(m *core.Message, first, fullFYI bool, now time.Time) (int, error) {
+	raw, err := json.Marshal(e.compactMailEnvelope(m, now, fullFYI))
 	if err != nil {
 		return 0, err
 	}
@@ -180,6 +192,36 @@ func (e *Engine) compactMailSize(m *core.Message, first bool, now time.Time) (in
 		}
 	}
 	return len(raw), nil
+}
+
+// Select checkpoints with previews before letting full FYI bodies use the
+// spare bytes. inbox and passive hooks already budget their full body output.
+func (e *Engine) expandCheckpointFYIs(p *mailPage, sizes []int, spare int, checkpoint bool, now time.Time) error {
+	if !checkpoint {
+		return nil
+	}
+	for i, m := range p.mail {
+		if m.Type != core.MsgNotify {
+			continue
+		}
+		item := e.compactMail(m, now)
+		if item["body_truncated"] == true {
+			continue
+		}
+		raw, err := json.Marshal(item)
+		if err != nil {
+			return err
+		}
+		if growth := len(raw) - sizes[i]; growth <= spare {
+			spare -= growth
+		} else {
+			if p.previewFYI == nil {
+				p.previewFYI = map[uint64]bool{}
+			}
+			p.previewFYI[m.Serial] = true
+		}
+	}
+	return nil
 }
 
 func encodeMailPage(p mailPage, c mailCursor, now time.Time) (mailPage, error) {
@@ -203,6 +245,10 @@ func encodeMailPage(p mailPage, c mailCursor, now time.Time) (mailPage, error) {
 // belong to read_mail; repeating them under both mailbox aliases broke Claude's
 // result limit while the daemon nevertheless stamped delivery.
 func (e *Engine) compactMail(m *core.Message, now time.Time) core.Result {
+	return e.compactMailEnvelope(m, now, true)
+}
+
+func (e *Engine) compactMailEnvelope(m *core.Message, now time.Time, fullFYI bool) core.Result {
 	out := core.Result{
 		"serial": m.Serial, "from": m.From, "from_name": e.agentName(m.From),
 		"to": m.To, "to_name": e.agentName(m.To), "type": m.Type, "state": m.State, "consumed": m.Consumed,
@@ -216,7 +262,7 @@ func (e *Engine) compactMail(m *core.Message, now time.Time) core.Result {
 	if out["body"] != m.Body {
 		out["body_truncated"] = true
 	}
-	if m.Type == core.MsgNotify {
+	if fullFYI && m.Type == core.MsgNotify {
 		short := out["body"]
 		out["body"] = m.Body
 		raw, err := json.Marshal(out)
@@ -260,7 +306,8 @@ func (e *Engine) putMailboxPage(res core.Result, l *core.Agent, p mailPage) {
 	e.compactMailboxExtras(res, p)
 	if p.next != "" {
 		res["next_cursor"] = p.next
-		res["mail_hint"] = fmt.Sprintf("%d more; call inbox(cursor:%q) for the next page; "+
+		res["mail_hint"] = fmt.Sprintf("%d more; call inbox(cursor:%q) for the next page. "+
+			"The top-level serial is a board checkpoint. Unseen mail can have lower serials. "+
 			"read_mail(serial, include_body:true) has full bodies", p.more, p.next)
 	}
 }
@@ -270,7 +317,7 @@ func (e *Engine) putMailboxPage(res core.Result, l *core.Agent, p mailPage) {
 func (e *Engine) refreshMailboxReceipts(res core.Result, l *core.Agent, p mailPage) {
 	mail := []core.Result{}
 	for _, m := range p.mail {
-		mail = append(mail, e.compactMail(m, time.Now()))
+		mail = append(mail, e.compactMailEnvelope(m, time.Now(), !p.previewFYI[m.Serial]))
 	}
 	res["inbox"], res["messages"] = mail, mail
 	res["mail_counts"] = e.mailCounts(l.ID)
@@ -285,7 +332,7 @@ func (e *Engine) InboxPage(ctx context.Context, token, cursor string, limit int)
 		if refused != nil {
 			return refused
 		}
-		p, err := e.mailboxPage(l, cursor, limit, now)
+		p, err := e.mailboxPage(l, cursor, limit, false, now)
 		if err != nil {
 			return core.Result{"error": err}
 		}
@@ -332,6 +379,7 @@ func (e *Engine) completeInboxPage(res core.Result, l *core.Agent, p mailPage, n
 	}
 	e.refreshMailboxReceipts(res, l, p)
 	res["serial"] = e.state.Serial
+	e.noteSenderMailboxPoll(l, now)
 	return res
 }
 

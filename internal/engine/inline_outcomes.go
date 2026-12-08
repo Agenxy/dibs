@@ -81,9 +81,11 @@ func (e *Engine) presentGenericUpdatesWithContacts(
 	type queuedMessages struct {
 		line    int
 		serials []string
+		poll    time.Time
 	}
 	queueGroups := map[senderWakeTurnGroup]queuedMessages{}
 	var lines []string
+	now := time.Now()
 	for _, n := range e.takeNotices(agent) {
 		if wanted != nil && !wanted[noticeKey(agent, n.Serial)] {
 			continue
@@ -98,6 +100,9 @@ func (e *Engine) presentGenericUpdatesWithContacts(
 				lines = append(lines, n.Text)
 			}
 			group.serials = append(group.serials, fmt.Sprintf("#%d", n.Msg))
+			if poll := e.senderNoticeMailboxPoll(n, now); poll.After(group.poll) {
+				group.poll = poll
+			}
 			queueGroups[key] = group
 			continue
 		}
@@ -107,10 +112,7 @@ func (e *Engine) presentGenericUpdatesWithContacts(
 		}
 	}
 	for key, group := range queueGroups {
-		if count := len(group.serials); count > 1 {
-			lines[group.line] = fmt.Sprintf("%d messages to %s are queued behind a running turn since %s (%s)",
-				count, key.recipient, wakeTime(key.started), strings.Join(group.serials, ", "))
-		}
+		lines[group.line] = senderQueuedNotice(key, group.serials, group.poll, lines[group.line])
 	}
 	return lines
 }

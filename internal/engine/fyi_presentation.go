@@ -104,7 +104,7 @@ func (e *Engine) presentMailboxFYIs(res core.Result, l *core.Agent, p mailPage, 
 	}
 	var shown []fyiPresentation
 	for _, m := range p.mail {
-		item := e.compactMail(m, now)
+		item := e.compactMailEnvelope(m, now, !p.previewFYI[m.Serial])
 		shown = append(shown, fyiPresentation{serial: m.Serial, full: item["body_truncated"] != true})
 	}
 	return e.recordFYIPresentation(l, shown, false, now)
