@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request supersedes its older run: cancel that one so a
+# stale macOS gate stops holding a runner. Pushes to main are never cancelled;
+# each commit there keeps its own gate.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Third-party actions are pinned to full commit SHAs, not tags.
 #
 # A tag is mutable: whoever controls the action's repository can move v7 to
