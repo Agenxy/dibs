@@ -526,64 +526,46 @@ probe. Old rows are historical measurements, not claims about today's binaries:
 | Claude Desktop, local agent mode (`local-agent-mode-<server>/1.0.0`) | 1.52386.6 | `initialize` 2025-11-25 | `roots`, `extensions.io.modelcontextprotocol/ui` | initialize, tools/list (2026-09-15) |
 | Codex | 0.144.1 / **0.146.0-alpha.7** | `initialize` **2025-06-18** | `elicitation {form,url}` | initialize, tools/list |
 | Codex configured stdio, isolated trust control | **0.159.2** | `server/discover` **2026-07-28** | `experimental.codex/auth-change`, `elicitation {form,url}` | server/discover, tools/list, two hook_poll calls (SessionStart and Stop), **2026-10-03**; no automatic resources/list |
-| Codex private app-server, explicit full catalog query | PATH **0.165.0** / app CLI **0.166.0-alpha.5.1** | Default `initialize` **2025-06-18**; feature + marker `server/discover` **2026-07-28** | `elicitation {form,url}` | handshake/discovery, tools/list (54), resources/list, resources/templates/list; **2026-11-04**, no hook or model turn |
-| Codex private app-server, configuration controls | App CLI **0.166.0-alpha.5.1** | Modern feature alone: `initialize` **2025-06-18**; connection sharing alone: `server/discover` **2026-07-28** | `elicitation {form,url}` | same explicit catalog methods; **2026-11-04**, no hook or model turn |
+| Codex stdio lifecycle, isolated trust controls | PATH **0.165.0** / app CLI **0.174.0-alpha.17** | `server/discover` **2026-07-28** (PATH configured explicitly, app CLI using default sharing) | `experimental.codex/auth-change`, `elicitation {form,url}` | **2026-12-08**. Zero untrusted polls and two reviewed polls per binary (SessionStart and Stop). Each turn used a loopback model fixture, with no registered recipient or native app wake. |
+| Codex private app-server, full catalog | PATH **0.165.0** / app CLI **0.174.0-alpha.17** | PATH default `initialize` **2025-06-18**. App CLI default `server/discover` **2026-07-28**. | `elicitation {form,url}` | **2026-12-08**. 56 tools per probe, with explicit resource and resource-template lists. With sharing disabled on the app CLI, the feature alone used legacy stdio and feature plus marker used modern stdio. Feature-only HTTP used modern discovery on both binaries. |
 | opencode | 1.18.4 | `initialize` **2025-11-25** | `roots` | initialize, tools/list |
 | Copilot CLI | 1.0.75 | 2025-11-25 | none | tools only |
 | Antigravity desktop | 2.34.0 | Protocol version unmeasured | Per-call conversation ID on local stdio | Authenticated check-in and mail read verified **2026-11-21**. The native send-message route woke the same conversation while Safari stayed frontmost. Native lifecycle hooks are available. Dibs delivery uses the verified app route. See [setup](plugins/antigravity/) and [measurement](docs/ANTIGRAVITY-APP-DELIVERY.md) |
-| Gemini CLI | 0.54.0-nightly.20260722 | `initialize` **2025-06-18** | `roots` | initialize, tools/list, resources/list (2026-09-12, over `httpUrl`) |
-| Hermes installed MCP adapter, no model/provider session | **0.20.2**, SDK **1.28.1** | `initialize` **2025-11-25** | `elicitation {form,url}` | initialize, notifications/initialized, tools/list; 58 registered names (54 Dibs tools + four adapter helpers), **2026-11-04**, isolated HTTP daemon |
+| Gemini CLI, model-session measurement | 0.54.0-nightly.20260722 | `initialize` **2025-06-18** | `roots` | initialize, tools/list, resources/list (2026-09-12, over `httpUrl`) |
+| Gemini CLI, isolated `mcp list` | **0.54.0-nightly.20260722.gf743ab579** | `initialize` **2025-06-18** | Empty in this connectivity probe | **2026-12-08**. The helper `mcp-test-client/0.0.1` sent initialize, notifications/initialized and ping over `httpUrl`. |
+| Hermes local MCP adapter | **0.20.2**, disposable SDK **1.28.1** | `initialize` **2025-11-25** | `elicitation {form,url}` | **2026-12-08**. initialize, notifications/initialized, tools/list over scratch HTTP. 60 names (56 Dibs tools and four adapter helpers), with sampling disabled. |
 
-**Release survey refreshed 2026-11-04 (UTC), with source and runtime separated.**
-All seven checkouts were fetched and `origin/HEAD` read, without moving local
-branches or rebuilding the installed tools. The snapshots are Codex
-`b260ee5e8`, opencode `f12abcaf3`, Pi `5ff8c0270`, Gemini `4b72f3d8a`, Hermes
-`ce82757d2`, ext-tasks `5f68e1446` and ext-apps `19256f52c`.
+**Release survey refreshed 2026-12-08 (UTC).** The fetched `origin/HEAD`
+revisions were Codex `48c7f84d7`, opencode `e1ab2c8e9`, Pi `cb8a92f81`,
+Gemini `47337ee`, Hermes `65fec565f5`, ext-tasks `09781e8` and ext-apps
+`87bcdc8`. Installed tools were version-checked without rebuilding them.
 
-Installed versions were checked separately: PATH Codex **0.165.0**, ChatGPT app
-CLI **0.166.0-alpha.5.1** (ChatGPT **26.1027.61615**), Claude Code **2.1.310**,
-Claude Desktop **4.4212.0**, opencode literal **local**, Pi **0.84.2**, Gemini
-**0.54.0-nightly.20260722.gf743ab579**, Hermes **0.20.2 (2026.8.16)** with SDK
-**1.28.1**. Desktop versions came from bundle metadata. The owner deferred
-Claude Desktop's wire re-measurement rather than restarting the app and its
-running sessions; its rows retain **2026-09-15**. No temporary app-level MCP
-entry was added, no real app was opened or contacted, and no trust approval,
-credential change, harness install or upgrade was performed.
-
-- **Codex, new wire evidence:** six isolated private `app-server` catalog
-  probes all exited 0 and returned 54 Dibs tools. Both installed CLIs used
-  legacy 2025-06-18 by default and modern 2026-07-28 with the explicit feature
-  and per-server marker. On the app CLI, the feature alone stayed legacy;
-  experimental `mcp_connection_sharing = true` selected modern discovery
-  without the feature or marker. Each probe explicitly called full
-  `mcpServerStatus/list`, which requested resource lists too: that is catalog
-  behavior, not automatic chat startup. No thread, model turn or real app IPC
-  ran. **Hook execution was not re-measured:** the 2026-10-03 trust control on
-  0.159.2 remains the latest proof. Source retains `CoreHookMcpExecutor` and its
-  session wiring; modern MCP and connection sharing are under development and
-  off by default. Missing annotations still mean destructive/open-world in
-  `requires_mcp_tool_approval`; the host-owned apps flag is not the Dibs flag.
-- **opencode, source only:** the 2026-07-28 client remains, with schema modes
-  `legacy` (default), `auto` (modern probe with legacy fallback), and pinned
-  `2026-07-28`. The installed `local` launcher runs an older checkout. Its
-  historical wire row is not a measurement of fetched source.
-- **Pi, source only:** the prescribed `modelcontextprotocol` grep under
-  `packages/*/src` is empty, but its own client in `packages/mcp` exists and
-  keeps latest protocol 2025-11-25. A dependency-name grep is not proof of no
-  client. Installed 0.84.2 was version-checked; no MCP session was measured.
-- **Gemini, source only:** hook types remain command/runtime, with real
-  `session_id`/transcript input and BeforeAgent additional-context dispatch.
-  The installed July bundle was only version-checked; the 2026-09-12 wire row
-  and Dibs's command/SessionStart-only plugin remain distinct from source.
-- **Hermes, new adapter wire evidence:** public `register_mcp_servers` against
-  a scratch HTTP daemon sent the legacy exchange shown above. It registered
-  58 names, confirmed as 54 Dibs tools plus four resource/prompt helper tools.
-  Latest and handshake report 2025-11-25 in the installed SDK 1.28.1. Sampling
-  was disabled; no model/provider session ran. Fetched source still pins
-  `mcp==2.3.0`, which does not describe that installed environment.
-- **ext-apps, extension source only:** package **2.0.4**, split SDK 2.0.0
-  peers and published-1.x interoperability fixture. This is not a host
-  rendering measurement. ext-tasks was fetched too, not run as a harness.
+- **Codex:** The current app CLI belongs to ChatGPT **26.1201.41126**.
+  Connection sharing is stable and on by default in the fetched source, and
+  the installed bundled CLI used modern local discovery in the private
+  catalog probe. PATH Codex still used legacy discovery by default. Hook
+  trust was applied only to disposable profiles. The hooks reached the board
+  from unregistered test sessions, so delivery to a mailbox remains outside
+  the measurement.
+- **Claude Desktop:** Installed bundle **18.35363.2**, with Claude Code CLI
+  **2.1.310** separately on PATH. The app was running. Under the owner's prior
+  deferral, its sessions and app-level config were left alone. Both wire rows
+  retain **2026-09-15**.
+- **opencode:** Installed launcher **local**. Fetched configured servers now
+  default to `auto`, while an attached connection without a protocol still
+  uses `legacy`. Installed wire behavior was not re-measured.
+- **Pi:** Installed **0.84.2**. The fetched hand-written client in
+  `packages/mcp` still requests 2025-11-25 by default. Wire behavior was not
+  re-measured.
+- **Gemini:** The fetched hooks remain command/runtime and carry the session
+  ID and transcript path. Source also handles BeforeAgent additional context.
+  The installed CLI connectivity probe measured only the `mcp list` exchange
+  above. The older model-session and hook evidence have their original dates.
+- **Hermes:** The local launcher reported **0.20.2 (2026.8.16)**. The probe
+  supplied SDK **1.28.1** in a disposable environment and used
+  `register_mcp_servers` directly. Fetched source pins `mcp==2.3.0`.
+- **ext-apps:** Fetched package **2.1.0** declares the split client/core/server
+  SDK 2.x peers. ext-tasks was inspected as extension source too.
 
 The complete compatibility table is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 These measurements qualify catalog negotiation, not wake delivery.
@@ -603,8 +585,8 @@ HTTP header that stdio does not have. For a day that looked exactly like a clien
 2026 support. See `TestStdioClientAskingFor2026IsServed2026`, and treat "the harness does
 not implement it" as a hypothesis needing a daemon log, not a conclusion.
 
-For the explicit Codex stdio route with experimental connection sharing off,
-two conditions apply, and neither is the default:
+When Codex connection sharing is disabled, the explicit modern stdio route
+uses two settings:
 
 1. the `mcp_2026_07_28` feature enabled, and
 2. `CODEX_MCP_PROTOCOL_VERSION=2026-07-28` in **that server's `env`** block.
@@ -614,10 +596,10 @@ with the feature alone; in modern mode, source treats a wrong nonempty marker
 as a hard error. With both
 set, Codex sends `server/discover` instead of `initialize`. Verified twice, against a
 probe server that logged the raw method and against Dibs itself, where the agent then
-called `board` and got the real board back. The 2026-11-04 catalog probe
-additionally measured the separate experimental connection-sharing route:
-eligible local stdio uses `DiscoverLocalStdio` and negotiated 2026-07-28
-without the explicit feature or marker. That feature is off by default.
+called `board` and got the real board back. The catalog probes on 2026-12-08
+also confirmed the separate sharing route. The bundled app CLI enables
+sharing by default and selected `DiscoverLocalStdio` for the eligible local
+server without the explicit feature or marker.
 
 **Claude Desktop carries the 2026 machinery too** (1.30096.5): an `era: "2026-07-28"`
 wire codec, a `>= "2026-07-28"` version predicate, and a switch mapping `server/discover`
