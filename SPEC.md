@@ -1157,9 +1157,13 @@ unread slot. No send retry queue or timer is added.
 
 A sender can include `supersedes:[serials]` in a new send to withdraw up to 64
 of its own unfinished ordinary questions or requests to the same recipient.
-The writer checks every serial before applying any change. The replacement and
-all withdrawals share a ledger serial. Superseding an unread ask frees its slot
-for that same send. The order of the serials is immaterial to an `op_id` retry.
+Recipient aliases resolve to the actual mailbox before the comparison. A fresh
+human merge request can also replace an unfinished merge request from the same
+sender for the same source and survivor. The replacement needs its own valid
+preview and the person's approval. The writer checks every serial before applying
+any change. The replacement and all withdrawals share a ledger serial.
+Superseding an unread ask frees its slot for that same send. The order of the
+serials is immaterial to an `op_id` retry.
 
 At `ceil(0.8 * MaxMailboxDepth)` (205 of the default 256), `check_in`, the board
 row (including the compact agent roster) and doctor show `mailbox_capacity`

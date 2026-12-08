@@ -352,7 +352,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"supersedes": map[string]any{
 					"type": "array", "items": map[string]any{"type": "integer", "minimum": 1},
 					"maxItems": core.MaxSupersededAsks, "uniqueItems": true,
-					"description": "withdraw these unfinished asks of yours to this recipient",
+					"description": "withdraw these unfinished asks of yours to this recipient. " +
+						"A fresh human merge request can replace one for the same source and survivor",
 				},
 				"adopt": b.str("on a request: ask to reclaim an ABANDONED agent of yours, " +
 					"by id. Their Approve moves its mail onto you"),

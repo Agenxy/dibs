@@ -544,7 +544,7 @@ func (e *Engine) execWithReceipt(
 	// fold that replays the ledger, so a rule added there binds history
 	// retroactively and a daemon can refuse to replay ops it wrote itself.
 	// See core.Admit.
-	if err := e.state.Admit(op); err != nil {
+	if err := e.admitAddressedOp(op); err != nil {
 		return nil, err
 	}
 	recovery, err := e.prepareCredentialRecovery(op)
