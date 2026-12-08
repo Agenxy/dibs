@@ -47,7 +47,7 @@ func TestSendReceiptLabelsPreviousStaleWake(t *testing.T) {
 		agent := e.state.Agents["worker"]
 		plan := wakePlan{
 			thread: threadIDOf(agent), session: wakeSessionOf(agent),
-			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch,
+			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch.Load(),
 			commandEpoch: e.commandEpoch[agent.ID],
 		}
 		e.noteQueueObservation(plan, agent.ID, wakeexec.QueueObservation{
@@ -87,7 +87,7 @@ func assertRetainedQueueView(
 		agent := e.state.Agents["worker"]
 		plan := wakePlan{
 			thread: threadIDOf(agent), session: wakeSessionOf(agent),
-			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch,
+			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch.Load(),
 			commandEpoch: e.commandEpoch[agent.ID],
 		}
 		e.noteQueueObservation(plan, agent.ID, wakeexec.QueueObservation{
@@ -125,7 +125,7 @@ func TestBoardRetiresQueueObservationAfterFinishingHook(t *testing.T) {
 		agent := e.state.Agents["worker"]
 		plan := wakePlan{
 			thread: threadIDOf(agent), session: wakeSessionOf(agent),
-			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch,
+			createdSerial: agent.CreatedSerial, queueEpoch: e.wakers.queueEpoch.Load(),
 			commandEpoch: e.commandEpoch[agent.ID],
 		}
 		e.noteQueueObservation(plan, agent.ID, wakeexec.QueueObservation{

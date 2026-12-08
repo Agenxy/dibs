@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -67,8 +68,10 @@ type wakers struct {
 	queueObserved map[string]queueWakeRecord
 	diagnostics   map[string]wakeDiagnostic
 	appBoardTurns map[string]appBoardTurn
-	queueEpoch    uint64
-	last          map[string]time.Time
+	// queueEpoch is written under mu and read without it: acceptedContactMatches
+	// runs from wake presentation, which buildWakePlan reaches holding mu.
+	queueEpoch atomic.Uint64
+	last       map[string]time.Time
 	// Only actual failed delivery may arm one cause-fenced retry.
 	failedCauses map[string]failedDelivery // presentation keys from a failed attempt only
 	deferred     map[string]*time.Timer
@@ -137,7 +140,7 @@ func (e *Engine) SetWakeCommands(cmds map[string]WakeCommand) {
 	e.wakers.queuedMail = nil
 	e.wakers.diagnostics = nil
 	e.wakers.appBoardTurns = nil
-	e.wakers.queueEpoch++
+	e.wakers.queueEpoch.Add(1)
 	for harness, c := range cmds {
 		if len(c.Argv) == 0 {
 			continue
@@ -1135,7 +1138,7 @@ func (e *Engine) buildWakePlan(
 		fields: f, mailArrival: mailArrival,
 		nativeOutcome: new(wakeexec.NativeOutcome), queueOutcome: new(wakeexec.QueueObservation),
 		agent: l.ID, session: wakeSessionOf(l), kind: kind,
-		createdSerial: l.CreatedSerial, queueEpoch: e.wakers.queueEpoch, commandEpoch: e.commandEpoch[l.ID],
+		createdSerial: l.CreatedSerial, queueEpoch: e.wakers.queueEpoch.Load(), commandEpoch: e.commandEpoch[l.ID],
 		cwd: cwdOf(l), cooldown: cooldown, thread: f.Thread,
 		surface: surfaceOf(l), harness: wakeHarness(l), // which app to open: see inapp.go
 	}, true

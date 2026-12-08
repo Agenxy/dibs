@@ -74,7 +74,7 @@ func (e *Engine) reportGoneQueueThread(plan wakePlan) {
 		l := e.state.Agents[plan.agent]
 		e.wakers.mu.Lock()
 		current := e.queueThreadGoneLocked(l) && l.CreatedSerial == plan.createdSerial &&
-			threadIDOf(l) == plan.thread && e.wakers.queueEpoch == plan.queueEpoch
+			threadIDOf(l) == plan.thread && e.wakers.queueEpoch.Load() == plan.queueEpoch
 		if current {
 			if timer := e.wakers.deferred[plan.agent]; timer != nil {
 				timer.Stop()

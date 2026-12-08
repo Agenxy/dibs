@@ -118,7 +118,7 @@ func (e *Engine) queuedOpenCurrent(plan wakePlan, l *core.Agent) bool {
 	}
 	e.wakers.mu.Lock()
 	defer e.wakers.mu.Unlock()
-	if plan.queueEpoch != e.wakers.queueEpoch {
+	if plan.queueEpoch != e.wakers.queueEpoch.Load() {
 		return false
 	}
 	observation, ok := e.wakers.queueObserved[l.ID]

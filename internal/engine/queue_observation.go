@@ -68,7 +68,7 @@ func (e *Engine) decorateBoardQueueWakes(board core.Result, now time.Time) {
 func (e *Engine) noteQueueObservation(plan wakePlan, agent string, observation wakeexec.QueueObservation) {
 	e.wakers.mu.Lock()
 	defer e.wakers.mu.Unlock()
-	if plan.queueEpoch != e.wakers.queueEpoch {
+	if plan.queueEpoch != e.wakers.queueEpoch.Load() {
 		return
 	}
 	if e.wakers.queueObserved == nil {

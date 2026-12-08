@@ -172,3 +172,59 @@ func (f *acceptedContactFixture) requireQueuedUpdates(t *testing.T, want int) {
 		t.Fatalf("expected %d running-turn updates, got %v / %v", want, got, err)
 	}
 }
+
+// A WAKE IS PLANNED UNDER THE WAKERS LOCK, AND ITS DIGEST READS SENDER UPDATES.
+//
+// buildWakePlan holds e.wakers.mu and asks socketNotice for the digest, which
+// presents the sender's queued-wake updates. The mailbox-poll advice checks
+// the accepted-contact fence, and that check took e.wakers.mu itself: a
+// sync.Mutex is not reentrant, so the first wake planned for a sender with an
+// aged queued wake parked the writer loop forever. Every Dibs call then timed
+// out while the daemon sat at zero CPU. This enters where production does,
+// with the lock held, and fails by timeout instead of hanging the suite.
+func TestWakeDigestUnderTheWakersLockReadsMailboxPollAdvice(t *testing.T) {
+	f := newAcceptedContactFixture(t)
+	id, _ := f.send(t, core.MsgNotify, 1)
+	ask, _ := f.send(t, core.MsgRequest, 2)
+	watch := stopSenderWakeWatcher(t, f)
+	turn := senderWakeTestTurn()
+	turn.StartedAt = turn.ObservedAt.Add(-2 * time.Hour)
+	if _, err := f.e.query(f.ctx, func() core.Result {
+		r := watch.items[id]
+		if r == nil {
+			t.Error("setup: missing per-message receipt")
+			return nil
+		}
+		r.retained = true
+		r.queued = turn.ObservedAt.Add(-90 * time.Minute)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.e.observeSenderWake(f.ctx, "worker", watch, turn)
+	f.requireQueuedUpdates(t, 1)
+	checkpoint := f.senderWakeOp(t, &core.Op{
+		Kind: core.OpAckBoard, Token: f.worker, MailboxPage: true, MailboxLimit: 1,
+	})
+	items, _ := checkpoint["inbox"].([]core.Result)
+	if len(items) != 1 || items[0]["serial"] != ask {
+		t.Fatalf("setup: checkpoint must leave the notify unread: %v", items)
+	}
+	done := make(chan string, 1)
+	go func() {
+		_, _ = f.e.query(f.ctx, func() core.Result {
+			f.e.wakers.mu.Lock()
+			defer f.e.wakers.mu.Unlock()
+			done <- f.e.socketNotice(f.e.state.Agents["sender"], "worker", core.MsgNotify)
+			return nil
+		})
+	}()
+	select {
+	case digest := <-done:
+		if !strings.Contains(digest, "next inbox poll (last poll ") {
+			t.Fatalf("setup: the digest never reached the mailbox-poll advice: %q", digest)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("planning a wake under the wakers lock deadlocked the writer")
+	}
+}

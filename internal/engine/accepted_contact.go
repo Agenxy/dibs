@@ -52,9 +52,8 @@ func (e *Engine) acceptedContactMatches(c nativeContactFence, l *core.Agent) boo
 		e.commandEpoch[l.ID] != c.commandEpoch {
 		return false
 	}
-	e.wakers.mu.Lock()
-	defer e.wakers.mu.Unlock()
-	return c.queueEpoch == e.wakers.queueEpoch
+	// No wakers lock: callers include wake planning, which already holds it.
+	return c.queueEpoch == e.wakers.queueEpoch.Load()
 }
 
 // Enter only after the real native adapter accepted input, on the writer.
