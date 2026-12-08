@@ -393,7 +393,7 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	}
 	if op.Kind == OpSendMessage && op.Merge != nil {
 		if m := s.Messages[s.Serial+1]; m != nil && m.Merge != nil {
-			m.Merge.Fence = s.MergeFence(m.Merge.From, m.Merge.Into, m.Serial)
+			m.Merge.Fence = s.recordedMergeApprovalFence(m.Merge, m.Serial)
 		}
 	}
 	// ONE op, ONE serial.

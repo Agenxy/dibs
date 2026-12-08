@@ -3,7 +3,12 @@
 
 package engine
 
-import "github.com/agenxy/dibs/internal/core"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/agenxy/dibs/internal/core"
+)
 
 // Both ordinary sends and human approvals enter here on the writer, before
 // applying any part of the requested transition. A stale approval stays open.
@@ -31,7 +36,10 @@ func (e *Engine) prepareMergeEffect(op *core.Op, actor *core.Agent) error {
 	if err := e.mergeProcessSafe(effect.From, effect.Into, evidence); err != nil {
 		return err
 	}
-	if effect.Fence != e.state.MergeFence(effect.From, effect.Into, ignore) {
+	if changes := e.state.MergeApprovalChanges(effect, ignore); len(changes) > 0 {
+		if approving {
+			return e.staleMergeApproval(effect, ignore, actor, changes)
+		}
 		return mergeStale()
 	}
 	if approving {
@@ -53,4 +61,35 @@ func (e *Engine) mergeEffectFor(op *core.Op, actor *core.Agent) (*core.MergeRequ
 		return nil, 0, false
 	}
 	return m.Merge, m.Serial, m.Merge != nil
+}
+
+// Native, relay and board approvals all display the error message. Give them
+// the current projected effect in that message and leave the request pending
+// so a fresh decision is needed for the changed inputs.
+func (e *Engine) staleMergeApproval(
+	effect *core.MergeRequest, ignore uint64, actor *core.Agent, changes []string,
+) error {
+	plan := e.state.MergePlan(effect.From, effect.Into, ignore)
+	e.mergeCredentialPreview(plan, actor, effect.Into)
+	mail := 0
+	for _, states := range plan["messages"].(map[string]map[string]int) {
+		for _, count := range states {
+			mail += count
+		}
+	}
+	return &core.Error{
+		Code: "E_MERGE_STALE",
+		Msg: fmt.Sprintf(
+			"%s changed. Fresh preview would merge %s into %s and move %d messages, including %d queued work requests, "+
+				"with %d outgoing rewrites, %d claims and %d space memberships. "+
+				"The source has %d declarations and the survivor has %d. %d nonce mappings would move. %s. "+
+				"Use Preview merge on the board or ask the sender for a replacement approval.",
+			strings.Join(changes, ", "), effect.From, effect.Into, mail, plan["owed_requests"],
+			plan["outgoing_rewrites"], len(plan["claims"].([]*core.Claim)), len(plan["spaces"].([]string)),
+			plan["source"].(core.Result)["declarations"], plan["survivor"].(core.Result)["declarations"],
+			plan["nonce_mappings"], plan["credential_effect"],
+		),
+		Hint: fmt.Sprintf("preview merge_agents(agent:%q, into:%q, dry_run:true) and review it before approving",
+			effect.From, effect.Into),
+	}
 }
