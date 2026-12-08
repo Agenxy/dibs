@@ -909,8 +909,44 @@ let stopTicker = null
 // the embedded panel. Keep the CSS fallback on newer Chromium versions until
 // an upstream fix is identified and the affected-browser panel flow passes.
 const chromiumMilestone = Number(navigator.userAgent.match(/\b(?:HeadlessChrome|Chrome|Chromium)\/(\d+)\./)?.[1] ?? 0)
-const runPanelTransition = (kind, update) =>
-  Board.transition(kind, update, { useViewTransitions: chromiumMilestone < 159 })
+const runPanelTransition = (kind, update) => {
+  const useViewTransitions = chromiumMilestone < 159
+  if (kind === "agent-band" && !useViewTransitions && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    animateBandChange(update)
+    return
+  }
+  Board.transition(kind, update, { useViewTransitions })
+}
+
+function animateBandChange(update) {
+  const rows = () => [...document.querySelectorAll("#pane-board .entry[data-agent]")]
+    .filter((row) => row.getClientRects().length > 0)
+  const previous = rows()
+  const origins = new Map(previous.map((row) => [row.dataset.agent, row.getBoundingClientRect()]))
+  // A fresh delivery can interrupt a move. Capture its current position, then
+  // clear the old translation before measuring the newly laid-out roster.
+  for (const row of previous) {
+    for (const animation of row.getAnimations()) {
+      if (animation.id === "panel-agent-travel") animation.cancel()
+    }
+  }
+  update(false)
+  const easing = getComputedStyle(document.documentElement).getPropertyValue("--ease").trim()
+  // Translate the surviving live rows back to their old positions for the
+  // first frame. Let them settle into the new layout without a snapshot.
+  const moves = rows().flatMap((row) => {
+    const origin = origins.get(row.dataset.agent)
+    if (!origin) return []
+    const destination = row.getBoundingClientRect()
+    const x = origin.left - destination.left
+    const y = origin.top - destination.top
+    return x || y ? [{ row, x, y }] : []
+  })
+  for (const { row, x, y } of moves) {
+    row.animate([{ translate: `${x}px ${y}px` }, { translate: "0px 0px" }],
+      { duration: 620, easing, id: "panel-agent-travel" })
+  }
+}
 
 // Dynamic records need stable, valid custom identifiers so the browser can
 // move an existing agent/message from its old geometry to its new one. Encoding
