@@ -226,9 +226,11 @@ func (s *State) movedMailEvents(into, from *Agent, debtAndFYI bool) []Event {
 		default:
 			continue
 		}
+		data := m.WakeMailData()
+		data["msg_serial"] = m.Serial
 		evs = append(evs, Event{
 			Type: "message.adopted", Agent: from.ID, To: into.ID,
-			Data: map[string]any{"msg_serial": m.Serial, "msg_type": m.Type, "from": m.From},
+			Data: data,
 		})
 	}
 	return evs

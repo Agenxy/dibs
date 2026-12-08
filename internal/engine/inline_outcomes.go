@@ -231,11 +231,15 @@ func (e *Engine) outcomeUnits(m *core.Message) []outcomeUnit {
 	}
 	progressThrough := max(m.OutcomeReadAt, e.state.ReviewReadCutoff)
 	var units []outcomeUnit
-	if verdictEvent(m.State) != "" && (through == 0 || m.RespondedAt > through) {
+	if serial := m.VerdictSerial(); verdictEvent(m.State) != "" && serial > through {
+		body := outcomeWords(m.Response, m.Deliverable)
+		if m.ExpireDetail != "" {
+			body = m.ExpireDetail
+		}
 		units = append(units, outcomeUnit{
-			serial: m.RespondedAt, text: e.outcomeHeader(m),
+			serial: serial, text: e.outcomeHeader(m),
 			kind: verdictEvent(m.State),
-			body: outcomeWords(m.Response, m.Deliverable), at: m.TerminalAt, blocking: true,
+			body: body, at: m.TerminalAt, blocking: true,
 		})
 	}
 	for _, p := range m.Progress {
@@ -275,6 +279,10 @@ func outcomeWords(body, artifact string) string {
 }
 
 func (e *Engine) outcomeHeader(m *core.Message) string {
+	switch m.State {
+	case core.MsgStateExpiredSilent, core.MsgStateExpiredDormant, core.MsgStateExpiredDead:
+		return fmt.Sprintf("Your %s to %s expired (msg %d)", m.Type, m.To, m.Serial)
+	}
 	verb := map[string]string{
 		core.MsgStateApproved: "APPROVED your request", core.MsgStateQueued: "queued your request",
 		core.MsgStateDenied: "DENIED your request", core.MsgStateDeclined: "declined to answer",

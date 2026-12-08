@@ -23,29 +23,42 @@ func withdrawalNotice(ev core.Event) string {
 	return text
 }
 
-// This receipt belongs to the RECIPIENT. Neither the sender's verdict-read
+// These receipts belong to the RECIPIENT. Neither the sender's verdict-read
 // watermark nor the event ring can replace the envelope's durable ack.
-func (e *Engine) rebuildWithdrawalNotices() {
+func (e *Engine) rebuildRecipientReceipts() {
 	var mail []*core.Message
 	for _, m := range e.state.Messages {
-		if m.State == core.MsgStateWithdrawn && !m.Consumed && e.withdrawalReceiptBelongs(m) {
+		if (m.State == core.MsgStateWithdrawn && !m.Consumed && e.withdrawalReceiptBelongs(m)) ||
+			(m.ExpiryReceiptOwed() && m.From != m.To && e.recipientReceiptBelongs(m)) {
 			mail = append(mail, m)
 		}
 	}
-	sort.Slice(mail, func(i, j int) bool { return mail[i].RespondedAt < mail[j].RespondedAt })
+	sort.Slice(mail, func(i, j int) bool { return mail[i].VerdictSerial() < mail[j].VerdictSerial() })
 	for _, m := range mail {
+		if m.ExpiryReceiptOwed() {
+			text := expiryReceiptText(m.Type, m.Serial)
+			e.pushNoticeKind(m.To, text, m.ExpirySerial, m.Serial, true, m.TerminalAt, "message."+m.State)
+			continue
+		}
 		ev := core.Event{
 			Agent: m.WithdrawnBy, To: m.To,
 			Data: map[string]any{"msg_serial": m.Serial, "superseded_by": m.SupersededBy, "message_type": m.Type},
 		}
-		e.pushNoticeAs(m.To, withdrawalNotice(ev), m.RespondedAt, m.Serial, true, m.TerminalAt)
+		e.pushNoticeKind(m.To, withdrawalNotice(ev), m.RespondedAt, m.Serial, true, m.TerminalAt, "message.withdrawn")
 	}
 }
 
 func (e *Engine) withdrawalReceiptBelongs(m *core.Message) bool {
-	if m == nil || m.Type == core.MsgNotify || m.Type == core.MsgHandoff {
-		return false
-	}
+	return m != nil && m.Expecting() && e.recipientReceiptBelongs(m)
+}
+
+// Expiry and withdrawal receipts belong to the same mailbox incarnation as
+// the original ask. A reused name cannot receive an earlier holder's receipt.
+func (e *Engine) recipientReceiptBelongs(m *core.Message) bool {
 	l := e.state.Agents[m.To]
 	return !l.Retired() && (l.CreatedSerial == 0 || m.Serial >= l.CreatedSerial || e.state.AdoptedFor(m, l.ID))
+}
+
+func expiryReceiptText(kind string, serial uint64) string {
+	return fmt.Sprintf("The %s you received (msg %d) expired. Call ack(%d) to clear it.", kind, serial, serial)
 }

@@ -74,7 +74,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing that name restores 504859e8f0cf0596.
 	// Guest mailbox evidence adds only Agent.GuestMailRead.
 	// Removing it restores 1a0658d97632ae19.
-	const want = "sha256:5cd2d006b067363d"
+	// Expiry adds only Message.ExpirySerial. Removing it restores 5cd2d006b067363d.
+	const want = "sha256:61f1323e0eeee77f"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

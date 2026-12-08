@@ -93,7 +93,8 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 	if !fresh && len(e.state.Unacked(l.ID)) > 0 {
 		return true
 	}
-	if due, _ := e.dueAnnouncements(l.ID, now); len(due) > 0 {
+	due, _ := e.dueAnnouncements(l.ID, now)
+	if wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("announcement.pending", nil, len(due) > 0)) {
 		return true
 	}
 	wanted := map[string]bool{}
@@ -126,7 +127,7 @@ func (e *Engine) socketActionableNotices(l *core.Agent, now time.Time, fresh boo
 		if at, shown := e.noticePresented[key]; fresh && (n.Delivered || (shown && now.Sub(at) < AnnounceRetry)) {
 			continue
 		}
-		if wakeCauseAllowed(e.WakePolicy(), false, socketActionableNotice(n, e.state.Messages[n.Msg])) {
+		if e.socketActionableNotice(n) {
 			return true
 		}
 	}
@@ -134,9 +135,7 @@ func (e *Engine) socketActionableNotices(l *core.Agent, now time.Time, fresh boo
 }
 
 func (e *Engine) socketActionableMessage(m *core.Message) bool {
-	// Authored mail deserves delivery even when it asks for no reply. Only
-	// generated notices use the narrower decision rule below.
-	return wakeCauseAllowed(e.WakePolicy(), true, core.Blocking("message.sent", m.Type))
+	return wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("message.sent", m, false))
 }
 
 // A complete bounded FYI presentation consumes it. An announcement spends its
@@ -156,33 +155,13 @@ func (e *Engine) messagePresented(agent string, m *core.Message) bool {
 	return deliveredHere || shown
 }
 
-// One phase rule for authored mail and typed generated notices, used by
-// sockets, Stop hooks and the operator's command route. Explicit opt-outs
-// belong to the operator; default delivery includes authored FYIs.
-func wakeCauseAllowed(phase WakePhase, authored, blocking bool) bool {
-	return phase != WakeNone && (blocking || (authored && phase == WakeAll))
+// Intersect the mail classification with the operator's wake policy.
+func wakeCauseAllowed(phase WakePhase, cause core.WakeCause) bool {
+	return phase != WakeNone && (cause == core.WakeActionRequired || (cause == core.WakeNormal && phase == WakeAll))
 }
 
-func socketActionableNotice(n notice, request *core.Message) bool {
-	// Queue acceptance and position changes report scheduling, not a new
-	// decision the sender must act on. Keep them for the next real delivery.
-	if n.Kind == "message.queued" || n.Kind == "message.queue_changed" {
-		return false
-	}
-	// Ordinary approval accepts work; grant/adoption/merge approval performs an
-	// effect the requester awaits. Read the typed request, never the prose.
-	if n.Kind == "message.approved" && (request == nil || request.Type != core.MsgRequest ||
-		(request.Grant == "" && request.Adopt == "" && request.Merge == nil)) {
-		return false
-	}
-	// DONE WAKES THE REQUESTER, declared waiting or not. It woke only an
-	// asker whose declaration said `waiting`, to spare one that had moved on,
-	// and that traded a real wake for less noise: agenxy-design (2026-10-22)
-	// sent a high-priority request, ended its turn without declaring, and the
-	// DONE three minutes later sat unread for an hour while the person
-	// waited. A decline in the same session woke it, which is what made the
-	// gap visible. The finished work is the answer the request was for.
-	return n.Blocking
+func (e *Engine) socketActionableNotice(n notice) bool {
+	return wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake(n.Kind, e.state.Messages[n.Msg], n.Blocking))
 }
 
 func (e *Engine) socketOwnsDelivery(l *core.Agent) bool {

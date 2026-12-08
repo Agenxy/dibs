@@ -659,13 +659,15 @@ func notification(method string, params map[string]any, subID json.RawMessage) m
 
 // EventMetaKey and MsgTypeMetaKey name, in an inbox notification's _meta, the
 // event that changed the inbox and the type of mail it carried. A subscriber
-// can then apply core.WakeWorthy without a round trip. The bridge's self-wake
+// can then apply core.ClassifyWake without a round trip. The bridge's self-wake
 // had no way to tell a notify from a question and interrupted a session for
 // either, which the daemon's own waker never does. Found by the pre-release
 // review, round four.
 const (
 	EventMetaKey   = "com.dibs/event"
 	MsgTypeMetaKey = "com.dibs/msg_type"
+	// PriorityMetaKey lets a legacy inbox watcher distinguish a low-priority FYI.
+	PriorityMetaKey = "com.dibs/priority"
 	// SerialMetaKey is the serial of the event that changed the inbox, so a
 	// subscriber that reconnects can say where it left off (SinceMetaKey on
 	// the listen request) and have the gap replayed from the ring. A
@@ -761,6 +763,9 @@ func resourceUpdated(uri string, subID json.RawMessage, ev core.Event, digest di
 	if uri == "dibs://inbox" {
 		msgType, _ := ev.Data["msg_type"].(string)
 		meta := map[string]any{EventMetaKey: ev.Type, MsgTypeMetaKey: msgType, SerialMetaKey: ev.Serial}
+		if priority, ok := ev.Data["priority"].(string); ok {
+			meta[PriorityMetaKey] = priority
+		}
 		if ev.Type == engine.SocketReadyEvent {
 			// Derived readiness has no ledger cursor or durable event kind.
 			// Old claiming bridges treat an absent event as a refresh hint.

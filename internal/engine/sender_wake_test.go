@@ -253,22 +253,11 @@ func TestSenderWakeAlertNeedsIdleAndTheSamePendingItem(t *testing.T) {
 	needle := fmt.Sprintf("Message #%v: not started after 1ms", result["msg_serial"])
 	waitSenderWakeUpdate(t, f, needle)
 	first, err := e.HookPoll(ctx, session, "Stop", "", false, false)
-	if err != nil || first["decision"] != "block" || !strings.Contains(fmt.Sprint(first["reason"]), needle) {
-		t.Fatalf("Stop did not deliver the new delay: %v / %v", first, err)
-	}
-	if _, err := e.query(ctx, func() core.Result {
-		key := noticeKey("delay-sender", result["msg_serial"].(uint64))
-		e.noticePresented[key] = time.Now().Add(-AnnounceRetry - time.Second)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	second, err := e.HookPoll(ctx, session, "Stop", "", false, false)
-	if err != nil || second["decision"] == "block" {
-		t.Fatalf("Stop blocked again for the same update: %v / %v", second, err)
+	if err != nil || first["decision"] == "block" {
+		t.Fatalf("delay bookkeeping continued Stop: %v / %v", first, err)
 	}
 	inbox, err := e.Inbox(ctx, sender)
-	if err != nil || strings.Contains(fmt.Sprint(inbox["agent_updates"]), needle) {
-		t.Fatalf("inbox repeated the delivered wake delay: %v / %v", inbox, err)
+	if err != nil || !strings.Contains(fmt.Sprint(inbox["agent_updates"]), needle) {
+		t.Fatalf("inbox lost the held sender update: %v / %v", inbox, err)
 	}
 }

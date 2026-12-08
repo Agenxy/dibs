@@ -517,7 +517,7 @@ const (
 	// FYI receipts add an announcement serial and consumption reason only.
 	// Merge adds typed effect and sender-ownership tags; no historical tag renamed.
 	// Finished wake notices add finished_wake_notice_serial only.
-	frozenMessageFingerprint = "sha256:7c2f5351005e0bf1"
+	frozenMessageFingerprint = "sha256:a577e717d52273de"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
 	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
@@ -791,6 +791,7 @@ func TestLedgerMessageFieldNamesAreFrozen(t *testing.T) {
 		"responded_serial": true, "acked_serial": true, "terminal_at": true,
 		"notify_announced_serial": true, "notify_consumption": true,
 		"expire_detail": true, "attachments": true,
+		"expiry_serial": true, // expiry gets its own position without recording a recipient reply
 		// The serial at which the SENDER read the verdict (#76). The notice
 		// rebuild after a restart reads it; renamed, every read outcome on the
 		// board would be handed back once more on the next start.

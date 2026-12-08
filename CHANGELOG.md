@@ -64,6 +64,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Dibs wakes agents for new actionable mail and terminal outcomes. Low-priority
+  notifications, progress, ordinary approvals and delivery receipts wait for
+  the next activation or travel with the next actionable digest.
 - `send(supersedes:[serials])` resolves recipient aliases before comparing
   conversations. A fresh human merge request can replace an unfinished merge
   request for the same pair in one send.

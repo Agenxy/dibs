@@ -492,7 +492,8 @@ func worthAWake(meta map[string]any) bool {
 		return true
 	}
 	msgType, _ := meta[mcp.MsgTypeMetaKey].(string)
-	return core.WakeWorthy(evType, msgType)
+	priority, _ := meta[mcp.PriorityMetaKey].(string)
+	return core.ClassifyWake(evType, &core.Message{Type: msgType, RequestPriority: priority}, false) != core.WakePassive
 }
 
 func watchOnRegister(

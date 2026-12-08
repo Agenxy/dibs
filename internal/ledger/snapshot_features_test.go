@@ -85,6 +85,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
+		{"mail expiry receipt", func(s *core.State) {
+			s.Messages[1] = &core.Message{Serial: 1, State: core.MsgStateExpiredSilent, ExpirySerial: 2}
+		}, []string{mailExpiryReceiptsFeature}},
 		{"guest mail read", func(s *core.State) {
 			s.Agents["guest"] = &core.Agent{GuestMailRead: true}
 		}, []string{guestMailReadFeature}},

@@ -1224,10 +1224,7 @@ func (s *State) strandedQuestions(gone *Agent, now time.Time) []Event {
 			"and released its claims, so this is not a crash and there is nothing of its to " +
 			"verify: nobody will answer this now"
 		m.TerminalAt = now
-		evs = append(evs, Event{
-			Type: "message." + m.State, Agent: m.To, To: m.From,
-			Data: map[string]any{"msg_serial": m.Serial, "detail": m.ExpireDetail},
-		})
+		evs = s.appendExpiryEvents(evs, m, false)
 	}
 	return evs
 }
@@ -1595,9 +1592,9 @@ func (s *State) finishSend(
 	}
 	s.Messages[serial] = m
 	s.mailChanged()
-	evs := []Event{{Type: "message.sent", Agent: l.ID, To: to.ID, Data: map[string]any{
-		"msg_type": op.MsgType, "from": l.ID, "attachments": len(op.Attachments),
-	}}}
+	data := m.WakeMailData()
+	data["attachments"] = len(op.Attachments)
+	evs := []Event{{Type: "message.sent", Agent: l.ID, To: to.ID, Data: data}}
 	if displaced != nil {
 		evs = append(evs, Event{
 			Type: "message.displaced", Agent: to.ID, To: displaced.From,
@@ -1724,6 +1721,7 @@ func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, 
 	}
 	if lateAnswer {
 		m.ExpireDetail = ""
+		m.ExpirySerial = 0
 		m.OutcomeReadAt = 0 // reading the expiry was not reading this new answer
 	}
 	m.Response = op.Body

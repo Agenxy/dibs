@@ -54,7 +54,7 @@ func TestATaskIsFollowedToItsDeliverable(t *testing.T) {
 	if evs[0].Data["label"] != "sources gathered" || evs[0].Data["reached"] != 1 || evs[0].Data["total"] != 3 {
 		t.Errorf("the event says %v, want sources gathered, 1 of 3", evs[0].Data)
 	}
-	if IsMailEvent("message.progress") || Blocking("message.progress", "") {
+	if IsMailEvent("message.progress") || ClassifyWake("message.progress", nil, false) != WakePassive {
 		t.Error("progress wakes the sender: it is news about a task, and done is the one somebody waits on")
 	}
 	mustApply(t, s, &Op{Kind: OpRespond, Token: "tw", MsgSerial: serial, Disposition: "progress", Milestone: 1}, t0)

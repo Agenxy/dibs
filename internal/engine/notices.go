@@ -271,6 +271,11 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 }
 
 func specialSituationalNotice(ev core.Event) (who, text string, blocking, handled bool) {
+	if core.IsExpiryEvent(ev.Type) && ev.Data["recipient_expiry"] == true {
+		serial, _ := ev.Data["msg_serial"].(uint64)
+		kind, _ := ev.Data["msg_type"].(string)
+		return ev.To, expiryReceiptText(kind, serial), true, true
+	}
 	if ev.Type == "wake.turn_stuck" {
 		text := fmt.Sprintf("Dibs observed consecutive Codex turn failures for agent %q. "+
 			"Use diagnose_wake for the latest outcome.", ev.Agent)
@@ -489,6 +494,14 @@ func (e *Engine) noticeObsolete(agent string, n notice) bool {
 	if senderWakeNotice(n) {
 		return e.senderWakeNoticeObsolete(agent, n, m)
 	}
+	if core.IsExpiryEvent(n.Kind) {
+		if m == nil {
+			return true
+		}
+		if m.To == agent && m.From != agent {
+			return !m.ExpiryReceiptOwed() || !e.recipientReceiptBelongs(m)
+		}
+	}
 	return m != nil && m.State == core.MsgStateWithdrawn &&
 		(m.Consumed || !e.withdrawalReceiptBelongs(m))
 }
@@ -686,14 +699,14 @@ func (e *Engine) rebuildBlockingNotices() {
 	if e.state == nil {
 		return
 	}
-	e.rebuildWithdrawalNotices()
+	e.rebuildRecipientReceipts()
 	owed := make([]*core.Message, 0, 8)
 	for _, m := range e.state.Messages {
 		if e.stillOwed(m) {
 			owed = append(owed, m)
 		}
 	}
-	// BY WHEN THE VERDICT HAPPENED, which is RespondedAt and not the serial of
+	// BY WHEN THE VERDICT HAPPENED, which is VerdictSerial and not the serial of
 	// the request. Map order is random and the notice list keeps the newest
 	// sixteen, so the order here decides what survives a rebuild; sorting by the
 	// request serial inserted a very old question answered a moment ago FIRST,
@@ -701,20 +714,20 @@ func (e *Engine) rebuildBlockingNotices() {
 	// That is the opposite of the "newest win" the trim promises, and the
 	// difference only shows once more than sixteen are owed at once.
 	sort.Slice(owed, func(i, j int) bool {
-		if owed[i].RespondedAt != owed[j].RespondedAt {
-			return owed[i].RespondedAt < owed[j].RespondedAt
+		if owed[i].VerdictSerial() != owed[j].VerdictSerial() {
+			return owed[i].VerdictSerial() < owed[j].VerdictSerial()
 		}
 		return owed[i].Serial < owed[j].Serial
 	})
 	for _, m := range owed {
 		ev := core.Event{
 			Type: verdictEvent(m.State), Agent: m.To, To: m.From,
-			Serial: m.RespondedAt,
+			Serial: m.VerdictSerial(),
 			// TS, because the notice takes its age from the event, and a
 			// rebuilt event with no TS gives a notice no age at all.
 			//
 			// TerminalAt is when the verdict actually happened, which is set on
-			// the same line as RespondedAt. Left unset, every notice restored
+			// the same transition as the verdict serial. Left unset, every notice restored
 			// after a restart came back ageless, so a notice-only nudge went
 			// back to printing identical bytes forever: exactly the habituation
 			// the age was added to remove, reappearing on every restart. The
@@ -740,7 +753,11 @@ func (e *Engine) rebuildBlockingNotices() {
 		if m.State == core.MsgStateQueued {
 			ev.Data["queue_position"] = e.state.QueuePosition(m)
 		}
-		e.pushNoticeKind(m.From, answeredNotice(ev), m.RespondedAt, m.Serial, true, ev.TS, ev.Type)
+		text := answeredNotice(ev)
+		if m.ExpireDetail != "" {
+			text = e.outcomeHeader(m)
+		}
+		e.pushNoticeKind(m.From, text, m.VerdictSerial(), m.Serial, true, ev.TS, ev.Type)
 	}
 }
 
@@ -748,7 +765,7 @@ func (e *Engine) rebuildBlockingNotices() {
 // had. Split out to keep the rebuild under the complexity limit, which is worth
 // keeping here: this decides what an agent is told after a restart.
 func (e *Engine) stillOwed(m *core.Message) bool {
-	if m == nil || m.From == "" || verdictEvent(m.State) == "" {
+	if m == nil || m.From == "" || m.VerdictSerial() == 0 || verdictEvent(m.State) == "" {
 		return false
 	}
 	// Retired, not Gone: archived is idle and resumable, and an answer that
@@ -767,12 +784,10 @@ func (e *Engine) stillOwed(m *core.Message) bool {
 	}
 	// AckedSerial is the awareness watermark: at or below it, the agent has
 	// caught up and telling it again is a duplicate.
-	return m.RespondedAt == 0 || m.RespondedAt > asker.AckedSerial
+	return m.VerdictSerial() > asker.AckedSerial
 }
 
-// verdictEvent names the event a terminal state was published as, or "" when
-// the state is not a verdict. Expiries and displacement are not answers and
-// carry no notice.
+// verdictEvent names the outcome event for an ask.
 func verdictEvent(state string) string {
 	switch state {
 	case core.MsgStateQueued:
@@ -785,8 +800,8 @@ func verdictEvent(state string) string {
 		return "message.answered"
 	case core.MsgStateDone:
 		return "message.done"
-	case core.MsgStateDeclined:
-		return "message.declined"
+	case core.MsgStateDeclined, core.MsgStateExpiredSilent, core.MsgStateExpiredDormant, core.MsgStateExpiredDead:
+		return "message." + state
 	}
 	return ""
 }
