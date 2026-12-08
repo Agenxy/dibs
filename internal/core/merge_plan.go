@@ -11,7 +11,7 @@ import (
 )
 
 // MergeRequest is a typed human decision, not participant prose. Fence binds
-// the complete movable inputs; it never grants permission to read a mailbox.
+// the inputs the human is approving. It never grants mailbox access.
 type MergeRequest struct {
 	From  string `json:"from"`
 	Into  string `json:"into"`
@@ -171,14 +171,18 @@ func (s *State) mergeFenceProjection(
 	}
 	enc(s.mergeClaims(from, into))
 	enc(s.mergeMembershipInputs(from, into))
+	enc(s.mergeNonces(from, into))
+	return "sha256:" + hex.EncodeToString(sum.Sum(nil))
+}
+
+func (s *State) mergeNonces(from, into string) map[string]string {
 	nonces := map[string]string{}
 	for n, id := range s.Nonces {
 		if id == from || id == into {
 			nonces[n] = id
 		}
 	}
-	enc(nonces)
-	return "sha256:" + hex.EncodeToString(sum.Sum(nil))
+	return nonces
 }
 
 func (s *State) mergeRewritesSender(from string, m *Message) bool {

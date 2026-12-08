@@ -5,6 +5,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,22 +76,84 @@ func TestSupportedMergeHumanApprovalPerformsExactlyOneTransition(t *testing.T) {
 	}
 }
 
-func TestSupportedMergeStaleApprovalLeavesRequestOpen(t *testing.T) {
+func TestSupportedMergeHumanApprovalIncludesMailArrivingAfterPreview(t *testing.T) {
+	for _, tc := range []struct {
+		version    string
+		beforeSend bool
+		replay     bool
+	}{
+		{version: "2026-07-28", beforeSend: true},
+		{version: "2025-11-25", beforeSend: true},
+		{version: "2026-07-28", replay: true},
+	} {
+		name := tc.version + "/after-preview"
+		if tc.replay {
+			name = tc.version + "/after-request-and-restart"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newSupportedMerge(t, tc.version)
+			ctx := context.Background()
+			_, token, err := f.e.HumanAgent(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.call("check_in", map[string]any{"token": token})
+			p := f.call("merge_agents", f.args())
+			arrive := func(body string) any {
+				return f.call("send", map[string]any{"token": f.lead["token"], "to": f.source["agent_id"], "type": "notify", "body": body})["msg_serial"]
+			}
+			late := map[any]string{}
+			if tc.beforeSend {
+				late[arrive("arrived after preview")] = "arrived after preview"
+			}
+			r := f.call("send", map[string]any{"token": f.lead["token"], "to": "human", "type": "request", "body": "merge", "merge": map[string]any{"from": f.source["agent_id"], "into": f.into["agent_id"], "fence": p["fence"]}})
+			late[arrive("arrived after request")] = "arrived after request"
+			if tc.replay {
+				f.stop()
+				f.srv, f.e, f.stop = supportedMergeServer(t, f.dir)
+			}
+			f.call("read_mail", map[string]any{"token": token, "msg_serial": r["msg_serial"]})
+			if err := f.e.AnswerNativeHuman(ctx, f.e.NodeID(), uint64(r["msg_serial"].(float64)), "approve", "", ""); err != nil {
+				t.Fatalf("ordinary mail invalidated human approval: %v", err)
+			}
+			for serial, body := range late {
+				got := f.call("read_mail", map[string]any{"token": f.into["token"], "msg_serial": serial})
+				if !mentions(got, body) {
+					t.Fatalf("late mail #%v did not move", serial)
+				}
+			}
+		})
+	}
+}
+
+func TestSupportedMergeStaleApprovalReportsFreshPreviewAndLeavesRequestOpen(t *testing.T) {
 	f := newSupportedMerge(t, "2026-07-28")
-	_, token, err := f.e.HumanAgent(context.Background())
+	ctx := context.Background()
+	_, token, err := f.e.HumanAgent(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.call("check_in", map[string]any{"token": token})
 	p := f.call("merge_agents", f.args())
 	r := f.call("send", map[string]any{"token": f.lead["token"], "to": "human", "type": "request", "body": "merge", "merge": map[string]any{"from": f.source["agent_id"], "into": f.into["agent_id"], "fence": p["fence"]}})
-	f.call("send", map[string]any{"token": f.lead["token"], "to": f.source["agent_id"], "type": "notify", "body": "new private mail"})
-	if got := f.raw("respond", map[string]any{"token": token, "msg_serial": r["msg_serial"], "disposition": "approve"}); got["code"] != "E_MERGE_STALE" {
-		t.Fatalf("stale human decision accepted: %v", got)
+	f.call("declare", map[string]any{"token": f.into["token"], "text": "private declaration details"})
+	f.call("read_mail", map[string]any{"token": token, "msg_serial": r["msg_serial"]})
+	serial := uint64(r["msg_serial"].(float64))
+	for range 2 {
+		err := f.e.AnswerNativeHuman(ctx, f.e.NodeID(), serial, "approve", "", "")
+		var fault *core.Error
+		if !errors.As(err, &fault) || fault.Code != "E_MERGE_STALE" ||
+			!strings.Contains(fault.Msg, "declarations changed") || !strings.Contains(fault.Msg, "Fresh preview") ||
+			!strings.Contains(fault.Msg, "worker into worker-2") || strings.Contains(fault.Msg, "private declaration details") {
+			t.Fatalf("stale approval did not explain the changed scope and current plan: %v", err)
+		}
 	}
 	m := f.call("read_mail", map[string]any{"token": token, "msg_serial": r["msg_serial"]})["message"].(map[string]any)
-	if m["state"] == "approved" {
-		t.Fatal("failed merge nevertheless recorded approval")
+	if m["state"] != "delivered" {
+		t.Fatalf("stale approval changed the request state: %v", m["state"])
+	}
+	if got := f.raw("read_mail", map[string]any{"token": f.into["token"], "msg_serial": f.mail}); got["code"] == nil {
+		t.Fatal("stale approval moved mail")
 	}
 }
 
