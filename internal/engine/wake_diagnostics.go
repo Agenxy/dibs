@@ -99,7 +99,7 @@ func (e *Engine) wakeDiagnosticTarget(l *core.Agent) wakeDiagnosticTarget {
 	x := wakeDiagnosticTarget{owner: l.ID, incarnation: l.CreatedSerial, session: wakeSessionOf(l), thread: threadIDOf(l)}
 	e.wakers.mu.Lock()
 	defer e.wakers.mu.Unlock()
-	x.queueEpoch, x.commandEpoch = e.wakers.queueEpoch, e.commandEpoch[l.ID]
+	x.queueEpoch, x.commandEpoch = e.wakers.queueEpoch.Load(), e.commandEpoch[l.ID]
 	x.antigravity = e.antigravityBinding(l)
 	if x.thread == "" || !e.queueWakeEligible(l) {
 		return x
@@ -269,7 +269,7 @@ func antigravityDiagnosticOutcome(plan *wakePlan, outcome string) string {
 func (e *Engine) noteWakeDiagnostic(plan *wakePlan, agent string, at time.Time, success bool) {
 	route, outcome := diagnosticWakeResult(plan, success)
 	e.wakers.mu.Lock()
-	stale := len(plan.argv) != 0 && plan.queueEpoch != e.wakers.queueEpoch
+	stale := len(plan.argv) != 0 && plan.queueEpoch != e.wakers.queueEpoch.Load()
 	if stale {
 		e.wakers.mu.Unlock()
 		return

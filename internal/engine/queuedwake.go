@@ -95,7 +95,7 @@ func (e *Engine) noteQueuedMailOffer(plan wakePlan, started time.Time, unread []
 	w := &e.wakers
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if started.Before(w.queued[plan.agent]) || plan.queueEpoch != w.queueEpoch {
+	if started.Before(w.queued[plan.agent]) || plan.queueEpoch != w.queueEpoch.Load() {
 		return
 	}
 	w.noteQueuedWakeLocked(plan.agent, started)
@@ -119,7 +119,7 @@ func (e *Engine) releaseUnreadQueuedOffer(l *core.Agent) {
 	offer, ok := w.queuedMail[l.ID]
 	f := offer.fence
 	if !ok || f.created != l.CreatedSerial || !l.SessionIsCurrent(f.session) || f.thread != threadIDOf(l) ||
-		f.commandEpoch != e.commandEpoch[l.ID] || f.queueEpoch != w.queueEpoch || offer.at != w.queued[l.ID] ||
+		f.commandEpoch != e.commandEpoch[l.ID] || f.queueEpoch != w.queueEpoch.Load() || offer.at != w.queued[l.ID] ||
 		!w.queuedPrompt[l.ID].After(offer.at) {
 		w.mu.Unlock()
 		return

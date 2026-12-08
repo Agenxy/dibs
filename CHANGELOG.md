@@ -64,6 +64,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- The daemon no longer stops answering when it plans a wake for an agent
+  whose own earlier message is queued behind a long-running turn. Building
+  that wake's notice locked a mutex the planner already held, so every Dibs
+  call timed out until the daemon was restarted.
 - `check_in` makes room for unread envelopes before spending its byte
   budget on full notification bodies. The page hint explains how to reach
   older unread mail. For a long-queued wake, sender updates show the last

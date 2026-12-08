@@ -27,7 +27,7 @@ func (e *Engine) restoreNativeTurnHolds() {
 			continue
 		}
 		e.wakers.mu.Lock()
-		epoch := e.wakers.queueEpoch
+		epoch := e.wakers.queueEpoch.Load()
 		e.wakers.mu.Unlock()
 		if e.nativeTurnWatches == nil {
 			e.nativeTurnWatches = map[string]nativeTurnWatch{}

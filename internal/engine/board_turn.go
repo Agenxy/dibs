@@ -55,7 +55,7 @@ func (e *Engine) noteAppBoardWake(plan wakePlan, at time.Time) {
 	}
 	e.wakers.mu.Lock()
 	defer e.wakers.mu.Unlock()
-	if plan.queueEpoch != e.wakers.queueEpoch {
+	if plan.queueEpoch != e.wakers.queueEpoch.Load() {
 		return
 	}
 	record := e.wakers.appBoardTurnFor(plan.agent, plan.nativeContactFence())
@@ -80,7 +80,7 @@ func (w *wakers) appBoardTurnFor(agent string, fence nativeContactFence) appBoar
 func (w *wakers) noteAppBoardTurnLocked(
 	agent string, fence nativeContactFence, activity harnessenv.TurnActivity, startedAt time.Time,
 ) {
-	if activity.ObservedAt.IsZero() || fence.queueEpoch != w.queueEpoch {
+	if activity.ObservedAt.IsZero() || fence.queueEpoch != w.queueEpoch.Load() {
 		return
 	}
 	record := w.appBoardTurnFor(agent, fence)
@@ -140,7 +140,7 @@ func (e *Engine) cachedAppBoardTurn(l *core.Agent) (appBoardTurn, bool) {
 	record, found := e.wakers.appBoardTurns[l.ID]
 	fence := nativeContactFence{
 		created: l.CreatedSerial, session: wakeSessionOf(l), thread: threadIDOf(l),
-		queueEpoch: e.wakers.queueEpoch, commandEpoch: e.commandEpoch[l.ID],
+		queueEpoch: e.wakers.queueEpoch.Load(), commandEpoch: e.commandEpoch[l.ID],
 	}
 	return record, found && record.fence == fence && !record.activity.ObservedAt.Before(record.attemptedAt)
 }
