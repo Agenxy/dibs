@@ -30,10 +30,11 @@ const (
 // messages covered by a successful input. Neither observing nor reporting
 // a turn marks the source mail delivered.
 type senderWakeWatch struct {
-	fence  nativeContactFence
-	cancel context.CancelFunc
-	items  map[uint64]*senderWakeReceipt
-	turn   harnessenv.WakeTurn
+	fence           nativeContactFence
+	cancel          context.CancelFunc
+	items           map[uint64]*senderWakeReceipt
+	turn            harnessenv.WakeTurn
+	lastMailboxPoll time.Time
 }
 
 type senderWakeReceipt struct {
@@ -542,8 +543,55 @@ func (e *Engine) senderWakeView(l *core.Agent, m *core.Message, now time.Time) c
 	watch := e.senderWakeWatches[l.ID]
 	if watch != nil && e.acceptedContactMatches(watch.fence, l) {
 		if receipt := watch.items[m.Serial]; receipt != nil {
-			return receipt.view(e.senderWakeDelay(), now)
+			view := receipt.view(e.senderWakeDelay(), now)
+			if poll := watch.pollAfterQueue(receipt, now); view != nil && !poll.IsZero() && e.senderWakeMail(l, m) {
+				view["outcome"] = senderMailboxPollAdvice(poll)
+				view["last_mailbox_poll_at"] = poll.UTC()
+			}
+			return view
 		}
 	}
 	return nil
+}
+
+// Only a successful authenticated mailbox read proves a poll. Reuse the
+// existing watch's binding fence and discard the evidence with that watch.
+func (e *Engine) noteSenderMailboxPoll(l *core.Agent, now time.Time) {
+	if w := e.senderWakeWatches[l.ID]; w != nil && e.acceptedContactMatches(w.fence, l) {
+		w.lastMailboxPoll = now
+	}
+}
+
+func (w *senderWakeWatch) pollAfterQueue(r *senderWakeReceipt, now time.Time) time.Time {
+	poll := w.lastMailboxPoll
+	if r == nil || r.queued.IsZero() || now.Sub(r.queued) < time.Hour || r.behind.IsZero() ||
+		!recentWakeTurn(w.turn, now) || !r.behind.Equal(w.turn.StartedAt) || poll.Before(w.turn.StartedAt) ||
+		poll.After(now) || now.Sub(poll) >= contactActivityGrace {
+		return time.Time{}
+	}
+	return poll
+}
+
+func (e *Engine) senderNoticeMailboxPoll(n notice, now time.Time) time.Time {
+	w := e.senderWakeWatches[n.WakeRecipient]
+	if w == nil || e.state == nil || w.fence != n.WakeBinding ||
+		!e.acceptedContactMatches(w.fence, e.state.Agents[n.WakeRecipient]) {
+		return time.Time{}
+	}
+	return w.pollAfterQueue(w.items[n.Msg], now)
+}
+
+func senderMailboxPollAdvice(poll time.Time) string {
+	return "available on the recipient's next inbox poll (last poll " + poll.UTC().Format("15:04") + " UTC)"
+}
+
+func senderQueuedNotice(group senderWakeTurnGroup, serials []string, poll time.Time, first string) string {
+	if !poll.IsZero() {
+		return fmt.Sprintf("%s to %s: %s", strings.Join(serials, ", "), group.recipient, senderMailboxPollAdvice(poll))
+	}
+	if len(serials) > 1 {
+		return fmt.Sprintf("%d messages to %s are queued behind a running turn since %s (%s)",
+			len(serials), group.recipient, wakeTime(group.started), strings.Join(serials, ", "))
+	}
+	return first
 }

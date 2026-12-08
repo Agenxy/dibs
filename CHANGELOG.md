@@ -64,6 +64,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
+- Mailbox pages make room for unread envelopes before spending their byte
+  budget on full notification bodies. The page hint explains how to reach
+  older unread mail. For a long-queued wake, sender updates show the last
+  inbox poll when the recipient is actively polling in the same turn.
 - Dibs wakes agents for new actionable mail and terminal outcomes. Low-priority
   notifications, progress, ordinary approvals and delivery receipts wait for
   the next activation or travel with the next actionable digest.

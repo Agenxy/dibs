@@ -78,6 +78,46 @@ func TestSenderInboxPresentsOneUpdateForTheRunningTurn(t *testing.T) {
 	check(0)
 }
 
+func TestSenderInboxUsesRecentMailboxPollForAnOldQueuedWake(t *testing.T) {
+	f := newAcceptedContactFixture(t)
+	id, _ := f.send(t, core.MsgNotify, 1)
+	ask, _ := f.send(t, core.MsgRequest, 2)
+	watch := stopSenderWakeWatcher(t, f)
+	turn := senderWakeTestTurn()
+	turn.StartedAt = turn.ObservedAt.Add(-2 * time.Hour)
+	if _, err := f.e.query(f.ctx, func() core.Result {
+		r := watch.items[id]
+		if r == nil {
+			t.Error("setup: missing per-message receipt")
+			return nil
+		}
+		// Inject the aged queue observation at its existing I/O boundary;
+		// build the mailbox poll and sender view through their real entries.
+		r.retained = true
+		r.queued = turn.ObservedAt.Add(-90 * time.Minute)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.e.observeSenderWake(f.ctx, "worker", watch, turn)
+	f.requireQueuedUpdates(t, 1)
+	checkpoint := f.senderWakeOp(t, &core.Op{
+		Kind: core.OpAckBoard, Token: f.worker, MailboxPage: true, MailboxLimit: 1,
+	})
+	items, _ := checkpoint["inbox"].([]core.Result)
+	if len(items) != 1 || items[0]["serial"] != ask {
+		t.Fatalf("setup: checkpoint must leave the notify unread: %v", items)
+	}
+	got, err := f.e.Inbox(f.ctx, f.sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates := fmt.Sprint(got["agent_updates"])
+	if !strings.Contains(updates, "next inbox poll (last poll ") || strings.Contains(updates, "covered by the wake") {
+		t.Fatalf("old queued wake did not report the active mailbox poll: %s", updates)
+	}
+}
+
 func TestSenderCanAckQueueUpdateAfterNotifyLeavesRetention(t *testing.T) {
 	f := newAcceptedContactFixture(t)
 	id, _ := f.send(t, core.MsgNotify, 1)

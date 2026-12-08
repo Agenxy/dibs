@@ -1027,12 +1027,14 @@ recipient's `respond` (responding proves receipt). GC eligibility requires
   budget, aliased as `inbox` and `messages`. Unseen requests, questions and
   handoffs lead unannounced FYIs, announced-only FYIs, owed and open asks,
   other retained mail and seen FYIs. Items are oldest first within each rank.
-  Only returned pending items become delivered. Full bodies, attachments and
-  histories stay in `read_mail`.
+  Page selection budgets compact previews. Complete FYI bodies use the bytes
+  left after selection. Only returned pending items become delivered. Use
+  `read_mail` for shortened bodies, attachments and history.
   Per-item delivery, ack, response and outcome/review read receipts remain.
   `more_messages` and `next_cursor` name the remainder. The cursor binds the
   recipient incarnation, upper serial and ranking order. A fresh traversal
-  includes arrivals above that cut. Owed and queue projections describe the
+  includes arrivals above that cut. The top-level board serial may be higher
+  than unread message serials. Owed and queue projections describe the
   current page with omitted counts. Announcement summaries are bounded and
   name `read_space` for full text.
   A compact atomic checkpoint uses the existing `activity_checkpoint` carrier

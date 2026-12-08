@@ -119,6 +119,66 @@ func TestUnseenRequestLeadsFYIBacklogAcrossMailboxPages(t *testing.T) {
 	}
 }
 
+func TestCheckInMakesRoomForUnseenFYIsBeforeOwedWork(t *testing.T) {
+	const version = "2026-07-28"
+	srv, _, eng := boundedMailServer(t)
+	send := func(kind, body string) uint64 {
+		t.Helper()
+		out := waitingCall(t, srv, version, "send", map[string]any{
+			"token": "sender-token", "to": "reader", "type": kind, "body": body,
+		})
+		id, _ := out["msg_serial"].(float64)
+		if id == 0 {
+			t.Fatalf("setup send failed: %v", out)
+		}
+		return uint64(id)
+	}
+	for range 18 {
+		id := send("request", "old request")
+		out := waitingCall(t, srv, version, "respond", map[string]any{
+			"token": "reader-token", "msg_serial": id, "disposition": "approve",
+		})
+		if out["state"] != "approved" {
+			t.Fatalf("setup approval failed: %v", out)
+		}
+	}
+	body := strings.Repeat("status note ", 90) + "FULL-NOTE-TAIL"
+	var ids []uint64
+	for range 7 {
+		ids = append(ids, send("notify", body))
+	}
+	page := waitingCall(t, srv, version, "check_in", map[string]any{"token": "reader-token", "limit": 8})
+	rows := asMaps(page["inbox"])
+	var got []uint64
+	for _, row := range rows {
+		if row["type"] == "notify" {
+			got = append(got, uint64(row["serial"].(float64)))
+		}
+	}
+	if !slices.Equal(got, ids) {
+		t.Fatalf("first checkpoint showed FYIs %v, want %v ahead of owed work", got, ids)
+	}
+	if cursor, _ := page["next_cursor"].(string); cursor == "" {
+		t.Fatal("the older work has no continuation")
+	}
+	previewed := 0
+	for i, id := range ids {
+		m := mailboxReceipt(t, eng, id)
+		if rows[i]["type"] != "notify" || m.DeliveredAt == 0 || m.Body != body {
+			t.Fatalf("mail %d lost its place, delivery receipt or retained body", id)
+		}
+		if rows[i]["body_truncated"] == true {
+			previewed++
+			if m.Consumed {
+				t.Fatalf("preview of %d consumed its full body", id)
+			}
+		}
+	}
+	if previewed == 0 {
+		t.Fatal("fixture never exercised a preview under pressure")
+	}
+}
+
 func TestMailboxCursorAndLimitsRefuseBeforeDelivery(t *testing.T) {
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		t.Run(version, func(t *testing.T) {
