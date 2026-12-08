@@ -100,8 +100,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about twenty alerts in two minutes. The coordinator still receives a delivery
   note for every unreachable seat, and the same mail sent to one seat directly
   still alerts the person.
-- The embedded board panel uses its CSS tab transition on Chromium 159 and
-  later to avoid a renderer crash during document snapshots.
+- The embedded board panel animates tab changes and agent moves between status
+  bands on Chromium 159 and later without taking document snapshots.
 - The board stops showing an older retained ChatGPT wake as pending after
   it observes a later turn start or finishing hook.
 - New mail can trigger one Antigravity wake per hour while the recorded

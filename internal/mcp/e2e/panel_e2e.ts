@@ -27,7 +27,7 @@
  *
  * Run: task test:panel
  */
-import { chromium, type Browser } from "playwright"
+import { chromium, type Browser, type Page } from "playwright"
 // node:fs and node:os only for mkdtemp/rm/tmpdir, which Bun has no native
 // equivalent for; everything else below uses Bun's own APIs. These specifiers
 // are the cross-runtime standard and Bun implements them natively: they do not
@@ -96,6 +96,55 @@ async function checkChromiumPanelFallback(browser: Browser, result: unknown, mil
   } finally {
     await page.close()
   }
+}
+
+async function waitForBand(page: Page, target: string, status: string) {
+  await page.waitForFunction(({ target, status }) => {
+    const doc = (window as any).__panelDoc() as Document
+    const row = doc.querySelector(`#pane-board .entry[data-agent="${CSS.escape(target)}"]`)
+    return row?.classList.contains(status) && !doc.documentElement.hasAttribute("data-transition") &&
+      !doc.getAnimations().some((a) => a.id === "panel-agent-travel" ||
+        String((a.effect as KeyframeEffect | null)?.pseudoElement ?? "").includes("view-transition"))
+  }, { target, status }, { timeout: 8000 })
+}
+
+async function sampleBandTravel(page: Page, board: unknown, target: string, status: string, native: boolean) {
+  const sample = await page.evaluate(async ({ board, target, native }) => {
+    const host = window as any
+    const doc = host.__panelDoc() as Document
+    const findRow = () => doc.querySelector(`#pane-board .entry[data-agent="${CSS.escape(target)}"]`)
+    const before = findRow()
+    if (!before) throw new Error("setup: travelling agent is absent from the roster")
+    const fromTop = before.getBoundingClientRect().top
+    const name = getComputedStyle(before).viewTransitionName
+    const end = performance.now() + 2000
+    host.__deliver(board)
+    while (performance.now() < end) {
+      const row = findRow()
+      const marker = doc.documentElement.dataset.transition
+      for (const a of doc.getAnimations()) {
+        const effect = a.effect as KeyframeEffect | null
+        const pseudo = effect?.pseudoElement ?? ""
+        const travels = native
+          ? marker === "agent-band" && name.startsWith("panel-agent-") && pseudo === `::view-transition-group(${name})`
+          : row && effect?.target === row && a.id === "panel-agent-travel"
+        if (travels) {
+          return { duration: Number(effect?.getTiming().duration ?? 0), fromTop, frameTop: row?.getBoundingClientRect().top }
+        }
+      }
+      await new Promise(requestAnimationFrame)
+    }
+    return { duration: 0, fromTop, frameTop: undefined }
+  }, { board, target, native })
+  await waitForBand(page, target, status)
+  const toTop = await page.frameLocator("#panel").locator(`#pane-board .entry[data-agent=${JSON.stringify(target)}]`)
+    .evaluate((row) => row.getBoundingClientRect().top)
+  const { duration, fromTop, frameTop } = sample
+  // A fallback animation must move the live row between its old and new
+  // positions. A timer, an unrelated highlight or an identity transform cannot pass.
+  const travelled = frameTop !== undefined && Math.abs(frameTop - toTop) > 4 &&
+    frameTop >= Math.min(fromTop, toTop) - 1 && frameTop <= Math.max(fromTop, toTop) + 1
+  return { duration, fromTop, frameTop, toTop, animated: duration > 0 && (native || travelled) }
 }
 
 function livePipSnapshot() {
@@ -550,7 +599,7 @@ try {
       for (const l of spaceOf(b)) if (l.id === id) l.status = status
       return b
     }
-    const target = spaceOf(boardResult).find((l: any) => l.status === "active")?.id
+    const target = spaceOf(boardResult).find((l: any) => l.id === peer.agent_id && l.status === "active")?.id
     check("the fixture has an active agent to take out of touch", Boolean(target), String(target))
     if (target) {
       // Seen active first, so the next push is a real transition.
@@ -605,196 +654,50 @@ try {
       check("no went-quiet animation is attached to a pseudo-element that never paints",
         ghost.length === 0, `${JSON.stringify(ghost)}`)
 
-      // A band change also runs a view transition, so the row TRAVELS to its new
-      // group instead of vanishing here and reappearing there. The transition
-      // kind is stamped on <html> for the duration, which is what the CSS keys
-      // off, so that is the honest thing to observe, and it must be the
-      // band kind specifically, not whatever the previous push left behind.
-      // Put the agent in a KNOWN band first, and let it settle.
-      //
-      // This measurement used to rely on whatever the preceding blocks happened
-      // to leave behind, and failed about three runs in four: if the agent was
-      // already active, delivering active again is not a band change, so no
-      // transition fires and the check reports an empty list. A view transition
-      // in flight from an earlier push can also swallow the next one.
-      //
-      // Establishing the starting band here makes the check independent of
-      // everything above it. The settle is generous because the transition it is
-      // about runs for .62s, and measuring the next one before this one finishes
-      // is what made the result depend on scheduling.
-      await page.evaluate((r) => (window as any).__deliver(r),
-        withStatus(boardResult, target, "stale"))
-      // WAIT FOR QUIET, DO NOT SLEEP FOR IT.
-      //
-      // The paragraph above had the mechanism right and the instrument wrong.
-      // 900ms comfortably exceeds the .62s the transition runs for, and that is
-      // not the quantity that matters: on a loaded runner the setup transition
-      // STARTS late, so the sleep can elapse while it is still going, the band
-      // change below is swallowed by `running`, and the check reports an empty
-      // list. That is the product behaving correctly, one transition at a time,
-      // being measured by a test that assumed a clock.
-      //
-      // This failed on CI and passed locally, twice on main before the branch
-      // that finally chased it, and it is the same shape as the moved-board
-      // test in cmd/dibs: an assertion about something the product declines to
-      // do under a condition the CI machine happens to be in. Polling for the
-      // absence of both the marker and the animations makes it depend on the
-      // browser being finished rather than on how fast the box is.
-      await page.evaluate(async () => {
-        const doc = (window as any).__panelDoc()
-        for (let i = 0; i < 120; i++) {
-          const marked = doc.documentElement.hasAttribute("data-transition")
-          const animating = doc.getAnimations().some((a: any) =>
-            String(a.effect?.pseudoElement ?? "").includes("view-transition"))
-          if (!marked && !animating) return
-          await new Promise((res) => setTimeout(res, 25))
-        }
+      // Wait for the previous delivery and motion to settle before measuring
+      // another band change. A running snapshot deliberately swallows a new one.
+      const nativeTravel = Number(browser.version().split(".")[0]) < 159
+      // Keep the earlier band occupied. With only one roster row, changing
+      // its band can change the heading while leaving the row at the same y.
+      const motionBoard = withStatus(boardResult, target, "stale")
+      spaceOf(motionBoard).push({
+        id: "band-anchor", name: "band anchor", status: "stale", last_coordination_at: "2000-01-01T00:00:00Z",
       })
-
-      // Time it as well as name it.
-      //
-      // Observing that a transition STARTED says nothing about whether anything
-      // was visible. Forcing ::view-transition-group(*) to .001ms left every
-      // other assertion here green while the row teleported: the motion was
-      // gone and the checks could not tell. So the interval the marker is
-      // present for is measured, which is the interval the browser is animating.
-      const travel = await page.evaluate(async (r) => {
-        const doc = (window as any).__panelDoc()
-        const seen: string[] = []
-        let started = 0, ended = 0
-        const obs = new MutationObserver(() => {
-          const k = doc.documentElement.getAttribute("data-transition")
-          if (k) {
-            if (!seen.includes(k)) seen.push(k)
-            if (!started) started = performance.now()
-          } else if (started && !ended) {
-            ended = performance.now()
-          }
-        })
-        obs.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-transition"] })
-        ;(window as any).__deliver(r)
-        // Sample what the browser is ACTUALLY running, mid-flight. The marker's
-        // lifetime is set by the panel's own script, so timing it measures the
-        // script and not the motion: collapsing the CSS duration to .001ms left
-        // that measurement completely unchanged. getAnimations() reports the
-        // resolved timing of the view-transition pseudo-elements themselves,
-        // which is the thing a person would or would not see.
-        let longest = 0
-        for (let i = 0; i < 40; i++) {
-          await new Promise((res) => setTimeout(res, 15))
-          for (const a of doc.getAnimations()) {
-            // ONLY the view-transition pseudo-elements. A name-based fallback was
-            // here and quietly matched panel-went-quiet (1.05s), so the check
-            // measured an unrelated animation and passed with the travel
-            // collapsed to nothing: the same shape of bug it was added to catch.
-            // The LANE group specifically. "any view-transition animation" was
-            // still too loose: the pane transitions run at .34s in the same
-            // frame, so they satisfied the floor while the agent group itself was
-            // collapsed to .001ms. Agent idents are panel-agent-<encoded>.
-            const pseudo = String((a.effect as any)?.pseudoElement ?? "")
-            if (!pseudo.includes("view-transition") || !pseudo.includes("panel-agent-")) continue
-            const d = Number(a.effect?.getTiming?.().duration ?? 0)
-            if (d > longest) longest = d
-          }
-          if (longest) break
+      await page.evaluate((r) => (window as any).__deliver(r), motionBoard)
+      await panel.locator('#pane-board .entry[data-agent="band-anchor"]').waitFor({ timeout: 8000 })
+      await waitForBand(page, target, "stale")
+      const travelRow = panel.locator(`#pane-board .entry[data-agent="${target}"]`)
+      const nameOf = () => travelRow.evaluate((el) => getComputedStyle(el).viewTransitionName)
+      const bandOf = () => travelRow.evaluate((el) => {
+        for (let prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) {
+          if (prev.classList.contains("band")) return prev.textContent?.trim() ?? "?"
         }
-        await new Promise((res) => setTimeout(res, 1200))
-        obs.disconnect()
-        return { seen, ms: started && ended ? ended - started : 0, animMs: longest }
-      }, withStatus(boardResult, target, "active"))
-      const kindSeen = travel.seen
-      check("an agent changing band runs the travel transition",
-        kindSeen.includes("agent-band"),
-        `transitions seen: ${JSON.stringify(kindSeen)}`)
-      // The declared duration is .62s. A generous floor: enough to catch a
-      // transition collapsed to nothing, loose enough not to flake on a loaded
-      // CI box where the settle callback lands late.
-      check("and the travel lasts long enough to be seen",
-        travel.animMs >= 250,
-        `the longest view-transition animation resolved to ${Math.round(travel.animMs)}ms ` +
-        `(marker window ${Math.round(travel.ms)}ms): anything near zero is a teleport ` +
-        `wearing a transition's name`)
-
-      // The marker is not the movement.
-      //
-      // Watching data-transition only proves the panel DECIDED to animate. The
-      // browser can only carry a row from one group to the other if that row has
-      // a stable view-transition-name across both frames: without one it is part
-      // of the root cross-fade and simply blinks to its new position, which is
-      // the thing this feature exists to stop. So the name is asserted, and
-      // asserted to be the SAME name before and after, which is what makes it a
-      // travel rather than two unrelated elements.
-      const nameOf = () => panel.locator(`.entry[data-agent="${target}"]`).first()
-        .evaluate((el) => getComputedStyle(el).viewTransitionName)
-      const nameNow = await nameOf()
-      check("the travelling agent carries a view-transition name",
-        typeof nameNow === "string" && nameNow !== "none" && nameNow !== "",
-        `view-transition-name=${nameNow}`)
-
-      // And it really does change group: the row must end up under a different
-      // band heading than it started, or nothing travelled anywhere.
-      const bandOf = () => panel.locator(`.entry[data-agent="${target}"]`).first()
-        .evaluate((el) => {
-          let n: Element | null = el
-          while (n) {
-            const prev = n.previousElementSibling
-            if (prev?.classList.contains("band")) return prev.textContent?.trim() ?? "?"
-            n = prev ?? n.parentElement
-            if (n && n.classList?.contains("view")) break
-          }
-          return "?"
-        })
+        return "?"
+      })
+      const nameBefore = await nameOf()
       const bandBefore = await bandOf()
-      await page.evaluate((r) => (window as any).__deliver(r),
-        withStatus(boardResult, target, "stale"))
-      await Bun.sleep(300)
+      check("the travelling agent carries a view-transition name",
+        nameBefore.startsWith("panel-agent-"), `view-transition-name=${nameBefore}`)
+      const travel = await sampleBandTravel(page, withStatus(motionBoard, target, "active"), target, "active", nativeTravel)
+      check("an agent coming back runs the travel transition", travel.animated, JSON.stringify(travel))
+      // A short or collapsed animation can still get a marker and a stable
+      // name. Measure the target animation's resolved timing, not a JS timer.
+      check("and the travel lasts long enough to be seen", travel.duration >= 250, JSON.stringify(travel))
       const bandAfter = await bandOf()
       const nameAfter = await nameOf()
       check("the agent actually moves to a different status band",
         bandBefore !== bandAfter && bandBefore !== "?" && bandAfter !== "?",
         `band went ${JSON.stringify(bandBefore)} -> ${JSON.stringify(bandAfter)}`)
-      // Equality alone is not enough: with names removed entirely both sides read
-      // "none" and the check passed on none === none, which is the same
-      // vacuity this whole round is about. The name has to be real AND stable.
       check("and keeps the same transition name across the move, so it is one row travelling",
-        nameAfter === nameNow && nameAfter !== "none" && nameAfter !== "",
-        `${nameNow} -> ${nameAfter}`)
+        nameAfter === nameBefore && nameAfter.startsWith("panel-agent-"), `${nameBefore} -> ${nameAfter}`)
+      const away = await sampleBandTravel(page, withStatus(motionBoard, target, "stale"), target, "stale", nativeTravel)
+      check("an agent going out of touch also travels", away.animated && away.duration >= 250, JSON.stringify(away))
 
-      // Put the agent back where the next check expects to find it. Measuring the
-      // move required driving one, and leaving it driven made the following
-      // "coming back" case deliver a state the panel was already in: no change,
-      // so no transition, so a real feature reported as broken. A check that
-      // mutates shared state owes the next one its starting conditions.
-      //
-      // And LET THAT TRANSITION FINISH before the next block measures. This
-      // settle was 200ms while the transition it drives runs .62s, so two runs
-      // in five the "coming back" delivery landed while this one was still in
-      // flight; a view transition started over a running one is dropped, so the
-      // next check saw an empty list and a real feature read as broken. The
-      // generous settle is the same fix, and for the same reason, as the one
-      // above the "changing band" measurement. Found by the pre-release review's
-      // own gate flaking, round sixty-six.
-      await page.evaluate((r) => (window as any).__deliver(r),
-        withStatus(boardResult, target, "active"))
-      await Bun.sleep(900)
-
-      // Waking up travels too. A treatment that only animated the way into
-      // trouble would quietly teach that recovery is less worth seeing.
-      const backAgain = await page.evaluate(async (r) => {
-        const doc = (window as any).__panelDoc()
-        const seen: string[] = []
-        const obs = new MutationObserver(() => {
-          const k = doc.documentElement.getAttribute("data-transition")
-          if (k && !seen.includes(k)) seen.push(k)
-        })
-        obs.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-transition"] })
-        ;(window as any).__deliver(r)
-        await new Promise((res) => setTimeout(res, 700))
-        obs.disconnect()
-        return seen
-      }, withStatus(boardResult, target, "stale"))
-      check("and so does an agent coming back",
-        backAgain.includes("agent-band"), `transitions seen: ${JSON.stringify(backAgain)}`)
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      const reduced = await sampleBandTravel(page, withStatus(motionBoard, target, "active"), target, "active", nativeTravel)
+      check("reduced motion changes the band without travel",
+        reduced.duration === 0 && Math.abs(reduced.fromTop - reduced.toTop) > 4, JSON.stringify(reduced))
+      await page.emulateMedia({ reducedMotion: "no-preference" })
 
       // Already stale on arrival is not a change.
       //
