@@ -46,6 +46,13 @@ func nativeAppEngineWithLedger(t *testing.T, ledger Ledger) (*Engine, context.Co
 		Agent: &core.AgentInfo{Harness: "Codex", Surface: harnessenv.ChatGPTApp},
 	})["token"].(string)
 	sender := do(&core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
+	// Registered after the engine's own cleanup, so it runs BEFORE the engine
+	// stops: a test can end while a wake it started, for any agent, is still talking to the
+	// mock app, and stopping the engine under it closes the client mid-reply.
+	// The mock then fails its write with EPIPE, which is teardown racing
+	// delivery, not a product fault. Measured at 9 in 80 runs of
+	// TestStrandedQueueOpenHasRecoveryWindow/recent-open-then-read.
+	t.Cleanup(func() { waitAllWakesDone(t, e) })
 	return e, ctx, worker, sender
 }
 
