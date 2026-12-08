@@ -20,8 +20,21 @@ type snapshotFeature struct {
 }
 
 const guestMailReadFeature = "guest-mail-read/v1"
+const mailExpiryReceiptsFeature = "mail-expiry-receipts/v1"
 
 var snapshotFeatures = []snapshotFeature{
+	{
+		name:   mailExpiryReceiptsFeature,
+		fields: []string{"core.Message.ExpirySerial"},
+		present: func(st *core.State) bool {
+			for _, message := range st.Messages {
+				if message != nil && message.ExpirySerial != 0 {
+					return true
+				}
+			}
+			return false
+		},
+	},
 	{
 		name:   guestMailReadFeature,
 		fields: []string{"core.Agent.GuestMailRead"},
