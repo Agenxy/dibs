@@ -777,6 +777,7 @@ type Message struct {
 	ReviewReadAt uint64       `json:"review_read_serial,omitempty"`
 	TerminalAt   time.Time    `json:"terminal_at,omitzero"` // when it reached a terminal state
 	ExpireDetail string       `json:"expire_detail,omitempty"`
+	ExpirySerial uint64       `json:"expiry_serial,omitempty"`
 	Attachments  []Attachment `json:"attachments,omitempty"` // blob handles + filerefs (A2)
 	// Choices is the answer space of a question, stated by its sender. Ledgered
 	// with the message because it is part of what was ASKED: a question whose

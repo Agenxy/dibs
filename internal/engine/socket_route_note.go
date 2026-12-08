@@ -70,6 +70,9 @@ func (e *Engine) sendWakeCauseNote(l *core.Agent, m *core.Message) string {
 		return "delivered to " + l.ID + "'s mailbox; this notify was already presented, so " +
 			"no new wake was sent. read_mail retains recently consumed FYIs under the normal retention bounds."
 	}
+	if core.ClassifyWake("message.sent", m, false) == core.WakePassive {
+		return "Delivered to " + l.ID + "'s mailbox. Low-priority notifications wait for the recipient's next activation."
+	}
 	if !e.socketActionableMessage(m) {
 		return "delivered to " + l.ID + "'s mailbox; the operator's wake policy suppresses this wake: " +
 			"it arrives at " + l.ID + "'s next activation (check_in, inbox, SessionStart " +

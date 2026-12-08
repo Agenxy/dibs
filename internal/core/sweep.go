@@ -222,10 +222,7 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 				m.ExpireDetail = "never shown to the recipient before its deadline; " + m.ExpireDetail
 			}
 		}
-		evs = append(evs, Event{
-			Type: "message." + m.State, Agent: m.To, To: m.From,
-			Data: map[string]any{"msg_serial": m.Serial, "detail": m.ExpireDetail, "never_delivered": neverDelivered},
-		})
+		evs = s.appendExpiryEvents(evs, m, neverDelivered)
 	}
 
 	// Announcements nobody acknowledged, after the retry budget ran out.
@@ -540,10 +537,7 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 						"its mailbox is gone, and approving now would take whoever holds that name next"
 				}
 				m.TerminalAt = now
-				evs = append(evs, Event{
-					Type: "message." + m.State, Agent: m.To, To: m.From,
-					Data: map[string]any{"msg_serial": m.Serial},
-				})
+				evs = s.appendExpiryEvents(evs, m, false)
 			}
 		}
 		// AND ITS ATTACHMENTS. Blob ownership is by agent id and is an
@@ -1115,6 +1109,22 @@ func (s *State) gcAnnouncements() []Event {
 				"evicted": len(evict), "kept": keep,
 				"oldest_kept_serial": as[len(as)-keep].Serial,
 			},
+		})
+	}
+	return evs
+}
+
+func (s *State) appendExpiryEvents(evs []Event, m *Message, neverDelivered bool) []Event {
+	m.ExpirySerial = s.Serial + 1
+	kind := "message." + m.State
+	evs = append(evs, Event{
+		Type: kind, Agent: m.To, To: m.From,
+		Data: map[string]any{"msg_serial": m.Serial, "detail": m.ExpireDetail, "never_delivered": neverDelivered},
+	})
+	if !s.Agents[m.To].Retired() && m.ExpiryReceiptOwed() && m.From != m.To {
+		evs = append(evs, Event{
+			Type: kind, Agent: m.From, To: m.To,
+			Data: map[string]any{"msg_serial": m.Serial, "msg_type": m.Type, "recipient_expiry": true},
 		})
 	}
 	return evs

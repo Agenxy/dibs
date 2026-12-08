@@ -1414,25 +1414,28 @@ Socket digests require an actionable cause; busy, idle, unknown and recent
 contact do not decide delivery. Lifecycle remains observation for interpreting
 turn evidence, never permission to offer a new item. Fresh arrival events are
 batched for a fixed 200 ms from the first arrival, without sliding the window.
-Every message written by an agent or human to the recipient independently
-qualifies for delivery, including a plain notify that asks for no reply.
+One core policy governs new turns across sockets, Stop, the native app and
+the queue route. Requests, questions, handoffs and notifications at normal
+priority or higher qualify. A low-priority notify waits for the next
+activation. The operator's `urgent` policy still excludes FYIs, and `none`
+disables mail wakes.
 Within one wake epoch, mail is presented by sender priority (urgent, high,
 normal, low), then arrival serial. Inbox and ledger order remain serial order.
-Dibs-generated progress, accepted reviews and queue updates do not independently cause
-socket delivery. Answers,
-denials, declines, flagged reviews and grant/adoption verdicts do. Approval of
-an ordinary work request is informational: it accepts work without performing
-a permission or mailbox effect. Eligibility reads the request's typed `grant`
-and `adopt` fields, never the notice text. DONE qualifies only when the sender currently
-holds a declaration with `waiting` set. Full outstanding mail remains available
+Terminal outcomes qualify, including DONE whether or not the sender declared
+a wait, answers, denials, declines, and expiry or withdrawal of an ask.
+Expiry also qualifies for a recipient who already saw the ask. Approval of a
+typed grant, adoption, merge or recovery qualifies because it completes the
+effect. Ordinary approvals, progress, accepted reviews, queue changes, and
+sender delivery observations such as queue coverage, turn starts, delays and
+failures wait for the next activation. Flagged reviews and actionable
+coordination notices still qualify. Full outstanding mail remains available
 to delivering hooks and authenticated pulls.
 
 Due announcements awaiting this agent's required acknowledgment also qualify,
 under the existing presentation cadence; acknowledgment quiets both routes.
 Stop and SubagentStop use this same typed actionable cause before blocking a
-finished turn. Informational progress, ordinary approvals, accepted reviews,
-queue acceptance/position changes do not independently block. An authored
-notify blocks once and delivers its words; a repeated Stop does not deliver it again.
+finished turn. An eligible notify blocks once and delivers its words. A
+repeated Stop does not deliver it again.
 Leaving an already-presented notify unacknowledged does not rearm it across
 later idle epochs, command reconsideration or app reconnect. A confirmed
 socket presentation and ledgered mailbox delivery count; an unconfirmed

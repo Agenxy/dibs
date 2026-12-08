@@ -41,7 +41,7 @@ func TestARequestApprovedAndDeliveredIsReportedDone(t *testing.T) {
 	if len(evs) != 1 || evs[0].Type != "message.done" || evs[0].To != "lead" {
 		t.Errorf("events %+v: the requester is the one waiting on this", evs)
 	}
-	if !IsMailEvent("message.done") || !Blocking("message.done", "") {
+	if !IsMailEvent("message.done") || ClassifyWake("message.done", nil, false) != WakeActionRequired {
 		t.Error("message.done does not wake the requester: it is a verdict somebody is waiting on")
 	}
 	if _, _, err := s.Apply(&Op{Kind: OpRespond, Token: "tw", MsgSerial: serial, Disposition: "done"}, t0); err == nil {

@@ -175,42 +175,26 @@ type WakeCommand struct {
 // the same question deliverToModel answers for a running session and now has
 // the same answer.
 func (e *Engine) wakesFor(ev core.Event, l *core.Agent) bool {
-	if ev.Type == "announcement.pending" {
-		return e.WakePolicy() != WakeNone && len(e.state.Unacked(l.ID)) > 0
-	}
-	if ev.Type == "message.sent" || ev.Type == "message.adopted" {
-		kind, _ := ev.Data["msg_type"].(string)
-		return e.socketActionableMessage(&core.Message{Type: kind})
-	}
-	_, _, blocking := situationalNotice(ev)
 	msg, _ := ev.Data["msg_serial"].(uint64)
-	n := notice{Kind: ev.Type, Blocking: blocking}
-	return wakeCauseAllowed(e.WakePolicy(), false, socketActionableNotice(n, e.state.Messages[msg]))
+	m := e.state.Messages[msg]
+	if ev.Type == "message.sent" || ev.Type == "message.adopted" {
+		if m == nil && ev.Type == "message.sent" {
+			m = e.state.Messages[ev.Serial]
+		}
+		if m == nil {
+			kind, _ := ev.Data["msg_type"].(string)
+			priority, _ := ev.Data["priority"].(string)
+			m = &core.Message{Type: kind, RequestPriority: priority}
+		}
+	}
+	_, _, requiresAction := situationalNotice(ev)
+	if ev.Type == "announcement.pending" {
+		requiresAction = len(e.state.Unacked(l.ID)) > 0
+	}
+	return wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake(ev.Type, m, requiresAction))
 }
 
 func (e *Engine) maybeWake(ev core.Event) {
-	// Mail AND verdicts. The first version took only message.sent, which
-	// excluded every answer and approval: message.approved, .denied, .answered
-	// and .declined are addressed to the agent that ASKED, and an agent that
-	// asked and then stopped is the single clearest case for starting it again.
-	// Leaving them out recreated, on the new mechanism, the exact defect the
-	// notice work had just fixed on the old one.
-	// MAIL WAKES AN AGENT. Which mail is the operator's setting, not a rule
-	// hard-coded here, and that is the correction.
-	//
-	// This asked core.WakeWorthy alone, which used to mean "only news somebody
-	// is blocked on", so a notify started nobody however the board was
-	// configured. Meanwhile deliverToModel, ten lines away in hookpoll.go, has
-	// always asked WakePolicy, whose default is `all`. One question with two
-	// answers, and the two routes are not interchangeable: the hook path only
-	// reaches an agent that is still running, so the route that disagreed was
-	// the only one that could reach an agent that had stopped, which is the
-	// entire product.
-	//
-	// Measured: a peer sent substantial feedback as a notify at 21:10:25, the
-	// recipient was idle, nothing was attempted, no line was logged because
-	// this returns before the first Debug, and the agent found out an hour
-	// later when its operator mentioned it.
 	msgType, _ := ev.Data["msg_type"].(string)
 	if ev.To == "" {
 		return

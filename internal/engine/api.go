@@ -316,28 +316,32 @@ func resyncEvents(st *core.State, l *core.Agent, cursor uint64) []core.Event {
 			continue
 		}
 		switch {
-		case m.AdoptedAt > cursor && st.AdoptedFor(m, l.ID) && core.WakeWorthy("message.adopted", m.Type):
+		case m.AdoptedAt > cursor && st.AdoptedFor(m, l.ID):
 			evs = append(evs, core.Event{
 				Serial: m.AdoptedAt, TS: m.SentAt, Type: "message.adopted", Agent: m.AdoptedFrom, To: l.ID,
-				Data: map[string]any{"msg_serial": m.Serial, "msg_type": m.Type, "from": m.From, "resynced": true},
+				Data: map[string]any{
+					"msg_serial": m.Serial, "msg_type": m.Type, "priority": m.EffectivePriority(), "from": m.From, "resynced": true,
+				},
 			})
 		case m.Serial > cursor:
 			evs = append(evs, core.Event{
 				Serial: m.Serial, TS: m.SentAt, Type: "message.sent", Agent: m.From, To: l.ID,
-				Data: map[string]any{"msg_serial": m.Serial, "msg_type": m.Type, "resynced": true},
+				Data: map[string]any{
+					"msg_serial": m.Serial, "msg_type": m.Type, "priority": m.EffectivePriority(), "resynced": true,
+				},
 			})
 		}
 	}
 	for _, m := range st.MailFrom(l.ID) {
 		inherited := l.CreatedSerial > 0 && m.Serial < l.CreatedSerial && !core.MergedSenderOwns(m, l)
-		if m.From != l.ID || inherited || m.RespondedAt <= cursor {
+		if m.From != l.ID || inherited || m.VerdictSerial() <= cursor {
 			continue
 		}
 		switch m.State {
 		case core.MsgStateAnswered, core.MsgStateApproved, core.MsgStateDenied, core.MsgStateDeclined,
-			core.MsgStateDone:
+			core.MsgStateDone, core.MsgStateExpiredSilent, core.MsgStateExpiredDormant, core.MsgStateExpiredDead:
 			evs = append(evs, core.Event{
-				Serial: m.RespondedAt, TS: m.SentAt, Type: "message." + m.State, Agent: m.To, To: l.ID,
+				Serial: m.VerdictSerial(), TS: m.TerminalAt, Type: "message." + m.State, Agent: m.To, To: l.ID,
 				Data: map[string]any{"msg_serial": m.Serial, "resynced": true},
 			})
 		}

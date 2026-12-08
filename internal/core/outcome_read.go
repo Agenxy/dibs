@@ -67,7 +67,7 @@ func (m *Message) HasUnreadOutcome() bool {
 // LatestOutcomeSerial includes reports made after an approval was read.
 // Sender reviews are not new reports to that same sender.
 func (m *Message) LatestOutcomeSerial() uint64 {
-	latest := m.RespondedAt
+	latest := m.VerdictSerial()
 	if m.QueueDebt && m.QueueChangedSerial > latest {
 		latest = m.QueueChangedSerial
 	}
@@ -77,4 +77,10 @@ func (m *Message) LatestOutcomeSerial() uint64 {
 		}
 	}
 	return latest
+}
+
+// VerdictSerial is the sender-facing outcome position, including a deadline
+// expiry when no recipient response exists.
+func (m *Message) VerdictSerial() uint64 {
+	return max(m.RespondedAt, m.ExpirySerial)
 }
