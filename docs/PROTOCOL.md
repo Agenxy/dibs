@@ -3,35 +3,32 @@
 Dibs speaks **MCP 2026-07-28** (stateless core) and the legacy **2025-11-25**
 path, answering whichever the client offers. Tool behavior is the same on both.
 
-Survey refreshed **2026-11-04 (UTC)** before v0.0.17. Source predicates were read from fetched
-`origin/HEAD`, not local branches. Installed versions were checked separately;
-fetching a checkout does not rebuild its tool. A source finding says where a
-project is going, not what an installed session does. Rows keep older wire
-dates where no new wire measurement was made.
+Survey refreshed **2026-12-08 (UTC)** before v0.0.20. Source predicates came
+from the fetched `origin/HEAD` of each checkout. Installed versions and wire
+evidence were checked separately. Rows retain their earlier wire dates where
+no new session was measured.
 
-The fetched source snapshots are Codex `b260ee5e8`, opencode `f12abcaf3`,
-pi-mono `5ff8c0270`, Gemini `4b72f3d8a`, Hermes `ce82757d2`, ext-tasks
-`5f68e1446` and ext-apps `19256f52c`. No harness was installed or upgraded.
+The fetched revisions are Codex `48c7f84d7`, opencode `e1ab2c8e9`,
+pi-mono `cb8a92f81`, Gemini `47337ee`, Hermes `65fec565f5`, ext-tasks
+`09781e8` and ext-apps `87bcdc8`.
 
 | harness | protocol evidence | source and installed-build evidence |
 |---|---|---|
-| Claude Desktop | 2025-11-25, measured **2026-09-15** on 1.52386.6 | Its chat and local-agent clients sent `initialize`, not `server/discover`. **Installed bundle observed 2026-11-04: 4.4212.0; Claude Code CLI `--version`: 2.1.310. Wire behavior not re-measured.** Only Desktop bundle metadata was read; no app was opened or restarted. Re-measurement needs a restart and an app-level Dibs entry that shadows the Code plugin, so the owner deferred it to preserve running sessions. No lifecycle hooks in the chat surface. See [plugins/claude-desktop](../plugins/claude-desktop) |
-| Codex | **Private app-server stdio catalog probe, measured 2026-11-04:** default `initialize` 2025-06-18; configured `server/discover` 2026-07-28 | Installed PATH CLI **0.165.0** and app CLI **0.166.0-alpha.5.1** (ChatGPT **26.1027.61615**) both returned 54 entries on each path. On the app CLI, the modern flag alone stayed legacy; experimental connection sharing selected modern discovery without that flag or marker. These were isolated `mcpServerStatus/list` calls, with no model turn, real app IPC or hook execution. Source `b260ee5e8` retains `CoreHookMcpExecutor` and its session wiring, both under-development protocol features remain off by default, and missing tool annotations still mean destructive/open-world. `codex_apps_mcp_2026_07_28` governs only the host-owned apps server. **Latest hook execution proof remains 2026-10-03 on 0.159.2:** reviewed SessionStart/Stop fired once each; the untrusted control made zero polls. No trust was changed in this survey. See [plugins/codex](../plugins/codex) |
-| opencode | 2025-11-25 on historical **1.18.4**; prior wire measurement not repeated | Source inspected **2026-11-04**, `f12abcaf3`, retains the 2026-07-28 client (`packages/core/src/mcp/client.ts`). The schema offers `protocol: legacy` (default), `auto` (modern probe with legacy fallback), or `2026-07-28` (pinned). Installed `opencode --version` still reports literal **local**, running the older local checkout rather than fetched `origin/HEAD`; its current wire behavior is unmeasured |
-| pi-mono | 2025-11-25 in source; installed wire unmeasured | Source inspected **2026-11-04**, `5ff8c0270`: the prescribed `modelcontextprotocol` grep under `packages/*/src` is empty, but its hand-written MCP client in `packages/mcp` exists and keeps `LATEST_PROTOCOL_VERSION` at 2025-11-25. A dependency-name grep cannot establish absence of a client. Installed `pi --version`: **0.84.2**, not rebuilt from that head. Dibs uses [plugins/pi](../plugins/pi) |
+| Claude Desktop | 2025-11-25, measured **2026-09-15** on 1.52386.6 | Its chat and local-agent clients sent `initialize`. **2026-12-08 installed bundle: 18.35363.2.** Claude Code on PATH reported **2.1.310**. The running Desktop app and its config were left alone under the owner's earlier deferral. An app-level Dibs entry shadows the Code plugin. See [plugins/claude-desktop](../plugins/claude-desktop) |
+| Codex | **2026-12-08 isolated catalogs:** PATH default `initialize` 2025-06-18. App CLI default `server/discover` 2026-07-28 | PATH **0.165.0**, app CLI **0.174.0-alpha.17** (ChatGPT **26.1201.41126**). All seven `mcpServerStatus/list` probes returned 56 Dibs tools. With sharing disabled on the app CLI, the modern flag alone left stdio on legacy. The flag and per-server marker selected modern stdio, and the flag alone selected modern HTTP on both binaries. `CoreHookMcpExecutor` remains wired in fetched source, where sharing is now stable and enabled by default. Each binary's disposable `codex exec` session sent zero untrusted polls and two reviewed polls (SessionStart and Stop) against the scratch board. That measured invocation, with no registered recipient or live app wake. See [plugins/codex](../plugins/codex) |
+| opencode | 2025-11-25 on historical **1.18.4** | Installed `opencode --version` reported **local** on **2026-12-08**. Fetched `e1ab2c8e9` defaults configured servers to `protocol: auto` (modern probe with legacy fallback). Attached connections without a protocol still default to `legacy`. The installed wire behavior was not re-measured |
+| pi-mono | 2025-11-25 in source | Installed `pi --version` reported **0.84.2** on **2026-12-08**. The fetched hand-written client in `packages/mcp` keeps `LATEST_PROTOCOL_VERSION` at 2025-11-25. The `modelcontextprotocol` dependency-name grep under `packages/*/src` is empty. Installed wire behavior remains unmeasured. See [plugins/pi](../plugins/pi) |
 | Antigravity desktop | Stdio MCP calls carrying the conversation ID, measured **2026-11-21** | Antigravity 2.34.0 read `~/.gemini/config/mcp_config.json`. An authenticated check-in enrolled an existing conversation, and a native mail wake reached that conversation while Safari stayed frontmost. The measurement did not establish a negotiated MCP version. See [setup](../plugins/antigravity/) and [delivery measurements](ANTIGRAVITY-APP-DELIVERY.md) |
-| Gemini CLI | 2025-06-18 over `httpUrl`, wire measured **2026-09-12** | Installed `gemini --version` observed **2026-11-04** remains **0.54.0-nightly.20260722.gf743ab579**, the July bundle previously found without `BeforeAgent`, `GEMINI_SESSION_ID` or `hook_event_name`. Source `4b72f3d8a` defines **command/runtime** hook types, populated `session_id`/transcript input and BeforeAgent additional-context dispatch. The installed bundle was version-checked only; these source capabilities were not measured in it. Dibs's [plugin](../plugins/gemini-cli) remains command/SessionStart-only |
-| Hermes | **2025-11-25 installed adapter, measured 2026-11-04**, not a full model session | Installed `hermes --version`: **0.20.2 (2026.8.16)**; its interpreter reports **MCP SDK 1.28.1**. Public `register_mcp_servers` against an isolated HTTP daemon sent `initialize`, `notifications/initialized`, `tools/list`; latest and handshake both report 2025-11-25. It registered **58 names: the 54 Dibs tools plus four adapter resource/prompt helpers**, confirmed by enumerating names. Sampling was disabled; no model/provider session ran. Fetched source `ce82757d2` still pins `mcp==2.3.0`; the installed adapter runs the local checkout with SDK 1.28.1, not that fetched source/environment |
+| Gemini CLI | 2025-06-18 over `httpUrl`, session measured **2026-09-12**. Isolated `mcp list` connectivity probe confirmed that revision **2026-12-08** | Installed **0.54.0-nightly.20260722.gf743ab579** connected with the `mcp-test-client/0.0.1` helper (`initialize`, `notifications/initialized`, `ping`). Fetched source still defines command/runtime hooks, `session_id` and `transcript_path` inputs, and BeforeAgent additional context. This probe exercised only the installed CLI's MCP connection check. Dibs's [Gemini plugin](../plugins/gemini-cli) remains command/SessionStart-only |
+| Hermes | **2026-12-08 adapter probe:** `initialize` 2025-11-25 over HTTP | Local launcher reported **0.20.2 (2026.8.16)**. In a disposable Python environment supplying **MCP SDK 1.28.1**, its `register_mcp_servers` sent `initialize`, `notifications/initialized` and `tools/list`. It registered 60 names (56 Dibs tools and four resource/prompt helpers). Sampling was disabled and no model session ran. Fetched source pins `mcp==2.3.0` |
 
-The related **ext-apps** checkout was fetched too: `19256f52c`, package **2.0.4**
-on 2026-11-04 (UTC). Its source declares the split
-client/core/server 2.0.0 peers and an explicit published-1.x interop test. That
-is an extension-source observation, not an installed host rendering test.
+The related **ext-apps** source was checked on **2026-12-08** at package
+**2.1.0**. It declares the split client/core/server 2.x SDK peers. The
+ext-tasks entry records its fetched revision. Both are extension-source checks.
 
-**The explicit Codex stdio configuration uses both parts.** With experimental
-connection sharing disabled, the modern flag alone leaves stdio on legacy
-2025-06-18, measured on 2026-11-04. In modern mode, source treats a wrong nonempty
-per-server version as an error, not fallback.
+**With connection sharing disabled, the explicit Codex stdio configuration
+uses both parts.** On the app CLI, the modern flag alone left stdio on legacy
+2025-06-18 on 2026-12-08. The flag and per-server marker selected modern discovery.
 `dibs mcp-config` prints both parts:
 
 ```toml
@@ -44,22 +41,20 @@ args = ["mcp-stdio"]
 env = { CODEX_MCP_PROTOCOL_VERSION = "2026-07-28" }
 ```
 
-The similarly named `codex_apps_mcp_2026_07_28` is not a substitute. Over an
-HTTP `url`, the Dibs feature alone negotiated modern discovery in the
-2026-09-12 measurement. There is now a separate experimental route:
+The similarly named `codex_apps_mcp_2026_07_28` governs the host-owned apps
+server. For an HTTP `url`, the Dibs feature alone selected modern discovery on
+both installed Codex binaries in the 2026-12-08 probe.
 `mcp_connection_sharing = true` selects `DiscoverLocalStdio` for eligible local
-stdio servers (`protocol_mode.rs`, `codex-mcp/src/server.rs`). On the installed
-app CLI, that route sent modern discovery without the flag or marker on
-2026-11-04. It is off by default in fetched source; this is an observation,
-not a request to change the operator's configuration.
-Resource tools can issue real reads, but automatic startup listing is not
-guaranteed by the protocol version.
+stdio servers. The bundled app CLI now enables it by default, and the probe
+observed modern discovery without the feature or marker. Resource tools can
+issue real reads. Explicit catalog queries and automatic startup are separate
+measurements.
 
-The new Codex measurements explicitly requested a full `mcpServerStatus/list`
-catalog, which caused `resources/list` and `resources/templates/list` on both
-protocol paths. They do not re-measure automatic chat startup, hook trust,
-registered-mail delivery or wake behavior. Every probe used a private Codex
-home and scratch board; none started a thread or contacted the real app.
+The private app-server probes explicitly requested the full
+`mcpServerStatus/list` catalog. Both protocol paths sent `resources/list` and
+`resources/templates/list`. The separate lifecycle probes ran disposable CLI
+sessions with a loopback model fixture. Each test used a private Codex home
+and a scratch board.
 
 **If you are an agent reading this:** do not edit your operator's harness
 configuration. Mention a relevant limitation once and continue; Dibs serves
