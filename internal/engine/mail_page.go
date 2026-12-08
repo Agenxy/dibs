@@ -136,7 +136,7 @@ func roughAge(d time.Duration) string {
 	return strconv.Itoa(int(d/time.Minute)) + " minutes"
 }
 
-func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, now time.Time) (mailPage, error) {
+func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, checkpoint bool, now time.Time) (mailPage, error) {
 	if limit == 0 {
 		limit = mailPageLimit
 	}
@@ -160,7 +160,7 @@ func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, now time.T
 			p.more++
 			continue
 		}
-		size, err := e.compactMailSize(m, len(p.mail) == 0, now)
+		size, err := e.compactMailSize(m, len(p.mail) == 0, !checkpoint, now)
 		if err != nil {
 			return mailPage{}, err
 		}
@@ -172,14 +172,14 @@ func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, now time.T
 		sizes = append(sizes, size)
 		used += size
 	}
-	if err := e.expandMailboxFYIs(&p, sizes, mailPageBytes-used, now); err != nil {
+	if err := e.expandCheckpointFYIs(&p, sizes, mailPageBytes-used, checkpoint, now); err != nil {
 		return mailPage{}, err
 	}
 	return encodeMailPage(p, c, now)
 }
 
-func (e *Engine) compactMailSize(m *core.Message, first bool, now time.Time) (int, error) {
-	raw, err := json.Marshal(e.compactMailEnvelope(m, now, false))
+func (e *Engine) compactMailSize(m *core.Message, first, fullFYI bool, now time.Time) (int, error) {
+	raw, err := json.Marshal(e.compactMailEnvelope(m, now, fullFYI))
 	if err != nil {
 		return 0, err
 	}
@@ -192,9 +192,12 @@ func (e *Engine) compactMailSize(m *core.Message, first bool, now time.Time) (in
 	return len(raw), nil
 }
 
-// Select the ranked page with previews before letting full FYI bodies use
-// its spare bytes. A long FYI must not crowd out the envelopes behind it.
-func (e *Engine) expandMailboxFYIs(p *mailPage, sizes []int, spare int, now time.Time) error {
+// Select checkpoints with previews before letting full FYI bodies use the
+// spare bytes. inbox and passive hooks already budget their full body output.
+func (e *Engine) expandCheckpointFYIs(p *mailPage, sizes []int, spare int, checkpoint bool, now time.Time) error {
+	if !checkpoint {
+		return nil
+	}
 	for i, m := range p.mail {
 		if m.Type != core.MsgNotify {
 			continue
@@ -327,7 +330,7 @@ func (e *Engine) InboxPage(ctx context.Context, token, cursor string, limit int)
 		if refused != nil {
 			return refused
 		}
-		p, err := e.mailboxPage(l, cursor, limit, now)
+		p, err := e.mailboxPage(l, cursor, limit, false, now)
 		if err != nil {
 			return core.Result{"error": err}
 		}

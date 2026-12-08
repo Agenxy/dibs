@@ -17,7 +17,7 @@ func (e *Engine) prepareMailboxPage(op *core.Op, actor *core.Agent, now time.Tim
 		e.observeStalledWork(now, actor.ID, "")
 		e.observeAcceptedDebtCheckpoint(actor, now)
 	}
-	p, err := e.mailboxPage(actor, op.MailboxCursor, op.MailboxLimit, now)
+	p, err := e.mailboxPage(actor, op.MailboxCursor, op.MailboxLimit, true, now)
 	if err != nil {
 		return nil, err
 	}

@@ -163,10 +163,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 		},
 		{
 			"name": "check_in",
-			"description": "Required once per activation before declare or claim. Atomic checkpoint of board, inbox, " +
-				"serial, announcements and agent_updates. Mail pages show unseen mail first, then owed work. " +
-				"Follow next_cursor for remaining mail. The board serial can be higher than unseen mail serials. " +
-				"Use read_mail(include_body:true) for full envelopes. Recovers E_CURSOR_TOO_OLD.",
+			"description": "Required before declare or claim each activation. Atomic board and mailbox checkpoint. " +
+				"Unseen mail first. Follow next_cursor; unseen mail may precede the board serial. " +
+				"read_mail(include_body:true) returns full envelopes. Recovers E_CURSOR_TOO_OLD.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"detail": map[string]any{

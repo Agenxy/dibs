@@ -64,7 +64,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posting input or reading mail.
 
 ### Fixed
-- Mailbox pages make room for unread envelopes before spending their byte
+- `check_in` makes room for unread envelopes before spending its byte
   budget on full notification bodies. The page hint explains how to reach
   older unread mail. For a long-queued wake, sender updates show the last
   inbox poll when the recipient is actively polling in the same turn.

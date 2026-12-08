@@ -1027,8 +1027,8 @@ recipient's `respond` (responding proves receipt). GC eligibility requires
   budget, aliased as `inbox` and `messages`. Unseen requests, questions and
   handoffs lead unannounced FYIs, announced-only FYIs, owed and open asks,
   other retained mail and seen FYIs. Items are oldest first within each rank.
-  Page selection budgets compact previews. Complete FYI bodies use the bytes
-  left after selection. Only returned pending items become delivered. Use
+  `check_in` selects its page using previews and fills spare bytes with full
+  FYI bodies. `inbox` budgets the full bodies when they fit. Only returned pending items become delivered. Use
   `read_mail` for shortened bodies, attachments and history.
   Per-item delivery, ack, response and outcome/review read receipts remain.
   `more_messages` and `next_cursor` name the remainder. The cursor binds the
