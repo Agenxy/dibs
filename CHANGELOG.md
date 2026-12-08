@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-07
+
 ### Added
 - Coordinators can request one Antigravity wake with
   `retry_antigravity_quota` when quota returns early. The board records who
@@ -139,7 +141,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Accepted queue and work debt has its own 1,024-item default limit; at 80%,
   the worker and coordinator receive a stalled-work warning. The accepted
   budget never blocks incoming mail.
-
 - Verified headless Codex, Antigravity, and Claude Code forks can identify
   their hosting agent through local CLI or MCP registration and session
   rebinding. The host receives a contact notice while the child's mail waits
@@ -356,7 +357,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Drain browser-test request interceptors before removing them, and fail the
   panel gate on unhandled harness promise rejections instead of passing noisy logs.
 - Refresh release tooling and CI to GoReleaser 2.20.2, Syft 1.57.2, mise
-  2026.11.10 and mise-action 5.2.8; update x/crypto to 0.59.0 and x/sys to 0.50.0.
+  2026.11.10 and mise-action 5.5.0; update x/crypto to 0.59.0, x/sys to 0.50.0,
+  lipgloss to 1.1.1 and the browser-test Playwright to 1.65.2.
   Drift checks inspect the project pins independently of global developer tools.
   Keep local cask inspection compatible with Homebrew 7.0.11 as well as 7.0.14.
 - Cask inspection uses Homebrew's explicit file loader and disables package

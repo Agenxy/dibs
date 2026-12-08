@@ -15,10 +15,16 @@ import (
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
-const testVersionDaemonBuild = "0.0.19"
+// The "current" fixture must equal the plugin manifest this build ships, which
+// `task release` restamps every version. A literal here broke the 0.0.20
+// candidate's gate the moment the manifests moved.
+var testVersionDaemonBuild = plugins.ClaudeShippedVersion()
 
 func fixtureVersionDaemon(t *testing.T) {
 	t.Helper()
+	if testVersionDaemonBuild == "" {
+		t.Fatal("setup: the embedded Claude plugin manifest has no comparable version")
+	}
 	old := build.Version
 	build.Version = testVersionDaemonBuild
 	t.Cleanup(func() { build.Version = old })
