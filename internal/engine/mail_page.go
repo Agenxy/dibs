@@ -136,7 +136,9 @@ func roughAge(d time.Duration) string {
 	return strconv.Itoa(int(d/time.Minute)) + " minutes"
 }
 
-func (e *Engine) mailboxPage(l *core.Agent, cursor string, limit int, checkpoint bool, now time.Time) (mailPage, error) {
+func (e *Engine) mailboxPage(
+	l *core.Agent, cursor string, limit int, checkpoint bool, now time.Time,
+) (mailPage, error) {
 	if limit == 0 {
 		limit = mailPageLimit
 	}
