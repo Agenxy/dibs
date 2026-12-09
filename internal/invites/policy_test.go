@@ -4,10 +4,13 @@
 package invites
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardconfig"
+	"github.com/agenxy/dibs/internal/core"
 )
 
 func TestInvitationIssuancePolicyDoesNotNarrowHumanOrGrantLocalStaffImplicitly(t *testing.T) {
@@ -40,5 +43,20 @@ func TestInvitationIssuancePolicyDoesNotNarrowHumanOrGrantLocalStaffImplicitly(t
 	}
 	if _, _, err := s.mintPolicy(Issuance{Human: true}, false, 30*24*3600); err != nil {
 		t.Fatal("human limited by agent policy:", err)
+	}
+}
+
+// A LAN or tailnet hub has no public listener, and an agent asking it for an
+// invite was told only how to open one to the internet (Agenxy/dibs#758). A
+// machine the operator runs on the same network joins rather than being
+// invited, so the refusal has to name that route too.
+func TestInviteRefusalWithoutPublicListenerNamesTheJoinRoute(t *testing.T) {
+	_, _, err := (&Service{}).mintPolicy(Issuance{By: "issuer"}, false, 0)
+	var e *core.Error
+	if !errors.As(err, &e) || e.Code != "E_INVITE_POLICY" {
+		t.Fatalf("want E_INVITE_POLICY, got %v", err)
+	}
+	if !strings.Contains(e.Hint, "dibs mcp-config --board") {
+		t.Fatalf("refusal hint does not name the join route: %q", e.Hint)
 	}
 }
