@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,13 +50,25 @@ func TestStuckNoticeNamesAnExhaustedUsageLimit(t *testing.T) {
 	write(prior, map[string]any{"type": "task_started", "turn_id": "earlier-turn"})
 	f.send(t, core.MsgRequest, 1)
 	waitSenderWakeUpdate(t, f, "queued behind a running turn")
+	reset := time.Now().Add(3 * time.Hour).Truncate(time.Minute)
+	day := reset.Day()
+	suffix := "th"
+	switch {
+	case day%10 == 1 && day != 11:
+		suffix = "st"
+	case day%10 == 2 && day != 12:
+		suffix = "nd"
+	case day%10 == 3 && day != 13:
+		suffix = "rd"
+	}
+	resetText := reset.Format("Jan ") + strconv.Itoa(day) + suffix + reset.Format(", 2006 3:04 PM")
 	for _, id := range []string{"q1", "q2", "q3"} {
 		write(time.Now().UTC(), map[string]any{"type": "task_started", "turn_id": id})
 		write(time.Now().UTC(), map[string]any{
 			"type": "task_complete", "turn_id": id, "duration_ms": 900, "last_agent_message": nil,
 			"error": map[string]any{
 				"codex_error_info": "usage_limit_exceeded",
-				"message":          "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 9th, 2026 11:38 PM.",
+				"message":          "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at " + resetText + ".",
 			},
 		})
 	}
@@ -87,5 +100,62 @@ func TestStuckNoticeNamesAnExhaustedUsageLimit(t *testing.T) {
 	view, _ := diagnosis["last_queue_observation"].(core.Result)
 	if view["cause"] != "usage_limit" || view["retry_at"] == nil {
 		t.Fatalf("diagnose_wake does not carry the cause and reset: %v", diagnosis)
+	}
+
+	// Until the reset every wake starts a turn that ends at once, so new mail
+	// waits rather than starting one.
+	var hold time.Time
+	if _, err := f.e.query(f.ctx, func() core.Result {
+		hold = f.e.usageLimitHold(f.e.state.Agents["worker"], time.Now())
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !hold.Equal(reset) {
+		t.Fatalf("usage-limit hold = %v, want ChatGPT's reset %v", hold, reset)
+	}
+	if _, err := f.e.query(f.ctx, func() core.Result {
+		if !f.e.usageLimitHold(f.e.state.Agents["worker"], reset.Add(time.Second)).IsZero() {
+			t.Error("the hold outlived ChatGPT's reset time")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Through the door production uses: mail sent during the hold reaches no
+	// app input at all.
+	before := len(f.ipc.Inputs())
+	held := &core.Op{
+		Kind: core.OpSendMessage, Token: f.sender, To: "worker", MsgType: core.MsgRequest, Body: "held during the usage limit",
+	}
+	if _, err := f.e.Do(f.ctx, held); err != nil {
+		t.Fatal(err)
+	}
+	<-time.After(500 * time.Millisecond)
+	waitWakeDone(t, f.e, "worker")
+	if got := len(f.ipc.Inputs()); got != before {
+		t.Fatalf("a wake reached the app during the usage-limit hold: inputs %d, want %d", got, before)
+	}
+	// A successful turn, such as the person typing after buying more usage,
+	// lifts the hold before the reset.
+	write(time.Now().UTC(), map[string]any{"type": "task_started", "turn_id": "ok"})
+	write(time.Now().UTC(), map[string]any{
+		"type": "task_complete", "turn_id": "ok", "duration_ms": 9000, "last_agent_message": "fixture reply",
+	})
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		if _, err := f.e.query(f.ctx, func() core.Result {
+			hold = f.e.usageLimitHold(f.e.state.Agents["worker"], time.Now())
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if hold.IsZero() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a successful turn did not lift the usage-limit hold")
+		}
+		<-time.After(15 * time.Millisecond)
 	}
 }

@@ -256,6 +256,11 @@ func (e *Engine) maybeWake(ev core.Event) {
 		slog.Debug("no wake: this agent has signed off", "agent", l.ID)
 		return
 	}
+	if until := e.usageLimitHold(l, time.Now()); !until.IsZero() {
+		slog.Debug("no wake: the ChatGPT account's usage limit is reached; mail waits until its reset",
+			"agent", l.ID, "retry_at", until)
+		return
+	}
 	// Contact proves a past call, not a running turn. A session without a
 	// Stop hook may already be idle; only a running delivery command can
 	// coalesce this event and reconsider the original mail at its exit.
