@@ -39,6 +39,10 @@ type WakeTurnCompletion struct {
 	StartedAt   time.Time
 	CompletedAt time.Time
 	Outcome     core.CodexTerminalOutcome
+	// Cause names a failure the account, not the thread, produced, with the
+	// time the harness said to try again when it gave one.
+	Cause   CodexTurnCause
+	RetryAt time.Time
 }
 
 // Failed reports a typed terminal failure.
@@ -372,9 +376,13 @@ func (turn *WakeTurn) apply(row codexTurnRecord) {
 }
 
 func (row codexTurnRecord) wakeCompletion(started time.Time) WakeTurnCompletion {
-	return WakeTurnCompletion{
+	completion := WakeTurnCompletion{
 		ID: row.Payload.TurnID, StartedAt: started, CompletedAt: row.Timestamp, Outcome: row.terminalOutcome(),
 	}
+	if completion.Outcome == core.CodexTurnError {
+		completion.Cause, completion.RetryAt = row.usageLimit()
+	}
+	return completion
 }
 
 // WatchWakeTurn observes the current rollout, then processes appends from

@@ -86,6 +86,7 @@ type Engine struct {
 	nativeTurnWatches    map[string]nativeTurnWatch     // recent app turn receipts; writer-owned
 	acceptedDebtEpisodes map[string]acceptedDebtEpisode // derived stalled-work warnings, writer-owned
 	senderWakeWatches    map[string]*senderWakeWatch    // accepted app inputs and per-message observations; writer-owned
+	codexTurnCauses      map[string]codexTurnCause      // derived account failure causes; writer-owned
 	senderWakeAlertAfter time.Duration
 	acceptedContacts     map[string]acceptedContact // native acceptance without later model contact; writer-owned
 	// Which seen stamps were granted at boot rather than observed. This map
