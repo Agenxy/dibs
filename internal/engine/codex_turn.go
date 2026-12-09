@@ -38,6 +38,7 @@ func (e *Engine) recordCodexTurn(l *core.Agent, watch *senderWakeWatch, now time
 		if !newCodexCompletion(turn, prior, offer) {
 			continue
 		}
+		e.noteCodexTurnCause(l.ID, turn)
 		report := &core.CodexTurnReport{
 			Session: watch.fence.session, Thread: watch.fence.thread, CompletedAt: turn.CompletedAt,
 			Outcome: turn.Outcome, Failures: consecutiveCodexFailures(completed[i:]),
@@ -94,6 +95,12 @@ func (e *Engine) decorateCodexTurnFailure(view core.Result, l *core.Agent) {
 	view["turn_failed_at"] = r.CompletedAt
 	view["consecutive_failures"] = r.Failures
 	view["stuck"] = r.Stuck()
+	if c, ok := e.codexTurnCauses[l.ID]; ok && !r.CompletedAt.Before(c.completedAt) {
+		view["cause"] = string(c.cause)
+		if !c.retryAt.IsZero() {
+			view["retry_at"] = c.retryAt.UTC()
+		}
+	}
 }
 
 func (e *Engine) decorateFailedWakeRead(out core.Result, reader *core.Agent, message *core.Message, now time.Time) {
@@ -112,4 +119,58 @@ func (e *Engine) failedSenderWake(agent string, fence nativeContactFence, id uin
 	}
 	receipt := w.items[id]
 	return receipt != nil && receipt.failure.Failed()
+}
+
+// codexTurnCause is what the rollout said about the newest failed turn when
+// the failure belongs to the account rather than the thread. It is a derived
+// view: a restarted daemon has none until the next failure is observed, and
+// then reports the plain failure, which is what it reported before.
+type codexTurnCause struct {
+	cause       harnessenv.CodexTurnCause
+	retryAt     time.Time
+	completedAt time.Time
+}
+
+func (e *Engine) noteCodexTurnCause(agent string, turn harnessenv.WakeTurnCompletion) {
+	if !turn.Failed() || turn.Cause == "" {
+		delete(e.codexTurnCauses, agent)
+		return
+	}
+	if e.codexTurnCauses == nil {
+		e.codexTurnCauses = map[string]codexTurnCause{}
+	}
+	e.codexTurnCauses[agent] = codexTurnCause{cause: turn.Cause, retryAt: turn.RetryAt, completedAt: turn.CompletedAt}
+}
+
+// codexTurnCauseHint names an account-level cause in the stuck notice, so a
+// coordinator does not go looking for stale hooks or a broken thread.
+func (e *Engine) codexTurnCauseHint(agent string) string {
+	c, ok := e.codexTurnCauses[agent]
+	if !ok || c.cause != harnessenv.CodexCauseUsageLimit {
+		return ""
+	}
+	hint := " Cause: the ChatGPT account reports its usage limit is reached, so every turn ends at once; " +
+		"the thread and its hooks are not at fault."
+	if !c.retryAt.IsZero() {
+		hint += " ChatGPT says to try again at " + wakeTime(c.retryAt) + "."
+	}
+	return hint
+}
+
+// usageLimitHold returns ChatGPT's reset time while the agent's newest
+// observed turn failed on the account's usage limit and that time is still
+// ahead. Every wake before it starts a turn that ends at once, so the mail
+// waits instead and the next event after the reset wakes the agent. A
+// successful turn, such as the person typing into the thread after buying
+// more usage, clears the cause and lifts the hold. With no stated reset time
+// nothing is held, which is the behaviour before the cause was read.
+func (e *Engine) usageLimitHold(l *core.Agent, now time.Time) time.Time {
+	c, ok := e.codexTurnCauses[l.ID]
+	if !ok || c.cause != harnessenv.CodexCauseUsageLimit || c.retryAt.IsZero() || !now.Before(c.retryAt) {
+		return time.Time{}
+	}
+	if r := e.codexTurnReport(l); r == nil || r.Failures == 0 || r.CompletedAt.Before(c.completedAt) {
+		return time.Time{}
+	}
+	return c.retryAt
 }
