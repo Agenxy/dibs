@@ -40,6 +40,9 @@ So: one daemon owns the ledger. Agents on other machines are clients of it.
 This is already what the transport does (SPEC §16); what follows is everything
 else that has to change for it to be honest.
 
+Surviving the loss of the hub's machine is therefore a cold standby with a
+fenced promotion, not a second live writer: `docs/STANDBY.md`.
+
 ## 2. Host identity
 
 **The problem.** A claim is an absolute path compared as a raw string
