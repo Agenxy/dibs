@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dibs",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "description": "Coordinate work, claims, and mail through your Dibs board."
 }

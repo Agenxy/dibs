@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.21] - 2026-12-08
+
 ### Changed
 - When a ChatGPT account reaches its usage limit, the stuck-turn notice to
   the coordinator now says so and gives ChatGPT's reset time, instead of
