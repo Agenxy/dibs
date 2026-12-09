@@ -48,6 +48,7 @@ jobs:
             ${{ runner.temp }}/dibs-candidate/checksums.txt
             ${{ runner.temp }}/dibs-candidate/*.tar.gz
           if-no-files-found: error
+          retention-days: 1
 
   linux:
     needs: artifacts
@@ -80,3 +81,4 @@ jobs:
             ${{ runner.temp }}/candidate-linux-receipt/receipt.json
             ${{ runner.temp }}/candidate-linux-receipt/*.log
           if-no-files-found: error
+          retention-days: 3

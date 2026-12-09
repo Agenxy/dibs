@@ -152,7 +152,8 @@ artifact download runs first and reports a missing `release-preflight-<attempt>`
 for the new attempt, before the receipt's own attempt check can run.
 
 If the finalizer or a downstream service fails, authenticate the successful
-preflight run and retry publication without rebuilding a public release:
+preflight run and retry publication within the receipt's seven-day Actions
+retention window:
 
 ```text
 gh workflow run release.yml --ref v<canonical-version> -f mode=publish-only -f version=<canonical-version> -f sha=<proven-sha> -f preflight_run=<successful-run-id> -f full_publication_run=<authenticated-rehearsal-run>
