@@ -1,0 +1,140 @@
+# A cold standby and fenced promotion
+
+Dibs is one writer by design (NETWORK.md §1). It has no replication, no
+quorum and no witness, and this document does not add any. What it gives a
+hub that must survive the loss of its machine is a **cold standby**: a second
+machine holding a recent, consistent copy of the data directory, and a
+procedure for promoting that copy which guarantees the old primary can never
+write again. Mail, claims and declarations written after the last copy are
+lost on promotion. That is the price of one writer, and the procedure
+says so rather than hiding it.
+
+Status: a runbook, rehearsed on a scratch hub before it is trusted with a real
+one. Automatic failover needs a lease and fencing that Dibs does not have; see
+"What this does not do".
+
+## What a copy is
+
+The copy is the WHOLE data directory, as one unit. None of these files can be
+substituted from anywhere else:
+
+| File | Why it must come along |
+|---|---|
+| `node_id` | the ledger's identity; the ledger refuses to open under another |
+| `key` | the at-rest key every ledger record and blob is encrypted with |
+| `ledger.jsonl`, `snapshot.dibs` | the state; the snapshot plus the ledger tail is the board |
+| `blobs/` | attachment bytes, outside the replay model |
+| `local.secret` | the credential every joined machine already holds |
+| `tls-ca.pem`, `tls-ca-key.pem`, `tls-cert.pem`, `tls-key.pem` | the board CA every joined machine has pinned |
+| `invites.json`, `admin.hash`, `dibs.toml` | issued invitations, the board's admin password, its configuration |
+
+**A copy is taken only while `dibd` is stopped, or from an atomic filesystem
+snapshot.** Never `rsync` a running board. Compaction writes the snapshot and
+then trims the ledger, so a live copy can catch one without the other: a
+snapshot newer than its ledger, or a ledger trimmed past its snapshot.
+Neither is a board. The two safe forms:
+
+- **Stopped copy.** On the primary: `dibs stop`, then
+  `rsync -a --delete <dir>/ standby:<dir>/`, then start it again through its
+  service (never `launchctl kickstart`). The board is down for the length of
+  the rsync, which after the first copy is seconds.
+- **Filesystem snapshot.** On ZFS, btrfs or APFS, an atomic snapshot of the
+  volume holding the directory is a consistent copy without stopping, because
+  the snapshot and ledger are each written with fsync and rename. Send the
+  snapshot, not the live directory.
+
+Exclude `lock`, `dibd.sock` and `dibd.log` from the copy. A dead daemon's
+`lock` is harmless, but the standby should start from a clean one.
+
+Schedule the copy from the operator's own scheduler (a systemd timer, cron, or
+launchd). Dibs runs no timers. The interval is the data you are prepared to
+lose.
+
+## Keeping the standby cold
+
+The standby holds the directory and **does not run `dibd` on it**. Two daemons
+on copies of one directory are two writers of one ledger: each appends records
+the other never sees, under the same `node_id`, and the hash chains fork. No
+later step can merge them. Nothing in Dibs can detect two daemons on two
+machines that share a `node_id`; the per-machine `~/.dibs-run` check sees
+only its own host. The procedure is the guard.
+
+On the standby, install the same Dibs version as the primary, and do not
+enable a service for that directory.
+
+## Fencing, then promotion
+
+Promotion is two steps, and the order is the whole procedure: **fence the old
+primary, then start the standby.** Never the reverse, and never the second
+step without proof of the first.
+
+**1. Fence.** Make it impossible for the old primary to write to its board
+again. Use whichever of these is available, strongest first:
+
+- The primary is reachable: `dibs stop`, disable its service
+  (`systemctl disable`, or the launchd equivalent), and move its data
+  directory aside (`mv <dir> <dir>.fenced-<date>`). A daemon that restarts
+  later finds no board to write.
+- The primary is unreachable but its power is controllable: power it off at
+  the PDU, hypervisor or IPMI, and keep it off until the move-aside above
+  has been done.
+- Neither: remove its network path to every client, by withdrawing its
+  address at the switch or firewall, or detaching its Supgang membership.
+  This fences CLIENTS from it, not the daemon itself, so the move-aside is
+  still owed as soon as the machine is reachable.
+
+Record which fence was used and when. If none can be applied, **do not
+promote**: a board that is down is recoverable, and a forked board is not.
+
+**2. Promote.** On the standby:
+
+1. If the latest copy is a filesystem snapshot, restore it to the data
+   directory. If it is a stopped copy, it is already in place.
+2. Start `dibd` with the same `-dir` and the address clients will reach.
+   If that address differs from the primary's, `dibd` issues a new leaf
+   certificate for it from the copied CA. Joined machines pinned the CA, not
+   the leaf, so they trust it without a new `dibs trust`.
+3. Run `dibs doctor` there. It must report the ledger chain intact.
+4. Install the service for the directory, so the promoted board survives a
+   reboot.
+
+**3. Repoint clients.** How depends on how they named the hub:
+
+- **By Supgang peer name** (`dibs mcp-config --board <peer>`): if the standby
+  is the same Supgang peer, nothing changes. Otherwise rejoin with the new name.
+- **By an address that moved with the hub** (a floating IP, or the same
+  IP reassigned to the standby): nothing changes.
+- **By a fixed address that did not move**: rejoin each machine with
+  `dibs mcp-config --board <new host:port>`. Its data directory is named
+  after the address, so this is a new directory: copy `local.secret` and
+  `trusted-certs.pem` into it from the old one.
+
+A floating address or a Supgang name is worth arranging before the day it is
+needed.
+
+**4. Verify.** From one joined machine, check in, send mail to an agent on
+another machine, and take and release a claim. Then read the board and
+confirm the agents and open requests you expected, as of the last copy, are
+there.
+
+## Rehearse it on a copy
+
+Run the whole procedure against a copy before relying on it:
+
+1. Take a stopped copy of a scratch hub to a second machine.
+2. Write some mail and a claim on the primary after the copy, so the loss is
+   visible.
+3. Fence the primary by stopping it, disabling it and moving its directory aside.
+4. Promote the standby, repoint one joined machine, and verify as above.
+5. Confirm the post-copy mail and claim are absent. That is the loss window,
+   measured.
+
+## What this does not do
+
+- **Automatic failover.** Promoting needs a person, or an agent the person
+  has granted it, who can prove the fence. Making it automatic needs a lease
+  the primary must renew to keep writing, and a fence the standby can apply
+  without the primary's cooperation. Dibs has neither yet.
+- **Zero data loss.** Everything written after the last copy is gone.
+- **Detecting a fork.** If the procedure is skipped and both run, Dibs will
+  not notice. The guard is the order of the steps.

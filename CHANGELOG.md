@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `docs/STANDBY.md`: how to keep a cold standby of a hub's data directory,
+  and how to promote it, which means fencing the old primary first so the
+  ledger never has two writers.
+
 ### Changed
 - When a board has no public listener, the `invite` refusal now also names
   the route for a machine you run on the same LAN or tailnet: join it with
