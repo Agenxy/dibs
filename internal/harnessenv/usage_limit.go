@@ -8,13 +8,19 @@ import (
 	"time"
 )
 
-// CodexTurnCause names an account-level reason a turn failed. It is derived
-// from the rollout on this machine and never ledgered.
+// CodexTurnCause names a reason a turn failed that no hook or wake can fix:
+// the account's, or the content's. It is derived from the rollout on this
+// machine and never ledgered.
 type CodexTurnCause string
 
 // CodexCauseUsageLimit is ChatGPT refusing every turn until the account's
 // usage resets; no thread-level remedy applies.
 const CodexCauseUsageLimit CodexTurnCause = "usage_limit"
+
+// CodexCauseCyberPolicy is ChatGPT's cybersecurity classifier refusing the
+// thread's content. The refusal follows the thread, not the wake, so every
+// wake into it repeats it; the remedy is the person's, never Dibs'.
+const CodexCauseCyberPolicy CodexTurnCause = "cyber_policy"
 
 // usageLimitRetry matches the reset time ChatGPT states, for example
 // "try again at Dec 9th, 2026 11:38 PM." The time is the app's local time.

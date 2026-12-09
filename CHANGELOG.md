@@ -11,6 +11,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ledger never has two writers.
 
 ### Changed
+- When ChatGPT refuses an agent's turns under its cybersecurity policy, the
+  stuck-turn notice to the coordinator now says so and that another wake
+  repeats the refusal, and `diagnose_wake` reports `cause: cyber_policy`.
+  Raising the account's cyber access tier or moving the agent to a fresh
+  thread is the person's decision; Dibs does not hold its wakes.
 - When a board has no public listener, the `invite` refusal now also names
   the route for a machine you run on the same LAN or tailnet: join it with
   `dibs mcp-config --board <host:port>`. Invites remain for guests from
