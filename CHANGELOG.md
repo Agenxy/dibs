@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- When a ChatGPT account reaches its usage limit, the stuck-turn notice to
+  the coordinator now says so and gives ChatGPT's reset time, instead of
+  only "consecutive Codex turn failures". `diagnose_wake` reports the same
+  as `cause: usage_limit` and `retry_at`.
+
 ## [0.0.20] - 2026-12-07
 
 ### Added

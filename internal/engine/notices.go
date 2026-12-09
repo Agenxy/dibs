@@ -181,6 +181,9 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 			text += " " + strings.TrimSuffix(e.contactOpenHint(e.agentName(ev.Agent), l), ".") + "."
 		}
 	}
+	if ev.Type == "wake.turn_stuck" {
+		text += e.codexTurnCauseHint(ev.Agent)
+	}
 	// The message this notice points at, when it points at one. ev.Serial is
 	// the event; msg_serial is what the agent is told to read.
 	msg, _ := ev.Data["msg_serial"].(uint64)
