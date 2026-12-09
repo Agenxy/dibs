@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- When a board has no public listener, the `invite` refusal now also names
+  the route for a machine you run on the same LAN or tailnet: join it with
+  `dibs mcp-config --board <host:port>`. Invites remain for guests from
+  outside your machines.
+
 ## [0.0.21] - 2026-12-08
 
 ### Changed

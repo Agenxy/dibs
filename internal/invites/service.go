@@ -222,9 +222,12 @@ func (s *Service) mintEntries(ctx context.Context, entries []Entry) ([]Entry, er
 func (s *Service) mintPolicy(issuer Issuance, coordinator bool, ttlS int64) (Issuance, time.Duration, error) {
 	if s.endpointInfo().URL == "" {
 		return issuer, 0, refused("no public invitation listener configured",
-			"the operator configures public-url behind TLS, public-host with ACME consent, "+
+			"invites admit guests from outside the operator's machines, through a public listener: "+
+				"the operator configures public-url behind TLS, public-host with ACME consent, "+
 				"or an explicit public-ip with the unverified-client acknowledgement; "+
-				"a withdrawn address must be fixed before inviting")
+				"a withdrawn address must be fixed before inviting. "+
+				"A machine the operator runs on the same LAN or tailnet joins instead: "+
+				"`dibs mcp-config --board <host:port>` there prints the steps")
 	}
 	who, maxLive, maxTTL := s.Policy.IssuancePolicy()
 	issuer.MaxLive = maxLive
