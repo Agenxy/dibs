@@ -156,3 +156,21 @@ func (e *Engine) codexTurnCauseHint(agent string) string {
 	}
 	return hint
 }
+
+// usageLimitHold returns ChatGPT's reset time while the agent's newest
+// observed turn failed on the account's usage limit and that time is still
+// ahead. Every wake before it starts a turn that ends at once, so the mail
+// waits instead and the next event after the reset wakes the agent. A
+// successful turn, such as the person typing into the thread after buying
+// more usage, clears the cause and lifts the hold. With no stated reset time
+// nothing is held, which is the behaviour before the cause was read.
+func (e *Engine) usageLimitHold(l *core.Agent, now time.Time) time.Time {
+	c, ok := e.codexTurnCauses[l.ID]
+	if !ok || c.cause != harnessenv.CodexCauseUsageLimit || c.retryAt.IsZero() || !now.Before(c.retryAt) {
+		return time.Time{}
+	}
+	if r := e.codexTurnReport(l); r == nil || r.Failures == 0 || r.CompletedAt.Before(c.completedAt) {
+		return time.Time{}
+	}
+	return c.retryAt
+}

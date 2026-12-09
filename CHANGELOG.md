@@ -10,6 +10,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the coordinator now says so and gives ChatGPT's reset time, instead of
   only "consecutive Codex turn failures". `diagnose_wake` reports the same
   as `cause: usage_limit` and `retry_at`.
+- Dibs no longer wakes a ChatGPT agent while its account's usage limit is
+  reached. Each such wake started a turn that ended at once. Mail waits, and
+  the first event after ChatGPT's reset time wakes the agent. A successful
+  turn before then, for example after buying more usage, lifts the hold.
 
 ## [0.0.20] - 2026-12-07
 
