@@ -39,8 +39,9 @@ type WakeTurnCompletion struct {
 	StartedAt   time.Time
 	CompletedAt time.Time
 	Outcome     core.CodexTerminalOutcome
-	// Cause names a failure the account, not the thread, produced, with the
-	// time the harness said to try again when it gave one.
+	// Cause names a failure no wake can fix (an exhausted account, or content
+	// ChatGPT refuses), with the time the harness said to try again when it
+	// gave one.
 	Cause   CodexTurnCause
 	RetryAt time.Time
 }
@@ -381,6 +382,9 @@ func (row codexTurnRecord) wakeCompletion(started time.Time) WakeTurnCompletion 
 	}
 	if completion.Outcome == core.CodexTurnError {
 		completion.Cause, completion.RetryAt = row.usageLimit()
+	}
+	if completion.Outcome == core.CodexTurnModelRefusal {
+		completion.Cause = CodexCauseCyberPolicy
 	}
 	return completion
 }

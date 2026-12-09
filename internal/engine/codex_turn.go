@@ -146,6 +146,11 @@ func (e *Engine) noteCodexTurnCause(agent string, turn harnessenv.WakeTurnComple
 // coordinator does not go looking for stale hooks or a broken thread.
 func (e *Engine) codexTurnCauseHint(agent string) string {
 	c, ok := e.codexTurnCauses[agent]
+	if ok && c.cause == harnessenv.CodexCauseCyberPolicy {
+		return " Cause: ChatGPT refused the thread's turns under its cybersecurity policy (cyber_policy). " +
+			"The refusal follows the thread's content, so another wake repeats it; " +
+			"the person decides whether to raise the account's cyber access tier or move the agent to a fresh thread."
+	}
 	if !ok || c.cause != harnessenv.CodexCauseUsageLimit {
 		return ""
 	}
