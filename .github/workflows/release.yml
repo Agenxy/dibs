@@ -120,7 +120,7 @@ jobs:
           name: release-preflight-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dibs-preflight.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
 
   commit-tag:
     needs: preflight
