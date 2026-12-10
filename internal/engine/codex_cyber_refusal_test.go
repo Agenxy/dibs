@@ -28,9 +28,11 @@ import (
 func TestStuckNoticeNamesACyberPolicyRefusal(t *testing.T) {
 	for _, tc := range []struct{ code, message, notice string }{
 		{"cyber_policy", "This content was flagged for possible cybersecurity risk.", "cyber_policy"},
-		{"misalignment_policy_violation",
+		{
+			"misalignment_policy_violation",
 			"This request was blocked by our safety systems. Reason: Potentially unintended activity.",
-			"misalignment_policy_violation"},
+			"misalignment_policy_violation",
+		},
 	} {
 		t.Run(tc.code, func(t *testing.T) { stuckNoticeNamesRefusal(t, tc.code, tc.message, tc.notice) })
 	}
