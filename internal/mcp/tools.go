@@ -341,8 +341,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "to": b.str("agent id or name, \"human\" for the person, or \"coordinator\" for that role"),
 				"type": b.msgType,
-				"body": b.str("message body"), "deadline_s": b.num("response window in seconds (default 600; max 7200, or 7 " +
-					"days to persistent agents)"),
+				"body": b.str("message body"), "deadline_s": b.num("response window in seconds (default 600; human 24h, omit it; " +
+					"max 7200, or 7 days to persistent agents and the human)"),
 				"priority": map[string]any{
 					"type": "string", "enum": []string{"low", "normal", "high", "urgent"},
 					"description": "notify or ordinary request priority (default normal); " +
