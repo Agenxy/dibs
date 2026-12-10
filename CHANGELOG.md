@@ -11,6 +11,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ledger never has two writers.
 
 ### Changed
+- ChatGPT's "blocked by our safety systems: potentially unintended activity"
+  refusal (`misalignment_policy_violation`) is now named in the stuck-turn
+  notice and in `diagnose_wake`, like `cyber_policy`, instead of reading as a
+  bare turn failure.
 - When ChatGPT refuses an agent's turns under its cybersecurity policy, the
   stuck-turn notice to the coordinator now says so and that another wake
   repeats the refusal, and `diagnose_wake` reports `cause: cyber_policy`.

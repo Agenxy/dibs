@@ -151,6 +151,11 @@ func (e *Engine) codexTurnCauseHint(agent string) string {
 			"The refusal follows the thread's content, so another wake repeats it; " +
 			"the person decides whether to raise the account's cyber access tier or move the agent to a fresh thread."
 	}
+	if ok && c.cause == harnessenv.CodexCauseMisalignmentPolicy {
+		return " Cause: ChatGPT's safety system blocked the thread's turns as potentially unintended activity " +
+			"(misalignment_policy_violation). The block follows the thread's content, so another wake repeats it; " +
+			"the person decides whether to move the agent to a fresh thread."
+	}
 	if !ok || c.cause != harnessenv.CodexCauseUsageLimit {
 		return ""
 	}
