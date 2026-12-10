@@ -149,12 +149,12 @@ func (e *Engine) codexTurnCauseHint(agent string) string {
 	if ok && c.cause == harnessenv.CodexCauseCyberPolicy {
 		return " Cause: ChatGPT refused the thread's turns under its cybersecurity policy (cyber_policy). " +
 			"The refusal follows the thread's content, so another wake repeats it; " +
-			"the person decides whether to raise the account's cyber access tier or move the agent to a fresh thread."
+			"the person decides whether to move the agent to a fresh thread on a model cleared for security work."
 	}
 	if ok && c.cause == harnessenv.CodexCauseMisalignmentPolicy {
 		return " Cause: ChatGPT's safety system blocked the thread's turns as potentially unintended activity " +
 			"(misalignment_policy_violation). The block follows the thread's content, so another wake repeats it; " +
-			"the person decides whether to move the agent to a fresh thread."
+			"the person decides whether to move the agent to a fresh thread on a model cleared for security work."
 	}
 	if !ok || c.cause != harnessenv.CodexCauseUsageLimit {
 		return ""
