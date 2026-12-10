@@ -15,6 +15,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   refusal (`misalignment_policy_violation`) is now named in the stuck-turn
   notice and in `diagnose_wake`, like `cyber_policy`, instead of reading as a
   bare turn failure.
+- `send`'s `deadline_s` description now says a request to the person
+  defaults to 24 hours and should omit it. Read as "max 7200", it led an agent
+  to shorten a request to two hours; that request expired unseen and the
+  question moved into chat instead of the notification window.
 - When ChatGPT refuses an agent's turns under its cybersecurity policy, the
   stuck-turn notice to the coordinator now says so and that another wake
   repeats the refusal, and `diagnose_wake` reports `cause: cyber_policy`.
