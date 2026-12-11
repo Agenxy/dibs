@@ -65,10 +65,16 @@ func TestHostCredentialHTTPSAdmissionAndLiveWakeRevocation(t *testing.T) {
 		})
 	}
 	headers := map[string]string{"X-Dibs-Host-Credential": hostA}
-	for _, route := range []string{"/api/admin/host-credentials", "/api/messages", "/api/logs"} {
-		status, _ := f.post(f.private, route, headers, map[string]string{"action": "list"})
-		if status != http.StatusForbidden && status != http.StatusUnauthorized {
-			t.Errorf("host credential reached %s: HTTP %d", route, status)
+	status, _ := f.post(f.private, "/api/admin/host-credentials", headers, map[string]string{"action": "list"})
+	if status != http.StatusForbidden {
+		t.Errorf("host credential reached /api/admin/host-credentials: HTTP %d", status)
+	}
+	for _, route := range []string{"/api/messages", "/api/logs"} {
+		if got := hostRouteStatus(t, f, route, admin); got != http.StatusOK {
+			t.Fatalf("fixture's authorized %s route did not run: HTTP %d", route, got)
+		}
+		if got := hostRouteStatus(t, f, route, headers); got != http.StatusForbidden {
+			t.Errorf("host credential reached %s: HTTP %d", route, got)
 		}
 	}
 	for _, route := range []string{"/api/wake-owed", "/api/wake-result"} {
@@ -103,7 +109,7 @@ func TestHostCredentialHTTPSAdmissionAndLiveWakeRevocation(t *testing.T) {
 	if err != nil || !strings.Contains(line, "subscriptions/acknowledged") {
 		t.Fatalf("expected a live wake stream before revocation: HTTP %d %v", resp.StatusCode, err)
 	}
-	status, _ := f.post(f.private, "/api/admin/host-credentials", admin,
+	status, _ = f.post(f.private, "/api/admin/host-credentials", admin,
 		map[string]string{"action": "revoke", "host_id": "test-host-a"})
 	if status != http.StatusOK {
 		t.Fatalf("revoke: HTTP %d", status)
@@ -119,6 +125,23 @@ func TestHostCredentialHTTPSAdmissionAndLiveWakeRevocation(t *testing.T) {
 	if replacement == hostA {
 		t.Fatal("reissue returned the revoked credential")
 	}
+}
+
+func hostRouteStatus(t *testing.T, f *cloudFixture, route string, headers map[string]string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, f.private.URL+route, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	resp, err := f.private.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode
 }
 
 func hostToolFailed(data map[string]any) bool {
