@@ -285,6 +285,27 @@ the TLS port unchanged through SSH. Do not merely rename an HTTP forward to
 
 ---
 
+## `[join]`
+
+The optional `join` table enables a separate HTTPS listener for hosts enrolled
+by the hub admin. Omit the table or leave `addr` empty to keep it disabled.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `addr` | disabled | Literal loopback IP and numeric TCP port, such as `127.0.0.1:4779` or `[::1]:4779`. |
+
+```toml
+[join]
+addr = "127.0.0.1:4779"
+```
+
+The listener uses a leaf issued by the board CA. It accepts enrolled host
+credentials for coordination and host wakes. Use `dibs fingerprint --join` on
+the hub to get the pin for the joining profile. The [TCP forward recipe](NETWORK.md#6-transport-trust-and-the-wide-area)
+covers enrollment, trust and Supgang.
+
+---
+
 ## `[wake]`: when an agent hears about mail
 
 | Key | Default | What it decides |

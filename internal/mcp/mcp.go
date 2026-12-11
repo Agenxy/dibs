@@ -203,13 +203,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logRequest(r, &req)
-	// WHERE THE CALLER IS, decided at the only place that can see it.
-	//
-	// Loopback is unreachable from anywhere but this machine, so a caller
-	// arriving on it is here, and the daemon's own node id is that caller's host
-	// id as a matter of evidence. Everything past this point is a tool call that
-	// knows nothing about HTTP and should not learn: the fact travels on the
-	// context, the way clientInfo travels from the handshake.
+	// Carry transport evidence on the context for tool dispatch. A joined
+	// host arrives with its own principal, including over a loopback forward.
 	r = stampLocalConnection(r, req.Params, s.eng.HostID())
 	r = r.WithContext(context.WithValue(r.Context(), requestEraKey{}, requestEra(r, req.Params)))
 	authorityCtx, authorityErr := prepareRequestAuthority(r.Context(), &req)

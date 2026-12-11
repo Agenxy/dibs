@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+
+	xport "github.com/agenxy/dibs/internal/transport"
 )
 
 // JoinConfig opts into the HTTPS listener intended for a loopback TCP forward.
@@ -41,17 +43,18 @@ func (c JoinConfig) Validate() error {
 	return nil
 }
 
-// LoopbackAuthority recognizes the same concrete addresses on both ends of
-// the TCP forward. It accepts neither a resolvable name nor an arbitrary port.
-func LoopbackAuthority(authority string) bool {
-	host, port, err := net.SplitHostPort(authority)
-	if err != nil {
-		return false
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil || !ip.IsLoopback() || ip.Zone() != "" {
-		return false
-	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	return err == nil && n != 0 && strconv.FormatUint(n, 10) == port
+// LoopbackAuthority requires a literal, unzoned loopback IP and a numeric port.
+// It applies to both invitation-only forwards and joined-host TLS forwards.
+func LoopbackAuthority(address string) bool {
+	return xport.IsLoopback(address) && literalIPAuthority(address)
+}
+
+// Scope is decided by transport.IsLoopback above. This checks only spelling
+// and the port: a literal IP without a zone, and an explicit numeric port.
+func literalIPAuthority(address string) bool {
+	host, port, err := net.SplitHostPort(address)
+	ip, ipErr := netip.ParseAddr(host)
+	number, portErr := strconv.Atoi(port)
+	return err == nil && ipErr == nil && ip.Zone() == "" &&
+		portErr == nil && number >= 1 && number <= 65535
 }
