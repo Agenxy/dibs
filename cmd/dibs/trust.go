@@ -40,10 +40,6 @@ import (
 // same trip. What it buys is that "trusted" means THIS daemon, rather than
 // whatever answers on that address later.
 
-// trustFile is where accepted certificates are kept: PEM blocks, appended, in
-// the daemon's own data directory beside the secret they pair with.
-func trustFile() string { return filepath.Join(paths.DataDir(), "trusted-certs.pem") }
-
 // fingerprint is the SHA-256 of the certificate's DER bytes, the same value
 // every other tool calls a certificate fingerprint, so an operator can compare
 // what Dibs prints against `openssl x509 -fingerprint -sha256`.
@@ -157,12 +153,13 @@ func daemonClientIn(dir string, timeout time.Duration) *http.Client {
 // A RoundTripper rather than a helper, so it cannot be skipped by building the
 // request differently: whatever assembles the URL, this is what dials it.
 type guardedTransport struct {
-	next       http.RoundTripper
-	dir        string // nonempty binds a bridge attempt to one directory snapshot
-	mu         sync.Mutex
-	secure     http.RoundTripper
-	secureDir  string
-	secureKind localtransport.Kind
+	next          http.RoundTripper
+	dir           string // nonempty binds a bridge attempt to one directory snapshot
+	mu            sync.Mutex
+	secure        http.RoundTripper
+	secureDir     string
+	secureKind    localtransport.Kind
+	secureForward forwardTrust
 }
 
 func (g *guardedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -285,8 +282,9 @@ func trustCmd(args []string) error {
 		fmt.Println("  Records the certificate a remote dibd is serving, so this machine will")
 		fmt.Println("  accept it. Print the daemon's own fingerprint with `dibs fingerprint`")
 		fmt.Println("  ON THAT MACHINE and compare the two before relying on it; with --pin,")
-		fmt.Println("  the key pin that machine advertised through Supgang, the comparison is")
+		fmt.Println("  the expected board key pin, the comparison is")
 		fmt.Println("  made here and a certificate with another key is refused.")
+		fmt.Println("  For a joined-host TCP forward, pass the pin from dibs fingerprint --join.")
 		return nil
 	}
 	// `--pin "$PIN"` with the variable unset is not a request to skip the
@@ -296,7 +294,7 @@ func trustCmd(args []string) error {
 			return err
 		}
 	}
-	pinned, err := trustPinned(paths.DataDir(), target, pin)
+	pinned, store, err := recordTrust(paths.DataDir(), target, pin)
 	if err != nil {
 		return err
 	}
@@ -304,9 +302,9 @@ func trustCmd(args []string) error {
 	fmt.Printf("  fingerprint  SHA256:%s\n", fingerprint(pinned.Raw))
 	fmt.Printf("  key pin      %s\n", keyPin(pinned))
 	fmt.Printf("  expires      %s\n", pinned.NotAfter.Format("2006-01-02"))
-	fmt.Printf("  recorded in  %s\n\n", trustFile())
+	fmt.Printf("  recorded in  %s\n\n", store)
 	if pin != "" {
-		fmt.Println("  Its key is the one that machine signed through Supgang: nothing to compare.")
+		fmt.Println("  The serving certificate chains to the supplied key pin.")
 		return nil
 	}
 	fmt.Println("  Verify it: run `dibs fingerprint` on that machine and compare.")
@@ -396,48 +394,53 @@ func servedCA(target string) (*x509.Certificate, error) {
 // certificate offered is not the one the hub signed through Supgang, and
 // whatever is answering on that address is not that board.
 func trustPinned(dir, target, pin string) (*x509.Certificate, error) {
+	cert, _, err := recordTrust(dir, target, pin)
+	return cert, err
+}
+
+func recordTrust(dir, target, pin string) (*x509.Certificate, string, error) {
 	certs, err := servedChain(target)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	cert := certs[len(certs)-1]
+	if certs[0].VerifyHostname(boardconfig.JoinTLSName) == nil {
+		store, err := recordForwardTrust(dir, target, pin, certs)
+		return cert, store, err
+	}
 	if pin != "" {
-		if keyPin(cert) != pin {
-			return nil, fmt.Errorf("refusing to trust %s: it presents a certificate whose key pin is %s, "+
-				"and the board's computer signed %s through Supgang. Something is answering on "+
-				"that address that is not that board, or its Dibs was re-keyed and its "+
-				"advertisement not updated (`dibs fingerprint` there prints the current one)",
-				target, keyPin(cert), pin)
-		}
-		// THE LEAF MUST CHAIN TO THE PINNED KEY, and name this address.
-		//
-		// An impostor can append the hub's PUBLIC CA certificate to its own
-		// chain: the top then carries the signed key and the pin matches,
-		// while the certificate actually protecting the connection is the
-		// impostor's. The bridge would refuse it on the first call, but this
-		// command would have reported the join verified. Verified means the
-		// leaf is issued under the pinned key, for the host being dialled.
-		if err := chainsToPinned(certs, target); err != nil {
-			return nil, fmt.Errorf("refusing to trust %s: its certificate carries the key the board's "+
-				"computer signed through Supgang, and the certificate it actually serves is not "+
-				"issued under that key: %w. Something is answering on that address that is not "+
-				"that board", target, err)
+		if err := verifyPinnedTrust(certs, target, target, pin); err != nil {
+			return nil, "", err
 		}
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	// The board's own data directory.
 	store := filepath.Join(dir, "trusted-certs.pem")
 	f, err := os.OpenFile(store, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer func() { _ = f.Close() }()
 	if err := pem.Encode(f, &pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return cert, nil
+	return cert, store, nil
+}
+
+func verifyPinnedTrust(certs []*x509.Certificate, target, name, pin string) error {
+	if actual := keyPin(certs[len(certs)-1]); actual != pin {
+		return fmt.Errorf("refusing to trust %s: it presents key pin %s, expected %s. "+
+			"The endpoint is not that board, or its key changed. Run dibs fingerprint on the hub for its current pin",
+			target, actual, pin)
+	}
+	// Check the leaf as well as the CA. The CA certificate is public and merely
+	// receiving it during a handshake provides no proof of the serving key.
+	if err := chainsToPinned(certs, name); err != nil {
+		return fmt.Errorf("refusing to trust %s: the serving certificate is not issued under that key "+
+			"for the expected service: %w. Verify the target and the hub's current pin", target, err)
+	}
+	return nil
 }
 
 // fingerprintCmd implements `dibs fingerprint`: what THIS daemon serves, so the
@@ -476,7 +479,13 @@ func servedCertPath(dir string) (string, error) {
 	return filepath.Join(dir, "tls-cert.pem"), nil
 }
 
-func fingerprintCmd(_ []string) error {
+func fingerprintCmd(args []string) error {
+	if len(args) == 1 && args[0] == "--join" {
+		return fingerprintJoin()
+	}
+	if len(args) != 0 {
+		return errors.New("usage: dibs fingerprint [--join]")
+	}
 	// THE CERTIFICATE THIS DAEMON SERVES, which is not always the managed one.
 	//
 	// This always read `<dir>/tls-cert.pem`. A board with `tls_cert` configured
@@ -498,9 +507,7 @@ func fingerprintCmd(_ []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", certFile, err)
 	}
-	fmt.Printf("SHA256:%s\n", fingerprint(cert.Raw))
-	fmt.Printf("key pin %s\n", keyPin(cert))
-	fmt.Printf("expires %s\n", cert.NotAfter.Format("2006-01-02"))
+	printCertificateFingerprint(cert)
 	// The advertisement, so a hub's operator has the exact verb: joining
 	// machines then read the pin from Supgang and compare it themselves.
 	if p := port(addr()); p != "" {

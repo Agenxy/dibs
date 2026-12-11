@@ -333,8 +333,8 @@ than that.
 
 ## 6. Transport, trust and the wide area
 
-**What is already true.** Loopback is plaintext because nothing else can reach
-it. Any reachable address gets HTTPS with a certificate generated on first run,
+**What is already true.** The primary board defaults to plaintext on loopback.
+A non-loopback primary address gets HTTPS with a certificate generated on first run,
 the daemon refuses to start if the certificate does not name the address it
 binds, and `dibs fingerprint` / `dibs trust` pin it on each client. That is
 trust-on-first-use with an explicit human step, which is a defensible floor.
@@ -419,6 +419,51 @@ enrollment require a compatible reader for the ledger and snapshots.
 
 Host credentials prove possession of the credential provisioned for a HostID.
 Supgang still supplies optional discovery and the preferred HostID source.
+
+**Enrolled hosts through a TCP forward.** Keep the hub's primary board on
+loopback and add an HTTPS listener in its `dibs.toml`.
+
+```toml
+[join]
+addr = "127.0.0.1:4779"
+```
+
+Restart `dibd` and check `dibs doctor` for the configured join address. The
+address must be a literal loopback IP with a TCP port. On the hub, get the key
+pin and expose this port to allowed Supgang peers.
+
+```sh
+dibs fingerprint --join
+supgang expose dibs 4779
+```
+
+On the joining machine, keep the forward open. Port 5779 is a free port on the
+joiner and can differ from the hub's port.
+
+```sh
+supgang forward 5779 MacMarine dibs
+```
+
+In a second terminal on the joiner, generate the MCP configuration and follow
+the enrollment and import instructions it prints. Use the printed profile
+directory for the trust command and take the pin from the hub's
+`dibs fingerprint --join` output.
+
+```sh
+dibs mcp-config --board https://127.0.0.1:5779
+DIBS_DIR="printed-profile-directory" dibs trust 127.0.0.1:5779 --pin "hub-key-pin"
+```
+
+The forward carries TLS bytes end to end. The joiner dials its local port and
+verifies the certificate for `dibs-join.invalid`, the service name in the
+hub's dedicated leaf, using only the board CA whose SPKI matched the supplied
+pin. The CA is saved for that exact forwarding address in the join profile.
+Renewing the leaf under the same board CA keeps the pin valid.
+
+The listener accepts current enrolled host credentials for coordination and
+host wakes. Local secrets, browser sessions and guest bootstrap credentials
+have no authority on it. Joined agents can exchange inline attachments.
+The primary board and guest invite listeners keep their own settings.
 
 **Layering, so nothing becomes a hard dependency.**
 

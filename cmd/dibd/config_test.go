@@ -759,7 +759,7 @@ func leafOK(t *testing.T, dir, certFile, keyFile, addr string) bool {
 	if err != nil {
 		t.Fatalf("reading the board CA: %v", err)
 	}
-	return usableLeaf(certFile, keyFile, addr, ca)
+	return usableLeaf(certFile, keyFile, certNames(addr), ca)
 }
 
 func TestPublishedTLSFilesRemainIntactDuringRenewal(t *testing.T) {

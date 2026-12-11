@@ -27,6 +27,9 @@ func registerWakeAPI(mux *http.ServeMux, eng *engine.Engine, secret string) {
 		if _, ok := engine.HostPrincipalFrom(r.Context()); ok {
 			return true
 		}
+		if secret == "" {
+			return false
+		}
 		if h := r.Header.Get("X-Dibs-Local"); h != "" && subtle.ConstantTimeCompare([]byte(h), []byte(secret)) == 1 {
 			return true
 		}

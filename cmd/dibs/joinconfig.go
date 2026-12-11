@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/supgang"
 	xport "github.com/agenxy/dibs/internal/transport"
 )
@@ -290,6 +291,7 @@ func printJoinConfigFor(remote string, peer *supgang.Peer) error {
 #    the machine before Dibs sees a byte.
 #
 `, tunnelStepSuffix(trust), port(remote), port(remote))
+		printJoinedForwardRecipe(remote, q, peer)
 	}
 	switch {
 	case trust && pinned.recorded:
@@ -326,8 +328,8 @@ func printJoinConfigFor(remote string, peer *supgang.Peer) error {
 		// board on the first call. The older TLS recipe said so; this command was
 		// written without it.
 		fmt.Printf(`# 2%s. The board serves HTTPS with a certificate it generated
-#    itself. The bridge trusts only what this machine
-#    has recorded, so record it once:
+#    itself. For a primary listener whose certificate names this address,
+#    record it here and compare the fingerprint:
 #
 #      DIBS_DIR=%s dibs trust %s
 #
@@ -571,4 +573,19 @@ func tunnelStepSuffix(beforeTrust bool) string {
 		return "a"
 	}
 	return ""
+}
+
+func printJoinedForwardRecipe(remote, quotedDir string, peer *supgang.Peer) {
+	authority := hostPort(remote)
+	if peer != nil || !strings.EqualFold(statedScheme(remote), "https") || !boardconfig.LoopbackAuthority(authority) {
+		return
+	}
+	fmt.Printf(`#    For a hub with [join] addr, forward that HTTPS listener instead. With
+#    Supgang, the hub runs supgang expose dibs <join-port> and you run
+#    supgang forward %s <hub> dibs. Get the key pin from dibs fingerprint --join
+#    on the hub, then use this trust command for the joined-host listener:
+#
+#      DIBS_DIR=%s dibs trust %s --pin <hub-key-pin>
+#
+`, port(remote), quotedDir, shellArg(authority))
 }

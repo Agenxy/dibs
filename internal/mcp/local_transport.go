@@ -7,10 +7,14 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
 func stampLocalConnection(r *http.Request, params json.RawMessage, host string) *http.Request {
+	if _, joined := engine.HostPrincipalFrom(r.Context()); joined {
+		return r.WithContext(withTransportHost(r.Context(), false, host))
+	}
 	local := localtransport.IsLocal(r.Context()) || isLoopback(r.RemoteAddr)
 	r = r.WithContext(withTransportHost(r.Context(), local, host))
 	pid, start := bridgeProcessMetadata(params)
