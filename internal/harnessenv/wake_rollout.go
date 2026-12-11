@@ -72,18 +72,31 @@ type wakeRolloutCursor struct {
 }
 
 func findWakeRollout(ctx context.Context, thread string, now time.Time, limit int64) wakeRolloutCursor {
+	return findWakeCursor(ctx, thread, now, limit, false)
+}
+
+// followWakeRollout opens the cursor a watcher keeps. Unlike a snapshot, the
+// cursor's offset moves past whatever it reads, so it dates the read after
+// examining the file: see readAppend.
+func followWakeRollout(ctx context.Context, thread string) wakeRolloutCursor {
+	return findWakeCursor(ctx, thread, time.Now(), wakeTurnLookback, true)
+}
+
+func findWakeCursor(ctx context.Context, thread string, now time.Time, limit int64, follow bool) wakeRolloutCursor {
 	if ctx.Err() != nil || !core.LooksLikeThreadID(thread) {
 		return wakeRolloutCursor{}
 	}
 	for _, path := range codexTurnRollouts(codexHome(), thread) {
-		if cursor, found := openWakeCursor(ctx, path, thread, now, limit); found {
+		if cursor, found := openWakeCursor(ctx, path, thread, now, limit, follow); found {
 			return cursor
 		}
 	}
 	return wakeRolloutCursor{}
 }
 
-func openWakeCursor(ctx context.Context, path, thread string, now time.Time, limit int64) (wakeRolloutCursor, bool) {
+func openWakeCursor(
+	ctx context.Context, path, thread string, now time.Time, limit int64, follow bool,
+) (wakeRolloutCursor, bool) {
 	f, info := openCodexTurnRollout(path, thread)
 	if f == nil {
 		return wakeRolloutCursor{}, false
@@ -91,6 +104,9 @@ func openWakeCursor(ctx context.Context, path, thread string, now time.Time, lim
 	defer func() { _ = f.Close() }()
 	if info.ModTime().After(now) {
 		return wakeRolloutCursor{}, false
+	}
+	if follow {
+		now = laterTime(now, time.Now())
 	}
 	turn, pending := scanWakeRollout(ctx, f, info.Size(), limit, now)
 	turn.ObservedAt = info.ModTime()
@@ -243,9 +259,8 @@ func (l *wakeRolloutLine) append(b []byte) {
 }
 
 func (c *wakeRolloutCursor) update(ctx context.Context, thread string, refresh bool, observe func(WakeTurn)) {
-	now := time.Now()
-	if refresh || c.path == "" || !c.readAppend(ctx, now, observe) {
-		*c = findWakeRollout(ctx, thread, now, wakeTurnLookback)
+	if refresh || c.path == "" || !c.readAppend(ctx, time.Now(), observe) {
+		*c = followWakeRollout(ctx, thread)
 	}
 }
 
@@ -266,7 +281,13 @@ func (c *wakeRolloutCursor) readAppend(ctx context.Context, now time.Time, obser
 	if ctx.Err() != nil || info.ModTime().After(now) {
 		return true
 	}
-	if !c.advance(ctx, f, info.Size(), now, observe) {
+	// Date the read after the file was examined. Every byte counted in that
+	// size was written before it, so a row stamped after the moment the read
+	// began is still not from the future. Decoding against the earlier time
+	// dropped such rows and moved the offset past them for good: a Linux mtime
+	// is coarse enough to sit before that moment, so the check above did not
+	// defer the read.
+	if !c.advance(ctx, f, info.Size(), laterTime(now, time.Now()), observe) {
 		return false
 	}
 	c.info = info
@@ -405,7 +426,7 @@ func WatchWakeTurn(ctx context.Context, thread string, observe func(WakeTurn)) e
 	if err := attachWakeRollout(w, thread, dirs); err != nil {
 		return err
 	}
-	cursor := findWakeRollout(ctx, thread, time.Now(), wakeTurnLookback)
+	cursor := followWakeRollout(ctx, thread)
 	observe(cursor.turn)
 	for {
 		select {
@@ -489,4 +510,11 @@ func rolloutParentDirs(dirs []string) map[string]bool {
 		}
 	}
 	return wanted
+}
+
+func laterTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }

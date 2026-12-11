@@ -5,6 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- A Codex rollout row appended just after the board began reading the file
+  was discarded as "from the future" and never read again, because the read
+  was dated before the file was examined and a Linux mtime is too coarse to
+  defer it. A refused or failed turn could lose its start, so the coordinator's
+  stuck-turn notice never came. Reads that move the watcher's offset are now
+  dated after the file is examined.
+
 ## [0.0.22] - 2026-12-11
 
 ### Security
