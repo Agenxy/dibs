@@ -373,10 +373,24 @@ func (row codexTurnRecord) terminalOutcome() core.CodexTerminalOutcome {
 	if p.Reply != codexReplyNull || p.Error == nil {
 		return ""
 	}
-	if string(p.Error.Code) == `"cyber_policy"` {
+	if row.refusalCause() != "" {
 		return core.CodexTurnModelRefusal
 	}
 	return core.CodexTurnError
+}
+
+// refusalCause names a ChatGPT safety refusal of the thread's content, or "".
+func (row codexTurnRecord) refusalCause() CodexTurnCause {
+	if row.Payload.Error == nil {
+		return ""
+	}
+	switch string(row.Payload.Error.Code) {
+	case `"cyber_policy"`:
+		return CodexCauseCyberPolicy
+	case `"misalignment_policy_violation"`:
+		return CodexCauseMisalignmentPolicy
+	}
+	return ""
 }
 
 func codexTurnFailureFor(row codexTurnRecord) core.ContactReason {

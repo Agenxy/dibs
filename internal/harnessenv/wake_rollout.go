@@ -384,7 +384,7 @@ func (row codexTurnRecord) wakeCompletion(started time.Time) WakeTurnCompletion 
 		completion.Cause, completion.RetryAt = row.usageLimit()
 	}
 	if completion.Outcome == core.CodexTurnModelRefusal {
-		completion.Cause = CodexCauseCyberPolicy
+		completion.Cause = row.refusalCause()
 	}
 	return completion
 }
