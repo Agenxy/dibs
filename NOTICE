@@ -117,7 +117,7 @@ not an assertion that Agenxy owns those dependencies. Module versions and
 checksums remain pinned in go.mod/go.sum; release SBOMs identify shipped modules.
 
 Component | Version | Retained licence/notice files
-Go | go1.27.4 | LICENSES/Go-BSD-3-Clause.txt
+Go | go1.27.5 | LICENSES/Go-BSD-3-Clause.txt
 github.com/BurntSushi/toml | v1.6.0 | LICENSES/third-party/github.com_BurntSushi_toml/COPYING
 github.com/aymanbagabas/go-osc52/v2 | v2.0.1 | LICENSES/third-party/github.com_aymanbagabas_go-osc52_v2/LICENSE
 github.com/aymanbagabas/go-udiff | v0.2.0 | LICENSES/third-party/github.com_aymanbagabas_go-udiff/LICENSE-BSD, LICENSES/third-party/github.com_aymanbagabas_go-udiff/LICENSE-MIT
@@ -137,10 +137,10 @@ github.com/muesli/termenv | v0.16.0 | LICENSES/third-party/github.com_muesli_ter
 github.com/rivo/uniseg | v0.4.7 | LICENSES/third-party/github.com_rivo_uniseg/LICENSE.txt
 github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | LICENSES/third-party/github.com_xo_terminfo/LICENSE
 github.com/yuin/goldmark | v1.4.13 | LICENSES/third-party/github.com_yuin_goldmark/LICENSE
-golang.org/x/crypto | v0.57.0 | LICENSES/third-party/golang.org_x_crypto/LICENSE
+golang.org/x/crypto | v0.60.0 | LICENSES/third-party/golang.org_x_crypto/LICENSE
 golang.org/x/exp | v0.0.0-20220909182711-5c715a9e8561 | LICENSES/third-party/golang.org_x_exp/LICENSE
 golang.org/x/mod | v0.41.0 | LICENSES/third-party/golang.org_x_mod/LICENSE
-golang.org/x/net | v0.59.0 | LICENSES/third-party/golang.org_x_net/LICENSE
+golang.org/x/net | v0.64.0 | LICENSES/third-party/golang.org_x_net/LICENSE
 golang.org/x/sync | v0.23.0 | LICENSES/third-party/golang.org_x_sync/LICENSE
 golang.org/x/sys | v0.48.0 | LICENSES/third-party/golang.org_x_sys/LICENSE
 golang.org/x/telemetry | v0.0.0-20260908163034-4bcc4b2ee518 | LICENSES/third-party/golang.org_x_telemetry/LICENSE

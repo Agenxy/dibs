@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+- Builds use Go 1.27.5 and golang.org/x/net v0.64.0, fixing GO-2026-7038,
+  GO-2026-7049, GO-2026-7051 and GO-2026-7052 (`encoding/json` and the HTTP/2
+  server), which govulncheck found reachable from the board's event stream.
+
 ### Added
 - `docs/STANDBY.md`: how to keep a cold standby of a hub's data directory,
   and how to promote it, which means fencing the old primary first so the
