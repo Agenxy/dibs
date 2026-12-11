@@ -147,7 +147,7 @@ promote themselves.`
 // secret AND the admin password. That is the whole point: promotion is a human
 // decision, so it travels the human's path.
 func pruneAgents(agent string) error {
-	pass, err := promptAdminForGodView()
+	auth, err := adminCredential()
 	if err != nil {
 		return err
 	}
@@ -156,10 +156,7 @@ func pruneAgents(agent string) error {
 	if err != nil {
 		return err
 	}
-	if s, serr := localSecret(); serr == nil {
-		req.Header.Set("X-Dibs-Local", s)
-	}
-	req.Header.Set("X-Dibs-Admin", pass)
+	auth(req)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := daemonClient(0).Do(req)
 	if err != nil {
@@ -184,7 +181,7 @@ func pruneAgents(agent string) error {
 }
 
 func setAgentRole(agent, role string) error {
-	pass, err := promptAdminForGodView()
+	auth, err := adminCredential()
 	if err != nil {
 		return err
 	}
@@ -193,10 +190,7 @@ func setAgentRole(agent, role string) error {
 	if err != nil {
 		return err
 	}
-	if s, serr := localSecret(); serr == nil {
-		req.Header.Set("X-Dibs-Local", s)
-	}
-	req.Header.Set("X-Dibs-Admin", pass)
+	auth(req)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := daemonClient(0).Do(req)
 	if err != nil {
@@ -207,7 +201,7 @@ func setAgentRole(agent, role string) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(raw)))
 	}
-	fmt.Printf("%s is now a %s\n", agent, role)
+	fmt.Printf("%s is now %s %s\n", agent, article(role), role)
 	return nil
 }
 
@@ -296,7 +290,8 @@ func setAdminPassword() error {
 	if err := os.WriteFile(path, []byte(hash+"\n"), 0o600); err != nil {
 		return err
 	}
-	fmt.Printf("admin password set (%s). The board now requires it; agents' coordination access is unaffected.\n", path)
+	fmt.Printf("admin password set (%s). The board accepts it wherever Touch ID cannot be used; "+
+		"agents' coordination access is unaffected.\n", path)
 	return nil
 }
 
@@ -311,7 +306,7 @@ func promptAdminForGodView() (string, error) {
 
 // adminPost sends one admin call with both credentials and returns the body.
 func adminPost(route string, payload any) ([]byte, error) {
-	pass, err := promptAdminForGodView()
+	auth, err := adminCredential()
 	if err != nil {
 		return nil, err
 	}
@@ -320,10 +315,7 @@ func adminPost(route string, payload any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s, serr := localSecret(); serr == nil {
-		req.Header.Set("X-Dibs-Local", s)
-	}
-	req.Header.Set("X-Dibs-Admin", pass)
+	auth(req)
 	req.Header.Set("Content-Type", "application/json")
 	// #nosec G704 -- operator-configured board, authenticated/pinned by daemonClient; no tool argument controls its origin
 	resp, err := daemonClient(0).Do(req)
@@ -379,4 +371,12 @@ func relocateAgent(agent, env string) error {
 	fmt.Printf("started %s in %s (it was in %s); the daemon log records how the command exited\n",
 		agent, out.To, from)
 	return nil
+}
+
+// article is "an" before a vowel sound, so a grant reads "is now an admin".
+func article(word string) string {
+	if word != "" && strings.ContainsRune("aeiou", rune(word[0])) {
+		return "an"
+	}
+	return "a"
 }
