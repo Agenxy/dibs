@@ -21,7 +21,24 @@ import (
 // thread. The cause is the thread's content and the remedy is the person's,
 // so the notice and diagnose_wake name it. Nothing holds the agent's wakes:
 // a refusal has no reset time, and a person may fix it at any moment.
+//
+// misalignment_policy_violation ("blocked by our safety systems. Reason:
+// Potentially unintended activity") arrived on 2026-12-10 with the same shape
+// and was reported as a bare error until it was named here too.
 func TestStuckNoticeNamesACyberPolicyRefusal(t *testing.T) {
+	for _, tc := range []struct{ code, message, notice string }{
+		{"cyber_policy", "This content was flagged for possible cybersecurity risk.", "cyber_policy"},
+		{
+			"misalignment_policy_violation",
+			"This request was blocked by our safety systems. Reason: Potentially unintended activity.",
+			"misalignment_policy_violation",
+		},
+	} {
+		t.Run(tc.code, func(t *testing.T) { stuckNoticeNamesRefusal(t, tc.code, tc.message, tc.notice) })
+	}
+}
+
+func stuckNoticeNamesRefusal(t *testing.T, code, message, notice string) {
 	f := newAcceptedContactFixture(t)
 	coordinator := f.senderWakeOp(t, &core.Op{Kind: core.OpRegister, Name: "lead"})["token"].(string)
 	if _, err := f.e.GrantRole(f.ctx, "lead", core.RoleCoordinator); err != nil {
@@ -56,8 +73,8 @@ func TestStuckNoticeNamesACyberPolicyRefusal(t *testing.T) {
 		write(time.Now().UTC(), map[string]any{
 			"type": "task_complete", "turn_id": id, "duration_ms": 15000, "last_agent_message": nil,
 			"error": map[string]any{
-				"codex_error_info": "cyber_policy",
-				"message":          "This content was flagged for possible cybersecurity risk.",
+				"codex_error_info": code,
+				"message":          message,
 			},
 		})
 	}
@@ -79,20 +96,20 @@ func TestStuckNoticeNamesACyberPolicyRefusal(t *testing.T) {
 	if text == "" {
 		t.Fatal("setup: three refused turns did not produce the stuck notice")
 	}
-	if !strings.Contains(text, "cyber_policy") || !strings.Contains(text, "another wake repeats it") {
-		t.Fatalf("stuck notice does not name the cybersecurity refusal: %q", text)
+	if !strings.Contains(text, notice) || !strings.Contains(text, "another wake repeats it") {
+		t.Fatalf("stuck notice does not name the %s refusal: %q", code, text)
 	}
 	diagnosis, err := f.e.DiagnoseWake(f.ctx, coordinator, "worker")
 	if err != nil {
 		t.Fatal(err)
 	}
 	view, _ := diagnosis["last_queue_observation"].(core.Result)
-	if view["cause"] != "cyber_policy" {
+	if view["cause"] != code {
 		t.Fatalf("diagnose_wake does not carry the refusal cause: %v", diagnosis)
 	}
 	if _, err := f.e.query(f.ctx, func() core.Result {
 		if !f.e.usageLimitHold(f.e.state.Agents["worker"], time.Now()).IsZero() {
-			t.Error("a cybersecurity refusal must not hold wakes")
+			t.Errorf("a %s refusal must not hold wakes", code)
 		}
 		return nil
 	}); err != nil {
