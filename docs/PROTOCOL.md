@@ -8,6 +8,15 @@ from the fetched `origin/HEAD` of each checkout. Installed versions and wire
 evidence were checked separately. Rows retain their earlier wire dates where
 no new session was measured.
 
+Re-checked **2026-12-11 (UTC)** before v0.0.22 at Codex `02bf7236a`,
+opencode `f7c122cc8`, pi-mono `9f219245b`, Gemini `3b93d2ada`, Hermes
+`02011950f`, ext-apps `ceb8dba53` (still 2.1.0) and ext-tasks `09781e83a`:
+every row's source predicate reads as before (Codex still gates on
+`mcp_2026_07_28`, pi keeps `LATEST_PROTOCOL_VERSION` at 2025-11-25, opencode
+has no non-test 2026-07-28 client path, Hermes still pins `mcp==2.3.0`), and
+the installed versions below are unchanged. No wire session was re-measured,
+so the rows keep their dates.
+
 The fetched revisions are Codex `48c7f84d7`, opencode `e1ab2c8e9`,
 pi-mono `cb8a92f81`, Gemini `47337ee`, Hermes `65fec565f5`, ext-tasks
 `09781e8` and ext-apps `87bcdc8`.
