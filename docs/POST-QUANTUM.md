@@ -3,7 +3,7 @@
 ## Phase 1 TLS key exchange
 
 Dibs application HTTPS requires TLS 1.3 with X25519MLKEM768. The pinned Go
-1.27.4 toolchain supports this group and reports it in
+1.27.5 toolchain supports this group and reports it in
 `tls.ConnectionState.CurveID`. Dibs sets the group explicitly so that a
 peer cannot fall back to a classical group.
 [Go TLS configuration](https://pkg.go.dev/crypto/tls#Config).
@@ -28,14 +28,14 @@ keep those services' TLS policies.
 
 Clients limited to TLS 1.2 or offering only classical groups must be upgraded
 before connecting to a strict listener. The previous Dibs tag, v0.0.19,
-also pins Go 1.27.4 and leaves the group list at Go's defaults. Its default
+also pins Go 1.27.5 and leaves the group list at Go's defaults. Its default
 TLS configuration offers the hybrid group. A build or process configured to
 disable it must be upgraded or reconfigured. Native client and external proxy
 support is separate from the Go handshake results.
 
 ## Phase 2 signing migration
 
-Go 1.27.4 has `crypto/mldsa` and single-algorithm ML-DSA support in
+Go 1.27.5 has `crypto/mldsa` and single-algorithm ML-DSA support in
 `crypto/x509` and TLS. A hybrid signing design still has to specify how both
 signatures are bound to the same statement, how both keys are provisioned,
 and when a verifier must require both. Phase 1 changes key agreement only.
