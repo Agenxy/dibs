@@ -225,11 +225,7 @@ func printJoinConfigFor(remote string, peer *supgang.Peer) error {
 		_, herr := homeDir()
 		return herr
 	}
-	env := map[string]string{
-		"DIBS_ADDR":        remote,
-		"DIBS_DIR":         dir,
-		clientTransportEnv: "https",
-	}
+	env := joinedProfileEnvironment(remote, dir)
 	var pinned pinOutcome
 	if peer != nil {
 		env[boardPeerEnv] = peer.NodeID
@@ -373,9 +369,21 @@ env = %s
 # across restarts and upgrades. A url client that drops its nonce registers
 # again as a sibling that cannot read its predecessor's mail.
 #
-# Check it: dibs doctor, with the same two variables set.
+# Check it: dibs doctor, with the environment shown above.
 `, string(out), self(), codexEnv(env))
 	return nil
+}
+
+func joinedProfileEnvironment(remote, dir string) map[string]string {
+	env := map[string]string{
+		"DIBS_ADDR":        remote,
+		"DIBS_DIR":         dir,
+		clientTransportEnv: "https",
+	}
+	if id := strings.TrimSpace(os.Getenv("DIBS_HOST_ID")); id != "" {
+		env["DIBS_HOST_ID"] = id
+	}
+	return env
 }
 
 func printHostEnrollment(remote, dir string) error {
