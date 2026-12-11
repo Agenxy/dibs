@@ -24,17 +24,7 @@ import (
 // a bridge that lost track learns it rather than believing it was heard.
 func registerWakeAPI(mux *http.ServeMux, eng *engine.Engine, secret string) {
 	authed := func(r *http.Request) bool {
-		if _, ok := engine.HostPrincipalFrom(r.Context()); ok {
-			return true
-		}
-		if secret == "" {
-			return false
-		}
-		if h := r.Header.Get("X-Dibs-Local"); h != "" && subtle.ConstantTimeCompare([]byte(h), []byte(secret)) == 1 {
-			return true
-		}
-		scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
-		return found && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1
+		return wakeAPIAuthorized(r, secret)
 	}
 	registerNativeWakeFence(mux, eng, authed)
 	mux.HandleFunc("POST /api/wake-result", func(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +63,20 @@ func registerWakeAPI(mux *http.ServeMux, eng *engine.Engine, secret string) {
 		}
 		_ = json.NewEncoder(w).Encode(wakeHostInventory(r, eng))
 	})
+}
+
+func wakeAPIAuthorized(r *http.Request, secret string) bool {
+	if _, ok := engine.HostPrincipalFrom(r.Context()); ok {
+		return true
+	}
+	if secret == "" {
+		return false
+	}
+	if h := r.Header.Get("X-Dibs-Local"); h != "" && subtle.ConstantTimeCompare([]byte(h), []byte(secret)) == 1 {
+		return true
+	}
+	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
+	return found && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1
 }
 
 func wakeHostInventory(r *http.Request, eng *engine.Engine) map[string]any {
