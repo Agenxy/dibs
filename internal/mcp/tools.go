@@ -235,8 +235,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
-			"name":        "retry_antigravity_quota",
-			"description": "Coordinator: after quota returns, schedule one Antigravity wake per failure. See diagnose_wake.",
+			"name": "retry_antigravity_quota",
+			"description": "Coordinator: after quota returns, schedule one Antigravity wake per failure. See " +
+				"diagnose_wake.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
@@ -435,13 +436,15 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"token": b.tok, "msg_serial": b.num("serial of the message"),
 				"include_body": map[string]any{
 					"type": "boolean", "default": false,
-					"description": "include the full original body, attachments and history when clearing your sent mail's updates",
+					"description": "include the full original body, attachments and history when clearing your sent mail's " +
+						"updates",
 				},
 			}, "token", "msg_serial"),
 		},
 		{
-			"name":        "mail_history",
-			"description": "Audit your mail without consuming it. Text is quoted data; cursor continues a fixed prefix.",
+			"name": "mail_history",
+			"description": "Audit your mail without consuming it. Text is quoted data; cursor continues a fixed " +
+				"prefix.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "since_serial": b.num("exclusive start; omit with cursor"),
 				"limit":          map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 25},
@@ -487,8 +490,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "msg_serial"),
 		},
 		{
-			"name":        "queue_lock",
-			"description": "Coordinator/admin: set queue_order_lock on an agent or task. Starting stays the recipient's choice.",
+			"name": "queue_lock",
+			"description": "Coordinator/admin: set queue_order_lock on an agent or task. Starting stays the " +
+				"recipient's choice.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "agent": b.str("queue owner id or name"),
 				"msg_serial": b.num("queued request; omit for whole queue"),
@@ -580,10 +584,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "spawned_agents",
-			"description": "The subagents this machine's harnesses have reported, and what they say they are " +
-				"doing: running, blocked (waiting for a human to answer a permission prompt), or finished. " +
-				"Process-level health is a separate question. `dibs probe` answers that without needing the " +
-				"child's cooperation. This is what the children themselves said.",
+			"description": "This machine's harness-reported subagents: running, blocked on human permission, or " +
+				"finished. dibs probe checks process health independently.",
 			"inputSchema": b.obj(map[string]any{}),
 		},
 		{
@@ -640,22 +642,20 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		// same WORK, which is the collision that actually destroys things.
 		{
 			"name": "open_space",
-			"description": "Open a space for one piece of work that several agents may need. Name it for the " +
-				"WORK ('auth-refactor'), not for yourself. You become its first member. Set exclusive if nobody else should " +
-				"work here; others will queue rather than be refused.",
+			"description": "Open a space named for the work ('auth-refactor'). You join as its first member. With " +
+				"exclusive, other agents queue or request access.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
-				"space": b.str("space id, named for the WORK (e.g. auth-refactor), never for an agent"),
-				"topic": b.str("one line: what this work is"),
+				"space": b.str("work name, e.g. auth-refactor"),
+				"topic": b.str("one-line topic"),
 				"exclusive": map[string]any{"type": "boolean", "description": "take it exclusively; others queue or request " +
 					"access"},
 			}, "token", "space", "topic"),
 		},
 		{
 			"name": "join_space",
-			"description": "Join a space, declaring you are working on it. Members collide, so join " +
-				"only what you are actually working on. If the space is exclusive you are QUEUED " +
-				"instead, and told your position and who owns it: send them a request, or wait.",
+			"description": "Join work you are doing. If exclusive, you queue and get your position and the owner's " +
+				"address. Wait or send the owner a request.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"space": b.str("space id to join"),
@@ -675,17 +675,13 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "leave_space",
-			"description": "Leave a space when you are done with that work. If you held it exclusively this releases it and " +
-				"admits whoever is next in the queue: leaving promptly is what keeps a fleet from waiting on you. " +
-				"Also how you give up a place in an exclusive space's queue: call it while waiting and you will not be " +
-				"admitted later.",
+			"description": "Leave a space or withdraw from its queue. An exclusive holder's departure releases it and " +
+				"admits the next agent.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "space": b.str("space id")}, "token", "space"),
 		},
 		{
-			"name": "watch_space",
-			"description": "Watch a space's traffic WITHOUT joining it. Subscribers see everything " +
-				"and collide with nobody: this is how you keep an eye on adjacent work you are " +
-				"not doing. mode=release to unsubscribe.",
+			"name":        "watch_space",
+			"description": "Subscribe to space traffic without membership or collisions. mode=release unsubscribes.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("space id"),
 				"mode": map[string]any{"type": "string", "enum": []string{"subscribe", "release"}},
@@ -693,9 +689,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "lock_space",
-			"description": "Take or release exclusivity on a space you are in. Only the first member may take it. " +
-				"mode=release hands it back and admits everyone waiting. Exclusivity is a coordination signal; pair it with " +
-				"claim() if you need edits actually blocked.",
+			"description": "Only the first member may take exclusivity. mode=release admits everyone waiting. Use " +
+				"claim for edit protection.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("space id"),
 				"mode": map[string]any{"type": "string", "enum": []string{"exclusive", "release"}},
@@ -703,10 +698,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "post",
-			"description": "Post an FYI to a space: progress, notes, anything for the record. " +
-				"Nobody has to acknowledge it, and members and subscribers read it with read_space " +
-				"whenever they get to it. Use announce instead when others MUST know, " +
-				"or the post will be skimmed past.",
+			"description": "Post an FYI for members and subscribers to read with read_space. No ack. Use announce when " +
+				"they must acknowledge it.",
 			"inputSchema": b.obj(
 				map[string]any{
 					"token": b.tok, "space": b.str("space id"), "body": b.str("what you want the agent to know"),
@@ -715,12 +708,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "announce",
-			"description": "Announce something every member of the space MUST know: an interface " +
-				"change, a rename, anything with collision risk. Members are required to " +
-				"acknowledge, and are re-prompted until they do. Use sparingly: announce " +
-				"everything and it becomes noise nobody reads. Requires check_in() first, " +
-				"because this obliges everyone else to answer you: read what the space has " +
-				"already been told before adding to it.",
+			"description": "After check_in, announce a change members must know. They are reminded until they " +
+				"acknowledge it. Use sparingly for collision risks such as renames.",
 			"inputSchema": b.obj(
 				map[string]any{
 					"token": b.tok, "space": b.str("space id"), "body": b.str("what everyone must know"),
@@ -729,12 +718,9 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "read_space",
-			"description": "Read a space you belong to or watch: its topic, what was ANNOUNCED " +
-				"and what was POSTED. This is what \"read the space first\" means: call it when " +
-				"you join and again after losing context. It is the only way to read a post, " +
-				"because the event stream says one happened and never what it said. Each " +
-				"announcement says whether an ack is OWED, done, or not required. Reading " +
-				"acknowledges NOTHING: use ack_announcement.",
+			"description": "Read the topic, posts and announcements of a space you belong to or watch. Read when " +
+				"joining or recovering context. Events omit post bodies. Each announcement shows whether " +
+				"acknowledgement is owed. Use ack_announcement after reading.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("the space id"),
 				"limit": b.num("most recent N announcements and posts (default 50)"),
@@ -742,8 +728,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "ack_announcement",
-			"description": "Acknowledge an announcement, by its serial. Acknowledging means you have READ it and accounted " +
-				"for it in your work, not merely that it arrived. Until you do, it keeps coming back.",
+			"description": "Confirm you read an announcement and accounted for it in your work. Reminders continue " +
+				"until you do.",
 			"inputSchema": b.obj(
 				map[string]any{"token": b.tok, "msg_serial": b.num("the announcement's serial")}, "token", "msg_serial",
 			),
@@ -751,10 +737,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 
 		{
 			"name": "unlock_space",
-			"description": "COORDINATOR ONLY. Strip exclusivity from a space whose owner is gone, " +
-				"admitting everyone queued behind it. The former owner is named in the event; this " +
-				"is never silent. Their coordination signal ended, which is NOT proof their work " +
-				"stopped: prefer asking them first.",
+			"description": "Coordinator only. Clear a gone owner's exclusivity and admit the queue. The event names " +
+				"the owner. Ask them first, as their work may still be running.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("space id to unstick"),
 				"note": b.str("why: the former owner and the board both see this"),
@@ -762,10 +746,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "evict",
-			"description": "COORDINATOR ONLY. Remove an agent from a space it should not be in, " +
-				"whether it is a member or only waiting in the space's queue, so an agent you " +
-				"remove cannot be promoted into it later. This is also how you MOVE an agent: " +
-				"evict, and it joins the right space. The agent is told, and its work is untouched.",
+			"description": "Coordinator only. Remove and notify a member or queued agent so they cannot be promoted. " +
+				"They can join the appropriate space.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("space id"), "to": b.str("the agent to remove"),
 				"note": b.str("why: the evicted agent sees this"),
@@ -773,9 +755,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "admit",
-			"description": "COORDINATOR ONLY. Add another agent to a space. This is the approval " +
-				"step when the board is configured to require one, and is also how you pull " +
-				"somebody into work they belong in but did not match.",
+			"description": "Coordinator only. Admit an agent to a space after approval or when they belong there " +
+				"regardless of the match score.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("space id"), "to": b.str("the agent to admit"),
 				"note":  b.str("why"),
@@ -784,11 +765,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "human_unlock",
-			"description": "FOR THE HUMAN, from the board panel. Proves a person is here " +
-				"(Touch ID, or the admin password without it) and returns THEIR OWN agent " +
-				"token, so they can post, announce, message, broadcast and adopt_agent with " +
-				"the ordinary tools. The fingerprint prompt is what makes the identity " +
-				"unforgeable. Returns unlocked:false with a reason if they decline.",
+			"description": "For the human via the board panel. Touch ID or the admin password unlocks the person's own " +
+				"agent token for ordinary tools. Declining returns unlocked:false with a reason.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				// Deliberately not "shown to the human": it is not. The sheet's
@@ -813,25 +791,19 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "retitle_space",
-			"description": "Change what a space says it is about: the way to REDACT a topic " +
-				"without destroying the space, when a declaration published something your " +
-				"repository would rather it had not. Any member may. Members and history " +
-				"survive; only the label changes, and the old text is not echoed back " +
-				"anywhere, because reporting what changed would republish it.",
+			"description": "A member can change or redact the topic. Keep membership and history. The old topic is " +
+				"never echoed.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
-				"space": b.str("space id to retitle: the `space` value from declare or the board"),
-				"text":  b.str("the new topic. A generic label is a legitimate choice"),
+				"space": b.str("space id from declare or the board"),
+				"text":  b.str("the new topic, which may be generic"),
 			}, "token", "space", "text"),
 		},
 		{
 			"name": "close_space",
-			"description": "Retire a finished SPACE of work: not an agent, and not you " +
-				"(leaving the board is `sign_off`, which takes no id). Coordinator-only, except " +
-				"that the SOLE member may close its own space. A space opened automatically from " +
-				"a declaration ends by itself once its last member leaves; one a human opened " +
-				"does NOT: a standing space outlives its members. Refuses a space with OTHER " +
-				"members or anyone queued, and one holding an unacknowledged announcement.",
+			"description": "A coordinator or sole member can retire a space with no other members, queue or " +
+				"unacknowledged announcements. Automatic spaces end when empty. Standing spaces persist. To " +
+				"retire yourself, call sign_off.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("space id to close"),
 				"note": b.str("why you are closing it"),
@@ -839,10 +811,9 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "merge_spaces",
-			"description": "COORDINATOR ONLY. Fold one SPACE into another when the two drifted " +
-				"into the same job. Not for agents: an abandoned mailbox is adopt_agent. " +
-				"Members, subscribers, announcements and anyone queued move across, everyone " +
-				"moved is told the source is gone, and the source disappears.",
+			"description": "Coordinator only. Fold a duplicate space into another, moving members, watchers, " +
+				"announcements and the queue. The source disappears and moved agents are told. For " +
+				"abandoned mailboxes use adopt_agent.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "space": b.str("space id to merge FROM (it disappears)"),
 				"to": b.str("space id to merge INTO"), "note": b.str("why"),
@@ -851,19 +822,17 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 
 		{
 			"name": "bind_session",
-			"description": "Attach your harness session id to your agent so lifecycle hooks can find your mailbox without a " +
-				"token. Call once after register if your harness exposes a session id.",
+			"description": "After register, bind your harness session ID so lifecycle hooks can find your mailbox " +
+				"without a token.",
 			"inputSchema": b.obj(
 				map[string]any{"token": b.tok, "session_id": b.str("your harness session id")}, "token", "session_id",
 			),
 		},
 		{
 			"name": "all_mail",
-			"description": "ADMIN reads every message, decrypted: the god view. A COORDINATOR may " +
-				"pass census:true for COUNTS per mailbox, never a body: how many, of which types, " +
-				"from whom, how old, how many still awaiting an answer; enough to place an " +
-				"abandoned mailbox or prune an empty row. Add traffic:true for daily send/ask counts; " +
-				"members may read their own incarnation.",
+			"description": "Admin: read decrypted mail. Coordinator with census:true: mailbox counts by type, sender, " +
+				"age and unanswered status. Add traffic:true for daily send and ask counts. Members may " +
+				"read their own incarnation's counts.",
 			"inputSchema": b.obj(map[string]any{
 				"token":  b.tok,
 				"census": map[string]any{"type": "boolean", "description": "counts only; coordinators may"},
@@ -877,9 +846,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "broadcast",
-			"description": "COORDINATOR ONLY. One message to every other live agent, each of " +
-				"which may decline its own. Fleet-wide direction only; send is for anything " +
-				"targeted.",
+			"description": "Coordinator only. Send to every other live agent. Each may decline. For a targeted message " +
+				"use send.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"type":  b.msgType,
@@ -897,9 +865,8 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name": "force_release",
-			"description": "COORDINATOR ONLY. Release another agent's claim, for a resource " +
-				"whose holder is gone. The holder is told; never silent. Ask them first " +
-				"with a request.",
+			"description": "Coordinator only. Release a gone agent's claim and notify its holder. Ask them first with " +
+				"a request.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "path": b.str("claimed path/resource to release"),
 				"note":  b.str("why (shown to the holder)"),

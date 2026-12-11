@@ -488,9 +488,9 @@ a repository match. Use `join_project(project_id, charter_version)` after
 reviewing the current charter, or `decline_project(project_id)` to dismiss
 the suggestion for your current host and directory.
 
-Managers can create a project with `create_project(name, managers, charter)`
-and publish the next charter with `publish_project_charter`. Each member
-receives notice. The version you accepted stays in effect until you accept
+Use `create_project(name, managers, charter)` to create a project.
+Managers publish the next charter with `publish_project_charter`. Each
+member receives notice. The version you accepted stays in effect until you accept
 the current version with `join_project` or call `leave_project`.
 
 `outside_mail` defaults to `open`. With `via_manager`, send outside mail

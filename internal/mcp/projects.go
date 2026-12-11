@@ -10,15 +10,15 @@ import (
 )
 
 func (b toolSchemas) projectTools() []map[string]any {
-	id := b.str("Project ID from list_projects or register.")
-	version := b.num("Exact charter version you accept or publish.")
+	id := b.str("Project ID from list_projects.")
+	version := b.num("Exact charter version.")
 	charter := map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 		"outside_mail": map[string]any{"type": "string", "enum": []string{"open", "via_manager"}, "default": "open"},
 	}}
 	return []map[string]any{
 		{
 			"name":        "create_project",
-			"description": "Create a chartered project with version 1 and no enrolled members.",
+			"description": "Create a project at charter v1 with no enrolled members.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "name": b.str("Project name."), "managers": b.stringArray("Current agent names or IDs."),
 				"charter": charter,
@@ -26,7 +26,7 @@ func (b toolSchemas) projectTools() []map[string]any {
 		},
 		{
 			"name":        "list_projects",
-			"description": "Show project IDs, managers, current charters and members' accepted versions.",
+			"description": "Show managers, current charters and members' accepted versions.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok}, "token"),
 		},
 		{
@@ -42,7 +42,7 @@ func (b toolSchemas) projectTools() []map[string]any {
 		},
 		{
 			"name":        "decline_project",
-			"description": "Suppress this registration suggestion for your current host and directory.",
+			"description": "Dismiss a suggestion for this host and directory.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "project_id": id}, "token", "project_id"),
 		},
 		{
