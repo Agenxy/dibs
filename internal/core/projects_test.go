@@ -35,14 +35,14 @@ func enterProject(t *testing.T, s *State, op *Op) Result {
 	return mustApply(t, s, op, t0)
 }
 
-func charterError(t *testing.T, s *State, op *Op, code string) *Error {
+func charterError(t *testing.T, s *State, op *Op, code string) string {
 	t.Helper()
 	err := s.Admit(op)
 	var domain *Error
 	if !errors.As(err, &domain) || domain.Code != code || domain.Hint == "" {
 		t.Fatalf("%s got %v, want %s with a hint", op.Kind, err, code)
 	}
-	return domain
+	return domain.Hint
 }
 
 func TestProjectsAdmitOnlyCurrentExplicitConsent(t *testing.T) {
@@ -73,8 +73,8 @@ func TestProjectsAdmitOnlyCurrentExplicitConsent(t *testing.T) {
 	if s.Serial != serial {
 		t.Fatal("identical consent wrote another ledger op")
 	}
-	if err := charterError(t, s, memberSend, "E_PROJECT_MAIL"); !strings.Contains(err.Hint, "manager") {
-		t.Fatalf("missing manager address: %v", err)
+	if hint := charterError(t, s, memberSend, "E_PROJECT_MAIL"); !strings.Contains(hint, "manager") {
+		t.Fatalf("missing manager address: %s", hint)
 	}
 	for _, to := range []string{"manager", "admin", "dibs"} {
 		send := *memberSend
