@@ -146,30 +146,8 @@ func (d *diagnosis) prose(line string) {
 	}
 }
 
-func (d *diagnosis) run(verbose bool) error {
-	selected, err := paths.SelectDir(false)
-	if err != nil {
-		d.bad("cannot select the service's board directory", err.Error())
-		return err
-	}
-	dir, inherited := selected.Dir, selected.Inherited
-	d.dataDir = dir
-	d.note("data directory source: " + selected.Source)
-	d.serviceDirectoryNote(selected)
-	if !d.checkIPCDirectory(dir) || d.ipcPreflight {
-		return earlyDoctorResult(d.probs, d.warns)
-	}
-	checkOrphanedAppService(d.note, d.warn)
-
-	// Through the shared vocabulary rather than raw escape codes. The inline
-	// version wrote colour unconditionally, so `dibs doctor > report.txt`,
-	// which is exactly what somebody does before opening an issue: produced a
-	// file full of escape sequences, and NO_COLOR did nothing at all.
+func (d *diagnosis) runLocal(dir string, verbose bool) error {
 	ok, bad, warn := d.ok, d.bad, d.warn
-
-	d.prose(ui.Bold("dibs doctor") + ui.Dim(": data dir "+ui.Path(dir)) + "\n")
-
-	d.checkInheritedDirectory(inherited)
 
 	// ── the daemon ───────────────────────────────────────────────────────
 	secretPath := filepath.Join(dir, "local.secret")

@@ -30,10 +30,12 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/invites"
 	"github.com/agenxy/dibs/internal/ledger"
+	"github.com/agenxy/dibs/internal/logs"
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
 	"github.com/agenxy/dibs/internal/transfer"
+	"github.com/agenxy/dibs/internal/web"
 )
 
 type cloudFixture struct {
@@ -160,10 +162,18 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 	service := &invites.Service{Engine: eng, Store: invites.Store{Dir: dir}, URL: publicURL}
 	privateMCP.SetInvites(service)
 	mux.Handle("/mcp", privateMCP)
+	board, err := web.New(eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board.Register(mux)
+	registerLogsAPI(mux, logs.NewRing(8))
 	registerInvitationAPI(mux, service)
 	registerAdminAPI(mux, eng)
+	registerWakeAPI(mux, eng, "board-secret")
 	gate := newAuthGate("board-secret", filepath.Join(dir, "admin.hash"), "127.0.0.1:4777")
-	private := httptest.NewServer(gate.wrap(mux))
+	gate.hostCredentials = eng
+	private := httptest.NewTLSServer(gate.wrap(mux))
 	t.Cleanup(private.Close)
 	f := &cloudFixture{public: proxy, private: private, dir: dir, t: t}
 	code, minted := f.admin("mint", "cloud-worker")

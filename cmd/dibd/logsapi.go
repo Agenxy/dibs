@@ -34,6 +34,7 @@ func registerLogsAPI(mux *http.ServeMux, ring *logs.Ring) {
 // another: no agent token reaches this handler.
 func registerAdminAPI(mux *http.ServeMux, eng *engine.Engine) {
 	registerDesktopApprovalAPI(mux, eng)
+	registerHostCredentialAPI(mux, eng)
 	mux.HandleFunc("POST /api/admin/role", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Agent string `json:"agent"`

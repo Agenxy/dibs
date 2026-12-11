@@ -37,9 +37,9 @@ func hostBridgeUnit() error {
 	if err := checkConfigReadable(); err != nil {
 		return err
 	}
-	if _, err := localSecret(); err != nil {
-		return fmt.Errorf("no local secret in %s: copy the board's secret there first, as the "+
-			"recipe from `dibs mcp-config --board` says: %w", paths.DataDir(), err)
+	if _, err := coordinationCredential(); err != nil {
+		return fmt.Errorf("no usable coordination credential in %s: follow `dibs mcp-config --board`: %w",
+			paths.DataDir(), err)
 	}
 	dir, err := filepath.Abs(paths.DataDir())
 	if err != nil {

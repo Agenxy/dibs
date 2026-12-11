@@ -182,6 +182,9 @@ func (e *Engine) admitRegisterCapacity(op *core.Op, plan *registerCapacityPlan) 
 			if !e.displacementStillValid(row, picked, persistent) {
 				return errRegisterRepick
 			}
+			if op.HostPrincipal.HostID != "" && displacementHost(row) != op.HostPrincipal.HostID {
+				return core.HostScopeError()
+			}
 			recorded := picked.recorded
 			recorded.Human = e.humanRowLocked()
 			op.Displaced = &recorded
@@ -235,4 +238,54 @@ func (e *Engine) notifyDisplacedMail(ev core.Event) {
 			slog.Warn("displaced-mail notice could not be posted; audit remains on the board", "serial", n.Serial, "err", err)
 		}
 	}()
+}
+
+// defaultToPersistent settles an unstated agent kind, and mints the credential
+// that kind needs.
+//
+// AT INGRESS, NEVER IN THE FOLD. `Apply` defaults an empty kind to ephemeral and
+// has to go on doing so forever: this ledger contains registrations written when
+// that was the rule, and moving the default into Apply would replay every one of
+// them as persistent. The op records what was decided, so replay never re-decides
+// it. Same discipline as V7Semantics, arrived at from the other direction: this
+// one needs no flag precisely because the decision travels in a field that was
+// already there.
+//
+// WHY THE DEFAULT FLIPPED. Ephemeral means: swept to `stale` when the session
+// ends rather than `dormant`, no durable mailbox, and no nonce, which is the
+// only credential that recovers an identity. So an agent that took the default
+// could not park and come back, could not be woken, and its mail died with its
+// process. That is the entire product, opted out of silently, by every agent
+// that did not know to say otherwise.
+//
+// It was invisible from every angle at once. Registration succeeded identically,
+// the board looked right, and the evidence was self-erasing: counting the kinds
+// of the agents still ON the board says nobody uses ephemeral, because ephemeral
+// agents are precisely the ones that are no longer there. Found when a test
+// agent registered twice in one afternoon and had evaporated both times, and
+// then a wake resolved to the thread it had been running in and reached an
+// identity with an empty mailbox, which truthfully reported "no mail".
+//
+// A MINTED NONCE BEATS NO NONCE. Persistent requires one, and an agent that
+// brought none would otherwise be refused. Minting it here and returning it is
+// the same trust as the token this function just made: same channel, same
+// caller, one more secret to keep. The alternative is an agent nobody can ever
+// reattach to, which this board has had, and which `adopt_agent` exists to clean
+// up after.
+func defaultToPersistent(op *core.Op) (minted bool, err error) {
+	if op.AgentKind == "" {
+		op.AgentKind = core.KindPersistent
+	}
+	if op.AgentKind != core.KindPersistent || op.Nonce != "" {
+		return false, nil
+	}
+	nonce, err := newSecret()
+	if err != nil {
+		return false, err
+	}
+	// THE CANDIDATE FIELD. Writing this into op.Nonce tells the fold the caller
+	// is presenting a credential, which disqualifies the session_id reattach
+	// path and turns every returning agent into a sibling.
+	op.MintedNonce = nonce
+	return true, nil
 }

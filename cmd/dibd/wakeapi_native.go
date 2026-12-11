@@ -26,6 +26,10 @@ func registerNativeWakeFence(mux *http.ServeMux, eng *engine.Engine, authed func
 			refuse(w, http.StatusBadRequest, "a wake fence names the request id and its host")
 			return
 		}
+		if !wakeHostMatches(r, req.Host) {
+			refuse(w, http.StatusForbidden, "check only a wake addressed to your enrolled host")
+			return
+		}
 		owed, err := eng.HostWakeOwed(r.Context(), req.ID, req.Host)
 		if err != nil {
 			refuse(w, http.StatusUnauthorized, "wake fence not available")

@@ -212,12 +212,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// context, the way clientInfo travels from the handshake.
 	r = stampLocalConnection(r, req.Params, s.eng.HostID())
 	r = r.WithContext(context.WithValue(r.Context(), requestEraKey{}, requestEra(r, req.Params)))
-	inviteCtx, inviteErr := prepareInvitedRequest(r.Context(), &req)
-	if inviteErr != nil {
-		writeRPC(w, http.StatusOK, req.ID, nil, inviteErr)
+	authorityCtx, authorityErr := prepareRequestAuthority(r.Context(), &req)
+	if authorityErr != nil {
+		writeRPC(w, http.StatusOK, req.ID, nil, authorityErr)
 		return
 	}
-	r = r.WithContext(inviteCtx)
+	r = r.WithContext(authorityCtx)
 	s.observeRequest(r.Context(), &req)
 
 	if req.ID == nil { // notification (e.g. legacy notifications/initialized)
@@ -1074,6 +1074,9 @@ func (s *Server) callTool(
 	}
 	var inviteErr error
 	ctx, inviteErr = prepareInvitedTool(ctx, call.Name, &a)
+	if inviteErr == nil {
+		ctx, inviteErr = prepareJoinedHostTool(ctx, call.Name, &a)
+	}
 	if inviteErr != nil {
 		b, _ := json.Marshal(inviteErr)
 		return map[string]any{"isError": true, "content": []map[string]any{{"type": "text", "text": string(b)}}}, nil

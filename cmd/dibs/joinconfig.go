@@ -28,8 +28,7 @@ import (
 // operator who does not yet know that is what they are doing. This one answers
 // the other question directly, and it is the question a second machine has.
 //
-// It deliberately does not read local.secret: the secret needed here belongs to
-// the REMOTE board and this machine may have no daemon of its own at all.
+// The recipe enrolls this profile's host ID with the remote board's admin.
 func printJoinConfig(remote string) error { return printJoinConfigFor(remote, nil) }
 
 // joinBoard is `dibs mcp-config --board <peer|address>`. A Supgang peer
@@ -226,11 +225,7 @@ func printJoinConfigFor(remote string, peer *supgang.Peer) error {
 		_, herr := homeDir()
 		return herr
 	}
-	env := map[string]string{
-		"DIBS_ADDR":        remote,
-		"DIBS_DIR":         dir,
-		clientTransportEnv: "https",
-	}
+	env := joinedProfileEnvironment(remote, dir)
 	var pinned pinOutcome
 	if peer != nil {
 		env[boardPeerEnv] = peer.NodeID
@@ -259,24 +254,10 @@ func printJoinConfigFor(remote string, peer *supgang.Peer) error {
 	// and trust act on a split argument. shellArg already exists for exactly
 	// this, on the service unit.
 	q := shellArg(dir)
-	qsecret := shellArg(filepath.Join(dir, "local.secret"))
+	if err := printHostEnrollment(remote, dir); err != nil {
+		return err
+	}
 	out, _ := json.MarshalIndent(cfg, "", "  ")
-	fmt.Printf(`# Joining the board at %s from this machine.
-#
-# 1. Make the data directory and copy that board's secret into it. The secret
-#    is per-board and read from the data directory, so a machine that also runs
-#    its own board needs this second directory; there is no way to hold two
-#    secrets in one.
-#
-#      mkdir -p %s && chmod 700 %s
-#      scp '<hub>:<hub-data-dir>/local.secret' %s
-#
-#    <hub-data-dir> is ~/.dibs unless that machine sets DIBS_DIR. Only the hub
-#    knows: `+"`dibs doctor`"+` prints it on the first line there. A hub running more
-#    than one board has more than one, and copying the wrong one gives a
-#    credential that authenticates against a board nobody meant.
-#
-`, remote, q, q, qsecret)
 
 	// Both, when both apply.
 	//
@@ -368,16 +349,6 @@ func printJoinConfigFor(remote string, peer *supgang.Peer) error {
 `)
 		}
 	}
-	if !tunnel && !trust {
-		// Reachable directly and serving plaintext, because the operator said
-		// so with an explicit scheme. Nothing to trust and nothing to forward.
-		fmt.Printf(`# 2. That address is reachable directly and names plaintext, so there is
-#    no certificate to record and no forward to open. Nothing about that
-#    daemon is protected by the network it is on: keep it on one you trust.
-#
-`)
-	}
-
 	fmt.Printf(`# 3. Add to .mcp.json (Claude Code and JSON-config hosts):
 %s
 
@@ -398,8 +369,48 @@ env = %s
 # across restarts and upgrades. A url client that drops its nonce registers
 # again as a sibling that cannot read its predecessor's mail.
 #
-# Check it: dibs doctor, with the same two variables set.
+# Check it: dibs doctor, with the environment shown above.
 `, string(out), self(), codexEnv(env))
+	return nil
+}
+
+func joinedProfileEnvironment(remote, dir string) map[string]string {
+	env := map[string]string{
+		"DIBS_ADDR":        remote,
+		"DIBS_DIR":         dir,
+		clientTransportEnv: "https",
+	}
+	if id := strings.TrimSpace(os.Getenv("DIBS_HOST_ID")); id != "" {
+		env["DIBS_HOST_ID"] = id
+	}
+	return env
+}
+
+func printHostEnrollment(remote, dir string) error {
+	q := shellArg(dir)
+	host := resolveHostID(dir)
+	if host == "" {
+		return errors.New("cannot establish an ID for the joining machine; check that the join profile is writable")
+	}
+	label, _ := os.Hostname()
+	label = strings.TrimSpace(label)
+	if label == "" {
+		label = "joined-host"
+	}
+	fmt.Printf(`# Joining the board at %s from this machine.
+#
+# 1. Enroll this host on the hub with an admin credential:
+#
+#      dibs host add %s --host-id %s
+#
+#    Transfer the credential value privately. On this machine, pass that
+#    value alone on stdin to the following command:
+#
+#      DIBS_DIR=%s dibs host import
+#
+#    The hub's local.secret stays on the hub.
+#
+`, remote, shellArg(label), shellArg(host), q)
 	return nil
 }
 

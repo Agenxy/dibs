@@ -75,7 +75,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Guest mailbox evidence adds only Agent.GuestMailRead.
 	// Removing it restores 1a0658d97632ae19.
 	// Expiry adds only Message.ExpirySerial. Removing it restores 5cd2d006b067363d.
-	const want = "sha256:61f1323e0eeee77f"
+	// Host credentials add State.HostCredentials and its four record fields.
+	// Removing those five restores 61f1323e0eeee77f.
+	const want = "sha256:4b8d7eec37095f89"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

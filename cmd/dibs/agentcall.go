@@ -38,7 +38,7 @@ func agentToolCall(tool string, args map[string]any, out any) error {
 	if invite := os.Getenv("DIBS_INVITE"); invite != "" {
 		req.Header.Set("Authorization", "Bearer "+invite)
 	} else {
-		secret, err := localSecret()
+		secret, err := coordinationCredential()
 		if err != nil {
 			return err
 		}

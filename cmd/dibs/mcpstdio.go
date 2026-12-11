@@ -95,9 +95,9 @@ func runBridge(_ []string) error {
 	// from 401ing a session for the rest of its life. Do not read it into
 	// anything that outlives a request; the daemon is the only thing that
 	// knows whether a secret is still current, and it finds out per call.
-	secret, err := localSecret()
+	secret, err := coordinationCredential()
 	if err != nil {
-		return fmt.Errorf("no local secret yet: start dibd once first: %w", err)
+		return fmt.Errorf("no usable coordination credential: %w", err)
 	}
 	route, err := newBridgeRoute()
 	if err != nil {

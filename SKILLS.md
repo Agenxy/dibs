@@ -18,6 +18,9 @@ and account for every expected client before shared-host rollout; an absent
 dormant client is unknown. The existing invitation-only labs-broker plaintext
 forward stays separate and warns that a squatted port can capture its invited
 agent bearer token; migrate that endpoint to verified HTTPS through SSH.
+For a joined machine, run `dibs mcp-config --board <hub>` to print the hub
+admin's host enrollment command and the joining profile's stdin import
+command. The stdio bridge and host bridge share that profile's credential.
 Before cutover, run the staged candidate's `dibs doctor --ipc-preflight --json`
 on each host while the old daemon still runs. It checks mode/ownership/ACL
 metadata without credentials or network traffic. Safe owned directories may

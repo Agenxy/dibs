@@ -18,12 +18,15 @@ import (
 //	POST /api/wake-result   {id, host, ok, detail}   → {accepted}
 //	GET  /api/hosts                                  → {hosts: [{host, harnesses, since}], self: [id…]}
 //
-// Both take the board's secret, the same credential that opened the stream
-// the request arrived on. A report names a request id the hub handed out and
+// Both use the credential that opened the bridge's stream.
+// A report names a request id the hub handed out and
 // is accepted once; a report for a request nobody is waiting on is refused so
 // a bridge that lost track learns it rather than believing it was heard.
 func registerWakeAPI(mux *http.ServeMux, eng *engine.Engine, secret string) {
 	authed := func(r *http.Request) bool {
+		if _, ok := engine.HostPrincipalFrom(r.Context()); ok {
+			return true
+		}
 		if h := r.Header.Get("X-Dibs-Local"); h != "" && subtle.ConstantTimeCompare([]byte(h), []byte(secret)) == 1 {
 			return true
 		}
@@ -47,7 +50,11 @@ func registerWakeAPI(mux *http.ServeMux, eng *engine.Engine, secret string) {
 			refuse(w, http.StatusBadRequest, "a wake result names the request id and the host that ran it")
 			return
 		}
-		if !eng.ReportWakeResult(res) {
+		if !wakeHostMatches(r, res.Host) {
+			refuse(w, http.StatusForbidden, "report only a wake addressed to your enrolled host")
+			return
+		}
+		if !submitWakeResult(r, eng, res) {
 			refuse(w, http.StatusNotFound, "no wake is waiting on that report: the hub gave up on it, "+
 				"or the id is not one it handed out")
 			return
@@ -61,16 +68,36 @@ func registerWakeAPI(mux *http.ServeMux, eng *engine.Engine, secret string) {
 			refuse(w, http.StatusUnauthorized, "listing attached hosts needs the board's secret")
 			return
 		}
-		hosts := eng.HostBridges()
-		if hosts == nil {
-			hosts = []engine.HostBridgeInfo{}
-		}
-		// AND WHICH IDS THIS DAEMON READS AS ITSELF. A bridge is a route
-		// for another machine's agents and never for a local one, and the
-		// hub's own [wake.exec] is the reverse, so doctor cannot say which
-		// agents are covered without drawing the same line the waker does.
-		// It used to draw it from the board's host id alone, which is the
-		// wrong answer on a machine with aliases or a pre-Supgang node id.
-		_ = json.NewEncoder(w).Encode(map[string]any{"hosts": hosts, "self": eng.SelfHostIDs()})
+		_ = json.NewEncoder(w).Encode(wakeHostInventory(r, eng))
 	})
+}
+
+func wakeHostInventory(r *http.Request, eng *engine.Engine) map[string]any {
+	hosts := eng.HostBridges()
+	if principal, ok := engine.HostPrincipalFrom(r.Context()); ok {
+		own := make([]engine.HostBridgeInfo, 0, 1)
+		for _, h := range hosts {
+			if h.Host == principal.HostID {
+				own = append(own, h)
+			}
+		}
+		return map[string]any{"hosts": own}
+	}
+	if hosts == nil {
+		hosts = []engine.HostBridgeInfo{}
+	}
+	// Doctor uses the same set of local host IDs, including aliases, as the waker.
+	return map[string]any{"hosts": hosts, "self": eng.SelfHostIDs()}
+}
+
+func wakeHostMatches(r *http.Request, reported string) bool {
+	principal, scoped := engine.HostPrincipalFrom(r.Context())
+	return !scoped || principal.HostID == reported
+}
+
+func submitWakeResult(r *http.Request, eng *engine.Engine, result engine.WakeResult) bool {
+	if _, scoped := engine.HostPrincipalFrom(r.Context()); scoped {
+		return eng.ReportJoinedHostWakeResult(r.Context(), result)
+	}
+	return eng.ReportWakeResult(result)
 }

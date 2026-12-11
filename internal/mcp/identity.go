@@ -378,6 +378,9 @@ func withTransportHost(ctx context.Context, local bool, node string) context.Con
 // which is the whole board; docs/NETWORK.md §2 states host identity is
 // asserted, as strong as the secret and no stronger, until §6 proves it.
 func resolveHostID(ctx context.Context, params json.RawMessage) string {
+	if host, scoped := engine.HostPrincipalFrom(ctx); scoped {
+		return host.HostID
+	}
 	if i, invited := engine.InvitationFrom(ctx); invited {
 		return engine.InvitationHost(i.Name)
 	}

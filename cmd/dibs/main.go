@@ -64,6 +64,7 @@ agent-safe (agent-scoped or public, fine to run from any agent):
   dibs log [--follow]     public event stream (private bodies stay encrypted;
                            --json: one object per event)
   dibs verify [path]      verify ledger hash chain (--json)
+  dibs host              enroll, list or revoke joined hosts, or import a credential
   dibs trust <host:port>  accept a remote daemon's certificate, so this machine
                            can reach a board on another one (compare against
                            dibs fingerprint run over there before relying on it,
@@ -242,6 +243,8 @@ func cliMain() {
 		err = calibrate(os.Args[2:])
 	case "invite":
 		err = inviteCmd(os.Args[2:])
+	case "host":
+		err = hostCmd(os.Args[2:])
 	case "mcp-config":
 		// --board prints a config for SOMEBODY ELSE'S board and reads no secret
 		// of this machine's, so it is not the thing the gate protects: the gate
@@ -389,7 +392,7 @@ var commands = []string{
 	"put", "get",
 	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor",
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
-	"web", "admin", "invite",
+	"web", "admin", "invite", "host",
 	"desktop-approvals", "antigravity-plugin",
 	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-spawn", "hook-poll", "hook-session",
 	"identity",
@@ -492,7 +495,7 @@ func getAt(from, path string, v any) error {
 	if err != nil {
 		return err
 	}
-	if s, err := localSecret(); err == nil {
+	if s, err := coordinationCredential(); err == nil {
 		req.Header.Set("X-Dibs-Local", s)
 	}
 	resp, err := daemonClient(0).Do(req)

@@ -4,14 +4,66 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/engine"
 )
+
+func (d *diagnosis) checkJoinedHostCredential(dir string) error {
+	marker, err := coordinationCredentialIn(dir)
+	if err != nil {
+		d.bad("joined host credential unavailable", err.Error())
+		return earlyDoctorResult(d.probs, d.warns)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "local.secret")); err == nil {
+		d.warn("this joining profile still holds the hub's shared local.secret",
+			"once the joined host credential is verified, remove the obsolete copied secret from this profile")
+	}
+	req, err := http.NewRequest(http.MethodPost, origin()+"/mcp", strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"dibs://board"}}`))
+	if err != nil {
+		d.bad("joined board address is invalid", err.Error())
+		return earlyDoctorResult(d.probs, d.warns)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dibs-Local", marker)
+	resp, err := daemonClient(4 * time.Second).Do(req)
+	if err != nil {
+		d.bad("joined board unreachable", err.Error())
+		return earlyDoctorResult(d.probs, d.warns)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		d.bad("joined board refused coordination ("+resp.Status+")",
+			"verify the board address and ask the hub admin to check dibs host list before reimporting")
+		return earlyDoctorResult(d.probs, d.warns)
+	}
+	var rpc struct {
+		Result struct {
+			Contents []struct {
+				Text string `json:"text"`
+			} `json:"contents"`
+		} `json:"result"`
+	}
+	var board boardView
+	if json.NewDecoder(resp.Body).Decode(&rpc) != nil || len(rpc.Result.Contents) != 1 ||
+		json.Unmarshal([]byte(rpc.Result.Contents[0].Text), &board) != nil || board.Node == "" {
+		d.bad("joined board did not return its coordination view", "check that the hub supports joined-host credentials")
+		return earlyDoctorResult(d.probs, d.warns)
+	}
+	d.ok("joined host credential accepted over HTTPS")
+	d.ok("joined board: the ledger lives on the daemon serving it")
+	checkJoinedWakeRoutes(dir, &board, attachedHosts(), d.ok, d.warn)
+	return earlyDoctorResult(d.probs, d.warns)
+}
 
 // checkJoinedWakeRoutes is the wake check on a machine whose board is served
 // elsewhere. The HUB's wake configuration is on the hub, and this used to

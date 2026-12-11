@@ -588,6 +588,7 @@ func run() error {
 		return err
 	}
 	gate := newAuthGate(secret, filepath.Join(*dir, "admin.hash"), listenAddr)
+	gate.hostCredentials = eng
 	gate.boardFingerprint = boardconfig.BoardFingerprint(eng.NodeID())
 	gate.SetNames(cfg.Name)
 	human := registerHumanAPI(mux, eng, gate, *dir)

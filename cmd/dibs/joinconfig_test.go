@@ -69,6 +69,7 @@ func TestEachBoardGetsItsOwnDirectory(t *testing.T) {
 // rejects the board on its first call. The older TLS recipe said so; this
 // command was written without it.
 func TestJoinConfigNamesTheStepTheAddressCallsFor(t *testing.T) {
+	t.Setenv("DIBS_HOST_ID", "container-host")
 	tls, err := captureStdout(t, func() error { return printJoinConfig("hub.example:4777") })
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +91,10 @@ func TestJoinConfigNamesTheStepTheAddressCallsFor(t *testing.T) {
 	}
 	if strings.Contains(tls, "ssh -N -L") {
 		t.Error("a directly reachable board was told to open an ssh forward")
+	}
+	if !strings.Contains(tls, "--host-id "+shellArg("container-host")) ||
+		!strings.Contains(tls, `"DIBS_HOST_ID": "container-host"`) {
+		t.Fatal("the generated bridge config must carry the same explicit host ID printed for enrollment")
 	}
 
 	loop, err := captureStdout(t, func() error { return printJoinConfig("https://127.0.0.1:4777") })
@@ -161,12 +166,9 @@ func TestGeneratedShellLinesAreQuoted(t *testing.T) {
 		t.Fatal("no shell line carried the home directory, so this proves nothing")
 	}
 
-	// The scp SOURCE is a placeholder the operator replaces with the hub's own
-	// data directory, which may equally contain a space. Quoting only the half
-	// this machine controls leaves the other half to split.
-	if !strings.Contains(out, "'<hub>:<hub-data-dir>/local.secret'") {
-		t.Error("the scp source is unquoted, so a hub data directory with a space in " +
-			"it splits into two arguments when the operator substitutes it")
+	if !strings.Contains(out, "dibs host add") || !strings.Contains(out, "--host-id") ||
+		!strings.Contains(out, "dibs host import") || strings.Contains(out, "scp ") {
+		t.Error("join recipe must enroll the printed host identity and import the resulting credential through stdin")
 	}
 }
 

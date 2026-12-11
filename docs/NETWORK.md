@@ -9,10 +9,9 @@ supersedes it with decisions.
 Status: built are §4's liveness split, §3 in full (both the portable
 repository rule and the host key), and §5 in full (the locality rule, its
 doctor check, and both halves of the per-host bridge: the hub's `dibs://wake`
-stream and `dibs host-bridge` on the joined machine). Of §6, the pinned
-transport and the Supgang-carried key pin are built; per-agent credentials
-and a PROVED host identity are not, and `HostID` is still asserted. Where a
-thing is already true it says so. The two-host path is exercised end to end by
+stream and `dibs host-bridge` on the joined machine). Section 6 covers pinned
+transport, the Supgang-carried key pin, and credentials for enrolled hosts.
+The two-host path is exercised end to end by
 `task test:remote` (`internal/mcp/e2e/remote_e2e.ts`): a hub bound to the
 machine's own LAN address, a second data directory joining it by the recipe
 `dibs mcp-config --board` prints, both bridges real, and both §3 rules checked
@@ -143,11 +142,11 @@ Supgang already answers. So:
   field existed. That path exists for the machine that cannot run Supgang; it
   is not a second identity system, and nothing will be added to it.
 
-**Honest limit, stated once.** Until an agent can *prove* its host, a host id
-is asserted, exactly as the shared bearer secret is asserted today. Host
-scoping is a CORRECTNESS fix first: it stops false collisions between machines
-and restores real ones within a repository. It becomes a SECURITY boundary only
-when identity is proved (§6). Those are separable and should not be sold as one.
+**Where the boundary comes from.** A host ID supplied with the shared local
+secret is still an assertion for routing and claims. For an enrolled machine,
+the hub takes the HostID from the verified credential (§6) and refuses claims
+to another identity. A copy of an enrolled host's credential carries the same
+host authority until the hub revokes it.
 
 ## 3. Claims that mean something on two machines
 
@@ -396,12 +395,30 @@ the boundary and that is fine. Across a network it is one leak from total
 impersonation, and it is the reason I would not recommend a public address
 today even though the transport supports it.
 
-**The direction.** Per-agent credentials that the hub can distinguish, and a
-host identity the agent can prove. Supgang supplies the second directly: a
-member is already an Ed25519 identity with root-signed, expiring membership and
-permanent revocation. Dibs riding that gets proved host identity and revocation
-for free, and §2's asserted `HostID` becomes a verified one without changing
-its shape.
+**Joined machines.** Run `dibs mcp-config --board <hub>` on the joining
+machine. It prints a `dibs host add <label> --host-id <id>` command for the
+hub admin and a `DIBS_DIR=… dibs host import` command for the join profile.
+Transfer the credential privately and supply it on stdin. The hub stores a
+verifier and the exact HostID. The bridge uses verified HTTPS and reads its
+private credential file on each request. The same profile serves the stdio
+bridge and `dibs host-bridge`.
+
+An enrolled machine can register agents on its HostID and use their agent
+tokens, including to send mail to peers on other hosts. The wake stream,
+receipt and pre-write fence apply to wakes addressed to that HostID. Host
+credentials grant no access to hub-local or admin routes. The hub admin can
+inspect enrollments with `dibs host list` and revoke by ID with
+`dibs host revoke <id>`. Revocation closes the issuance's open streams and
+refuses new requests, including on existing HTTP connections. A frame that
+already reached the bridge cannot be recalled.
+
+An existing join profile with a copied local secret continues to work.
+`dibs doctor` names the migration. After the new credential works, remove
+the copied secret from the joining profile. Boards that recorded an
+enrollment require a compatible reader for the ledger and snapshots.
+
+Host credentials prove possession of the credential provisioned for a HostID.
+Supgang still supplies optional discovery and the preferred HostID source.
 
 **Layering, so nothing becomes a hard dependency.**
 
@@ -442,9 +459,10 @@ because Supgang intends to.
 5. **Agents in the cloud** (§9): invites, a publicly trusted certificate,
    and the honest limits of a container. The first form of per-agent
    credentials, scoped to one agent and to `/mcp`.
-6. **Proved identity** (§6). The key pin rides Supgang already; per-agent
-   credentials and a verified `HostID` need Supgang to pass its own
-   acceptance first.
+6. **Joined-host credentials** (§6). The hub binds each enrollment to an exact
+   HostID and scopes coordination and wakes to that host. Supgang discovery is
+   optional. Direct Supgang identity proof and finer per-agent credentials
+   are later work.
 
 ## 8. The person, wherever the board is
 

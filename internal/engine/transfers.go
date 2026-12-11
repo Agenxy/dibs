@@ -19,6 +19,7 @@ type TransferIdentity struct {
 	MaxSize     int64
 	Size        int64
 	Mime        string
+	Host        core.HostPrincipal
 }
 
 type transferReservation struct {
@@ -58,6 +59,7 @@ func (e *Engine) authorizeTransfer(
 			return core.Result{"error": inviteRefusal("invited transfers require the public invitation listener")}
 		}
 		identity := TransferIdentity{Agent: a.ID, Created: a.CreatedSerial, MaxSize: int64(e.state.Limits.MaxBlobSize)}
+		identity.Host, _ = HostPrincipalFrom(ctx)
 		if err := e.admitTransferLocked(&identity, blob, size); err != nil {
 			return core.Result{"error": err}
 		}
@@ -140,6 +142,14 @@ func (e *Engine) transferAgentLocked(ctx context.Context, i TransferIdentity, bl
 	a := e.state.Agents[i.Agent]
 	if a == nil || a.CreatedSerial != i.Created || a.Status == core.StatusClosed {
 		return nil, core.ErrBadToken
+	}
+	if i.Host.HostID != "" {
+		if !e.state.HostPrincipalActive(i.Host) {
+			return nil, core.HostCredentialError()
+		}
+		if a.Agent == nil || a.Agent.HostID != i.Host.HostID {
+			return nil, core.HostScopeError()
+		}
 	}
 	if invitation, ok := InvitationFrom(ctx); ok && !e.ownsInvitation(&invitation, a) {
 		return nil, inviteRefusal("transfer is not owned by this invitation")

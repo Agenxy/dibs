@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -113,6 +114,27 @@ func (e *Engine) resolveHook(sessionID, cwd, host string) *core.Agent {
 	would := e.state.AgentForHookByDirectoryOn(cwd, host)
 	e.declined(p, cwd, host, would)
 	return nil
+}
+
+func (e *Engine) resolveHookPoll(
+	ctx context.Context, sessionID, cwd, host string, announce func(),
+) (*core.Agent, bool) {
+	p, joined := HostPrincipalFrom(ctx)
+	if !joined {
+		announce()
+		return e.resolveHook(sessionID, cwd, host), true
+	}
+	if p.HostID != host {
+		return nil, false
+	}
+	// Joined hooks need an existing session bound to the exact HostID.
+	// A legacy hostless row or matching path proves no authority here.
+	l := e.state.AgentForHookBySessionOn(sessionID, host)
+	if l == nil || l.Agent == nil || l.Agent.HostID != host {
+		return nil, false
+	}
+	announce()
+	return l, true
 }
 
 // declined says what the policy refused to guess, to whoever the policy names.
