@@ -913,6 +913,8 @@ type LegacyAckSnapshot struct {
 
 // State is the entire replayable truth. Only Apply mutates it.
 type State struct {
+	Projects map[string]*Project `json:"projects,omitempty"`
+
 	HostCredentials map[string]HostCredential `json:"host_credentials,omitempty"`
 
 	FullBoardSetting FullBoardSetting `json:"full_board_setting,omitzero"`

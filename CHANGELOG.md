@@ -5,6 +5,17 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Projects can have managers and versioned charters. Registration suggests
+  projects using host-aware repository evidence. Agents can decline a
+  suggestion for their directory or join by accepting the current charter.
+- Managers can publish new charters. Members receive one notice and keep
+  their accepted rules until they consent to the current version or leave.
+  A charter can route a member's outside mail through project managers.
+- A board with chartered projects requires a reader that understands the
+  new ledger operations and snapshot feature.
+
 ## [0.0.23] - 2026-12-11
 
 ### Added

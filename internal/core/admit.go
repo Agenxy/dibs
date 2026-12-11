@@ -87,6 +87,9 @@ func (s *State) Admit(op *Op) error {
 	if err := s.admitOutcomeRead(op); err != nil {
 		return err
 	}
+	if err := s.admitProject(op); err != nil {
+		return err
+	}
 	if err := s.admitMailboxBudget(op); err != nil {
 		return err
 	}

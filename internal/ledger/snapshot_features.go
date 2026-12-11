@@ -219,6 +219,17 @@ var snapshotFeatures = []snapshotFeature{
 		present: func(st *core.State) bool { return len(st.RequiredFeatures) > 0 },
 	},
 	{
+		name: core.FeatureProjectCharters,
+		fields: []string{
+			"core.State.Projects", "core.Project.ID", "core.Project.Name", "core.Project.Repo",
+			"core.Project.Managers", "core.Project.Members", "core.Project.Declines",
+			"core.Project.Version", "core.Project.Charters",
+			"core.ProjectMember.CreatedSerial", "core.ProjectMember.AcceptedVersion", "core.ProjectMember.NotifiedVersion",
+			"core.ProjectDecline.CreatedSerial", "core.ProjectDecline.HostID", "core.ProjectDecline.Directory",
+		},
+		present: func(st *core.State) bool { return len(st.Projects) > 0 },
+	},
+	{
 		name: core.FeatureHostCredentials,
 		fields: []string{
 			"core.State.HostCredentials", "core.HostCredential.HostID", "core.HostCredential.Label",

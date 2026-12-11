@@ -81,7 +81,8 @@ func newToolSchemas() toolSchemas {
 
 func buildToolDefs() []map[string]any {
 	b := newToolSchemas()
-	return append(b.agentAndMailTools(), b.boardAndSpaceTools()...)
+	tools := append(b.agentAndMailTools(), b.boardAndSpaceTools()...)
+	return append(tools, b.projectTools()...)
 }
 
 func (b toolSchemas) agentAndMailTools() []map[string]any {

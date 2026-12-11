@@ -36,7 +36,7 @@ be one". The operator has now stated that need (2026-12-11):
 |---|---|
 | Admin | **Built.** `RoleAdmin` can do everything a person can, including reading all mail. It is granted only by the person, through `dibs admin admin <agent>` or `[roles]` with a pinned fingerprint (`docs/CONFIGURATION.md`). No agent holds it on the production board. |
 | Coordinator | **Built, board-wide.** It covers broadcast, force_release and adoption, with no project scope. |
-| Project | **A label only.** `Agent.Project` is worked out from the working directory and decides nothing. There is no membership, manager or rule. |
+| Project | **Built, step 3.** Agents can opt into a chartered group, accept updates and leave freely. Repository suggestions are separate from membership. The `Agent.Project` label still identifies the codebase. |
 | Spaces | **Built.** Spaces are rooms with members, a coordination key and an optional owner. They have no hierarchy and no rules. |
 | Centralized | **Built and tested, not deployed.** A hub with agents on other machines is exercised end to end by `task test:remote`, with host-scoped claims, per-host wake bridges and a pinned TLS transport. The production board listens on 127.0.0.1 only, so no other machine can reach it today. |
 | Distributed | **Not built.** `NETWORK.md` §1 rejected peer daemons sharing a ledger, and that rejection stands. See the next section for why linking boards is a different thing. |

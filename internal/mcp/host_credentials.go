@@ -45,6 +45,7 @@ func prepareJoinedHostTool(ctx context.Context, name string, a *toolArgs) (conte
 	case "register", "resume", "check_in", "update", "heartbeat", "sign_off",
 		"declare", "undeclare", "send", "put_blob", "get_blob", "upload", "download", "read_mail", "respond",
 		"ack", "inbox", "mail_history", "claim", "release", "events_since", "await_events", "board",
+		"create_project", "join_project", "leave_project", "decline_project", "publish_project_charter", "list_projects",
 		"open_space", "join_space", "leave_space", "read_space", "post", "watch_space", "ack_announcement",
 		"bind_session", "vouch_child", "queue_update", "hook_poll":
 	default:

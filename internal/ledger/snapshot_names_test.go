@@ -77,7 +77,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Expiry adds only Message.ExpirySerial. Removing it restores 5cd2d006b067363d.
 	// Host credentials add State.HostCredentials and its four record fields.
 	// Removing those five restores 61f1323e0eeee77f.
-	const want = "sha256:4b8d7eec37095f89"
+	// Projects add State.Projects and the names on Project, ProjectMember and
+	// ProjectDecline. Removing those names restores 4b8d7eec37095f89.
+	const want = "sha256:1e4acf5543d0ce28"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

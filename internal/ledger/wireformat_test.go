@@ -58,6 +58,13 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		Nonce: "n-a", AgentKind: core.KindPersistent, PID: 42, SessionID: "s-1",
 		Agent: &core.AgentInfo{Harness: "test", CWD: "/tmp", Host: "h"},
 	}, t0)
+	p := apply(t, st, led, &core.Op{
+		Kind: core.OpProjectCreate, Token: "ta", Name: "Tools", ProjectManagers: []string{"alpha"},
+		ProjectCharter: map[string]string{"outside_mail": "open"},
+	}, t0)
+	apply(t, st, led, &core.Op{
+		Kind: core.OpProjectJoin, Token: "ta", ProjectID: p["project_id"].(string), ProjectVersion: 1,
+	}, t0)
 	apply(t, st, led, &core.Op{Kind: core.OpAckBoard, Token: "ta"}, t0.Add(time.Second))
 	apply(t, st, led, &core.Op{
 		Kind:           core.OpHostCredentialAdd,
@@ -104,6 +111,8 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
+		// Additive project state and explicit charter consent.
+		"project_id": true, "project_managers": true, "project_charter": true, "project_version": true,
 		// Additive daemon observation of a replacement process on check-in.
 		"process_refresh": true,
 		// Additive admission decision; older registrations omit all three fields.
@@ -508,7 +517,7 @@ const (
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
 	// Adds host_credential. Removing it restores e8494ad266521b15.
-	frozenOpFingerprint       = "sha256:ea060898eaf3ef38"
+	frozenOpFingerprint       = "sha256:d7fc1616ce25744d"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -664,6 +673,12 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpRequireV19Features":        {core.OpRequireV19Features, "require_dibs_v0.0.19"},
 		"OpRequireV20Features":        {core.OpRequireV20Features, "require_dibs_v0.0.20"},
 		"OpRegister":                  {core.OpRegister, "register"},
+		"OpProjectCreate":             {core.OpProjectCreate, "project_create"},
+		"OpProjectJoin":               {core.OpProjectJoin, "project_join"},
+		"OpProjectLeave":              {core.OpProjectLeave, "project_leave"},
+		"OpProjectPublish":            {core.OpProjectPublish, "project_publish"},
+		"OpProjectDecline":            {core.OpProjectDecline, "project_decline"},
+		"OpProjectNotified":           {core.OpProjectNotified, "project_notified"},
 		"OpHostCredentialAdd":         {core.OpHostCredentialAdd, "host_credential_add"},
 		"OpHostCredentialRevoke":      {core.OpHostCredentialRevoke, "host_credential_revoke"},
 		"OpResume":                    {core.OpResume, "resume"},

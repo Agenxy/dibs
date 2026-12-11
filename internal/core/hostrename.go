@@ -60,7 +60,8 @@ func (s *State) applyHostRenamed(op *Op, now time.Time) (Result, []Event, error)
 			claims++
 		}
 	}
-	if changed == 0 && claims == 0 {
+	projects := s.renameProjectHost(was, now_)
+	if changed == 0 && claims == 0 && !projects {
 		return Result{"ok": true, "changed": 0}, nil, nil
 	}
 	evs := []Event{{Type: "host.renamed", Data: map[string]any{
