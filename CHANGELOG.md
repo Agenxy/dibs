@@ -24,20 +24,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   need. `set-password` no longer claims the board then requires it: the
   password is the fallback where Touch ID cannot be used. A grant now reads
   "is now an admin".
-- ChatGPT's "blocked by our safety systems: potentially unintended activity"
-  refusal (`misalignment_policy_violation`) is now named in the stuck-turn
-  notice and in `diagnose_wake`, like `cyber_policy`, instead of reading as a
-  bare turn failure. Both notices now point at a fresh thread on a model
-  cleared for security work, rather than the account's cyber access tier.
+- When ChatGPT refuses an agent's turns on safety grounds, the stuck-turn
+  notice to the coordinator now names the refusal and says another wake
+  repeats it, and `diagnose_wake` reports the cause: `cyber_policy` for its
+  cybersecurity policy, `misalignment_policy_violation` for "blocked by our
+  safety systems: potentially unintended activity". Both used to read as a
+  bare turn failure. The notice points at a fresh thread on a model cleared
+  for security work; moving the agent is the person's decision, and Dibs
+  does not hold its wakes.
 - `send`'s `deadline_s` description now says a request to the person
   defaults to 24 hours and should omit it. Read as "max 7200", it led an agent
   to shorten a request to two hours; that request expired unseen and the
   question moved into chat instead of the notification window.
-- When ChatGPT refuses an agent's turns under its cybersecurity policy, the
-  stuck-turn notice to the coordinator now says so and that another wake
-  repeats the refusal, and `diagnose_wake` reports `cause: cyber_policy`.
-  Raising the account's cyber access tier or moving the agent to a fresh
-  thread is the person's decision; Dibs does not hold its wakes.
 - When a board has no public listener, the `invite` refusal now also names
   the route for a machine you run on the same LAN or tailnet: join it with
   `dibs mcp-config --board <host:port>`. Invites remain for guests from
