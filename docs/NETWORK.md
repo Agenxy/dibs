@@ -737,3 +737,7 @@ proved host identity remain §6's direction. The web portal's passkey login
 An argument against client-server, a concrete need for two hubs that cannot be
 one, or a measurement showing the repository-identity path is not portable in
 practice.
+
+The second arrived on 2026-12-11, and `docs/PROJECTS-AND-LINKED-BOARDS.md`
+answers it without giving up one writer per ledger: boards are linked by mail
+and a directory, never by shared state.
