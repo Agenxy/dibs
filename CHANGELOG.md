@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.23] - 2026-12-11
+
 ### Added
 
 - Joined machines can enroll with `dibs host add`, then import a credential
@@ -15,13 +17,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A board that has recorded host credentials requires a daemon that
   understands the new ledger operations and snapshot feature. Earlier
   daemons refuse to open that data directory.
-
 - A hub can opt into a joined-host HTTPS listener bound to loopback with
   `[join] addr`. Enrolled hosts can reach it through a raw TCP forward by
   pinning the hub's board CA with `dibs trust --pin`. The listener refuses
   local secrets and guest credentials.
 
 ### Fixed
+
 - A Codex rollout row appended just after the board began reading the file
   was discarded as "from the future" and never read again, because the read
   was dated before the file was examined and a Linux mtime is too coarse to
