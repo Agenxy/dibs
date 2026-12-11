@@ -40,6 +40,15 @@ func (e *Engine) serveRequest(req request) {
 		req.reply <- reply{nil, err}
 		return
 	}
+	if req.host.principal.HostID != "" {
+		if err := e.state.ValidateHostPrincipal(req.host.principal, req.host.token); err != nil {
+			req.reply <- reply{nil, err}
+			return
+		}
+		if req.op != nil {
+			req.op.HostPrincipal = req.host.principal
+		}
+	}
 	if req.fn != nil {
 		res := req.fn()
 		if errv, ok := res["error"].(error); ok {

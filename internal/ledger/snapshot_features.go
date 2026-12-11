@@ -219,6 +219,14 @@ var snapshotFeatures = []snapshotFeature{
 		present: func(st *core.State) bool { return len(st.RequiredFeatures) > 0 },
 	},
 	{
+		name: core.FeatureHostCredentials,
+		fields: []string{
+			"core.State.HostCredentials", "core.HostCredential.HostID", "core.HostCredential.Label",
+			"core.HostCredential.Verifier", "core.HostCredential.Generation",
+		},
+		present: func(st *core.State) bool { return len(st.HostCredentials) > 0 },
+	},
+	{
 		name: core.FeatureDesktopApproval,
 		fields: []string{
 			"core.State.DesktopApproval", "core.DesktopApprovalSetting.Enabled",

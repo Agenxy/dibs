@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/adminpw"
+	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/humanauth"
 	"github.com/agenxy/dibs/internal/web"
 )
@@ -91,6 +92,8 @@ func strconvItoa(n int) string { return strconv.Itoa(n) }
 // which one this machine can do, rather than being asked for a finger it has no
 // way to read.
 type authGate struct {
+	hostCredentials *engine.Engine
+
 	// Set at boot from the serving node, not from a request. Only local
 	// coordination refusals expose this diagnostic digest.
 	boardFingerprint string
@@ -594,6 +597,9 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy",
 			"frame-ancestors 'none'; img-src 'self' blob:; media-src 'self' blob:")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if g.serveJoinedHost(next, w, r) {
+			return
+		}
 
 		// Mint a god-view bootstrap token: requires BOTH the local secret
 		// (same-user) AND the admin password (human). `dibs web` calls this.

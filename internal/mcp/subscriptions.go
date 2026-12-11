@@ -275,6 +275,9 @@ const BackgroundOnlyMetaKey = "com.dibs/background_only_wake"
 // streams once got each other's cursors.
 func (s *Server) serveWakeSubscription(w http.ResponseWriter, r *http.Request, req *rpcRequest, p subscriptionParams) {
 	host, _ := p.Meta[HostMetaKey].(string)
+	if principal, scoped := engine.HostPrincipalFrom(r.Context()); scoped {
+		host = principal.HostID
+	}
 	harnesses := wakeHarnessesIn(p.Meta)
 	native, _ := p.Meta[NativeAppMetaKey].(bool)
 	nativeOnly, _ := p.Meta[NativeOnlyMetaKey].(bool)
@@ -353,7 +356,7 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 				return
 			}
 		case wr, open := <-reqs:
-			if !open {
+			if !open || ctx.Err() != nil {
 				return
 			}
 			params := map[string]any{"uri": WakeURI, "_meta": map[string]any{

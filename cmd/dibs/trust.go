@@ -196,7 +196,7 @@ func (g *guardedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			r.URL.Host, r.URL.User.Username(), r.URL.Hostname())
 	}
 	clone := r.Clone(r.Context())
-	if err := refreshLocalSecret(clone, dir); err != nil {
+	if err := refreshCoordinationCredential(clone, dir); err != nil {
 		return nil, err
 	}
 	return g.secureRoundTrip(clone, dir)

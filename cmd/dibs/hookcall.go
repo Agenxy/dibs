@@ -26,7 +26,7 @@ func callHookTool(tool string, args map[string]any, out any) error {
 }
 
 func callHookToolWithBuild(tool string, args map[string]any, out any, daemonBuild *string) error {
-	secret, err := localSecret()
+	secret, err := coordinationCredential()
 	if err != nil {
 		return err
 	}

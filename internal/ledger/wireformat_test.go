@@ -60,6 +60,10 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}, t0)
 	apply(t, st, led, &core.Op{Kind: core.OpAckBoard, Token: "ta"}, t0.Add(time.Second))
 	apply(t, st, led, &core.Op{
+		Kind:           core.OpHostCredentialAdd,
+		HostCredential: &core.HostCredential{HostID: "joined-fixture", Label: "Fixture", Verifier: strings.Repeat("b", 64)},
+	}, t0.Add(time.Second))
+	apply(t, st, led, &core.Op{
 		Kind: core.OpSetSlot, Token: "ta", Text: "work",
 		Dirs: []string{"/d"}, Refs: []string{"pr:1"},
 	}, t0.Add(2*time.Second))
@@ -132,6 +136,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		"retain_until": true,
 		"kind":         true, "agent": true, "name": true, "pid": true, "token": true,
 		"nonce": true, "agent_kind": true, "session_id": true, "agent_id": true,
+		"host_credential": true,
 		// A nonce the DAEMON generated for a caller that sent none, used only
 		// if the registration creates an agent. Added in v0.0.7 when persistent became the default
 		// and every agent started getting a nonce whether it asked or not: it is
@@ -435,7 +440,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 
 	// The other direction: a tag that VANISHES is just as bad, and a test that
 	// only checks for unexpected keys would not notice.
-	for _, k := range []string{"kind", "agent", "name", "token", "space", "score", "predicted"} {
+	for _, k := range []string{"kind", "agent", "name", "token", "space", "score", "predicted", "host_credential"} {
 		if !seenOp[k] {
 			t.Errorf("op field %q is no longer written: an existing ledger's %q "+
 				"would be silently ignored on replay", k, k)
@@ -502,7 +507,8 @@ const (
 	// Adds codex_turn_report; all prior tags stay frozen.
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
-	frozenOpFingerprint       = "sha256:e8494ad266521b15"
+	// Adds host_credential. Removing it restores e8494ad266521b15.
+	frozenOpFingerprint       = "sha256:ea060898eaf3ef38"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -562,6 +568,16 @@ func TestUpgradeAwarenessSnapshotFieldsAreFrozen(t *testing.T) {
 	}
 	if fingerprint(fields) != "sha256:5bdef97d48678053" {
 		t.Fatal("frozen upgrade-snapshot field list changed")
+	}
+}
+
+func TestHostCredentialWireFieldsAreFrozen(t *testing.T) {
+	fields := map[string]bool{}
+	for _, field := range declaredTagsOf(reflect.TypeFor[core.HostCredential]()) {
+		fields[field] = true
+	}
+	if got := fingerprint(fields); got != "sha256:438eb981f2c4b10e" {
+		t.Fatalf("host credential ledger field names changed: %s (%v)", got, fields)
 	}
 }
 
@@ -648,6 +664,8 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpRequireV19Features":        {core.OpRequireV19Features, "require_dibs_v0.0.19"},
 		"OpRequireV20Features":        {core.OpRequireV20Features, "require_dibs_v0.0.20"},
 		"OpRegister":                  {core.OpRegister, "register"},
+		"OpHostCredentialAdd":         {core.OpHostCredentialAdd, "host_credential_add"},
+		"OpHostCredentialRevoke":      {core.OpHostCredentialRevoke, "host_credential_revoke"},
 		"OpResume":                    {core.OpResume, "resume"},
 		"OpWake":                      {core.OpWake, "wake"},
 		"OpAppRestartObserved":        {core.OpAppRestartObserved, "app_restart_observed"},

@@ -34,6 +34,10 @@ type Op struct {
 
 	Kind string `json:"kind"`
 
+	HostCredential *HostCredential `json:"host_credential,omitempty"`
+	HostPrincipal  HostPrincipal   `json:"-"`
+	HostAdmin      bool            `json:"-"`
+
 	// MailTrafficV1 opts new sends into bounded daily counts; old folds stay unchanged.
 	MailTrafficV1 bool `json:"mail_traffic_v1,omitempty"`
 

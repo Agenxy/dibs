@@ -44,7 +44,7 @@ func watch(args []string) error {
 	if token == "" {
 		return fmt.Errorf("no agent token: set DIBS_TOKEN (from register) or pass --token")
 	}
-	secret, err := localSecret()
+	secret, err := coordinationCredential()
 	if err != nil {
 		return fmt.Errorf("no local secret yet: start dibd once first: %w", err)
 	}

@@ -51,6 +51,9 @@ func (s *Server) antigravityCall(ctx context.Context, params json.RawMessage) *a
 }
 
 func (s *Server) prepareSessionForTool(ctx context.Context, token string, params json.RawMessage) context.Context {
+	if _, scoped := engine.HostPrincipalFrom(ctx); scoped {
+		return ctx // local process observation cannot authenticate a joined host
+	}
 	if app := s.antigravityCall(ctx, params); app != nil {
 		return context.WithValue(ctx, antigravityCallKey{}, app)
 	}

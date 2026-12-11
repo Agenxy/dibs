@@ -28,6 +28,9 @@ func (s *State) Admit(op *Op) error {
 	if err := Admit(op, s.Limits); err != nil {
 		return err
 	}
+	if err := s.admitHostCredential(op); err != nil {
+		return err
+	}
 	if op.Kind == OpRefreshSessionProcess && op.Token == "" {
 		return s.admitObservedSessionRefresh(op)
 	}

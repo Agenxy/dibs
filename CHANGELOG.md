@@ -5,6 +5,17 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Joined machines can enroll with `dibs host add`, then import a credential
+  scoped to their HostID. `dibs mcp-config --board` prints the enrollment
+  command. Once a host credential is revoked, the hub closes its open
+  streams and refuses subsequent requests using it. The hub's local secret
+  stays on the hub.
+- A board that has recorded host credentials requires a daemon that
+  understands the new ledger operations and snapshot feature. Earlier
+  daemons refuse to open that data directory.
+
 ### Fixed
 - A Codex rollout row appended just after the board began reading the file
   was discarded as "from the future" and never read again, because the read

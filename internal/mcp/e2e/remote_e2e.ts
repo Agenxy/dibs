@@ -6,8 +6,8 @@
  *
  * SPEC §16 has shipped remote agents since v1: bind `--addr` to a reachable
  * address and the daemon serves HTTPS with a certificate it made, a second
- * machine copies the secret, pins the fingerprint with `dibs trust`, and its
- * bridge asserts which computer it is on. docs/NETWORK.md §3 then promises two
+ * machine imports a host credential and pins the fingerprint with `dibs trust`.
+ * The hub binds the bridge to its enrolled HostID. docs/NETWORK.md §3 promises two
  * things about claims that only mean anything with two hosts: the same
  * absolute path on two machines is NOT a collision, and the same file of one
  * repository in two clones IS. Both were built and unit-tested in the fold,
@@ -19,7 +19,7 @@
  *
  * Run: DIBS_ALLOW_PARALLEL=1 DIBD=bin/dibd DIBS=bin/dibs bun internal/mcp/e2e/remote_e2e.ts
  */
-import { mkdtempSync, rmSync, mkdirSync, copyFileSync, chmodSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs"
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs"
 import { networkInterfaces, tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
@@ -140,14 +140,30 @@ const hubNode = readFileSync(join(hubDir, "node_id"), "utf8").trim()
 check("the hub has a node id", hubNode.length > 0)
 
 // ── the second machine joins, by the documented recipe ───────────────────
-// `dibs mcp-config --board` prints these three steps; this performs them.
-copyFileSync(join(hubDir, "local.secret"), join(clientDir, "local.secret"))
-chmodSync(join(clientDir, "local.secret"), 0o600)
-
-function run(cmd: string[], env: Record<string, string>, cwd?: string) {
-  const p = Bun.spawnSync({ cmd, cwd, env: { ...fixtureHarnessEnv, ...env }, stdout: "pipe", stderr: "pipe" })
-  return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }
+// `dibs mcp-config --board` prints these steps; this performs them.
+function run(cmd: string[], env: Record<string, string>, cwd?: string, input?: string) {
+  const p = Bun.spawnSync({ cmd, cwd, env: { ...fixtureHarnessEnv, ...env }, stdin: input === undefined ? "ignore" : Buffer.from(input),
+    stdout: "pipe", stderr: "pipe" })
+  const stdout = p.stdout.toString()
+  return { code: p.exitCode, stdout, out: stdout + p.stderr.toString() }
 }
+const password = "remote-e2e-admin"
+const hubEnv = { DIBS_DIR: hubDir, DIBS_ADDR: URL, DIBS_ADMIN: "1" }
+const setPassword = run([dibsBin, "admin", "set-password"], hubEnv, undefined, `${password}\n${password}\n`)
+check("the hub has an admin password for fixture enrollment", setPassword.code === 0, setPassword.out.trim())
+if (setPassword.code !== 0) await finish(1)
+const CLIENT_HOST = "c".repeat(64)
+function enroll(dir: string, host: string) {
+  const added = run([dibsBin, "host", "add", "e2e-joiner", "--host-id", host], hubEnv, undefined, `${password}\n`)
+  let credential = ""
+  if (added.code === 0) credential = JSON.parse(added.stdout).credential ?? ""
+  if (!credential) return false
+  const imported = run([dibsBin, "host", "import"], { DIBS_DIR: dir }, undefined, credential)
+  return imported.code === 0 && !existsSync(join(dir, "local.secret"))
+}
+const joined = enroll(clientDir, CLIENT_HOST)
+check("the second machine imports its own key and has no local.secret", joined)
+if (!joined) await finish(1)
 const trust = run([dibsBin, "trust", ADDR], { DIBS_DIR: clientDir })
 check("`dibs trust` on the joining machine records the hub's certificate", trust.code === 0, trust.out.trim())
 const fp = run([dibsBin, "fingerprint"], { DIBS_DIR: hubDir })
@@ -247,7 +263,6 @@ class Bridge {
 // the same identity (#118), which makes one machine of two and the whole
 // cross-host path unreachable. DIBS_HOST_ID is the operator's word for this
 // (NETWORK.md §2), and the host bridge below states the same one.
-const CLIENT_HOST = "c".repeat(64)
 const remote = new Bridge(clientDir, remoteRepo, URL, CLIENT_HOST)
 await remote.init("remote-harness")
 const remoteReg = await remote.call("register", { name: "remote-worker", description: "on the joining machine", pid: 0, nonce: "e2e-remote" })
@@ -289,7 +304,11 @@ check("the same absolute path on two machines is not a collision", c1.granted ==
 // itself runs no Git, so both identities below reached the board through a
 // bridge or not at all.
 const CLONE_HOST = "d".repeat(64)
-const clone = new Bridge(clientDir, hubRepo, URL, CLONE_HOST)
+const cloneDir = join(root, "clone")
+const cloneJoined = enroll(cloneDir, CLONE_HOST) && run([dibsBin, "trust", ADDR], { DIBS_DIR: cloneDir }).code === 0
+check("the third host has its own join profile and key", cloneJoined)
+if (!cloneJoined) await finish(1)
+const clone = new Bridge(cloneDir, hubRepo, URL, CLONE_HOST)
 await clone.init("clone-harness")
 const cloneReg = await clone.call("register", { name: "clone-worker", description: "on a third machine", pid: 0, nonce: "e2e-clone" })
 await clone.call("check_in", { token: cloneReg.token })

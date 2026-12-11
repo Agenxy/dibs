@@ -162,8 +162,10 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 	mux.Handle("/mcp", privateMCP)
 	registerInvitationAPI(mux, service)
 	registerAdminAPI(mux, eng)
+	registerWakeAPI(mux, eng, "board-secret")
 	gate := newAuthGate("board-secret", filepath.Join(dir, "admin.hash"), "127.0.0.1:4777")
-	private := httptest.NewServer(gate.wrap(mux))
+	gate.hostCredentials = eng
+	private := httptest.NewTLSServer(gate.wrap(mux))
 	t.Cleanup(private.Close)
 	f := &cloudFixture{public: proxy, private: private, dir: dir, t: t}
 	code, minted := f.admin("mint", "cloud-worker")

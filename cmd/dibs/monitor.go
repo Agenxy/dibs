@@ -60,7 +60,7 @@ func monitor(args []string) error {
 	if *stateDir == "" {
 		*stateDir = paths.ProjectStateDir(project)
 	}
-	secret, err := localSecret()
+	secret, err := coordinationCredential()
 	if err != nil {
 		return fmt.Errorf("no local secret yet: start dibd once first: %w", err)
 	}

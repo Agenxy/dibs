@@ -306,6 +306,9 @@ func (e *Engine) SocketOffersRetryFor(
 	ctx context.Context, tokens []string, session, id string, written bool, retry string,
 ) (core.Result, error) {
 	res, err := e.query(ctx, func() core.Result {
+		if !e.socketHostAuthorized(ctx, tokens) {
+			return core.Result{"error": core.HostScopeError()}
+		}
 		agents := e.socketAuthorizedParticipants(tokens, session)
 		if len(agents) == 0 {
 			if len(tokens) == 1 && e.state.AgentByToken(tokens[0]) == nil {
@@ -331,6 +334,19 @@ func (e *Engine) SocketOffersRetryFor(
 		return nil, refused
 	}
 	return res, nil
+}
+
+func (e *Engine) socketHostAuthorized(ctx context.Context, tokens []string) bool {
+	p, scoped := HostPrincipalFrom(ctx)
+	if !scoped {
+		return true
+	}
+	for _, token := range tokens {
+		if token == "" || e.state.ValidateHostPrincipal(p, token) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *Engine) socketAuthorizedParticipants(tokens []string, session string) []*core.Agent {

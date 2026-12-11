@@ -283,10 +283,15 @@ func (e *Engine) HookPollFrom(
 	// caller on this machine: see foldFor.
 	cwd = e.foldFor(host, cwd)
 	desktop := e.observeClaudeStart(sessionID, host, event)
-	return e.query(ctx, func() core.Result {
+	announce := func() {
 		e.rebindClaudeDesktop(desktop, nil)
 		e.announceHookSessionFrom(sessionID, cwd, event, host)
-		l := e.resolveHook(sessionID, cwd, host)
+	}
+	return e.query(ctx, func() core.Result {
+		l, allowed := e.resolveHookPoll(ctx, sessionID, cwd, host, announce)
+		if !allowed {
+			return unresolvedSession("", event)
+		}
 		// ANY HOOK AT ALL IS PROOF OF LIFE, and this is the one place every
 		// hook passes through.
 		//
@@ -421,26 +426,26 @@ func (e *Engine) HookPollFrom(
 			}
 			return e.deliverHookDigest(out, event, strict, l, digest,
 				wake, announceKeys, noticeKeys, outcomeThrough, now)
-		} else if cont := e.continuationReply(l, event, stopActive); cont != nil {
-			// News the turn is not extended for, and a turn Dibs started is
-			// ending with declared work open. See continuation.go.
-			out["decision"], out["reason"] = cont["decision"], cont["reason"]
-		} else {
-			// Said out loud, because "the agent was not told" and "there was
-			// nothing to tell" must not look the same from outside.
-			// Kept out of a STRICT response, and said in the log instead, so the
-			// distinction survives for whoever is debugging without failing the
-			// caller's schema. See hookOutput.
-			out["queued"] = "informational only: held for this agent's next activation " +
-				"rather than extending a finished turn"
-			out["agent"] = l.ID
-			e.socketIdleEvent(l, event)
 		}
-		if event == "SessionStart" {
-			return e.passiveHookOutput(l, event, strict)
-		}
-		return e.hookOutput(out, strict, event)
+		return e.deferredHookOutput(l, event, stopActive, strict)
 	})
+}
+
+func (e *Engine) deferredHookOutput(l *core.Agent, event string, stopActive, strict bool) core.Result {
+	out := core.Result{}
+	if cont := e.continuationReply(l, event, stopActive); cont != nil {
+		out["decision"], out["reason"] = cont["decision"], cont["reason"]
+	} else {
+		// Informational output is omitted from a strict response by hookOutput.
+		out["queued"] = "informational only: held for this agent's next activation " +
+			"rather than extending a finished turn"
+		out["agent"] = l.ID
+		e.socketIdleEvent(l, event)
+	}
+	if event == "SessionStart" {
+		return e.passiveHookOutput(l, event, strict)
+	}
+	return e.hookOutput(out, strict, event)
 }
 
 func (e *Engine) noteDeliveringHook(l *core.Agent, event string, now time.Time) {

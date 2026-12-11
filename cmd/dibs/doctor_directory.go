@@ -11,6 +11,8 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/ui"
 )
 
 func (d *diagnosis) checkIPCDirectory(dir string) bool {
@@ -89,4 +91,44 @@ func (d *diagnosis) checkConfiguredTLSKey(dir string) bool {
 		}
 	}
 	return true
+}
+
+func (d *diagnosis) run(verbose bool) error {
+	selected, err := paths.SelectDir(false)
+	if err != nil {
+		d.bad("cannot select the service's board directory", err.Error())
+		return err
+	}
+	dir, inherited := selected.Dir, selected.Inherited
+	d.dataDir = dir
+	d.note("data directory source: " + selected.Source)
+	d.serviceDirectoryNote(selected)
+	if !d.checkIPCDirectory(dir) || d.ipcPreflight {
+		return earlyDoctorResult(d.probs, d.warns)
+	}
+	checkOrphanedAppService(d.note, d.warn)
+
+	// Through the shared vocabulary rather than raw escape codes. The inline
+	// version wrote colour unconditionally, so `dibs doctor > report.txt`,
+	// which is exactly what somebody does before opening an issue: produced a
+	// file full of escape sequences, and NO_COLOR did nothing at all.
+
+	d.prose(ui.Bold("dibs doctor") + ui.Dim(": data dir "+ui.Path(dir)) + "\n")
+
+	d.checkInheritedDirectory(inherited)
+
+	joined, err := joinedHostProfile(dir)
+	if err != nil {
+		d.bad("cannot read the joined-host profile", err.Error())
+		return earlyDoctorResult(d.probs, d.warns)
+	}
+	if joined {
+		return d.checkJoinedHostCredential(dir)
+	}
+	if isJoinedBoard(dir) {
+		d.warn("this joining profile holds the hub's shared local.secret",
+			"run dibs mcp-config --board to enroll this host and import its own credential")
+	}
+
+	return d.runLocal(dir, verbose)
 }

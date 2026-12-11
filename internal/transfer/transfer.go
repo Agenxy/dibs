@@ -282,7 +282,7 @@ func HTTPStatus(err error) int {
 			return http.StatusGone
 		case "E_TRANSFER_METHOD":
 			return http.StatusMethodNotAllowed
-		case "E_BAD_TOKEN", "E_INVITE_AUTH", "E_INVITE_SCOPE", "E_NO_BLOB":
+		case "E_BAD_TOKEN", "E_INVITE_AUTH", "E_INVITE_SCOPE", "E_HOST_CREDENTIAL", "E_HOST_SCOPE", "E_NO_BLOB":
 			return http.StatusForbidden
 		case "E_QUOTA", "E_STORE_FULL", "E_TRANSFER_LIMIT", "E_STAGING_SPACE":
 			return http.StatusTooManyRequests

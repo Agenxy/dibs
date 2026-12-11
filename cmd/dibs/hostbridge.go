@@ -81,10 +81,10 @@ func hostBridge(args []string) error {
 	if err := checkConfigReadable(); err != nil {
 		return err
 	}
-	secret, err := localSecret()
+	secret, err := coordinationCredential()
 	if err != nil {
-		return fmt.Errorf("no local secret in %s: copy the board's secret there first, as the "+
-			"recipe from `dibs mcp-config --board` says: %w", paths.DataDir(), err)
+		return fmt.Errorf("no usable coordination credential in %s: follow `dibs mcp-config --board`: %w",
+			paths.DataDir(), err)
 	}
 	routes, err := localWakeRoutes(paths.DataDir())
 	if err != nil {

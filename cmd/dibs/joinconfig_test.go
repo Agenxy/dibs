@@ -161,12 +161,9 @@ func TestGeneratedShellLinesAreQuoted(t *testing.T) {
 		t.Fatal("no shell line carried the home directory, so this proves nothing")
 	}
 
-	// The scp SOURCE is a placeholder the operator replaces with the hub's own
-	// data directory, which may equally contain a space. Quoting only the half
-	// this machine controls leaves the other half to split.
-	if !strings.Contains(out, "'<hub>:<hub-data-dir>/local.secret'") {
-		t.Error("the scp source is unquoted, so a hub data directory with a space in " +
-			"it splits into two arguments when the operator substitutes it")
+	if !strings.Contains(out, "dibs host add") || !strings.Contains(out, "--host-id") ||
+		!strings.Contains(out, "dibs host import") || strings.Contains(out, "scp ") {
+		t.Error("join recipe must enroll the printed host identity and import the resulting credential through stdin")
 	}
 }
 

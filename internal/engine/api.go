@@ -24,6 +24,7 @@ type request struct {
 	fn           func() core.Result
 	reply        chan reply
 	invite       *Invitation
+	host         hostRequest
 	finish       func()
 	receipt      chan core.Result
 	attempt      *SendAttempt
@@ -84,6 +85,7 @@ func (e *Engine) query(ctx context.Context, fn func() core.Result) (core.Result,
 }
 
 func (e *Engine) send(ctx context.Context, req request) (core.Result, error) {
+	req.host = hostRequestFrom(ctx)
 	if i, ok := InvitationFrom(ctx); ok {
 		req.invite = &i
 	}
