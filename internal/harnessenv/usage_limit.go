@@ -22,6 +22,12 @@ const CodexCauseUsageLimit CodexTurnCause = "usage_limit"
 // wake into it repeats it; the remedy is the person's, never Dibs'.
 const CodexCauseCyberPolicy CodexTurnCause = "cyber_policy"
 
+// CodexCauseMisalignmentPolicy is ChatGPT's safety system blocking the
+// thread's turns as "potentially unintended activity"
+// (misalignment_policy_violation). Like cyber_policy it follows the thread's
+// content, so another wake repeats it and the remedy is the person's.
+const CodexCauseMisalignmentPolicy CodexTurnCause = "misalignment_policy_violation"
+
 // usageLimitRetry matches the reset time ChatGPT states, for example
 // "try again at Dec 9th, 2026 11:38 PM." The time is the app's local time.
 var usageLimitRetry = regexp.MustCompile(

@@ -5,12 +5,22 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+- Builds use Go 1.27.5 and golang.org/x/net v0.64.0, fixing GO-2026-7038,
+  GO-2026-7049, GO-2026-7051 and GO-2026-7052 (`encoding/json` and the HTTP/2
+  server), which govulncheck found reachable from the board's event stream.
+
 ### Added
 - `docs/STANDBY.md`: how to keep a cold standby of a hub's data directory,
   and how to promote it, which means fencing the old primary first so the
   ledger never has two writers.
 
 ### Changed
+- ChatGPT's "blocked by our safety systems: potentially unintended activity"
+  refusal (`misalignment_policy_violation`) is now named in the stuck-turn
+  notice and in `diagnose_wake`, like `cyber_policy`, instead of reading as a
+  bare turn failure. Both notices now point at a fresh thread on a model
+  cleared for security work, rather than the account's cyber access tier.
 - `send`'s `deadline_s` description now says a request to the person
   defaults to 24 hours and should omit it. Read as "max 7200", it led an agent
   to shorten a request to two hours; that request expired unseen and the
