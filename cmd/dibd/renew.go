@@ -28,11 +28,11 @@ var leafLifetime = certLifetime
 // keeps trust across the replacement; this is what makes the replacement
 // happen. Found by the pre-release review, round ten.
 type renewingLeaf struct {
-	mu        sync.Mutex
-	dir, addr string
-	cert      *tls.Certificate
-	notAfter  time.Time
-	tried     time.Time // the last re-issue attempt, so a failing one is not retried on every handshake
+	mu       sync.Mutex
+	issue    func() (certFile, keyFile string, err error)
+	cert     *tls.Certificate
+	notAfter time.Time
+	tried    time.Time // the last re-issue attempt, so a failing one is not retried on every handshake
 }
 
 // renewRetryEvery bounds how often a re-issue is attempted once the leaf is
@@ -52,7 +52,11 @@ func tlsConfigFor(tr transport, dir, addr string, pair tls.Certificate) *tls.Con
 }
 
 func newRenewingLeaf(dir, addr string, cert tls.Certificate) *renewingLeaf {
-	r := &renewingLeaf{dir: dir, addr: addr, cert: &cert}
+	return newManagedRenewal(cert, func() (string, string, error) { return ensureSelfSignedCert(dir, addr) })
+}
+
+func newManagedRenewal(cert tls.Certificate, issue func() (string, string, error)) *renewingLeaf {
+	r := &renewingLeaf{issue: issue, cert: &cert}
 	if leaf, err := x509.ParseCertificate(cert.Certificate[0]); err == nil {
 		r.notAfter = leaf.NotAfter
 	}
@@ -69,13 +73,13 @@ func (r *renewingLeaf) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return r.cert, nil
 	}
 	r.tried = now
-	certFile, keyFile, err := ensureSelfSignedCert(r.dir, r.addr) // re-issues a leaf the window has reached
+	certFile, keyFile, err := r.issue() // re-issues a leaf the window has reached
 	if err != nil {
 		slog.Warn("tls: could not renew the board's certificate; serving the current one",
 			"err", err, "not_after", r.notAfter.Format(time.RFC3339))
 		return r.cert, nil
 	}
-	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
+	pair, err := loadPrivateTLSKeyPair(certFile, keyFile)
 	if err != nil {
 		slog.Warn("tls: the renewed certificate and key cannot be used together; serving the current one",
 			"err", err)

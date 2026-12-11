@@ -288,7 +288,7 @@ func TestAJoinVerifiesTheHubsCertificateAgainstTheKeyItSigned(t *testing.T) {
 // the shape an impostor presents so that the TOP of its chain carries the
 // key the hub's computer signed while the certificate protecting the
 // connection is its own.
-func issuedChain(t *testing.T, impostor bool) (chain tls.Certificate, ca *x509.Certificate) {
+func issuedChain(t *testing.T, impostor bool, dnsNames ...string) (chain tls.Certificate, ca *x509.Certificate) {
 	t.Helper()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -315,6 +315,7 @@ func issuedChain(t *testing.T, impostor bool) (chain tls.Certificate, ca *x509.C
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "leaf"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:    dnsNames,
 		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
 	}
 	parent, signer := caTmpl, caKey

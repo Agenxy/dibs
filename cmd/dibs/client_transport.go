@@ -51,26 +51,40 @@ func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.R
 	if r.Header.Get(hostauth.Header) != "" && kind != localtransport.HTTPS {
 		return nil, errors.New("joined host credentials require the verified HTTPS transport")
 	}
+	forward, err := forwardTrustFor(dir, r)
+	if err != nil {
+		return nil, err
+	}
+	rt, err := g.transportFor(dir, kind, forward)
+	if err != nil {
+		return nil, err
+	}
+	return rt.RoundTrip(r)
+}
+
+func (g *guardedTransport) transportFor(
+	dir string, kind localtransport.Kind, forward forwardTrust,
+) (http.RoundTripper, error) {
 	g.mu.Lock()
-	if g.secure == nil || g.secureDir != dir || g.secureKind != kind {
+	defer g.mu.Unlock()
+	if g.secure == nil || g.secureDir != dir || g.secureKind != kind || g.secureForward != forward {
 		if old, ok := g.secure.(interface{ CloseIdleConnections() }); ok {
 			old.CloseIdleConnections()
 		}
 		base, ok := g.next.(*http.Transport)
 		if !ok {
-			g.mu.Unlock()
 			return nil, fmt.Errorf("board client has no verifiable HTTP transport; " +
 				"use the shared local IPC or verified HTTPS client")
 		}
 		base = base.Clone()
 		base.TLSClientConfig = transport.BoardTLSConfig(base.TLSClientConfig)
-		base.TLSClientConfig.RootCAs = trustedPoolIn(dir)
+		if err := forward.configure(base.TLSClientConfig, dir); err != nil {
+			return nil, err
+		}
 		g.secure = localtransport.RoundTripper(dir, kind, base)
-		g.secureDir, g.secureKind = dir, kind
+		g.secureDir, g.secureKind, g.secureForward = dir, kind, forward
 	}
-	rt := g.secure
-	g.mu.Unlock()
-	return rt.RoundTrip(r)
+	return g.secure, nil
 }
 
 func localSecret() (string, error) {

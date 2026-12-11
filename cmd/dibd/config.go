@@ -267,10 +267,14 @@ func resolveTransport(dir, addr, scheme string, c Config) (transport, error) {
 // because its SANs were incomplete, so that ceremony was owed regardless; this
 // makes it the last one.
 func ensureSelfSignedCert(dir, addr string) (string, string, error) {
+	return ensureBoardLeaf(dir, "tls-cert.pem", "tls-key.pem", certNames(addr))
+}
+
+func ensureBoardLeaf(dir, certName, keyName string, names []string) (string, string, error) {
 	caCert := filepath.Join(dir, "tls-ca.pem")
 	caKey := filepath.Join(dir, "tls-ca-key.pem")
-	certFile := filepath.Join(dir, "tls-cert.pem")
-	keyFile := filepath.Join(dir, "tls-key.pem")
+	certFile := filepath.Join(dir, certName)
+	keyFile := filepath.Join(dir, keyName)
 
 	ca, caSigner, err := ensureCA(caCert, caKey)
 	if err != nil {
@@ -278,7 +282,7 @@ func ensureSelfSignedCert(dir, addr string) (string, string, error) {
 	}
 	// The leaf is checked against the CA it must chain to, so a leaf left over
 	// from a previous CA is replaced rather than served unverifiably.
-	if usableLeaf(certFile, keyFile, addr, ca) {
+	if usableLeaf(certFile, keyFile, names, ca) {
 		return certFile, keyFile, nil
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -307,7 +311,7 @@ func ensureSelfSignedCert(dir, addr string) (string, string, error) {
 	// verified. The interfaces are enumerated at generation time; a machine
 	// that later moves networks gets a new LEAF, which now costs nothing
 	// because the pinned CA above it does not change.
-	for _, n := range certNames(addr) {
+	for _, n := range names {
 		if ip := net.ParseIP(n); ip != nil {
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
 		} else {
@@ -587,7 +591,7 @@ const caLifetime = 10 * 365 * 24 * time.Hour
 //
 // So the question is whether this certificate covers what a fresh one would.
 // If not it is regenerated, which is the same answer expiry already gets.
-func usableLeaf(certFile, keyFile, addr string, ca *x509.Certificate) bool {
+func usableLeaf(certFile, keyFile string, names []string, ca *x509.Certificate) bool {
 	// THE PAIR, not the two files. Replacement writes the certificate and the
 	// key separately, certificate first, so a crash between them leaves a new
 	// certificate beside an old key. Checking only that the key EXISTS declared
@@ -628,7 +632,7 @@ func usableLeaf(certFile, keyFile, addr string, ca *x509.Certificate) bool {
 			"generating a new one", "err", err)
 		return false
 	}
-	return covers(cert, addr)
+	return covers(cert, names)
 }
 
 // writePEMChain writes the leaf followed by the certificates above it, so a
@@ -647,7 +651,7 @@ func writePEMChain(path string, ders ...[]byte) error {
 // Compared against what generation WOULD produce rather than against a fixed
 // list, so the two cannot drift: adding a name to the template automatically
 // makes every certificate lacking it renewable.
-func covers(cert *x509.Certificate, addr string) bool {
+func covers(cert *x509.Certificate, names []string) bool {
 	have := map[string]bool{}
 	for _, ip := range cert.IPAddresses {
 		have[ip.String()] = true
@@ -655,10 +659,10 @@ func covers(cert *x509.Certificate, addr string) bool {
 	for _, d := range cert.DNSNames {
 		have[d] = true
 	}
-	for _, want := range certNames(addr) {
+	for _, want := range names {
 		if !have[want] {
 			slog.Info("the stored certificate does not name an address clients dial; "+
-				"generating a new one", "missing", want, "addr", addr)
+				"generating a new one", "missing", want)
 			return false
 		}
 	}

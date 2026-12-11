@@ -103,6 +103,9 @@ func (d *diagnosis) run(verbose bool) error {
 	d.dataDir = dir
 	d.note("data directory source: " + selected.Source)
 	d.serviceDirectoryNote(selected)
+	if !d.ipcPreflight {
+		d.checkJoinListenerConfig(dir)
+	}
 	if !d.checkIPCDirectory(dir) || d.ipcPreflight {
 		return earlyDoctorResult(d.probs, d.warns)
 	}
@@ -131,4 +134,15 @@ func (d *diagnosis) run(verbose bool) error {
 	}
 
 	return d.runLocal(dir, verbose)
+}
+
+func (d *diagnosis) checkJoinListenerConfig(dir string) {
+	cfg, err := boardconfig.Load(dir)
+	var joinErr *boardconfig.JoinAddrError
+	if errors.As(err, &joinErr) {
+		d.warn("unsafe joined-host listener configuration", joinErr.Error())
+	}
+	if err == nil && cfg.Join.Addr != "" {
+		d.note("configured joined-host HTTPS listener at " + cfg.Join.Addr)
+	}
 }

@@ -680,6 +680,12 @@ func run() error {
 		return err
 	}
 	defer closeLocal()
+	joinFailure, closeJoin, err := startJoin(ctx, cfg.Join, *dir, eng, secret, stop)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	defer closeJoin()
 	// Roles are the one part of the config that grants standing privilege, and
 	// a typo in an agent name means the grant silently applies to nobody. Saying
 	// what it did lets an operator see that from the log rather than by reading
@@ -713,6 +719,8 @@ func run() error {
 	case err := <-localFailure:
 		return err
 	case err := <-publicFailure:
+		return err
+	case err := <-joinFailure:
 		return err
 	default:
 	}
