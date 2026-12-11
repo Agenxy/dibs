@@ -138,8 +138,9 @@ try {
   const fingerprint = await cli(["fingerprint", "--join"], hubEnv)
   const pin = /^key pin ([0-9a-f]{64})$/m.exec(fingerprint.stdout)?.[1]
   check(fingerprint.status === 0 && pin, "the hub prints the join listener's board CA pin")
-  check((await cli(["trust", forward, "--pin", "0".repeat(64)], joinEnv)).status !== 0,
-    "trust refuses an incorrect pin through the relay")
+  const wrongPin = await cli(["trust", forward, "--pin", "0".repeat(64)], joinEnv)
+  check(wrongPin.status !== 0 && wrongPin.stderr.includes("dibs fingerprint --join"),
+    "trust refuses an incorrect pin and names the join listener fingerprint command")
   check((await cli(["trust", forward], joinEnv)).status !== 0,
     "the dedicated join listener requires a supplied pin")
   check((await cli(["register", "--name", "untrusted-fixture", "--json"], joinEnv)).status !== 0,

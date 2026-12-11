@@ -430,9 +430,13 @@ func recordTrust(dir, target, pin string) (*x509.Certificate, string, error) {
 
 func verifyPinnedTrust(certs []*x509.Certificate, target, name, pin string) error {
 	if actual := keyPin(certs[len(certs)-1]); actual != pin {
+		command := "dibs fingerprint"
+		if name == boardconfig.JoinTLSName {
+			command += " --join"
+		}
 		return fmt.Errorf("refusing to trust %s: it presents key pin %s, expected %s. "+
-			"The endpoint is not that board, or its key changed. Run dibs fingerprint on the hub for its current pin",
-			target, actual, pin)
+			"The endpoint is not that board, or its key changed. Run %s on the hub for its current pin",
+			target, actual, pin, command)
 	}
 	// Check the leaf as well as the CA. The CA certificate is public and merely
 	// receiving it during a handshake provides no proof of the serving key.
