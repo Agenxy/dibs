@@ -198,3 +198,61 @@ func TestWakeRolloutCursorResetsWhenFileShrinksOrChangesIdentity(t *testing.T) {
 		t.Fatalf("replacement appended to the old cursor: %+v", cursor)
 	}
 }
+
+// The watcher dated its read before it looked at the file, then dropped every
+// row stamped after that moment as "from the future" and moved its offset
+// past them, so they were never read again. On Linux a file's mtime is coarse
+// enough to sit before that moment even when the row was appended after it,
+// which is when the guard that should have deferred the read did not fire. A
+// refused turn lost its start and the stuck notice never came (three of the
+// last four Linux CI runs). A row already in the file when it is examined is
+// not from the future, whatever the clock said when the read began.
+func TestWakeRolloutCursorKeepsRowsAppendedAfterTheReadBegan(t *testing.T) {
+	const thread = "019ffe52-0eaf-7f60-81cc-6ab1298d76ed"
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	dir := filepath.Join(home, "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "rollout-late-"+thread+".jsonl")
+	meta := `{"type":"session_meta","payload":{"id":"` + thread + `"}}` + "\n"
+	row := func(kind, id string, at time.Time) string {
+		return `{"type":"event_msg","timestamp":"` + at.UTC().Format(time.RFC3339Nano) +
+			`","payload":{"type":"` + kind + `","turn_id":"` + id + `"}}` + "\n"
+	}
+	if err := os.WriteFile(path, []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	cursor := findWakeRollout(t.Context(), thread, time.Now(), wakeTurnLookback)
+	if cursor.path != path {
+		t.Fatalf("setup: expected a cursor on %s: %+v", path, cursor)
+	}
+	began := time.Now()
+	started := began.Add(50 * time.Millisecond)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(row("task_started", "late", started)); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	// A coarse mtime that predates the start of the read, as Linux reports.
+	if err := os.Chtimes(path, began.Add(-time.Millisecond), began.Add(-time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	for time.Now().Before(started.Add(time.Millisecond)) {
+		<-time.After(time.Millisecond)
+	}
+	if !cursor.readAppend(t.Context(), began, nil) {
+		t.Fatal("setup: the append read failed")
+	}
+	if cursor.turn.ID != "late" || !cursor.turn.StartedAt.Equal(started.UTC()) {
+		t.Fatalf("a row appended after the read began was dropped: %+v", cursor.turn)
+	}
+}
