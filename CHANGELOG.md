@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.22] - 2026-12-11
+
 ### Security
 - Builds use Go 1.27.5 and golang.org/x/net v0.64.0, fixing GO-2026-7038,
   GO-2026-7049, GO-2026-7051 and GO-2026-7052 (`encoding/json` and the HTTP/2
