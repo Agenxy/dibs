@@ -16,6 +16,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ledger never has two writers.
 
 ### Changed
+- `dibs admin` commands (role grants, permissions, relocate, prune, invites,
+  desktop approvals) now confirm it is you with Touch ID where the Mac has
+  it, the same way `dibs web` does, and fall back to the admin password
+  otherwise. On a Mac with Touch ID they used to refuse with "no admin
+  password set" and send you to create a password the board itself did not
+  need. `set-password` no longer claims the board then requires it: the
+  password is the fallback where Touch ID cannot be used. A grant now reads
+  "is now an admin".
 - ChatGPT's "blocked by our safety systems: potentially unintended activity"
   refusal (`misalignment_policy_violation`) is now named in the stuck-turn
   notice and in `diagnose_wake`, like `cyber_policy`, instead of reading as a
