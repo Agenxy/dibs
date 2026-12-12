@@ -73,6 +73,17 @@ def hook_text(reply: dict, event: str) -> str:
     return reply.get("hookSpecificOutput", {}).get("additionalContext", "") or ""
 
 
+def fixture_daemon_env(data: Path) -> dict[str, str]:
+    home = data / "home"
+    home.mkdir(mode=0o700, exist_ok=True)
+    return os.environ | {
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "CODEX_HOME": str(home / ".codex"),
+        "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+    }
+
+
 class Daemon:
     """One dibd, its data directory, and an authenticated client for it."""
 
@@ -83,6 +94,7 @@ class Daemon:
         self.log = log or (self.dir / "daemon.log")
         self.proc = subprocess.Popen(
             [LANESD, "-dir", str(self.dir), "-addr", f"127.0.0.1:{port}", *args],
+            env=fixture_daemon_env(self.dir),
             stdout=self.log.open("w"),
             stderr=subprocess.STDOUT,
         )

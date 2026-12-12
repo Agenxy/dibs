@@ -7,6 +7,7 @@ import { createConnection, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 const root = mkdtempSync(join(tmpdir(), "dibs-board-links-"))
 const dibs = process.env.DIBS ?? "bin/dibs"
@@ -88,7 +89,7 @@ async function board(name: string) {
   writeFileSync(join(dir, "dibs.toml"), `addr = "${local}"\n[link]\naddr = "${link}"\n`)
   const start = async () => {
     const proc = Bun.spawn({
-      cmd: [dibd, "-dir", dir], env: { ...process.env, ...env },
+      cmd: [dibd, "-dir", dir], env: fixtureDaemonEnv(dir, { ...process.env, ...env }),
       stdout: "ignore", stderr: Bun.file(join(dir, "daemon.log")),
     })
     children.push(proc)

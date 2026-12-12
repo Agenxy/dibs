@@ -25,6 +25,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 const ADDR = `127.0.0.1:${process.env.PORT ?? 4934}`
 
@@ -78,6 +79,7 @@ async function measureTheBar(): Promise<number> {
   const md = Bun.spawn({
     cmd: [dibd, "-dir", mdir, "-addr", maddr,
           "-match-repo", repo, "-match-join", "0.95", "-match-notify", "0.05"],
+    env: fixtureDaemonEnv(mdir),
     stdout: "ignore", stderr: "ignore",
   })
   try {
@@ -145,6 +147,7 @@ console.log(`  · join bar measured from this repository: ${JOIN_BAR} (observed 
 const spawnDaemon = () => Bun.spawn({
   cmd: [dibd, "-dir", dir, "-addr", ADDR,
         "-match-repo", repo, "-match-join", String(JOIN_BAR), "-match-notify", "0.15"],
+  env: fixtureDaemonEnv(dir),
   stdout: "ignore", stderr: "ignore",
 })
 let daemon = spawnDaemon()
@@ -660,6 +663,7 @@ let annSerial = 0
           // the bar low makes any genuine match eligible, so the gate is what is
           // being measured and nothing else.
           "-match-join", "0.05", "-match-notify", "0.02", "-match-director-required"],
+    env: fixtureDaemonEnv(dirDir),
     stdout: "ignore", stderr: "ignore",
   })
   try {
@@ -755,6 +759,7 @@ let annSerial = 0
   const d2 = Bun.spawn({
     cmd: [dibd, "-dir", dir2, "-addr", ADDR2,
           "-match-repo", repo, "-match-join", "0.95", "-match-notify", "0.05"],
+    env: fixtureDaemonEnv(dir2),
     stdout: "ignore", stderr: "ignore",
   })
   try {
@@ -843,6 +848,7 @@ let annSerial = 0
       cmd: [dibd, "-dir", d2, "-addr", ADDR3,
             "-match-repo", tiny, "-match-join", "0.40", "-match-notify", "0.20",
             "-match-embed-url", embedURL, "-match-embed-model", embedModel],
+      env: fixtureDaemonEnv(d2),
       stdout: "ignore", stderr: "ignore",
     })
     try {
@@ -925,6 +931,7 @@ let annSerial = 0
   const proc = Bun.spawn({
     cmd: [dibd, "-dir", d3, "-addr", ADDR5, "-match-repo", tiny,
           "-match-join", String(JOIN_BAR), "-match-director-required"],
+    env: fixtureDaemonEnv(d3),
     stdout: "ignore", stderr: "ignore",
   })
   try {
@@ -1065,7 +1072,7 @@ let annSerial = 0
   // distinguishable: that is the whole point.
   const dOff = mkdtempSync(join(tmpdir(), "agents-nomatch-"))
   const ADDR4 = `127.0.0.1:${Number(process.env.PORT ?? 4934) + 3}`
-  const off = Bun.spawn({ cmd: [dibd, "-dir", dOff, "-addr", ADDR4], stdout: "ignore", stderr: "ignore" })
+  const off = Bun.spawn({ cmd: [dibd, "-dir", dOff, "-addr", ADDR4], env: fixtureDaemonEnv(dOff), stdout: "ignore", stderr: "ignore" })
   try {
     const sec4 = await daemonReady(dOff, `http://${ADDR4}`, { proc: off, label: "matching-off" })
     const c4 = async (name: string, args: Record<string, unknown>) => {
