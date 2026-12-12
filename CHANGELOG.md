@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.24] - 2026-12-11
+
 ### Added
 
 - Linked boards can exchange text mail and replies at `agent@board` addresses.
