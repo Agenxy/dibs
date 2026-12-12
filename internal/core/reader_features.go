@@ -21,8 +21,8 @@ const OpRequireV19Features = "require_dibs_v0.0.19"
 const OpRequireV20Features = "require_dibs_v0.0.20"
 
 // OpRequireV24Features is understood by v0.0.24 readers. An unknown
-// feature in this envelope stops those readers before they authenticate or
-// apply a later op, including on an empty board without a retained actor.
+// feature in that envelope stops those readers before they apply a later
+// operation, even when the board has no retained agent.
 const OpRequireV24Features = "require_dibs_v0.0.24"
 
 // Feature names are shared by the writer and snapshot format.
@@ -75,12 +75,20 @@ func ReaderRequirement(kind string) bool {
 
 // SupportsReaderRequirement binds each known feature to its own generation.
 func SupportsReaderRequirement(kind, feature string) bool {
-	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
-		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
-			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports) ||
-		kind == OpRequireV20Features && (feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch) ||
-		kind == OpRequireV24Features && (feature == FeatureProjectManagers ||
-			feature == FeatureProjectPublicDirectory || feature == FeatureHiveLinks)
+	switch kind {
+	case OpRequireV17Features:
+		return SupportsV17Feature(feature)
+	case OpRequireV19Features:
+		return feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
+			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports
+	case OpRequireV20Features:
+		return feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch
+	case OpRequireV24Features:
+		return feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory ||
+			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail || feature == FeatureHiveLinks
+	default:
+		return false
+	}
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

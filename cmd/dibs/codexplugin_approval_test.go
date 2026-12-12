@@ -33,7 +33,7 @@ func TestPluginApprovalProbeReadsTheInstallerHome(t *testing.T) {
 	t.Setenv("DIBS_HOOK_FIXTURE_STATUS", "modified")
 	p := &codexPluginPlan{home: installedHome, bin: bin}
 	var out bytes.Buffer
-	p.reportHookApproval(&out, nil)
+	p.reportHookApproval(&out, priorHookApproval{})
 	if !strings.Contains(out.String(), "dibs codex-hooks --trust") {
 		t.Errorf("probe omitted real approval result: %s", out.String())
 	}
@@ -56,13 +56,13 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 	testexec.PrepareExecutable(t, exec.Command(bin, "--version"))
 	t.Setenv("DIBS_TEST_APPROVAL_REFRESH", "1")
 	for _, tc := range []struct {
-		name, changedFile, before, after string
-		approved, carry                  bool
+		name, changedFile, before, after, reason string
+		approved, carry                          bool
 	}{
-		{"skill documentation", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", true, true},
-		{"hook definition", "hooks.json", "Checking Dibs", "Reading Dibs", true, false},
-		{"MCP wiring", ".mcp.json", "fixture-dibs", "another-dibs", true, false},
-		{"unapproved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", false, false},
+		{"skill documentation", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", "", true, true},
+		{"hook definition", "hooks.json", "Checking Dibs", "Reading Dibs", "prior approval matched the current hook declaration", true, false},
+		{"MCP wiring", ".mcp.json", "fixture-dibs", "another-dibs", "MCP wiring changed", true, false},
+		{"unapproved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", "no enabled trusted Dibs hook", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -104,6 +104,13 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 			}
 			if !strings.Contains(out.String(), want) {
 				t.Fatalf("install report does not contain %q: %s", want, out.String())
+			}
+			if !tc.carry {
+				for _, required := range []string{"WARNING:", tc.reason, "dibs codex-hooks --trust"} {
+					if !strings.Contains(out.String(), required) {
+						t.Errorf("install report does not contain %q: %s", required, out.String())
+					}
+				}
 			}
 			if tc.carry && !strings.Contains(out.String(), "Already-loaded ChatGPT threads may keep stale hooks") {
 				t.Fatalf("install report omitted the existing-thread reload boundary: %s", out.String())

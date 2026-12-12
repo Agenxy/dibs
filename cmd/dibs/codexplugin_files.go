@@ -129,8 +129,12 @@ func (p *codexPluginPlan) reportExisting(out io.Writer, version string) error {
 	// #nosec G703 -- verified repair clears own failure marker
 	_ = os.Remove(filepath.Join(p.home, "dibs-marketplace", "refresh-failed"))
 	_, err := fmt.Fprintf(out, "Codex plugin already verified at %s; files unchanged. "+
-		"Running chats retain their tool list. Hook approval is separate (`dibs codex-hooks`).\n", version)
-	return err
+		"Running chats retain their tool list.\n", version)
+	if err != nil {
+		return err
+	}
+	p.reportHookApproval(out, priorHookApproval{})
+	return nil
 }
 
 func (p *codexPluginPlan) verifyInstallReceipt(b []byte) error {

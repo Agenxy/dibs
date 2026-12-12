@@ -37,13 +37,14 @@ import (
 // `hooks.state.<key>.trusted_hash`. Nothing here guesses a hash or edits
 // config.toml by hand, and only hooks whose source is Dibs are touched. It is
 // an admin verb: a person runs it, and it prints exactly what it trusted.
-const codexHooksHelp = `dibs codex-hooks [--trust | --json]
+const codexHooksHelp = `dibs codex-hooks [--trust | --json | --install-check]
 
 Lists the Dibs hooks as Codex sees them: event, source, and whether Codex has
 trusted them, which since Codex 0.153 decides whether they run at all.
 
   --trust    save approval for the Dibs hooks in the Codex user config
   --json     read-only hook approval and shipped-content report for diagnostics
+  --install-check  report problems with an installed Dibs hook configuration
 
 Reads and writes ~/.codex/config.toml through Codex's app-server protocol; the
 binary is found on PATH, in the usual install directories, or inside the
@@ -56,6 +57,12 @@ const codexHookReloadNotice = "Already-loaded ChatGPT threads may keep stale hoo
 	"until the app reloads their hook configuration."
 
 func codexHooksCmd(args []string) error {
+	if len(args) == 1 && args[0] == "--install-check" {
+		return adminOnly("codex-hooks", func() error {
+			checkInstalledHookApproval(os.Stdout)
+			return nil
+		})
+	}
 	trust := false
 	jsonOutput := false
 	for _, a := range args {
@@ -65,7 +72,7 @@ func codexHooksCmd(args []string) error {
 		case "--json":
 			jsonOutput = true
 		case "--help", "-h":
-			fmt.Println("usage: dibs codex-hooks [--trust | --json]")
+			fmt.Println("usage: dibs codex-hooks [--trust | --json | --install-check]")
 			fmt.Print(codexHooksHelp)
 			return nil
 		default:
