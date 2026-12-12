@@ -114,15 +114,22 @@ async function sampleBandTravel(
   const sample = await page.evaluate(async ({ board, target, native, overlapRise }) => {
     const host = window as any
     const doc = host.__panelDoc() as Document
-    const findRow = () => doc.querySelector(`#pane-board .entry[data-agent="${CSS.escape(target)}"]`)
+    const findRow = () => doc.querySelector<HTMLElement>(`#pane-board .entry[data-agent="${CSS.escape(target)}"]`)
     const before = findRow()
     if (!before) throw new Error("setup: travelling agent is absent from the roster")
     const rise = (element: Element | null | undefined) => element?.getAnimations()
       .find((animation) => (animation as CSSAnimation).animationName === "rise")
     if (overlapRise) {
-      for (const element of [before, before.closest(".band-group")]) {
+      const group = before.closest<HTMLElement>(".band-group")
+      if (!group) throw new Error("setup: travelling row is outside the roster band")
+      for (const element of [before, group]) {
+        // Start both outgoing effects explicitly. A preceding board push
+        // can leave them finished or clear them before this fixture runs.
+        element.style.animation = "none"
+        void element.offsetWidth
+        element.style.animation = "rise 340ms both"
         const animation = rise(element)
-        if (!animation) throw new Error("setup: missing roster entrance animation before the move")
+        if (!animation) throw new Error("setup: could not start the roster entrance animation")
         animation.pause()
         animation.currentTime = 0
       }
