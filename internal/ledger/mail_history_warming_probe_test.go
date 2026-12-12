@@ -59,11 +59,14 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 	defer tick.Stop()
 	var latencies []float64
 	var mem runtime.MemStats
+	evidence := newHeapEvidence()
+	defer evidence.report(t)
 	for {
 		runtime.ReadMemStats(&mem)
 		peak = max(peak, mem.HeapAlloc)
 		peakGoal = max(peakGoal, mem.NextGC)
 		m := l.mail.Measurement()
+		evidence.observe(t, &mem, m.BuiltSerial, m.Records)
 		if m.Failed {
 			t.Fatal("setup: background builder failed")
 		}

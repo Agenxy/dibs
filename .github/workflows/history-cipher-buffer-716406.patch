@@ -1,0 +1,106 @@
+diff --git a/internal/ledger/crypto.go b/internal/ledger/crypto.go
+index 7e51516a..e5092b32 100644
+--- a/internal/ledger/crypto.go
++++ b/internal/ledger/crypto.go
+@@ -94,13 +94,22 @@ func (b *Box) seal(plain string) (string, error) {
+ }
+ 
+ func (b *Box) open(sealed string) (string, error) {
++	return b.openWithBuffer(sealed, nil)
++}
++
++func (b *Box) openWithBuffer(sealed string, buffer []byte) (string, error) {
+ 	if sealed == "" || !strings.HasPrefix(sealed, encPrefix) {
+ 		return sealed, nil // plaintext passthrough (public fields, legacy)
+ 	}
+-	ct, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(sealed, encPrefix))
++	ct, err := base64.StdEncoding.AppendDecode(buffer[:0], []byte(strings.TrimPrefix(sealed, encPrefix)))
+ 	if err != nil {
+ 		return "", err
+ 	}
++	if cap(buffer) > 0 {
++		// Opening in place leaves plaintext in the scratch. The returned
++		// string owns a copy, so the next field can safely reuse the buffer.
++		defer clear(ct)
++	}
+ 	ns := b.aead.NonceSize()
+ 	if len(ct) < ns {
+ 		return "", fmt.Errorf("ciphertext too short")
+@@ -214,21 +223,25 @@ func (b *Box) EncryptOp(op *core.Op) error {
+ 
+ // DecryptOp opens the private fields of op in place.
+ func (b *Box) DecryptOp(op *core.Op) error {
++	return b.decryptOpWithBuffer(op, nil)
++}
++
++func (b *Box) decryptOpWithBuffer(op *core.Op, buffer []byte) error {
+ 	var err error
+-	if op.Body, err = b.open(op.Body); err != nil {
++	if op.Body, err = b.openWithBuffer(op.Body, buffer); err != nil {
+ 		return err
+ 	}
+-	if op.NewToken, err = b.open(op.NewToken); err != nil {
++	if op.NewToken, err = b.openWithBuffer(op.NewToken, buffer); err != nil {
+ 		return err
+ 	}
+-	if op.MintedNonce, err = b.open(op.MintedNonce); err != nil {
++	if op.MintedNonce, err = b.openWithBuffer(op.MintedNonce, buffer); err != nil {
+ 		return err
+ 	}
+-	if op.Nonce, err = b.open(op.Nonce); err != nil {
++	if op.Nonce, err = b.openWithBuffer(op.Nonce, buffer); err != nil {
+ 		return err
+ 	}
+ 	for i, c := range op.Choices {
+-		if op.Choices[i], err = b.open(c); err != nil {
++		if op.Choices[i], err = b.openWithBuffer(c, buffer); err != nil {
+ 			return err
+ 		}
+ 	}
+diff --git a/internal/ledger/mail_history_bootstrap.go b/internal/ledger/mail_history_bootstrap.go
+index c113728e..44957ed9 100644
+--- a/internal/ledger/mail_history_bootstrap.go
++++ b/internal/ledger/mail_history_bootstrap.go
+@@ -34,6 +34,11 @@ type historyReplay struct {
+ 	anchor string
+ }
+ 
++type historyRecordScratch struct {
++	before     mailhistory.Snapshot
++	ciphertext [historyReadBytes]byte
++}
++
+ func (l *Ledger) configureHistory(node string, limits core.Limits, serial, records uint64, end int64) {
+ 	source := &historyReplay{
+ 		file: l.f, box: l.box, node: node, limits: limits, records: records,
+@@ -82,7 +87,7 @@ func (s *historyReplay) fold(ctx context.Context, index *mailhistory.Index) (*co
+ 		}
+ 	}
+ 	projector := index.ReplayProjector()
+-	var scratch mailhistory.Snapshot
++	var scratch historyRecordScratch
+ 	var offset int64
+ 	previous := anchorSum(s.anchor)
+ 	var last mailhistory.Record
+@@ -118,7 +123,7 @@ func (s *historyReplay) fold(ctx context.Context, index *mailhistory.Index) (*co
+ }
+ 
+ func (s *historyReplay) foldRecord(raw []byte, previous [32]byte, anchor string, shadow *core.State,
+-	scratch *mailhistory.Snapshot, projector *mailhistory.ReplayProjector,
++	scratch *historyRecordScratch, projector *mailhistory.ReplayProjector,
+ 	ctx context.Context, ordinal uint64, offset int64,
+ ) (mailhistory.Record, error) {
+ 	var rec Line
+@@ -133,10 +138,10 @@ func (s *historyReplay) foldRecord(raw []byte, previous [32]byte, anchor string,
+ 	if rec.Op == nil || rec.Prev != prev {
+ 		return mailhistory.Record{}, errors.New("history bootstrap record or chain is invalid")
+ 	}
+-	if err := s.box.DecryptOp(rec.Op); err != nil {
++	if err := s.box.decryptOpWithBuffer(rec.Op, scratch.ciphertext[:]); err != nil {
+ 		return mailhistory.Record{}, err
+ 	}
+-	before := mailhistory.Capture(shadow, rec.Op, scratch)
++	before := mailhistory.Capture(shadow, rec.Op, &scratch.before)
+ 	_, events, err := shadow.Apply(rec.Op, rec.T)
+ 	if err != nil {
+ 		return mailhistory.Record{}, err

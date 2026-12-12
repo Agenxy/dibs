@@ -1,0 +1,30 @@
+name: Mail history GC evidence 716406
+
+on:
+  push:
+    branches: [codex/history-gc-evidence-716406]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DIBS_HISTORY_PROBE_RECORDS: "100000"
+      DIBS_HISTORY_PROBE_CASE: large-body
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+        with:
+          version: 2026.11.10
+          experimental: true
+      - name: Build the two revisions and collect paired diagnostics
+        run: mise exec -- python3 .github/workflows/history-gc-evidence-716406.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: history-gc-evidence-716406
+          path: evidence-716406/*.log
+          retention-days: 7
