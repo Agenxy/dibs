@@ -97,10 +97,14 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 }
 
 func v24Requirements(op *core.Op) []string {
+	var features []string
 	if op.UsesProjectManagerRules() {
-		return []string{core.FeatureProjectManagers}
+		features = append(features, core.FeatureProjectManagers)
 	}
-	return nil
+	if op.Kind == core.OpProjectPublish && op.PublicMembers != nil {
+		features = append(features, core.FeatureProjectPublicDirectory)
+	}
+	return features
 }
 
 func (e *Engine) requireProjectManagerReader(now time.Time) error {

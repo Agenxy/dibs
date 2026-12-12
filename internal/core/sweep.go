@@ -169,6 +169,9 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 		}
 		to := s.Agents[m.To]
 		switch {
+		case m.LinkMail != nil && m.LinkMail.Outbound:
+			m.State = MsgStateExpiredSilent
+			m.ExpireDetail = "no remote reply arrived before the local waiting limit"
 		case neverDelivered:
 			m.State = MsgStateExpiredSilent
 			if to == nil || to.Status != StatusActive {
@@ -215,7 +218,7 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 				"this is loss of coordination, not proof its work stopped: verify before touching its directories"
 		}
 		m.TerminalAt = now
-		if m.DeliveredAt == 0 && !neverDelivered {
+		if m.DeliveredAt == 0 && !neverDelivered && (m.LinkMail == nil || !m.LinkMail.Outbound) {
 			if m.State == MsgStateExpiredSilent {
 				m.ExpireDetail = neverShownAliveDetail // "did not answer" is false of mail it never saw
 			} else {

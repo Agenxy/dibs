@@ -83,7 +83,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing them restores 1e4acf5543d0ce28.
 	// Standalone links add State.BoardLinks and eight BoardLink fields.
 	// Removing these additions restores 811ba0af349266d3.
-	const want = "sha256:a0e22f875972fadb"
+	// Linked mail, receipts, and public directory selection extend those records.
+	// Removing the added fields restores a0e22f875972fadb.
+	const want = "sha256:8db1cbee9f91d892"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

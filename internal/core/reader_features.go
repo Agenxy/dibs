@@ -77,7 +77,7 @@ func SupportsReaderRequirement(kind, feature string) bool {
 		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
 			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports) ||
 		kind == OpRequireV20Features && (feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch) ||
-		kind == OpRequireV24Features && feature == FeatureProjectManagers
+		kind == OpRequireV24Features && (feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory)
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

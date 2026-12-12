@@ -16,7 +16,7 @@ func (e *Engine) ListProjects(ctx context.Context, token string) (core.Result, e
 		if _, refused := e.authObserve(token, time.Now()); refused != nil {
 			return refused
 		}
-		return core.Result{"ok": true, "projects": e.state.ProjectDirectory()}
+		return core.Result{"ok": true, "projects": e.state.ProjectDirectory(), "linked_boards": e.linkedDirectory()}
 	})
 }
 

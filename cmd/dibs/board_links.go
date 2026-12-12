@@ -11,7 +11,7 @@ import (
 )
 
 const linkUsage = "usage: dibs link create <alias> --peer <host:port> | " +
-	"accept <code|-> [--as <alias>] | list | revoke <alias>"
+	"accept <code|-> [--as <alias>] | list | retry | revoke <alias>"
 
 func linkCmd(args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
@@ -30,7 +30,7 @@ func linkCmd(args []string) error {
 		if err := parseLinkAcceptance(args, input); err != nil {
 			return err
 		}
-	case "list":
+	case "list", "retry":
 		if len(args) != 1 {
 			return errors.New(linkUsage)
 		}

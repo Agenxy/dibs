@@ -31,6 +31,8 @@ import (
 
 // Engine owns all state. Public methods are safe for concurrent use.
 type Engine struct {
+	linkWork         chan struct{}
+	linkDirectories  map[string][]core.Result
 	fullBoardDefault atomic.Pointer[fullBoardDefault]
 	// Nil uses humanauth.Check. Only compile-time fixtures replace the OS
 	// boundary; no setting, environment flag or exported setter can do so.
@@ -330,7 +332,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 		ring = history[0]
 	}
 	e := &Engine{
-		done: make(chan struct{}), stopping: make(chan struct{}),
+		done: make(chan struct{}), stopping: make(chan struct{}), linkWork: make(chan struct{}, 1),
 		ring: ring,
 		ops:  make(chan request), subs: make(chan subReq), unsubs: make(chan chan core.Event),
 		state: st, led: led, prober: prober,
@@ -533,7 +535,7 @@ func (e *Engine) execWithReceipt(
 	}
 	// Canonicalize agent references before validating relationships between
 	// them: a name and its own ID must not disguise a self-merge.
-	addressed, err := e.resolveAgentRefs(op)
+	addressed, err := e.resolveIngressAddresses(op)
 	if err != nil {
 		return nil, err
 	}

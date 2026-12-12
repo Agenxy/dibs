@@ -150,6 +150,7 @@ func (s *State) applyBoardLink(op *Op, now time.Time) (Result, []Event, error) {
 		old.PeerPin, old.Ready = l.PeerPin, true
 		l = old
 	case OpLinkRevoke:
+		s.revokeLinkMail(l.ID, now)
 		delete(s.BoardLinks, l.ID)
 		l = old
 	}
@@ -218,7 +219,7 @@ func (s *State) ExportLinkAgent(id string) bool {
 		return true
 	}
 	for _, p := range s.Projects {
-		if p.manager(a) {
+		if p.manager(a) || p.exports(a) {
 			return true
 		}
 	}

@@ -21,6 +21,8 @@ const (
 	Header        = "X-Dibs-Link"
 	EnrollPath    = "/v1/enroll"
 	DirectoryPath = "/v1/directory"
+	ReadyPath     = "/v1/ready"
+	DeliverPath   = "/v1/deliver"
 	codePrefix    = "dibs-link-v1."
 )
 
