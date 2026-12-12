@@ -75,12 +75,20 @@ func ReaderRequirement(kind string) bool {
 
 // SupportsReaderRequirement binds each known feature to its own generation.
 func SupportsReaderRequirement(kind, feature string) bool {
-	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
-		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
-			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports) ||
-		kind == OpRequireV20Features && (feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch) ||
-		kind == OpRequireV24Features && (feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory ||
-			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail)
+	switch kind {
+	case OpRequireV17Features:
+		return SupportsV17Feature(feature)
+	case OpRequireV19Features:
+		return feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
+			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports
+	case OpRequireV20Features:
+		return feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch
+	case OpRequireV24Features:
+		return feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory ||
+			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail
+	default:
+		return false
+	}
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {
