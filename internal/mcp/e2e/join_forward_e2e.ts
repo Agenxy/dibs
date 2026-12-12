@@ -7,6 +7,7 @@ import { createConnection, createServer, type Server, type Socket } from "node:n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 const root = mkdtempSync(join(tmpdir(), "dibs-join-forward-"))
 const hub = join(root, "hub")
@@ -91,7 +92,8 @@ const alternatePort = await listen(alternateRelay)
 const forward = "127.0.0.1:" + relayPort
 const logs = Bun.file(join(root, "dibd.log"))
 const daemon = Bun.spawn({
-  cmd: [dibd, "-dir", hub], env: { ...process.env, ...hubEnv, DIBS_NOTIFY: "off", DIBS_ALLOW_PARALLEL: "1" },
+  cmd: [dibd, "-dir", hub],
+  env: fixtureDaemonEnv(hub, { ...process.env, ...hubEnv, DIBS_NOTIFY: "off", DIBS_ALLOW_PARALLEL: "1" }),
   stdout: "ignore", stderr: logs,
 })
 
@@ -178,8 +180,11 @@ try {
   const doctor = await cli(["doctor"], { ...hubEnv, DIBS_DIR: invalid })
   check(doctor.stdout.includes("unsafe joined-host listener configuration") && doctor.stdout.includes("literal loopback"),
     "doctor warns that a wildcard join address is unsafe")
-  const refused = Bun.spawnSync({ cmd: [dibd, "-check", "-dir", invalid], env: { ...process.env, ...hubEnv },
-    stdout: "ignore", stderr: "pipe" })
+  const refused = Bun.spawnSync({
+    cmd: [dibd, "-check", "-dir", invalid],
+    env: fixtureDaemonEnv(invalid, { ...process.env, ...hubEnv }),
+    stdout: "ignore", stderr: "pipe",
+  })
   check(refused.exitCode !== 0 && refused.stderr.toString().includes("literal loopback"),
     "the daemon refuses a wildcard join address during configuration validation")
 

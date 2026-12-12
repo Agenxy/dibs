@@ -23,6 +23,7 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSyn
 import { networkInterfaces, tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 let failures = 0
 let checks = 0
@@ -91,7 +92,11 @@ writeFileSync(join(hubDir, "dibs.toml"), `addr = "${ADDR}"\n`)
 // off the daemon's PATH, every checkout identity on this board has to come
 // from a bridge, which is how a real fleet works.
 const noGit = (process.env.PATH ?? "").split(":").filter((d) => !existsSync(join(d, "git"))).join(":")
-const daemon = Bun.spawn({ cmd: [dibd, "-dir", hubDir], env: { ...fixtureHarnessEnv, PATH: noGit, DIBS_LOG_DEBUG: "1" }, stdout: "ignore", stderr: "pipe" })
+const daemon = Bun.spawn({
+  cmd: [dibd, "-dir", hubDir],
+  env: fixtureDaemonEnv(hubDir, { ...fixtureHarnessEnv, PATH: noGit, DIBS_LOG_DEBUG: "1" }),
+  stdout: "ignore", stderr: "pipe",
+})
 let hubLog = ""
 let bridgeLog = ""
 const logReaders: Promise<void>[] = []

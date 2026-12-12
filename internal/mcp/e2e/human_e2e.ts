@@ -29,6 +29,7 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { checkConfirmedBoard } from "./confirmed_board.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 let failures = 0
 function check(name: string, ok: boolean, detail = "") {
@@ -75,12 +76,10 @@ function isolate(bin: string): string {
 
 function start(bin: string, addr: string, mock: string): Node {
   const dir = mkdtempSync(join(tmpdir(), "agents-human-"))
+  // Set the presence mock explicitly so the fixture controls the condition.
   const proc = Bun.spawn({
     cmd: [bin, "-dir", dir, "-addr", addr],
-    // The variable is passed explicitly rather than inherited, so this file
-    // states the hostile condition it is testing under instead of depending on
-    // whatever the caller's shell happened to hold.
-    env: { ...process.env, DIBS_PRESENCE_MOCK: mock, DIBS_ALLOW_PARALLEL: "1" },
+    env: fixtureDaemonEnv(dir, { ...process.env, DIBS_PRESENCE_MOCK: mock, DIBS_ALLOW_PARALLEL: "1" }),
     stdout: "ignore", stderr: "ignore",
   })
   const node: Node = { dir, addr, proc, secret: "" }
@@ -103,7 +102,7 @@ async function restart(n: Node, bin: string): Promise<void> {
   await n.proc.exited
   n.proc = Bun.spawn({
     cmd: [bin, "-dir", n.dir, "-addr", n.addr],
-    env: { ...process.env, DIBS_PRESENCE_MOCK: "verified", DIBS_ALLOW_PARALLEL: "1" },
+    env: fixtureDaemonEnv(n.dir, { ...process.env, DIBS_PRESENCE_MOCK: "verified", DIBS_ALLOW_PARALLEL: "1" }),
     stdout: "ignore", stderr: "ignore",
   })
   await waitUp(n)
