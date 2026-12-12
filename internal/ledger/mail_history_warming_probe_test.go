@@ -41,7 +41,7 @@ func copyHistoryProbeLedger(t *testing.T, source, destination string) string {
 
 // Actual engine ops run while the serving-triggered builder warms the view.
 // No timing is inferred from codec benchmarks, no writer flag is set by hand.
-func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine, l *Ledger, peak uint64) (float64, uint64, float64) {
+func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine, l *Ledger, peak, peakGoal uint64) (float64, uint64, uint64, float64) {
 	t.Helper()
 	var actor, token string
 	// Fixture party-00 always survives every workload, including merges.
@@ -58,6 +58,7 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 	for {
 		runtime.ReadMemStats(&mem)
 		peak = max(peak, mem.HeapAlloc)
+		peakGoal = max(peakGoal, mem.NextGC)
 		m := l.mail.Measurement()
 		if m.Failed {
 			t.Fatal("setup: background builder failed")
@@ -92,5 +93,5 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 		t.Fatal("probe did not measure a coordination op during warm-up")
 	}
 	t.Logf("HISTORY_WARMING_COORDINATION samples=%d p99_seconds=%.9f", len(latencies), p99)
-	return time.Since(started).Seconds(), peak, p99
+	return time.Since(started).Seconds(), peak, peakGoal, p99
 }
