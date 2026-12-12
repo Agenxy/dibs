@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"runtime/metrics"
 	"slices"
 	"testing"
 	"time"
@@ -15,6 +16,11 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 )
+
+type historyWarmMeasurement struct {
+	heap, marked, goal uint64
+	seconds, p99       float64
+}
 
 // Each arm may append real coordination ops after replay, so it MUST get its
 // own byte-identical copy. Setup I/O is outside both arms' replay timing.
@@ -39,13 +45,20 @@ func copyHistoryProbeLedger(t *testing.T, source, destination string) string {
 	return destination
 }
 
-// Actual engine ops run while the serving-triggered builder warms the view.
-// No timing is inferred from codec benchmarks, no writer flag is set by hand.
-func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine, l *Ledger, peak, peakGoal uint64) (float64, uint64, uint64, float64) {
+// Actual coordination ops overlap the serving-triggered builder. The probe
+// allows an initial check-in and one more for every 256 records folded from
+// the fixed fixture. A slow sync or reader cannot turn the same measurement
+// into a much larger foreground workload by keeping the timer ticking.
+// The timer still samples the heap and limits how often the probe sends.
+func measureProductionWarm(
+	t *testing.T, ctx context.Context, eng *engine.Engine, l *Ledger, records uint64,
+	warm historyWarmMeasurement, marked []metrics.Sample,
+) historyWarmMeasurement {
 	t.Helper()
+	const recordsPerCheckIn = 256
 	var actor, token string
 	// Fixture party-00 always survives every workload, including merges.
-	if l.mail.Measurement().Records >= 100 {
+	if records >= 100 {
 		actor, token = "party-00", "party-00"
 	}
 	started := time.Now()
@@ -57,8 +70,10 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 	var mem runtime.MemStats
 	for {
 		runtime.ReadMemStats(&mem)
-		peak = max(peak, mem.HeapAlloc)
-		peakGoal = max(peakGoal, mem.NextGC)
+		metrics.Read(marked)
+		warm.heap = max(warm.heap, mem.HeapAlloc)
+		warm.marked = max(warm.marked, marked[0].Value.Uint64())
+		warm.goal = max(warm.goal, mem.NextGC)
 		m := l.mail.Measurement()
 		if m.Failed {
 			t.Fatal("setup: background builder failed")
@@ -66,7 +81,8 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 		if m.Ready {
 			break
 		}
-		if token != "" {
+		checkInsAllowed := 1 + min(m.BuiltSerial, records)/recordsPerCheckIn
+		if token != "" && uint64(len(latencies)) < checkInsAllowed {
 			// The rate limiter is unrelated to builder latency. Refill through
 			// its real writer query before timing an unchanged coordination op.
 			if err := eng.SetRateTokens(ctx, actor, 30); err != nil {
@@ -86,12 +102,16 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 		}
 	}
 	slices.Sort(latencies)
-	var p99 float64
 	if len(latencies) > 0 {
-		p99 = latencies[(len(latencies)-1)*99/100]
-	} else if l.mail.Measurement().Records >= 1_000_000 {
+		warm.p99 = latencies[(len(latencies)-1)*99/100]
+	} else if records >= 1_000_000 {
 		t.Fatal("probe did not measure a coordination op during warm-up")
 	}
-	t.Logf("HISTORY_WARMING_COORDINATION samples=%d p99_seconds=%.9f", len(latencies), p99)
-	return time.Since(started).Seconds(), peak, peakGoal, p99
+	maxCheckIns := 1 + records/recordsPerCheckIn
+	if uint64(len(latencies)) > maxCheckIns {
+		t.Errorf("probe performed %d check-ins for %d records, above the %d check-in budget", len(latencies), records, maxCheckIns)
+	}
+	t.Logf("HISTORY_WARMING_COORDINATION samples=%d p99_seconds=%.9f max_samples=%d", len(latencies), warm.p99, maxCheckIns)
+	warm.seconds = time.Since(started).Seconds()
+	return warm
 }
