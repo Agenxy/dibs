@@ -41,16 +41,57 @@ func (e *Engine) PendingLinks(ctx context.Context) ([]LinkWork, error) {
 		rows := []LinkWork{}
 		for _, id := range slices.Sorted(maps.Keys(e.state.BoardLinks)) {
 			link := e.state.BoardLinks[id]
-			if !link.Ready {
-				continue
+			if link.Ready {
+				rows = append(rows, LinkWork{Link: link, Head: e.linkHead(id)})
 			}
-			row := LinkWork{Link: link}
-			if q := e.state.BoardLinkMail[id]; q != nil && len(q.Pending) != 0 {
-				head := q.Pending[0]
-				row.Head = &head
-			}
-			rows = append(rows, row)
 		}
+		return core.Result{"links": rows}
+	})
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := r["links"].([]LinkWork)
+	return rows, nil
+}
+
+func (e *Engine) linkHead(id string) *core.LinkTransfer {
+	if q := e.state.BoardLinkMail[id]; q != nil && len(q.Pending) != 0 {
+		head := q.Pending[0]
+		return &head
+	}
+	return nil
+}
+
+// noteLinkContact runs on the writer after authentication. Only this peer's
+// pending queue is eligible, and repeated contact coalesces by generation.
+func (e *Engine) noteLinkContact(id string) {
+	if e.linkHead(id) == nil {
+		return
+	}
+	if e.linkContacts == nil {
+		e.linkContacts = make(map[string]struct{})
+	}
+	e.linkContacts[id] = struct{}{}
+	select {
+	case e.linkContact <- struct{}{}:
+	default:
+	}
+}
+
+// LinkContactEvents signals that an authenticated peer has contacted us.
+func (e *Engine) LinkContactEvents() <-chan struct{} { return e.linkContact }
+
+// TakeLinkContacts snapshots pending work for the peers that just contacted us.
+func (e *Engine) TakeLinkContacts(ctx context.Context) ([]LinkWork, error) {
+	r, err := e.query(ctx, func() core.Result {
+		rows := []LinkWork{}
+		for _, id := range slices.Sorted(maps.Keys(e.linkContacts)) {
+			link := e.state.BoardLinks[id]
+			if head := e.linkHead(id); link.Ready && head != nil {
+				rows = append(rows, LinkWork{Link: link, Head: head})
+			}
+		}
+		e.linkContacts = nil
 		return core.Result{"links": rows}
 	})
 	if err != nil {
@@ -84,8 +125,13 @@ func (e *Engine) LinkReady(ctx context.Context, id, peerPin string) (core.Result
 
 // ReceiveLinkMail binds a transport-authenticated envelope to the receiver
 // writer. The status response is produced only after the append completed.
-func (e *Engine) ReceiveLinkMail(ctx context.Context, id, pin string, transfer core.LinkTransfer) (core.Result, error) {
+func (e *Engine) ReceiveLinkMail(
+	ctx context.Context, id, pin string, transfer core.LinkTransfer, contactRetry bool,
+) (core.Result, error) {
 	return e.query(ctx, func() core.Result {
+		if !contactRetry && e.state.AuthorizeBoardLink(id, pin) == nil {
+			e.noteLinkContact(id)
+		}
 		op := &core.Op{
 			Kind: core.OpLinkReceive, LinkID: id, LinkPeerPin: pin, LinkTransfer: &transfer,
 			To: transfer.To, MsgSerial: transfer.ReplyTo,
@@ -100,7 +146,14 @@ func (e *Engine) ReceiveLinkMail(ctx context.Context, id, pin string, transfer c
 				return core.Result{"error": err}
 			}
 		}
-		return e.commitLinkMail(op)
+		before := e.state.Serial
+		res := e.commitLinkMail(op)
+		// A contact retry can cause more work only when it commits a new
+		// envelope. Duplicate or refused transport attempts must not echo.
+		if contactRetry && e.state.Serial != before && res["error"] == nil {
+			e.noteLinkContact(id)
+		}
+		return res
 	})
 }
 

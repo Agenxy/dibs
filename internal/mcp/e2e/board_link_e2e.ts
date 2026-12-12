@@ -3,7 +3,7 @@
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { request } from "node:https"
-import { createServer } from "node:net"
+import { createConnection, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
@@ -13,6 +13,7 @@ const dibs = process.env.DIBS ?? "bin/dibs"
 const dibd = process.env.DIBD ?? "bin/dibd"
 const password = "isolated-link-fixture-password"
 const children: ReturnType<typeof Bun.spawn>[] = []
+const relays: ReturnType<typeof createServer>[] = []
 
 async function freePort() {
   const server = createServer()
@@ -24,6 +25,39 @@ async function freePort() {
   if (!address || typeof address === "string") throw new Error("expected a TCP address")
   await new Promise<void>((resolve) => server.close(() => resolve()))
   return "127.0.0.1:" + address.port
+}
+
+async function oneWayRelay(target: string) {
+  let blocked = false
+  let rejected = 0
+  let forwarded = 0
+  const server = createServer((incoming) => {
+    incoming.on("error", () => incoming.destroy())
+    if (blocked) {
+      rejected++
+      incoming.destroy()
+      return
+    }
+    forwarded++
+    const upstream = createConnection(Number(target.split(":").at(-1)), "127.0.0.1")
+    upstream.on("error", () => incoming.destroy())
+    incoming.on("close", () => upstream.destroy())
+    upstream.on("close", () => incoming.destroy())
+    incoming.pipe(upstream).pipe(incoming)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.on("error", reject)
+    server.listen(0, "127.0.0.1", resolve)
+  })
+  relays.push(server)
+  const address = server.address()
+  if (!address || typeof address === "string") throw new Error("expected a relay address")
+  return {
+    address: "127.0.0.1:" + address.port,
+    block: (value: boolean) => { blocked = value },
+    rejected: () => rejected,
+    forwarded: () => forwarded,
+  }
 }
 
 function check(condition: unknown, label: string) {
@@ -141,6 +175,7 @@ async function eventually<T>(read: () => Promise<T>, ready: (r: T) => boolean): 
 try {
   const a = await board("alpha")
   const b = await board("beta")
+  const relay = await oneWayRelay(b.link)
   const list = await cli(a.env, ["link", "list"])
   check(list.status === 0 && JSON.parse(list.stdout).links.length === 0, "list through the real local admin command")
   const unauthorized = await fetch(a.env.DIBS_ADDR + "/api/admin/links", {
@@ -148,7 +183,7 @@ try {
     body: JSON.stringify({ action: "list" }),
   })
   check(unauthorized.status === 401 || unauthorized.status === 403, "local coordination secret alone cannot administer links")
-  const create = await cli(a.env, ["link", "create", "beta", "--peer", b.link])
+  const create = await cli(a.env, ["link", "create", "beta", "--peer", relay.address])
   check(create.status === 0, "the operator creates a one-use invitation")
   const { code, id, pin } = JSON.parse(create.stdout)
   check(typeof code === "string" && typeof id === "string" && /^[0-9a-f]{64}$/.test(pin), "create returns code, generation and pin")
@@ -249,6 +284,26 @@ try {
     (r) => r.message?.link_mail?.refusal === "E_PROJECT_MAIL",
   )
 
+  relay.block(true)
+  const beforeBlocked = relay.rejected()
+  const stalled = await call(a, "send", {
+    token: alpha.token, to: beta.agent_id + "@beta", type: "notify", body: "retry after an inbound directory read",
+  })
+  check(stalled.ok && stalled.link_state === "queued" && stalled.hint.includes("dibs link retry"),
+    "a queued sender can see the admin retry hint")
+  // The normal pass attempts a directory refresh and delivery. Wait until the
+  // relay has rejected both, so opening it cannot rescue the first attempt.
+  await eventually(async () => relay.rejected(), (n) => n >= beforeBlocked + 2)
+  relay.block(false)
+  const beforeContact = relay.forwarded()
+  check(await linkRequest(a, b, "/v1/directory", headers) === 200, "the peer makes one authenticated inbound directory call")
+  const resumed = await eventually(
+    () => call(a, "read_mail", { token: alpha.token, msg_serial: stalled.msg_serial, include_body: true }),
+    (r) => r.message?.link_mail?.state === "delivered",
+  )
+  check(resumed.message.link_mail.receipt_serial > 0, "inbound directory contact alone retries the outbound head")
+  check(relay.forwarded() === beforeContact + 1, "the retry sends only the queued delivery, without echoing a directory probe")
+
   await stop(b.proc)
   const offline = await call(a, "send", {
     token: alpha.token, to: beta.agent_id + "@beta", type: "notify", body: "survives a lost receipt",
@@ -293,5 +348,6 @@ try {
   process.exitCode = 1
 } finally {
   for (const child of children) await stop(child)
+  for (const relay of relays) relay.close()
   rmSync(root, { recursive: true, force: true })
 }

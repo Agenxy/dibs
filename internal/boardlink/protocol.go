@@ -18,12 +18,13 @@ import (
 
 // Link protocol header and route names. TLS proves the peer identity.
 const (
-	Header        = "X-Dibs-Link"
-	EnrollPath    = "/v1/enroll"
-	DirectoryPath = "/v1/directory"
-	ReadyPath     = "/v1/ready"
-	DeliverPath   = "/v1/deliver"
-	codePrefix    = "dibs-link-v1."
+	Header            = "X-Dibs-Link"
+	EnrollPath        = "/v1/enroll"
+	DirectoryPath     = "/v1/directory"
+	ReadyPath         = "/v1/ready"
+	DeliverPath       = "/v1/deliver"
+	ContactRetryQuery = "retry=contact"
+	codePrefix        = "dibs-link-v1."
 )
 
 // Invitation is the authority and one-use proof passed between operators.

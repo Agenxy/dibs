@@ -31,6 +31,7 @@ func (e *Engine) WriteBoardLink(ctx context.Context, kind string, link core.Boar
 		}
 		if kind == core.OpLinkRevoke {
 			delete(e.linkDirectories, op.BoardLink.ID)
+			delete(e.linkContacts, op.BoardLink.ID)
 		}
 		return res
 	})
@@ -73,6 +74,7 @@ func (e *Engine) LinkDirectory(ctx context.Context, id, peerPin string) (core.Re
 		if err := e.state.AuthorizeBoardLink(id, peerPin); err != nil {
 			return core.Result{"error": err}
 		}
+		e.noteLinkContact(id)
 		human, reporter := e.humanRowLocked(), e.dibsRowLocked()
 		rows := []core.Result{}
 		for _, agent := range slices.Sorted(maps.Keys(e.state.Agents)) {

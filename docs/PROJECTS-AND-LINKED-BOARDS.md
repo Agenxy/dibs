@@ -229,10 +229,13 @@ receiver keeps the last receipt and refuses older sequence numbers. This is
 why a process restart cannot duplicate a delivery.
 
 An unavailable peer or a full remote mailbox leaves the head queued. A new
-send, daemon startup, authenticated peer readiness, or `dibs link retry`
-triggers another attempt. A network path that recovers silently can still
-need one of those events. A permanent policy refusal is visible to the sender
-with the same receipt mechanism.
+send, daemon startup, authenticated peer contact, or `dibs link retry`
+triggers another attempt. An incoming directory read or delivery can resume
+work for that peer. A delivery made in response to contact can trigger a
+reciprocal retry when it commits a new receipt. Repeated receipts or failed
+attempts do not echo retries. A network path that recovers without either
+board making contact may need an explicit retry. A permanent policy refusal
+is visible to the sender through its receipt.
 
 
 ## Decision 5: admin for dibs-architect
