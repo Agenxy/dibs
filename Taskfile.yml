@@ -119,6 +119,8 @@ tasks:
       - echo "installed to {{.DEST}}"
       - echo "check the running daemon and measured access with dibs doctor"
       - echo "separately managed daemons still on the previous build can use dibs upgrade"
+      - cmd: DIBS_ADMIN=1 "{{.DEST}}/dibs" codex-hooks --install-check
+        silent: true
 
   install:sign:
     # Sign with a STABLE identity when one is configured, because macOS keys a
