@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func p(files ...File) Prediction { return Prediction{Files: files} }
@@ -200,7 +202,7 @@ func TestLexicalPredictsRealFilesFromRealWords(t *testing.T) {
 	repo := t.TempDir()
 	runGit := func(args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, git, args...)
+		cmd := procexec.Command(ctx, git, args...)
 		cmd.Dir = repo
 		cmd.Env = append(cmd.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 		if out, err := cmd.CombinedOutput(); err != nil {
