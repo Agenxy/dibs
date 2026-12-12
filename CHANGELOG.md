@@ -5,21 +5,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
-
-- Source installs report Codex hook approval problems and how to review them.
-  The board alerts the operator and admins when Codex marks Dibs hooks modified or
-  Claude Code has an older Dibs plugin installed. Each observed episode sends one
-  notice with the corrective command.
-
-- Dibs 0.0.24 gives an upgrade message when opening a ledger with board links
-  or linked mail written by the new daemon.
-
-- Agent rows in the board panel no longer jump backward at the start of a
-  fallback animation between status groups.
-- Stdio bridges allocate less memory when serving repeated tool catalog reads.
-
-## [0.0.24] - 2026-12-11
+## [0.0.25] - 2026-12-12
 
 ### Added
 
@@ -29,11 +15,26 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Authenticated peer contact can resume a queued transfer.
 - `list_projects` lists known remote addresses separately from local agents.
   Managers can publish a list of current members for directory export.
-
 - Standalone board link enrollment uses a one-use invitation and mutually
   pinned link keys. Use `dibs link create`, `accept`, `list` and `revoke`
   on private admin connections. The separate `[link]` TLS listener exports
   project-manager and admin addresses to enrolled peers.
+
+### Fixed
+
+- Source installs report Codex hook approval problems and how to review them.
+  The board alerts the operator and admins when Codex marks Dibs hooks modified or
+  Claude Code has an older Dibs plugin installed. Each observed episode sends one
+  notice with the corrective command.
+- Dibs 0.0.24 gives an upgrade message when opening a ledger with board links
+  or linked mail written by the new daemon.
+- Agent rows in the board panel no longer jump backward at the start of a
+  fallback animation between status groups.
+- Stdio bridges allocate less memory when serving repeated tool catalog reads.
+
+## [0.0.24] - 2026-12-11
+
+### Added
 
 - Projects can have managers and versioned charters. Registration suggests
   projects using host-aware repository evidence. Agents can decline a
