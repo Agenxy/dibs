@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.24] - 2026-12-11
+
 ### Added
 
 - Standalone board link enrollment uses a one-use invitation and mutually
