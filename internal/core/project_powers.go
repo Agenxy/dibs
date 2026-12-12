@@ -187,10 +187,14 @@ func (s *State) admitProjectResponse(op *Op) error {
 	if m == nil || actor == nil || m.To != actor.ID {
 		return nil
 	}
-	if m.AssignedTo(actor) && op.Disposition == "decline" &&
-		(!m.Terminal() || m.State == MsgStateQueued) && strings.TrimSpace(op.Body) == "" {
-		return errf("E_ASSIGNMENT_REASON", "call respond with disposition decline and a nonempty body explaining why",
-			"declining assigned work requires a reason")
+	if m.AssignedTo(actor) && rejectsAssignment(m, op.Disposition) && strings.TrimSpace(op.Body) == "" {
+		return errf("E_ASSIGNMENT_REASON", "call respond again with a nonempty body explaining why",
+			"turning down assigned work requires a reason")
 	}
 	return s.admitProjectLeaveResponse(actor, m, op)
+}
+
+func rejectsAssignment(m *Message, disposition string) bool {
+	return disposition == "decline" && (!m.Terminal() || m.State == MsgStateQueued) ||
+		disposition == "deny" && !m.Terminal()
 }

@@ -214,6 +214,13 @@ func TestProjectAssignmentsFollowThePersonsRequests(t *testing.T) {
 			t.Fatalf("expected person, assignment, then ordinary accepted work: %v", owed)
 		}
 	}
+	wantProjectOK(t, f.verdict(f.member, fromPerson, "approve", ""))
+	response := f.verdict(f.member, f.request(f.peer), "queue", "")
+	wantProjectOK(t, response)
+	next, _ := response["owed_work"].([]any)
+	if len(next) != 1 || next[0].(map[string]any)["msg_serial"] != fromPerson {
+		t.Fatalf("compact respond ignored the person's priority: %v", next)
+	}
 	f.ok("declare", map[string]any{"token": f.member, "text": "Work remains advisory."})
 	f.ok("claim", map[string]any{"token": f.member, "path": t.TempDir(), "mode": "exclusive"})
 }
@@ -274,4 +281,15 @@ func TestProjectManagerHasNoPowerInAnotherProject(t *testing.T) {
 	if got := f.ok("broadcast", args); got["delivered"] != float64(1) {
 		t.Fatalf("board coordinator lost scope across projects: %v", got)
 	}
+}
+
+func TestProjectAssignedDenialRequiresReason(t *testing.T) {
+	f := newProjectFixture(t, "open")
+	f.publishManagerRules()
+	wantProjectOK(t, f.join(f.member, 2))
+	assigned := f.request(f.manager)
+	if got := f.verdict(f.member, assigned, "deny", ""); got["code"] != "E_ASSIGNMENT_REASON" {
+		t.Fatalf("denying an assignment needs the same reason as declining it: %v", got)
+	}
+	wantProjectOK(t, f.verdict(f.member, assigned, "deny", "Already committed elsewhere."))
 }

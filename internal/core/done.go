@@ -36,7 +36,7 @@ import (
 // A milestone given with done is reported as reached as the request closes,
 // which is what an agent finishing the last step means by it.
 func (s *State) applyDone(m *Message, op *Op, now time.Time) (Result, []Event, error) {
-	impliedApproval := m.approvableByDone()
+	impliedApproval := m.PendingWork()
 	if err := s.refuseDone(m, op, impliedApproval); err != nil {
 		return nil, nil, err
 	}
@@ -109,8 +109,8 @@ func (s *State) refuseDone(m *Message, op *Op, impliedApproval bool) error {
 	return nil
 }
 
-// approvableByDone: a plain request still waiting for its first verdict.
-func (m *Message) approvableByDone() bool {
+// PendingWork reports whether a plain request is waiting for its first verdict.
+func (m *Message) PendingWork() bool {
 	return m.Type == MsgRequest && m.Grant == "" && m.Adopt == "" && m.ProjectLeave == "" &&
 		!m.RetiresIdentity() && !m.Terminal()
 }
