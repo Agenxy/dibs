@@ -1823,24 +1823,6 @@ func ago(t time.Time) string {
 	}
 }
 
-// adminOnly gates human/admin commands behind an interactive terminal. This
-// is an agent-keeper, not a wall: same-user shell access can read the data dir
-// regardless (SPEC §5): the gate prevents honest agents from *drifting* into
-// admin surfaces, exactly like the awareness gate prevents drift on the board.
-func adminOnly(name string, fn func() error) error {
-	if os.Getenv("DIBS_ADMIN") == "1" {
-		return fn()
-	}
-	fi, err := os.Stdout.Stat()
-	if err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-		return fn()
-	}
-	return fmt.Errorf(`"dibs %s" is a human/admin command and needs an interactive terminal.
-Dibs: use your MCP tools instead: inbox/read_mail for mail, the board resource for state.
-Agent-safe CLI: dibs await | probe | board | log | verify.
-(Humans scripting: set DIBS_ADMIN=1.)`, name)
-}
-
 // warnIfDirIsNotTheAddressedDaemon prints a note when a file-reading command is
 // almost certainly looking at a different install from the one DIBS_ADDR names.
 //

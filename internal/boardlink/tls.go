@@ -240,7 +240,8 @@ func (i Identity) Request(
 		return nil, errors.New("invalid board-link reply")
 	}
 	if reply.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("board-link peer refused the request (HTTP %d); check dibs link list on both boards", reply.StatusCode)
+		return nil, fmt.Errorf("board-link peer refused the request (HTTP %d); "+
+			"check dibs link list on both boards", reply.StatusCode)
 	}
 	return body, nil
 }
