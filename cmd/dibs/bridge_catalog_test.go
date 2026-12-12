@@ -251,6 +251,8 @@ func TestBridgeCatalogComesFromActualCompleteServedReply(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}`,
 		`{"jsonrpc":"2.0","id":1,"result":{"tools":[],"nextCursor":"more"}}`,
 		`{"jsonrpc":"2.0","id":1,"result":{}}`,
+		`{"jsonrpc":"2.0","id":1,"result":{"tools":null}}`,
+		`{"jsonrpc":"2.0","id":1,"result":{"tools":{}}}`,
 	} {
 		callback(request, []byte(invalid))
 		if got, rev := catalogServed(); got != want || rev != 1 {
@@ -261,5 +263,29 @@ func TestBridgeCatalogComesFromActualCompleteServedReply(t *testing.T) {
 	case <-changed:
 	default:
 		t.Fatal("no event armed metadata completion")
+	}
+	for _, fixture := range []struct {
+		tools    string
+		revision uint64
+	}{
+		{`[{"name":"older-daemon-tool","inputSchema":{"type":"object"}}]`, 1},
+		{`[{"inputSchema":{"type":"object"},"name":"older-daemon-tool"}]`, 1},
+		{`[{"name":"new-daemon-tool","inputSchema":{"type":"object"}}]`, 2},
+		{`[{"name":"older-daemon-tool","inputSchema":{"type":"object"}}]`, 3},
+	} {
+		var tools []any
+		if err := json.Unmarshal([]byte(fixture.tools), &tools); err != nil {
+			t.Fatal(err)
+		}
+		callback([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`),
+			[]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":`+fixture.tools+`}}`))
+		if got, rev := catalogServed(); got != mcp.FingerprintTools(tools) || rev != fixture.revision {
+			t.Fatalf("catalog %s: unexpected hash %s, revision %d, want %d", fixture.tools, got, rev, fixture.revision)
+		}
+		select {
+		case <-changed:
+		default:
+			t.Fatal("complete list did not arm metadata completion")
+		}
 	}
 }

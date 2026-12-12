@@ -4,6 +4,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"sync"
 
@@ -31,6 +32,8 @@ func restoreCatalog(hash string, revision uint64) {
 }
 
 func catalogOnReply(changed chan<- struct{}, next func([]byte, []byte)) func([]byte, []byte) {
+	var lastDigest [sha256.Size]byte
+	var lastHash string
 	return func(request, reply []byte) {
 		next(request, reply)
 		if methodOf(request) != "tools/list" {
@@ -43,19 +46,28 @@ func catalogOnReply(changed chan<- struct{}, next func([]byte, []byte)) func([]b
 			ID     json.RawMessage `json:"id"`
 			Error  json.RawMessage `json:"error"`
 			Result struct {
-				Tools      []any  `json:"tools"`
-				NextCursor string `json:"nextCursor"`
+				Tools      json.RawMessage `json:"tools"`
+				NextCursor string          `json:"nextCursor"`
 			} `json:"result"`
 		}
 		if json.Unmarshal(request, &req) != nil || json.Unmarshal(reply, &res) != nil ||
 			string(req.ID) != string(res.ID) || len(req.ID) == 0 || len(res.Error) > 0 ||
-			res.Result.Tools == nil || res.Result.NextCursor != "" {
+			res.Result.NextCursor != "" {
 			return
 		}
-		hash := mcp.FingerprintTools(res.Result.Tools)
+		// Repeated lists carry the same catalog with a new request ID. Keep
+		// its digest and rebuild the canonical fingerprint when the bytes move.
+		digest := sha256.Sum256(res.Result.Tools)
+		if lastHash == "" || digest != lastDigest {
+			var tools []any
+			if json.Unmarshal(res.Result.Tools, &tools) != nil || tools == nil {
+				return
+			}
+			lastDigest, lastHash = digest, mcp.FingerprintTools(tools)
+		}
 		servedCatalog.Lock()
-		if servedCatalog.hash != hash {
-			servedCatalog.hash = hash
+		if servedCatalog.hash != lastHash {
+			servedCatalog.hash = lastHash
 			servedCatalog.revision++
 		}
 		servedCatalog.Unlock()
