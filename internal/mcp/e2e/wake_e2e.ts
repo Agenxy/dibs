@@ -39,6 +39,7 @@ import { existsSync, mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { daemonReady } from "./ready.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 const PORT = process.env.PORT ?? "4939"
 const ADDR = `127.0.0.1:${PORT}`
@@ -136,7 +137,7 @@ argv = ["${process.execPath}", "${recorder}", "${log}", "{thread}", "{message}",
 // that used one would be asserting nothing.
 const PEER_PID = process.pid
 const PEER_SESSION = "5e6d7c8b-9a01-4b2c-8d3e-4f5a6b7c8d9e"
-const peerHome = mkdtempSync(join(tmpdir(), "wakehome-"))
+const peerHome = join(dir, "home")
 mkdirSync(join(peerHome, ".claude", "sessions"), { recursive: true })
 writeFileSync(
   join(peerHome, ".claude", "sessions", `${PEER_PID}.${"c".repeat(64)}.key`),
@@ -165,10 +166,10 @@ Bun.listen({
 const daemonErr = join(dir, "dibd.err")
 const daemon = Bun.spawn({
   cmd: [dibd, "-dir", dir, "-addr", ADDR],
-  env: {
+  env: fixtureDaemonEnv(dir, {
     ...process.env, DIBS_ALLOW_PARALLEL: "1", DIBS_LOG_DEBUG: "1",
-    HOME: peerHome, XDG_RUNTIME_DIR: peerRun,
-  },
+    XDG_RUNTIME_DIR: peerRun,
+  }),
   stdout: "ignore", stderr: Bun.file(daemonErr),
 })
 const cleanup = (code = 1) => {
@@ -368,7 +369,7 @@ argv = ["${process.execPath}", "${rec}", "${lg}", "{thread}"]
   const a = `127.0.0.1:${port}`
   const dae = Bun.spawn({
     cmd: [dibd, "-dir", d, "-addr", a],
-    env: { ...process.env, DIBS_ALLOW_PARALLEL: "1", DIBS_LOG_DEBUG: "1" },
+    env: fixtureDaemonEnv(d, { ...process.env, DIBS_ALLOW_PARALLEL: "1", DIBS_LOG_DEBUG: "1" }),
     stdout: "ignore", stderr: Bun.file(daemonErr),
   })
   try {
@@ -502,7 +503,7 @@ argv = ["${process.execPath}", "${rec}", "${lg}", "${tokenFile}", "${join(d, "lo
 `)
   const dae = Bun.spawn({
     cmd: [dibd, "-dir", d, "-addr", a],
-    env: { ...process.env, DIBS_ALLOW_PARALLEL: "1", DIBS_LOG_DEBUG: "1" },
+    env: fixtureDaemonEnv(d, { ...process.env, DIBS_ALLOW_PARALLEL: "1", DIBS_LOG_DEBUG: "1" }),
     stdout: "ignore", stderr: Bun.file(daemonErr),
   })
   try {

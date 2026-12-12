@@ -28,6 +28,7 @@ import { join } from "node:path"
 import { daemonReady } from "./ready"
 import { checkCompactWeb } from "./compact_web"
 import { checkWebMedia } from "./visual_media_web"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 const ADDR = `127.0.0.1:${process.env.PORT ?? 4932}`
 const PASSWORD = "e2e-scratch-password"
@@ -47,6 +48,7 @@ const dibd = process.env.DIBD ?? `${home}/.local/bin/dibd`
 const agents = process.env.DIBS ?? `${home}/.local/bin/dibs`
 let daemon = Bun.spawn({
   cmd: [dibd, "-dir", dir, "-addr", ADDR],
+  env: fixtureDaemonEnv(dir),
   stdout: "ignore", stderr: "ignore",
 })
 let browser: Browser | undefined
@@ -230,7 +232,11 @@ try {
   // minting admin cookies. No contact from ghost follows the restart.
   daemon.kill("SIGTERM")
   if (await daemon.exited !== 0) throw new Error("setup: isolated daemon did not shut down cleanly")
-  daemon = Bun.spawn({ cmd: [dibd, "-dir", dir, "-addr", ADDR], stdout: "ignore", stderr: "ignore" })
+  daemon = Bun.spawn({
+    cmd: [dibd, "-dir", dir, "-addr", ADDR],
+    env: fixtureDaemonEnv(dir),
+    stdout: "ignore", stderr: "ignore",
+  })
   secret = await daemonReady(dir, `http://${ADDR}`, { proc: daemon, label: "web corpse restart" })
   const crashDeadline = Date.now() + 10000
   for (;;) {

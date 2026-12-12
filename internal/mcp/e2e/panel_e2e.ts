@@ -37,6 +37,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { checkBlobContent } from "./blob_content.ts"
 import { checkCompactBoard } from "./compact_board.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 const HERE = import.meta.dir
 const DAEMON = `127.0.0.1:${process.env.PORT ?? 4931}`
@@ -193,6 +194,7 @@ const dir = mkdtempSync(join(tmpdir(), "agents-e2e-"))
 const dibd = process.env.DIBD ?? `${process.env.HOME}/.local/bin/dibd`
 const daemon = Bun.spawn({
   cmd: [dibd, "-dir", dir, "-addr", DAEMON],
+  env: fixtureDaemonEnv(dir),
   stdout: "ignore", stderr: "ignore",
 })
 

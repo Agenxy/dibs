@@ -31,6 +31,7 @@ import { mkdtempSync, rmSync, mkdirSync, symlinkSync, existsSync } from "node:fs
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
+import { fixtureDaemonEnv } from "./daemon_env"
 
 const PORT = process.env.PORT ?? "4933"
 const ADDR = `127.0.0.1:${PORT}`
@@ -51,7 +52,11 @@ const dir = mkdtempSync(join(tmpdir(), "agents-guard-e2e-"))
 const project = join(dir, "project")
 mkdirSync(project)
 
-const daemon = Bun.spawn({ cmd: [dibd, "-dir", dir, "-addr", ADDR], stdout: "ignore", stderr: "ignore" })
+const daemon = Bun.spawn({
+  cmd: [dibd, "-dir", dir, "-addr", ADDR],
+  env: fixtureDaemonEnv(dir),
+  stdout: "ignore", stderr: "ignore",
+})
 let bridge: ReturnType<typeof Bun.spawn> | undefined
 const cleanup = () => {
   try { bridge?.kill() } catch {}
@@ -319,7 +324,11 @@ check("the holder may still edit what it claimed", own.decision === "allow", own
   const dBad = mkdtempSync(join(tmpdir(), "agents-inert-"))
   const ADDR2 = `127.0.0.1:${Number(PORT) + 5}`
   const p2Started = performance.now()
-  const p2 = Bun.spawn({ cmd: [dibd, "-dir", dBad, "-addr", ADDR2], stdout: "ignore", stderr: "ignore" })
+  const p2 = Bun.spawn({
+    cmd: [dibd, "-dir", dBad, "-addr", ADDR2],
+    env: fixtureDaemonEnv(dBad),
+    stdout: "ignore", stderr: "ignore",
+  })
   try {
     const s2 = await daemonReady(dBad, `http://${ADDR2}`, { proc: p2, label: "inert-guard" })
     const ask = async (sid: string) => fetch(`http://${ADDR2}/mcp`, {
