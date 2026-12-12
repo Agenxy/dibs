@@ -65,6 +65,7 @@ agent-safe (agent-scoped or public, fine to run from any agent):
                            --json: one object per event)
   dibs verify [path]      verify ledger hash chain (--json)
   dibs host              enroll, list or revoke joined hosts, or import a credential
+  dibs link              create, accept, list or revoke a board link
   dibs trust <host:port>  accept a remote daemon's certificate, so this machine
                            can reach a board on another one (compare against
                            dibs fingerprint run over there before relying on it,
@@ -392,7 +393,7 @@ var commands = []string{
 	"put", "get",
 	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor",
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
-	"web", "admin", "invite", "host",
+	"web", "admin", "invite", "host", "link",
 	"desktop-approvals", "antigravity-plugin",
 	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-spawn", "hook-poll", "hook-session",
 	"identity",

@@ -306,6 +306,20 @@ covers enrollment, trust and Supgang.
 
 ---
 
+## `[link]`
+
+The optional `link` table enables the standalone board-to-board TLS listener.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `addr` | disabled | Literal loopback IP and TCP port. |
+| `advertise` | `addr` | Peer-visible host and port to include in the invitation. Use the other side's TCP forward address when forwarding. |
+
+The private `dibs link` commands create and manage pinned links. See
+[standalone enrollment](PROJECTS-AND-LINKED-BOARDS.md#standalone-enrollment).
+
+---
+
 ## `[wake]`: when an agent hears about mail
 
 | Key | Default | What it decides |
