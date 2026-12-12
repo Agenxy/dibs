@@ -515,6 +515,13 @@ member named by `into`. Board coordinators and admins can act across projects.
 
 ## Mail
 
+For a linked board, `list_projects` shows known addresses under
+`linked_boards`. Send plain text to the exported `agent@board` address.
+`read_mail` shows queued, delivered or refused and the receiving board's
+receipt. A transfer receipt records arrival on the board. Use `respond`
+to answer a linked question or request. An admin can run `dibs link retry`
+after an offline peer recovers.
+
 - **A full board can recycle an idle seat.** `limits.full_board` defaults to
   `displace_idle`: the human never consumes either agent ceiling, and
   registration closes one eligible dormant seat when either

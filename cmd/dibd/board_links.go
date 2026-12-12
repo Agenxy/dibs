@@ -59,8 +59,19 @@ func (s linkService) start(ctx context.Context, stop context.CancelFunc) (<-chan
 			stop()
 		}
 	}()
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		s.driveLinks(workerCtx)
+	}()
 	slog.Info("board-link TLS listener up", "addr", s.cfg.Addr, "key_pin", s.identity.Pin)
-	return failed, func() { _ = srv.Close(); _ = ln.Close() }, nil
+	return failed, func() {
+		stopWorker()
+		_ = srv.Close()
+		_ = ln.Close()
+		<-workerDone
+	}, nil
 }
 
 func (s linkService) servePeer(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +87,11 @@ func (s linkService) servePeer(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "POST " + boardlink.EnrollPath:
 		s.redeemLink(w, r, pin)
+	case "POST " + boardlink.DeliverPath:
+		s.receiveLinkedMail(w, r, pin)
+	case "POST " + boardlink.ReadyPath:
+		res, err := s.eng.LinkReady(r.Context(), r.Header.Get(boardlink.Header), pin)
+		writeLinkPeerResult(w, res, err)
 	case "GET " + boardlink.DirectoryPath:
 		res, err := s.eng.LinkDirectory(r.Context(), r.Header.Get(boardlink.Header), pin)
 		writeLinkPeerResult(w, res, err)
@@ -109,7 +125,16 @@ func (s linkService) redeemLink(w http.ResponseWriter, r *http.Request, pin stri
 func writeLinkPeerResult(w http.ResponseWriter, res core.Result, err error) {
 	var domain *core.Error
 	if errors.As(err, &domain) {
-		publicError(w, http.StatusUnauthorized, domain.Code, domain.Msg, domain.Hint)
+		status := http.StatusBadRequest
+		switch domain.Code {
+		case "E_LINK_CREDENTIAL":
+			status = http.StatusUnauthorized
+		case "E_LINK_ORDER":
+			status = http.StatusConflict
+		case "E_MAILBOX_FULL":
+			status = http.StatusTooManyRequests
+		}
+		publicError(w, status, domain.Code, domain.Msg, domain.Hint)
 		return
 	}
 	writeAdminResult(w, res, err)
@@ -151,6 +176,9 @@ func (s linkService) adminLink(ctx context.Context, in linkAdminInput) (core.Res
 		}
 	}
 	switch in.Action {
+	case "retry":
+		s.eng.SignalLinkWork()
+		return core.Result{"ok": true, "state": "scheduled"}, nil
 	case "create":
 		return s.invite(ctx, in)
 	case "accept":

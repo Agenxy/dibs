@@ -70,6 +70,10 @@ func (s *State) admitWithdrawal(op *Op) error {
 			"withdraw a message YOU sent in this identity incarnation; read_mail shows its sender",
 			"message is not owned by your current sender identity")
 	}
+	if m.LinkMail != nil && m.LinkMail.Outbound {
+		return errf("E_LINK_ARGUMENT", "send a follow-up to the linked address if you need to retract an earlier ask",
+			"linked mail cannot be withdrawn remotely")
+	}
 	if err := withdrawalEligibility(m); err != nil {
 		return err
 	}

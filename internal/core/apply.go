@@ -127,6 +127,10 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	// Strip before BOTH comparisons and storage, through the one mutation door.
 	now = now.Round(0)
 	switch op.Kind {
+	case OpLinkReceive, OpLinkRefuse:
+		return s.applyLinkReceive(op, now)
+	case OpLinkReceipt:
+		return s.applyLinkReceipt(op, now)
 	case OpLinkInvite, OpLinkPrepare, OpLinkRedeem, OpLinkConfirm, OpLinkRevoke:
 		return s.applyBoardLink(op, now)
 	case OpHostCredentialAdd, OpHostCredentialRevoke:
@@ -345,6 +349,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		res, evs, err = s.applyProjectLeaveRequest(l, op, now)
 	case OpProjectNotified:
 		res, evs, err = s.applyProjectNotice(l, op, now)
+	case OpLinkEnqueue:
+		res, evs, err = s.applyLinkEnqueue(l, op, now)
 	case OpSendMessage:
 		res, evs, err = s.applySend(l, op, now)
 	case OpStallNotified:
@@ -385,6 +391,9 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	switch op.Kind {
 	case OpAckMessage, OpRespond, OpOutcomeRead:
 		l.noteGuestMailRead()
+	}
+	if op.Kind == OpRespond {
+		evs = s.queueLinkReply(l, op, res, evs)
 	}
 	if op.Kind == OpRespond && op.RetainUntil != nil {
 		if m := s.Messages[op.MsgSerial]; m != nil {
@@ -1752,7 +1761,7 @@ func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, 
 		res["note"] = "recorded; " + m.From + " is archived (idle for a long time, not " +
 			"closed) and reads this if it resumes, which its credential still allows"
 	}
-	if asker.Retired() {
+	if asker.Retired() && m.LinkMail == nil {
 		res["delivered"] = false
 		// Two ways to have no reader, and they are not the same news. A closed
 		// agent chose to leave; a purged one was swept after its retention

@@ -685,6 +685,7 @@ func (l *Agent) CanHoldExclusive() bool {
 // Message is one mailbox item. Body/Response plaintext in memory; ciphertext
 // at rest.
 type Message struct {
+	LinkMail            *LinkedMail      `json:"link_mail,omitempty"`
 	ProjectAssignment   string           `json:"project_assignment,omitempty"`
 	ProjectAssignmentTo string           `json:"project_assignment_to,omitempty"`
 	ProjectLeave        string           `json:"project_leave,omitempty"`
@@ -812,7 +813,7 @@ type Message struct {
 // capacity, displacement, inbox, retention, and GC.
 func (m *Message) Terminal() bool {
 	switch m.State {
-	case MsgStateWithdrawn, MsgStateAnswered, MsgStateApproved, MsgStateQueued,
+	case MsgStateLinkDelivered, MsgStateLinkRefused, MsgStateWithdrawn, MsgStateAnswered, MsgStateApproved, MsgStateQueued,
 		MsgStateDenied, MsgStateDeclined, MsgStateDone,
 		MsgStateExpiredSilent, MsgStateExpiredDormant, MsgStateExpiredDead,
 		MsgStateDisplaced:
@@ -921,6 +922,7 @@ type State struct {
 
 	HostCredentials map[string]HostCredential `json:"host_credentials,omitempty"`
 	BoardLinks      map[string]BoardLink      `json:"board_links,omitempty"`
+	BoardLinkMail   map[string]*BoardLinkMail `json:"board_link_mail,omitempty"`
 
 	FullBoardSetting FullBoardSetting `json:"full_board_setting,omitzero"`
 	// Reader requirements survive collection of the feature's original data.

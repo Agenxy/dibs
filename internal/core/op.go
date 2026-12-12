@@ -19,9 +19,15 @@ import "time"
 // sourcing); all impure inputs are recorded in the op so replay applies
 // decisions rather than recomputing them (SPEC §2, §4).
 type Op struct {
-	BoardLink         *BoardLink `json:"board_link,omitempty"`
-	LinkObserved      time.Time  `json:"-"` // writer-supplied enrollment time for Admit
-	LinkProofAccepted bool       `json:"-"` // engine compared a one-use proof on the writer
+	PublicMembers       *[]string     `json:"public_members,omitempty"`
+	LinkID              string        `json:"link_id,omitempty"`
+	LinkTransfer        *LinkTransfer `json:"link_transfer,omitempty"`
+	LinkedReceipt       *LinkReceipt  `json:"link_receipt,omitempty"`
+	LinkPeerPin         string        `json:"-"` // TLS proved this pin for the current request
+	LinkHiddenRecipient bool          `json:"-"` // the writer protects local reserved seats
+	BoardLink           *BoardLink    `json:"board_link,omitempty"`
+	LinkObserved        time.Time     `json:"-"` // writer-supplied enrollment time for Admit
+	LinkProofAccepted   bool          `json:"-"` // engine compared a one-use proof on the writer
 	// Presence of FullBoardPolicy moves new registration capacity validation
 	// to Admit. Old ops keep their original Apply-time limit checks.
 	FullBoardPolicy string             `json:"full_board_policy,omitempty"`

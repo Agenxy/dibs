@@ -9,6 +9,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Linked boards can exchange text mail and replies at `agent@board` addresses.
+  Each board keeps its own ledger. The sender sees the receiver's durable
+  receipt in `read_mail`, and pending sends survive restarts and lost replies.
+  Authenticated peer contact can resume a queued transfer.
+- `list_projects` lists known remote addresses separately from local agents.
+  Managers can publish a list of current members for directory export.
+
 - Standalone board link enrollment uses a one-use invitation and mutually
   pinned link keys. Use `dibs link create`, `accept`, `list` and `revoke`
   on private admin connections. The separate `[link]` TLS listener exports

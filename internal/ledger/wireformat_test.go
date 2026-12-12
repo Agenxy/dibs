@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -111,7 +112,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
-		"board_link": true,
+		"board_link": true, "link_id": true, "link_transfer": true, "link_receipt": true, "public_members": true,
 		// Additive project state and explicit charter consent.
 		"project_id": true, "project_managers": true, "project_charter": true, "project_version": true,
 		"project_assignment": true, "project_power": true,
@@ -519,7 +520,7 @@ const (
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
 	// Adds host_credential. Removing it restores e8494ad266521b15.
-	frozenOpFingerprint       = "sha256:ab4a6fcd3af4f180"
+	frozenOpFingerprint       = "sha256:167e1d72c5389a4d"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -534,7 +535,7 @@ const (
 	// FYI receipts add an announcement serial and consumption reason only.
 	// Merge adds typed effect and sender-ownership tags; no historical tag renamed.
 	// Finished wake notices add finished_wake_notice_serial only.
-	frozenMessageFingerprint = "sha256:6e4bf1b9115cd1b7"
+	frozenMessageFingerprint = "sha256:92a1320412f970f0"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
 	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
@@ -579,6 +580,24 @@ func TestUpgradeAwarenessSnapshotFieldsAreFrozen(t *testing.T) {
 	}
 	if fingerprint(fields) != "sha256:5bdef97d48678053" {
 		t.Fatal("frozen upgrade-snapshot field list changed")
+	}
+}
+
+func TestLinkTransferAndReceiptFieldsAreFrozen(t *testing.T) {
+	for record, want := range map[reflect.Type][]string{
+		reflect.TypeFor[core.LinkTransfer](): {
+			"body", "deadline_s", "from", "origin", "outcome", "reply_to", "sequence", "to", "type",
+		},
+		reflect.TypeFor[core.LinkReceipt](): {"digest", "refusal", "sequence", "serial"},
+		reflect.TypeFor[core.LinkedMail](): {
+			"generation", "origin", "outbound", "receipt_serial", "refusal", "sequence", "state",
+		},
+	} {
+		got := declaredTagsOf(record)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s ledger field names changed: got %v, want %v", record, got, want)
+		}
 	}
 }
 
@@ -699,6 +718,10 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpProjectDecline":            {core.OpProjectDecline, "project_decline"},
 		"OpProjectLeaveRequest":       {core.OpProjectLeaveRequest, "project_leave_request"},
 		"OpProjectNotified":           {core.OpProjectNotified, "project_notified"},
+		"OpLinkEnqueue":               {core.OpLinkEnqueue, "link_enqueue"},
+		"OpLinkReceive":               {core.OpLinkReceive, "link_receive"},
+		"OpLinkRefuse":                {core.OpLinkRefuse, "link_refuse"},
+		"OpLinkReceipt":               {core.OpLinkReceipt, "link_receipt"},
 		"OpLinkInvite":                {core.OpLinkInvite, "link_invite"},
 		"OpLinkPrepare":               {core.OpLinkPrepare, "link_prepare"},
 		"OpLinkRedeem":                {core.OpLinkRedeem, "link_redeem"},
@@ -822,6 +845,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 // the two op kinds above.
 func TestLedgerMessageFieldNamesAreFrozen(t *testing.T) {
 	frozen := map[string]bool{
+		"link_mail": true,
 		// Additive scoped charter effects and the identity that consented.
 		"project_assignment": true, "project_assignment_to": true,
 		"project_leave": true, "project_leave_manager": true,

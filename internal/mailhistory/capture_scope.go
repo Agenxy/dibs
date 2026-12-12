@@ -31,11 +31,11 @@ func scopeOf(kind string) (mailScope, bool) {
 		return scopeFull, true
 	case core.OpAckBoard, core.OpRespond, core.OpQueueUpdate, core.OpWithdrawMessage:
 		return scopeMailbox, true
-	case core.OpProjectJoin, core.OpProjectLeave, core.OpAckMessage, core.OpOutcomeRead,
+	case core.OpLinkReceipt, core.OpProjectJoin, core.OpProjectLeave, core.OpAckMessage, core.OpOutcomeRead,
 		core.OpContactEscalate, core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin,
 		core.OpAntigravityApprovalContact, core.OpAntigravityQuotaContact:
 		return scopePoint, true
-	case core.OpMarkDelivered:
+	case core.OpMarkDelivered, core.OpLinkRevoke:
 		return scopeListed, true
 	case core.OpActivityCheckpoint, core.OpAntigravityBinding, core.OpAntigravityApprovalCleared, core.OpCodexTurnObserved,
 		core.OpAppRestartObserved, core.OpAntigravityQuotaRetry,
@@ -43,7 +43,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot,
 		core.OpContactNotified, core.OpContactResolved, core.OpMailboxFullEpisode, core.OpForceRelease,
 		core.OpGrantPermission, core.OpGrantRole, core.OpHeartbeat,
-		core.OpLinkInvite, core.OpLinkPrepare, core.OpLinkRedeem, core.OpLinkConfirm, core.OpLinkRevoke,
+		core.OpLinkInvite, core.OpLinkPrepare, core.OpLinkRedeem, core.OpLinkConfirm, core.OpLinkRefuse,
 		core.OpHostCredentialAdd, core.OpHostCredentialRevoke, core.OpHostRenamed,
 		core.OpProjectCreate, core.OpProjectPublish, core.OpProjectDecline,
 		core.OpPutBlob, core.OpReadAppRestart,
@@ -106,14 +106,11 @@ func (s *Snapshot) captureMailbox(st *core.State, op *core.Op, actor *core.Agent
 	if op.Kind == core.OpRegister && op.Displaced != nil {
 		recipient = op.Displaced.ID
 	}
-	if m := st.Messages[op.MsgSerial]; m != nil && !core.SendsMessage(op.Kind) {
-		recipient = m.To
-	}
 	if core.SendsMessage(op.Kind) {
 		s.newMessage = st.Serial + 1
-	}
-	if op.Kind == core.OpProjectLeaveRequest {
 		s.captureMessage(st, st.Messages[op.MsgSerial])
+	} else if m := st.Messages[op.MsgSerial]; m != nil {
+		recipient = m.To
 	}
 	for _, m := range st.Messages {
 		if m.To == recipient {

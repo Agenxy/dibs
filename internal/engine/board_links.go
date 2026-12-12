@@ -17,20 +17,10 @@ import (
 // enrollment handler. Revocation and proof redemption share the writer.
 func (e *Engine) WriteBoardLink(ctx context.Context, kind string, link core.BoardLink) (core.Result, error) {
 	return e.query(ctx, func() core.Result {
-		if kind == core.OpLinkRevoke {
-			row, ok := e.state.BoardLinkByAlias(link.Alias)
-			if !ok {
-				return core.Result{"error": core.BoardLinkError()}
-			}
-			link = row
-		}
 		now := time.Now()
-		op := &core.Op{Kind: kind, BoardLink: &link, LinkObserved: now}
-		if kind == core.OpLinkRedeem {
-			expected := e.state.BoardLinks[link.ID].InviteVerifier
-			op.LinkProofAccepted = expected != "" &&
-				subtle.ConstantTimeCompare([]byte(expected), []byte(link.InviteVerifier)) == 1
-			link.InviteVerifier = "" // keep proof input out of the recorded op
+		op, err := e.prepareBoardLink(kind, link, now)
+		if err != nil {
+			return core.Result{"error": err}
 		}
 		if err := e.state.Admit(op); err != nil {
 			return core.Result{"error": err}
@@ -39,8 +29,35 @@ func (e *Engine) WriteBoardLink(ctx context.Context, kind string, link core.Boar
 		if err != nil {
 			return core.Result{"error": err}
 		}
+		if kind == core.OpLinkRevoke {
+			delete(e.linkDirectories, op.BoardLink.ID)
+			delete(e.linkContacts, op.BoardLink.ID)
+		}
 		return res
 	})
+}
+
+func (e *Engine) prepareBoardLink(kind string, link core.BoardLink, now time.Time) (*core.Op, error) {
+	op := &core.Op{Kind: kind, BoardLink: &link, LinkObserved: now}
+	switch kind {
+	case core.OpLinkRevoke:
+		row, ok := e.state.BoardLinkByAlias(link.Alias)
+		if !ok {
+			return nil, core.BoardLinkError()
+		}
+		link = row
+		if q := e.state.BoardLinkMail[link.ID]; q != nil {
+			for _, t := range q.Pending {
+				op.MsgSerials = append(op.MsgSerials, t.Origin)
+			}
+		}
+	case core.OpLinkRedeem:
+		expected := e.state.BoardLinks[link.ID].InviteVerifier
+		op.LinkProofAccepted = expected != "" &&
+			subtle.ConstantTimeCompare([]byte(expected), []byte(link.InviteVerifier)) == 1
+		link.InviteVerifier = "" // keep proof input out of the recorded op
+	}
+	return op, nil
 }
 
 // BoardLinks is the private admin inventory.
@@ -57,6 +74,7 @@ func (e *Engine) LinkDirectory(ctx context.Context, id, peerPin string) (core.Re
 		if err := e.state.AuthorizeBoardLink(id, peerPin); err != nil {
 			return core.Result{"error": err}
 		}
+		e.noteLinkContact(id)
 		human, reporter := e.humanRowLocked(), e.dibsRowLocked()
 		rows := []core.Result{}
 		for _, agent := range slices.Sorted(maps.Keys(e.state.Agents)) {

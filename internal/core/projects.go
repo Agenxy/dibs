@@ -15,14 +15,15 @@ import (
 
 // Project operations and the snapshot feature that carries their state.
 const (
-	OpProjectCreate        = "project_create"
-	OpProjectJoin          = "project_join"
-	OpProjectLeave         = "project_leave"
-	OpProjectPublish       = "project_publish"
-	OpProjectDecline       = "project_decline"
-	OpProjectNotified      = "project_notified"
-	FeatureProjectCharters = "project-charters/v1"
-	FeatureProjectManagers = "project-managers/v1"
+	OpProjectCreate               = "project_create"
+	OpProjectJoin                 = "project_join"
+	OpProjectLeave                = "project_leave"
+	OpProjectPublish              = "project_publish"
+	OpProjectDecline              = "project_decline"
+	OpProjectNotified             = "project_notified"
+	FeatureProjectCharters        = "project-charters/v1"
+	FeatureProjectManagers        = "project-managers/v1"
+	FeatureProjectPublicDirectory = "project-public-directory/v1"
 )
 
 const (
@@ -32,15 +33,16 @@ const (
 
 // Project is a chartered group. Agent.Project remains the checkout label.
 type Project struct {
-	ID       string                   `json:"id"`
-	Name     string                   `json:"name"`
-	Repo     *RepoIdentity            `json:"repo,omitempty"`
-	Managers map[string]uint64        `json:"managers"` // agent ID to creation serial
-	Members  map[string]ProjectMember `json:"members"`
-	Declines map[ProjectDecline]bool  `json:"-"` // gob snapshot only; internal directory evidence
-	Version  uint64                   `json:"version"`
-	Charters map[uint64]string        `json:"charters"` // version to outside_mail
-	Rules    map[uint64]ProjectRules  `json:"rules,omitempty"`
+	PublicMembers map[string]uint64        `json:"public_members,omitempty"`
+	ID            string                   `json:"id"`
+	Name          string                   `json:"name"`
+	Repo          *RepoIdentity            `json:"repo,omitempty"`
+	Managers      map[string]uint64        `json:"managers"` // agent ID to creation serial
+	Members       map[string]ProjectMember `json:"members"`
+	Declines      map[ProjectDecline]bool  `json:"-"` // gob snapshot only; internal directory evidence
+	Version       uint64                   `json:"version"`
+	Charters      map[uint64]string        `json:"charters"` // version to outside_mail
+	Rules         map[uint64]ProjectRules  `json:"rules,omitempty"`
 }
 
 // ProjectMember records consent and the highest version for which mail was queued.
@@ -112,7 +114,10 @@ func (s *State) admitProject(op *Op) error {
 	if op.Kind == OpProjectLeave {
 		return s.admitDirectProjectLeave(p, a, op)
 	}
-	return p.admit(a, op)
+	if err := p.admit(a, op); err != nil {
+		return err
+	}
+	return s.admitProjectPublicMembers(p, op)
 }
 
 func admitProjectCharter(charter map[string]string) error {
@@ -247,6 +252,7 @@ func (s *State) applyProject(a *Agent, op *Op, now time.Time) (Result, []Event) 
 		}
 		evs = s.cancelProjectLeave(evs, a, p.Members[target.ID].PendingLeave, 0, now)
 		delete(p.Members, target.ID)
+		delete(p.PublicMembers, target.ID)
 		p.retainAcceptedCharters()
 		result["left"] = true
 		return result, append(evs, projectLeft(a.ID, target.ID, p.ID))
@@ -254,6 +260,7 @@ func (s *State) applyProject(a *Agent, op *Op, now time.Time) (Result, []Event) 
 		p.Version = op.ProjectVersion
 		p.Charters[p.Version] = cmp.Or(op.ProjectCharter["outside_mail"], projectOpen)
 		p.setRules(op.ProjectCharter)
+		p.setPublicMembers(op.PublicMembers)
 		result["charter_version"] = p.Version
 	case OpProjectDecline:
 		key := projectDeclineAt(a)
@@ -328,6 +335,7 @@ func (p *Project) summary() Result {
 	return Result{
 		"project_id": p.ID, "name": p.Name, "managers": slices.Sorted(maps.Keys(p.Managers)),
 		"charter_version": p.Version, "charter": p.charterView(p.Version),
+		"public_members": slices.Sorted(maps.Keys(p.PublicMembers)),
 	}
 }
 

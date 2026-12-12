@@ -203,6 +203,40 @@ removes that board's trust immediately. Revoke on both boards to remove both
 records. The link listener exposes only the peer protocol, with the directory
 filtered before names cross the link.
 
+### Linked mail and discovery
+
+A published project may include `public_members`, a replacement list of
+current member IDs included in the exported directory. Project managers and
+board admins are exported by default. The directory carries only addresses
+and display names. On the sending board, `list_projects` shows learned
+addresses under `linked_boards`. Delivery checks the receiver's current
+export and accepted project rules even when the sending board has old
+directory data.
+
+Use `send(to: "agent@board", ...)` with the local alias shown in that directory.
+Plain `notify`, `handoff`, `question` and `request` bodies can cross the link.
+Use `respond` to return a plain verdict. Attachments, role effects and tracked
+task options are local features for this version. A transfer receipt means
+the receiving board wrote the envelope to its ledger. The recipient can read
+and respond at a later time. `read_mail` shows the transfer state and receipt
+serial. The sending board uses its configured maximum response window while
+waiting for a linked answer.
+
+The sender queues up to 64 transfers per link and 1024 total. The receiver
+commits a transfer and its receipt in one transition. One head per link can
+be in flight, and a retry of that head obtains the original receipt. The
+receiver keeps the last receipt and refuses older sequence numbers. This is
+why a process restart cannot duplicate a delivery.
+
+An unavailable peer or a full remote mailbox leaves the head queued. A new
+send, daemon startup, authenticated peer contact, or `dibs link retry`
+triggers another attempt. An incoming directory read or delivery can resume
+work for that peer. A delivery made in response to contact can trigger a
+reciprocal retry when it commits a new receipt. Repeated receipts or failed
+attempts do not echo retries. A network path that recovers without either
+board making contact may need an explicit retry. A permanent policy refusal
+is visible to the sender through its receipt.
+
 
 ## Decision 5: admin for dibs-architect
 

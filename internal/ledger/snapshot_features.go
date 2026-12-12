@@ -239,6 +239,25 @@ var snapshotFeatures = []snapshotFeature{
 		present: func(st *core.State) bool { return len(st.Projects) > 0 },
 	},
 	{
+		name: core.FeatureBoardLinkMail,
+		fields: []string{
+			"core.State.BoardLinkMail", "core.Message.LinkMail", "core.BoardLinkMail.Sent",
+			"core.BoardLinkMail.Pending", "core.BoardLinkMail.Received",
+			"core.LinkTransfer.Sequence", "core.LinkTransfer.Origin", "core.LinkTransfer.From", "core.LinkTransfer.To",
+			"core.LinkTransfer.Type", "core.LinkTransfer.Body", "core.LinkTransfer.DeadlineSec",
+			"core.LinkTransfer.ReplyTo", "core.LinkTransfer.Outcome",
+			"core.LinkReceipt.Sequence", "core.LinkReceipt.Serial", "core.LinkReceipt.Refusal", "core.LinkReceipt.Digest",
+			"core.LinkedMail.Generation", "core.LinkedMail.Origin", "core.LinkedMail.Sequence", "core.LinkedMail.Outbound",
+			"core.LinkedMail.State", "core.LinkedMail.ReceiptSerial", "core.LinkedMail.Refusal",
+		},
+		present: (*core.State).HasBoardLinkMailData,
+	},
+	{
+		name:    core.FeatureProjectPublicDirectory,
+		fields:  []string{"core.Project.PublicMembers"},
+		present: (*core.State).HasProjectPublicDirectory,
+	},
+	{
 		name: core.FeatureBoardLinks,
 		fields: []string{
 			"core.State.BoardLinks", "core.BoardLink.ID", "core.BoardLink.Alias", "core.BoardLink.Remote",

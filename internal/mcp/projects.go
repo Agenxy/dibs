@@ -22,7 +22,7 @@ func (b toolSchemas) projectTools() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "create_project",
-			"description": "Create a project at charter v1 with no enrolled members.",
+			"description": "Create an empty project.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "name": b.str("Project name."), "managers": b.stringArray("Current agent names or IDs."),
 				"charter": charter,
@@ -30,12 +30,12 @@ func (b toolSchemas) projectTools() []map[string]any {
 		},
 		{
 			"name":        "list_projects",
-			"description": "List managers and both current and accepted charters.",
+			"description": "List projects, accepted charters and linked directories.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok}, "token"),
 		},
 		{
 			"name":        "join_project",
-			"description": "Accept the current charter to join or update consent.",
+			"description": "Accept the current charter.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "project_id": id, "charter_version": version},
 				"token", "project_id", "charter_version"),
 		},
@@ -53,9 +53,10 @@ func (b toolSchemas) projectTools() []map[string]any {
 		},
 		{
 			"name":        "publish_project_charter",
-			"description": "Managers publish the next version. Members keep their accepted rules.",
+			"description": "Publish the next charter or export members.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "project_id": id, "charter_version": version, "charter": charter,
+				"public_members": b.stringArray("Export these member IDs."),
 			}, "token", "project_id", "charter_version", "charter"),
 		},
 	}
@@ -64,4 +65,7 @@ func (b toolSchemas) projectTools() []map[string]any {
 func fillProjectOp(op *core.Op, a *toolArgs, kind string) {
 	op.Kind, op.ProjectID, op.ProjectVersion = kind, a.ProjectID, a.CharterVersion
 	op.Name, op.ProjectManagers, op.ProjectCharter = strings.TrimSpace(a.Name), a.Managers, a.Charter
+	if kind == core.OpProjectPublish {
+		op.PublicMembers = a.PublicMembers
+	}
 }

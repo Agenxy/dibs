@@ -142,6 +142,7 @@ func (s *State) finishProjectLeaveResponse(actor *Agent, m *Message, result Resu
 	result["project_id"] = p.ID
 	if m.State == MsgStateApproved {
 		delete(p.Members, m.From)
+		delete(p.PublicMembers, m.From)
 		p.retainAcceptedCharters()
 		result["left"] = true
 		return append(evs, projectLeft(actor.ID, m.From, p.ID))
