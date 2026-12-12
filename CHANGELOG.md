@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.26] - 2026-12-12
+
 ### Added
 
 - Boards in a Supgang hive can enroll from their signed link adverts.
