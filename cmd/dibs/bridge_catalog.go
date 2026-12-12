@@ -32,6 +32,7 @@ func restoreCatalog(hash string, revision uint64) {
 }
 
 func catalogOnReply(changed chan<- struct{}, next func([]byte, []byte)) func([]byte, []byte) {
+	// The single stdin loop in runBridge invokes this callback synchronously through forward.
 	var lastDigest [sha256.Size]byte
 	var lastHash string
 	return func(request, reply []byte) {
