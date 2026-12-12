@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Boards in a Supgang hive can enroll from their signed link adverts.
+  The receiving board approves the offer explicitly or through an optional
+  per-peer policy, and records its decision and receipt.
+
 - `dibs link discover` lists Dibs board-link keys advertised by Supgang hive
   members. `dibs doctor --links` checks the pinned endpoints of active links.
 

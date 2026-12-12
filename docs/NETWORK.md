@@ -484,8 +484,45 @@ a loopback listener, keep a forward open on the requesting computer.
 supgang forward 14780 <peer-node-id> dibs-link
 ```
 
-Use the local forwarding address when selecting an enrollment route. For
-an active link, `dibs doctor --links` checks the configured address against
+Set up the return forward on the other board too. With a current advert
+on each board, start the proposal on the initiating board and approve it
+on the receiving board.
+
+```sh
+dibs link propose <receiver-node-id> --as beta --via 127.0.0.1:14780
+dibs link accept-hive <generation> --as alpha --via 127.0.0.1:14780
+dibs link retry-hive <generation>
+```
+
+Run the first and last commands on the initiating board. The receiver
+chooses its own alias and forwarding address in the middle command. Mail and directory access begin when the receiving board accepts. The initiating
+board uses the same generation to recover the durable acceptance receipt
+if the reply is lost. Use `dibs link list` for pending and accepted
+generations, or `dibs link revoke <alias-or-generation>` to discard one.
+
+The receiving board can opt in to a standing policy. Use the full hive ID
+from `supgang --json status` and the full peer node ID from
+`dibs link discover`. Configure a local alias and route for every allowed peer.
+The IDs in this example are placeholders.
+
+```toml
+[link]
+addr = "127.0.0.1:4780"
+accept_from_hive = "<full-hive-id>"
+
+[link.accept_peer."<full-peer-node-id>"]
+alias = "alpha"
+via = "127.0.0.1:14780"
+```
+
+Omit the policy for explicit approval. An enabled policy requires a live
+roster, matching signed link keys, and a successful TLS check on the
+receiver's return route. Missing peer rules and failed route checks leave
+the offer pending. The receiving ledger records whether the local board
+admin accepted the link or a configured policy did, along with the
+matching policy's digest.
+
+For an active link, `dibs doctor --links` checks the configured address against
 its saved TLS pin. It distinguishes a refused TCP connection, an open
 connection where TLS fails, and a listener serving a different key.
 Run it on the board holding the route and check `supgang forward` there

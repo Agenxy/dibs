@@ -24,14 +24,15 @@ const (
 // BoardLink is a local record of one pairwise trust generation. PeerPin is a
 // verifier for a link-only key. InviteVerifier never holds the one-use proof.
 type BoardLink struct {
-	ID             string    `json:"id"`
-	Alias          string    `json:"alias,omitempty"`
-	Remote         string    `json:"remote,omitempty"`
-	PeerPin        string    `json:"peer_pin,omitempty"`
-	InviteVerifier string    `json:"invite_verifier,omitempty"`
-	InviteUntil    time.Time `json:"invite_until,omitzero"`
-	Issuer         bool      `json:"issuer,omitempty"`
-	Ready          bool      `json:"ready,omitempty"`
+	ID             string         `json:"id"`
+	Alias          string         `json:"alias,omitempty"`
+	Remote         string         `json:"remote,omitempty"`
+	PeerPin        string         `json:"peer_pin,omitempty"`
+	InviteVerifier string         `json:"invite_verifier,omitempty"`
+	InviteUntil    time.Time      `json:"invite_until,omitzero"`
+	Issuer         bool           `json:"issuer,omitempty"`
+	Ready          bool           `json:"ready,omitempty"`
+	Hive           *HiveBoardLink `json:"hive,omitempty"`
 }
 
 // BoardLinkError sends the operator back to the private enrollment surface.
@@ -48,7 +49,8 @@ func isLinkHex(v string, size int) bool {
 	return err == nil
 }
 
-func validLinkAlias(v string) bool {
+// ValidBoardLinkAlias checks the operator-assigned local name for a peer.
+func ValidBoardLinkAlias(v string) bool {
 	if len(v) == 0 || len(v) > 48 || v[0] == '-' || v[len(v)-1] == '-' {
 		return false
 	}
@@ -62,35 +64,42 @@ func validLinkAlias(v string) bool {
 
 func (s *State) admitBoardLink(op *Op) error {
 	switch op.Kind {
-	case OpLinkInvite, OpLinkPrepare, OpLinkRedeem, OpLinkConfirm, OpLinkRevoke:
+	case OpLinkInvite, OpLinkPrepare, OpLinkRedeem, OpLinkConfirm, OpLinkRevoke,
+		OpHiveLinkOffer, OpHiveLinkAccept, OpHiveLinkConfirm:
 	default:
 		return nil
 	}
 	l := op.BoardLink
-	if l == nil || !isLinkHex(l.ID, 16) || op.Token != "" || op.HostPrincipal != (HostPrincipal{}) {
+	if !validBoardLinkOperation(op) {
 		return BoardLinkError()
 	}
 	old, found := s.BoardLinks[l.ID]
 	switch op.Kind {
+	case OpHiveLinkOffer, OpHiveLinkAccept, OpHiveLinkConfirm:
+		return s.admitHiveLink(op)
 	case OpLinkInvite, OpLinkPrepare:
 		return s.admitNewBoardLink(op, l, old, found)
 	case OpLinkRedeem:
 		return admitLinkRedeem(op, old)
 	case OpLinkConfirm:
-		if found && !old.Issuer && old.PeerPin == l.PeerPin {
+		if found && old.Hive == nil && !old.Issuer && old.PeerPin == l.PeerPin {
 			return nil
 		}
 	case OpLinkRevoke:
-		if found {
+		if found && !old.hiveRevoked() {
 			return nil
 		}
 	}
 	return BoardLinkError()
 }
 
+func validBoardLinkOperation(op *Op) bool {
+	return op.BoardLink != nil && isLinkHex(op.BoardLink.ID, 16) && op.Token == "" && op.HostPrincipal == (HostPrincipal{})
+}
+
 func admitLinkRedeem(op *Op, old BoardLink) error {
 	pin := op.BoardLink.PeerPin
-	if !old.Issuer || !op.LinkProofAccepted || !isLinkHex(pin, 32) {
+	if old.Hive != nil || !old.Issuer || !op.LinkProofAccepted || !isLinkHex(pin, 32) {
 		return BoardLinkError()
 	}
 	if old.Ready && old.PeerPin == pin || !old.Ready && op.LinkObserved.Before(old.InviteUntil) {
@@ -100,6 +109,9 @@ func admitLinkRedeem(op *Op, old BoardLink) error {
 }
 
 func validLinkProposal(op *Op, l *BoardLink) bool {
+	if l.Hive != nil {
+		return false
+	}
 	if op.Kind == OpLinkInvite {
 		return l.Issuer && isLinkHex(l.InviteVerifier, 32) && l.PeerPin == "" && op.LinkObserved.Before(l.InviteUntil)
 	}
@@ -107,7 +119,7 @@ func validLinkProposal(op *Op, l *BoardLink) bool {
 }
 
 func (s *State) admitNewBoardLink(op *Op, l *BoardLink, old BoardLink, found bool) error {
-	if !validLinkAlias(l.Alias) || l.Remote == "" || len(l.Remote) > 255 || l.Ready {
+	if !ValidBoardLinkAlias(l.Alias) || l.Remote == "" || len(l.Remote) > 255 || l.Ready {
 		return errf("E_LINK_ARGUMENT", "use dibs link create or accept with a lowercase board alias and host:port",
 			"invalid link alias or endpoint")
 	}
@@ -115,21 +127,25 @@ func (s *State) admitNewBoardLink(op *Op, l *BoardLink, old BoardLink, found boo
 		return BoardLinkError()
 	}
 	if found {
-		if op.Kind == OpLinkPrepare && !old.Issuer && old.Alias == l.Alias &&
-			old.Remote == l.Remote && old.PeerPin == l.PeerPin {
+		if op.Kind == OpLinkPrepare && samePreparedLink(old, *l) {
 			return nil
 		}
 		return BoardLinkError()
 	}
-	if _, exists := s.BoardLinkByAlias(l.Alias); exists {
+	if _, exists := s.boardLinkAliasAt(l.Alias, op.LinkObserved); exists {
 		return errf("E_LINK_ALIAS", "choose a different alias or revoke the old entry with dibs link revoke",
 			"board alias %q is already in use", l.Alias)
 	}
-	if len(s.BoardLinks) >= maxBoardLinks {
+	if total, _ := s.boardLinkCount(op.LinkObserved); total >= maxBoardLinks {
 		return errf("E_LINK_LIMIT", "list and revoke an unused link before creating another",
 			"board link limit reached")
 	}
 	return nil
+}
+
+func samePreparedLink(old, incoming BoardLink) bool {
+	return old.Hive == nil && !old.Issuer && old.Alias == incoming.Alias &&
+		old.Remote == incoming.Remote && old.PeerPin == incoming.PeerPin
 }
 
 func (s *State) applyBoardLink(op *Op, now time.Time) (Result, []Event, error) {
@@ -138,20 +154,22 @@ func (s *State) applyBoardLink(op *Op, now time.Time) (Result, []Event, error) {
 	switch op.Kind {
 	case OpLinkInvite, OpLinkPrepare:
 		if found {
-			return boardLinkResult(old), nil, nil
+			return old.AdminResult(), nil, nil
 		}
+		s.pruneHiveLinks(now)
 		if s.BoardLinks == nil {
 			s.BoardLinks = make(map[string]BoardLink)
 		}
 	case OpLinkRedeem, OpLinkConfirm:
 		if old.Ready {
-			return boardLinkResult(old), nil, nil
+			return old.AdminResult(), nil, nil
 		}
 		old.PeerPin, old.Ready = l.PeerPin, true
 		l = old
 	case OpLinkRevoke:
 		s.revokeLinkMail(l.ID, now)
 		delete(s.BoardLinks, l.ID)
+		s.retainHiveLinkRevocation(old, now)
 		l = old
 	}
 	if op.Kind != OpLinkRevoke {
@@ -162,13 +180,17 @@ func (s *State) applyBoardLink(op *Op, now time.Time) (Result, []Event, error) {
 	if op.Kind == OpLinkRevoke {
 		return Result{"ok": true, "alias": l.Alias, "state": "revoked"}, events, nil
 	}
-	return boardLinkResult(l), events, nil
+	return l.AdminResult(), events, nil
 }
 
 // BoardLinkByAlias resolves a strictly local alias, never a remote agent.
 func (s *State) BoardLinkByAlias(alias string) (BoardLink, bool) {
+	return s.boardLinkAliasAt(alias, time.Time{})
+}
+
+func (s *State) boardLinkAliasAt(alias string, now time.Time) (BoardLink, bool) {
 	for _, l := range s.BoardLinks {
-		if l.Alias == alias {
+		if alias != "" && l.Alias == alias && !l.hiveExpires(now) {
 			return l, true
 		}
 	}
@@ -189,8 +211,12 @@ func (s *State) BoardLinkList(now time.Time) []Result {
 	rows := make([]Result, 0, len(s.BoardLinks))
 	for _, id := range slices.Sorted(maps.Keys(s.BoardLinks)) {
 		l := s.BoardLinks[id]
-		row := boardLinkResult(l)
-		if l.Issuer && !l.Ready {
+		row := l.AdminResult()
+		if l.Hive != nil {
+			if l.hiveExpires(now) {
+				row["state"] = "expired"
+			}
+		} else if l.Issuer && !l.Ready {
 			row["invite_until"] = l.InviteUntil
 			if !now.Before(l.InviteUntil) {
 				row["state"] = "expired"
@@ -201,12 +227,28 @@ func (s *State) BoardLinkList(now time.Time) []Result {
 	return rows
 }
 
-func boardLinkResult(l BoardLink) Result {
+// AdminResult projects the link state for the private admin surface.
+func (l BoardLink) AdminResult() Result {
 	state := "pending"
 	if l.Ready {
 		state = "active"
 	}
-	return Result{"ok": true, "id": l.ID, "alias": l.Alias, "remote": l.Remote, "state": state}
+	result := Result{"ok": true, "id": l.ID, "alias": l.Alias, "remote": l.Remote, "state": state}
+	if h := l.Hive; h != nil {
+		if h.Revoked {
+			result["state"] = "revoked"
+		}
+		direction := "inbound"
+		if l.Issuer {
+			direction = "outbound"
+		}
+		result["hive"] = Result{
+			"direction":   direction,
+			"source_node": h.Offer.SourceNode, "target_node": h.Offer.TargetNode, "expires_at": h.Offer.ExpiresAt,
+			"accepted_by": h.AcceptedBy, "policy_digest": h.PolicyDigest, "receipt_serial": h.ReceiptSerial,
+		}
+	}
+	return result
 }
 
 // ExportLinkAgent selects an address independently of its directory display.

@@ -50,7 +50,7 @@ type Config struct {
 	Supervise         liveness.Settings `toml:"supervise"`          // stalled-subagent detection
 	Invites           InvitesConfig     `toml:"invites"`            // autonomous child invitations
 	Public            PublicConfig      `toml:"public"`             // optional invitation-only listener
-	Link              LinkConfig        `toml:"link"`               // optional standalone board-link listener
+	Link              LinkConfig        `toml:"link"`               // optional board-link listener
 	Join              JoinConfig        `toml:"join"`               // optional joined-host TLS listener
 
 	// set reports whether a key was written in the file, as opposed to holding

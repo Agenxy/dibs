@@ -267,6 +267,27 @@ var snapshotFeatures = []snapshotFeature{
 		present: func(st *core.State) bool { return len(st.BoardLinks) > 0 },
 	},
 	{
+		name: core.FeatureHiveLinks,
+		fields: []string{
+			"core.BoardLink.Hive",
+			"core.HiveBoardLink.Offer", "core.HiveBoardLink.Evidence", "core.HiveBoardLink.AcceptedBy",
+			"core.HiveBoardLink.PolicyDigest", "core.HiveBoardLink.ReceiptSerial", "core.HiveBoardLink.Revoked",
+			"core.HiveLinkOffer.SourceNode", "core.HiveLinkOffer.TargetNode", "core.HiveLinkOffer.SourcePin",
+			"core.HiveLinkOffer.TargetPin", "core.HiveLinkOffer.Nonce", "core.HiveLinkOffer.ExpiresAt",
+			"core.HiveLinkEvidence.HiveID", "core.HiveLinkEvidence.LocalGeneration", "core.HiveLinkEvidence.LocalSequence",
+			"core.HiveLinkEvidence.PeerGeneration", "core.HiveLinkEvidence.PeerSequence", "core.HiveLinkEvidence.ObservedAt",
+			"core.HiveLinkEvidence.RecordsExpireAt",
+		},
+		present: func(st *core.State) bool {
+			for _, link := range st.BoardLinks {
+				if link.Hive != nil {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: core.FeatureHostCredentials,
 		fields: []string{
 			"core.State.HostCredentials", "core.HostCredential.HostID", "core.HostCredential.Label",
