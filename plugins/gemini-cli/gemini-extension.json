@@ -1,6 +1,6 @@
 {
   "name": "dibs",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "description": "Coordinate work, claims, and mail through your Dibs board.",
   "mcpServers": {
     "dibs": {
