@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Agent rows in the board panel no longer jump backward at the start of a
+  fallback animation between status groups.
+
 ## [0.0.24] - 2026-12-11
 
 ### Added
