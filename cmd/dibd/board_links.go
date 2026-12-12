@@ -23,10 +23,14 @@ type linkService struct {
 	eng      *engine.Engine
 	cfg      boardconfig.LinkConfig
 	identity boardlink.Identity
+	hive     *hiveRosterCache
 }
 
 func newLinkService(eng *engine.Engine, cfg boardconfig.LinkConfig, dir string) (linkService, error) {
-	service := linkService{eng: eng, cfg: cfg}
+	service := linkService{
+		eng: eng, cfg: cfg,
+		hive: &hiveRosterCache{load: readHiveRoster, probes: make(chan struct{}, 4)},
+	}
 	if cfg.Addr == "" {
 		return service, nil
 	}
@@ -87,6 +91,11 @@ func (s linkService) servePeer(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "POST " + boardlink.EnrollPath:
 		s.redeemLink(w, r, pin)
+	case "POST " + boardlink.HiveOfferPath:
+		s.receiveHiveOffer(w, r, pin)
+	case "GET " + boardlink.HiveReceiptPath:
+		res, err := s.eng.HiveLinkReceipt(r.Context(), r.Header.Get(boardlink.Header), pin)
+		writeLinkPeerResult(w, res, err)
 	case "POST " + boardlink.DeliverPath:
 		s.receiveLinkedMail(w, r, pin)
 	case "POST " + boardlink.ReadyPath:
@@ -145,6 +154,8 @@ type linkAdminInput struct {
 	Alias  string `json:"alias"`
 	Peer   string `json:"peer"`
 	Code   string `json:"code"`
+	Node   string `json:"node"`
+	ID     string `json:"id"`
 }
 
 func (s linkService) admin(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +200,12 @@ func (s linkService) adminLink(ctx context.Context, in linkAdminInput) (core.Res
 		return s.invite(ctx, in)
 	case "accept":
 		return s.accept(ctx, in)
+	case "propose":
+		return s.proposeHiveLink(ctx, in)
+	case "accept-hive":
+		return s.acceptHiveLink(ctx, in)
+	case "retry-hive":
+		return s.retryHiveLink(ctx, in.ID)
 	default:
 		return nil, &core.Error{Code: "E_LINK_ARGUMENT", Msg: "unknown link action", Hint: "run dibs link --help"}
 	}

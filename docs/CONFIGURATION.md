@@ -314,9 +314,23 @@ The optional `link` table enables the standalone board-to-board TLS listener.
 |---|---|---|
 | `addr` | disabled | Literal loopback IP and TCP port. |
 | `advertise` | `addr` | Peer-visible host and port to include in the invitation. Use the other side's TCP forward address when forwarding. |
+| `accept_from_hive` | unset | Full Supgang hive ID eligible for automatic enrollment. Requires at least one `accept_peer` entry. |
+| `accept_peer` | empty | Table of eligible peers keyed by full Supgang node ID. Each peer supplies `alias` and `via`. |
 
 The private `dibs link` commands create and manage pinned links. See
 [standalone enrollment](PROJECTS-AND-LINKED-BOARDS.md#standalone-enrollment).
+
+### `[link.accept_peer."<full-peer-node-id>"]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `alias` | required | Lowercase alias the receiving board assigns to this peer. |
+| `via` | required | `host:port` the receiving board uses for the return TLS connection. Use its local TCP forward endpoint when forwarding. |
+
+Automatic enrollment requires a live Supgang roster, matching signed link keys,
+and a successful check of the return route. With the policy unset, the receiving
+board approves each hive offer explicitly. See the configuration example in the
+[network guide](NETWORK.md#6-transport-trust-and-the-wide-area).
 
 ---
 

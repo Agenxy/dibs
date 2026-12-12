@@ -43,6 +43,10 @@ func (e *Engine) prepareBoardLink(kind string, link core.BoardLink, now time.Tim
 	case core.OpLinkRevoke:
 		row, ok := e.state.BoardLinkByAlias(link.Alias)
 		if !ok {
+			row, ok = e.state.BoardLinks[link.Alias]
+			ok = ok && row.Hive != nil
+		}
+		if !ok {
 			return nil, core.BoardLinkError()
 		}
 		link = row

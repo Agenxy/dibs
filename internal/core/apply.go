@@ -131,6 +131,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyLinkReceive(op, now)
 	case OpLinkReceipt:
 		return s.applyLinkReceipt(op, now)
+	case OpHiveLinkOffer, OpHiveLinkAccept, OpHiveLinkConfirm:
+		return s.applyHiveLink(op, now)
 	case OpLinkInvite, OpLinkPrepare, OpLinkRedeem, OpLinkConfirm, OpLinkRevoke:
 		return s.applyBoardLink(op, now)
 	case OpHostCredentialAdd, OpHostCredentialRevoke:

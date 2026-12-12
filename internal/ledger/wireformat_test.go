@@ -601,10 +601,31 @@ func TestLinkTransferAndReceiptFieldsAreFrozen(t *testing.T) {
 	}
 }
 
+func TestHiveLinkWireFieldsAreFrozen(t *testing.T) {
+	for _, test := range []struct {
+		value any
+		tags  []string
+	}{
+		{core.HiveBoardLink{}, []string{"offer", "evidence", "accepted_by", "policy_digest", "receipt_serial", "revoked"}},
+		{core.HiveLinkOffer{}, []string{"source_node", "target_node", "source_pin", "target_pin", "nonce", "expires_at"}},
+		{core.HiveLinkEvidence{}, []string{"hive_id", "local_generation", "local_sequence", "peer_generation", "peer_sequence", "observed_at", "records_expire_at"}},
+	} {
+		typ := reflect.TypeOf(test.value)
+		var tags []string
+		for i := range typ.NumField() {
+			tag, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+			tags = append(tags, tag)
+		}
+		if !slices.Equal(tags, test.tags) {
+			t.Fatalf("%s ledger field names changed: %v", typ.Name(), tags)
+		}
+	}
+}
+
 func TestBoardLinkWireFieldsAreFrozen(t *testing.T) {
 	want := map[string]bool{
 		"id": true, "alias": true, "remote": true, "peer_pin": true, "invite_verifier": true,
-		"invite_until": true, "issuer": true, "ready": true,
+		"invite_until": true, "issuer": true, "ready": true, "hive": true,
 	}
 	got := declaredTagsOf(reflect.TypeFor[core.BoardLink]())
 	if len(got) != len(want) {
@@ -723,6 +744,9 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpLinkRefuse":                {core.OpLinkRefuse, "link_refuse"},
 		"OpLinkReceipt":               {core.OpLinkReceipt, "link_receipt"},
 		"OpLinkInvite":                {core.OpLinkInvite, "link_invite"},
+		"OpHiveLinkOffer":             {core.OpHiveLinkOffer, "hive_link_offer"},
+		"OpHiveLinkAccept":            {core.OpHiveLinkAccept, "hive_link_accept"},
+		"OpHiveLinkConfirm":           {core.OpHiveLinkConfirm, "hive_link_confirm"},
 		"OpLinkPrepare":               {core.OpLinkPrepare, "link_prepare"},
 		"OpLinkRedeem":                {core.OpLinkRedeem, "link_redeem"},
 		"OpLinkConfirm":               {core.OpLinkConfirm, "link_confirm"},

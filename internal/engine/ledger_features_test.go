@@ -397,3 +397,39 @@ func TestFeatureAppendCannotPassAFailedFence(t *testing.T) {
 		t.Fatalf("feature passed a failed requirement append: fault=%v attempted=%v policy=%+v", fault, disk.attempted, st.DesktopApproval)
 	}
 }
+
+func TestHiveLinkWriterMarksRequirementBeforeOfferWithoutAgents(t *testing.T) {
+	led := &memLedger{}
+	e, ctx := runContactReplayEngine(t, core.NewState("link-fence", core.DefaultLimits()), led, nil)
+	now := time.Now().UTC()
+	offer := core.HiveLinkOffer{
+		SourceNode: strings.Repeat("a", 64), TargetNode: strings.Repeat("b", 64),
+		SourcePin: strings.Repeat("1", 64), TargetPin: strings.Repeat("2", 64),
+		Nonce: strings.Repeat("3", 32), ExpiresAt: now.Add(time.Minute).Unix(),
+	}
+	link := core.BoardLink{ID: offer.ID(), PeerPin: offer.SourcePin, Hive: &core.HiveBoardLink{
+		Offer: offer,
+		Evidence: core.HiveLinkEvidence{
+			HiveID: strings.Repeat("f", 64), ObservedAt: now, RecordsExpireAt: now.Add(time.Hour).Unix(),
+		},
+	}}
+	if _, err := e.WriteBoardLink(ctx, core.OpHiveLinkOffer, link); err != nil {
+		t.Fatalf("admit offer: %v", err)
+	}
+	if _, err := e.query(ctx, func() core.Result {
+		for i, op := range led.ops {
+			if op.Kind != core.OpHiveLinkOffer {
+				continue
+			}
+			if i == 0 || led.ops[i-1].Kind != core.OpRequireV24Features ||
+				!reflect.DeepEqual(led.ops[i-1].RequiredFeatures, []string{core.FeatureHiveLinks}) {
+				t.Error("offer appended without a reader requirement understood by pre-feature v0.0.24")
+			}
+			return nil
+		}
+		t.Error("offer was never appended")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -85,7 +85,7 @@ func SupportsReaderRequirement(kind, feature string) bool {
 		return feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch
 	case OpRequireV24Features:
 		return feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory ||
-			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail
+			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail || feature == FeatureHiveLinks
 	default:
 		return false
 	}
