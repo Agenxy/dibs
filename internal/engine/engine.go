@@ -546,6 +546,9 @@ func (e *Engine) execWithReceipt(
 	// fold that replays the ledger, so a rule added there binds history
 	// retroactively and a daemon can refuse to replay ops it wrote itself.
 	// See core.Admit.
+	if err := e.prepareProjectIngress(op); err != nil {
+		return nil, err
+	}
 	if err := e.admitAddressedOp(op); err != nil {
 		return nil, err
 	}
@@ -967,6 +970,9 @@ func (e *Engine) execWithReceipt(
 	if err != nil {
 		return nil, err
 	}
+	if op.Kind == core.OpProjectPublish {
+		e.deliverProjectNotices(op.ProjectID, now)
+	}
 	if err := e.finishNonceName(nameRecovery, res, now); err != nil {
 		return nil, err
 	}
@@ -1247,6 +1253,7 @@ func (e *Engine) sweep(now time.Time) {
 	}
 	_, _ = e.applyAndLedger(op, now)
 	e.dropNoticesWithoutMail()
+	e.deliverProjectNotices("", now)
 	e.reconsiderNativeTurns(now)
 	e.reconsiderAcceptedContacts(now)
 	e.trimSenderWakeWatches()

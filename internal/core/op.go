@@ -34,6 +34,12 @@ type Op struct {
 
 	Kind string `json:"kind"`
 
+	ProjectID        string            `json:"project_id,omitempty"`
+	ProjectManagers  []string          `json:"project_managers,omitempty"`
+	ProjectVersion   uint64            `json:"project_version,omitempty"`
+	ProjectCharter   map[string]string `json:"project_charter,omitempty"`
+	ProjectMailHuman bool              `json:"-"` // ingress resolves the minted human identity
+
 	HostCredential *HostCredential `json:"host_credential,omitempty"`
 	HostPrincipal  HostPrincipal   `json:"-"`
 	HostAdmin      bool            `json:"-"`

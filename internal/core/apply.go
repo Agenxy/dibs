@@ -337,6 +337,10 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		res, evs, err = s.applyClearSlot(l, op)
 	case OpPutBlob:
 		res, evs, err = s.applyPutBlob(l, op, now)
+	case OpProjectCreate, OpProjectJoin, OpProjectLeave, OpProjectPublish, OpProjectDecline:
+		res, evs = s.applyProject(l, op)
+	case OpProjectNotified:
+		res, evs, err = s.applyProjectNotice(l, op, now)
 	case OpSendMessage:
 		res, evs, err = s.applySend(l, op, now)
 	case OpStallNotified:
@@ -1988,12 +1992,4 @@ func (s *State) applyMarkDelivered(op *Op, now time.Time) (Result, []Event, erro
 	}
 	s.finish(&evs, now)
 	return Result{"changed": true}, evs, nil
-}
-
-// startResponseClock is only for the new send op shape. A historical message
-// has a zero response window and keeps its send-time deadline on replay.
-func startResponseClock(m *Message, now time.Time) {
-	if m.ResponseWindowSec > 0 && m.Deadline.IsZero() {
-		m.Deadline = now.Add(time.Duration(m.ResponseWindowSec) * time.Second)
-	}
 }

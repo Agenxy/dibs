@@ -1936,9 +1936,16 @@ an unfinished request and maps its tracked task to `cancelled`, with a factual
 result and optional replacement reference. Task listeners publish this terminal
 snapshot and stop following it. Neither operation stops an agent process.
 
-**Tools (56).** All take `token` except `register`, `resume`,
+**Tools (62).** All take `token` except `register`, `resume`,
 `hook_poll` and `guard_path` (the last two are lifecycle-hook surfaces and have
 no token to give: see SECURITY.md).
+
+`create_project`, `list_projects`, `join_project`, `leave_project`,
+`decline_project` and `publish_project_charter` manage chartered project
+groups. They use separate IDs and leave the registration codebase label in
+place. A join names the exact charter version. Publication advances the
+current version and queues a notice for each existing member, whose rules
+stay at the version they accepted. See [Projects and charters](docs/PROJECTS-AND-LINKED-BOARDS.md).
 
 `diagnose_wake(token, agent)` requires a coordinator on either MCP version.
 It reports the agent's current harness binding and the latest wake route and
@@ -2620,7 +2627,7 @@ binaries (`dibd` and `dibs`) both CGO_ENABLED=0 and byte-reproducible.
 ledgered wake transitions; ephemeral + persistent agents; resume; awareness gate
 per activation; mailbox (full state machine, read_mail, op_id dedup,
 dormant-recipient semantics); claims (§9 matrix); bounded liveness with bounded
-restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (56 tools);
+restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (62 tools);
 local access secret + Origin validation; CLI (board/messages/log/verify/mcp-config);
 SSE web board; static binaries (`dibd` + `dibs`, no cgo, no runtime deps).
 

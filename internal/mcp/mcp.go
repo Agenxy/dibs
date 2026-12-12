@@ -929,8 +929,13 @@ type toolArgs struct {
 	Effort       string `json:"effort"`
 	Title        string `json:"title"`
 	CWD          string `json:"cwd"`
-	Branch       string `json:"branch"`
-	Host         string `json:"host"`
+
+	ProjectID      string            `json:"project_id"`
+	Managers       []string          `json:"managers"`
+	CharterVersion uint64            `json:"charter_version"`
+	Charter        map[string]string `json:"charter"`
+	Branch         string            `json:"branch"`
+	Host           string            `json:"host"`
 
 	// Spaces (SPEC-CHANNELS.md). The parameter is `space`, because it names one.
 	//
@@ -1418,6 +1423,18 @@ func (s *Server) run(
 		op.Kind, op.Space = core.OpSpaceJoin, a.SpaceID
 		op.Score, op.Threshold = a.Score, a.Threshold
 		op.ScorerID, op.ScorerVersion, op.Evidence, op.Auto = a.ScorerID, a.ScorerVer, a.Evidence, a.Auto
+	case "create_project":
+		fillProjectOp(op, a, core.OpProjectCreate)
+	case "join_project":
+		fillProjectOp(op, a, core.OpProjectJoin)
+	case "leave_project":
+		fillProjectOp(op, a, core.OpProjectLeave)
+	case "decline_project":
+		fillProjectOp(op, a, core.OpProjectDecline)
+	case "publish_project_charter":
+		fillProjectOp(op, a, core.OpProjectPublish)
+	case "list_projects":
+		return s.eng.ListProjects(ctx, a.Token)
 	case "leave_space":
 		op.Kind, op.Space = core.OpSpaceLeave, a.SpaceID
 	case "watch_space":
