@@ -97,6 +97,20 @@ func TestHiveLinkManualConsentAndReceiptRecoveryThroughTLS(t *testing.T) {
 		t.Fatal("pending proposal gave the peer directory authority")
 	}
 	acceptedInput := linkAdminInput{Action: "accept-hive", ID: id, Alias: "alpha", Peer: aAddr}
+	recent := b.service.hive.load
+	b.service.hive.load = func(ctx context.Context) (hiveRoster, error) {
+		view, err := recent(ctx)
+		// The certificates and route still work, and the records have not
+		// expired. Only the age of the observation should refuse acceptance.
+		view.observed = view.observed.Add(-time.Minute)
+		return view, err
+	}
+	status, stale := hiveAdmin(t, b.service, acceptedInput)
+	record, err := b.service.eng.HiveLink(ctx, id)
+	if status != http.StatusBadRequest || stale["code"] != "E_LINK_CREDENTIAL" || err != nil || record.Ready {
+		t.Fatalf("the daemon boundary accepted a stale observation: %d %v %v", status, stale, err)
+	}
+	b.service.hive.load = recent
 	status, accepted := hiveAdmin(t, b.service, acceptedInput)
 	if status != http.StatusOK || accepted["state"] != "active" {
 		t.Fatalf("receiver acceptance returned %d: %v", status, accepted)

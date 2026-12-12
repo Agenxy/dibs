@@ -104,6 +104,10 @@ func v24Requirements(op *core.Op) []string {
 	if op.Kind == core.OpProjectPublish && op.PublicMembers != nil {
 		features = append(features, core.FeatureProjectPublicDirectory)
 	}
+	switch op.Kind {
+	case core.OpHiveLinkOffer, core.OpHiveLinkAccept, core.OpHiveLinkConfirm:
+		features = append(features, core.FeatureHiveLinks)
+	}
 	return features
 }
 
