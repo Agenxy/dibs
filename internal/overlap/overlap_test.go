@@ -7,10 +7,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"math"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func p(files ...File) Prediction { return Prediction{Files: files} }
@@ -170,7 +175,7 @@ func TestTopNRenormalisesSoScorersAreComparable(t *testing.T) {
 	}
 }
 
-// ── against this repository's real history ───────────────────────────────
+// ── repository-backed tests ─────────────────────────────────────────────
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -189,44 +194,68 @@ func trim(s string) string {
 }
 
 func TestLexicalPredictsRealFilesFromRealWords(t *testing.T) {
-	ctx := context.Background()
-	repo := repoRoot(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable:", err)
+	}
+	ctx := t.Context()
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := procexec.Command(ctx, git, args...)
+		cmd.Dir = repo
+		cmd.Env = append(cmd.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-q", "--template=")
+	const guard = "internal/core/claim_guard.go"
+	const policy = "internal/core/policy.go"
+	const panel = "web/panel.go"
+	// Keep the evidence fixed. A recent panel subject competes on "path";
+	// the policy file is reachable only through repeated co-change with the guard.
+	for _, commit := range []struct {
+		subject string
+		files   []string
+	}{
+		{"Consolidate ownership boundaries", []string{guard, policy}},
+		{"Document isolation invariants", []string{guard, policy}},
+		{"Keep fallback roster travel on its intended path", []string{panel}},
+	} {
+		for _, name := range commit.files {
+			path := filepath.Join(repo, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("// "+commit.subject+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runGit("add", "--", ".")
+		runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", commit.subject)
+	}
+
 	cc, err := MineCoChange(ctx, repo, CoChangeOptions{MaxCommits: 300, MaxFilesPerCommit: 25})
 	if err != nil {
-		t.Skip("git log unavailable:", err)
+		t.Fatal(err)
 	}
 	lex, err := NewLexical(ctx, repo, cc)
 	if err != nil {
-		t.Skip("git ls-files unavailable:", err)
-	}
-	if lex.Files() == 0 {
-		t.Skip("no tracked files")
+		t.Fatal(err)
 	}
 	pred, err := lex.Predict(ctx, "fixing the claim guard for path enforcement", 20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pred.Files) == 0 {
-		t.Fatal("a declaration using this repo's own vocabulary should predict something")
+	if len(pred.Files) == 0 || pred.Files[0].Path != guard {
+		t.Fatalf("want %s ranked first, got %v", guard, pred.Files)
 	}
-	var hitGuard bool
-	for _, f := range pred.Files {
-		if contains(f.Path, "guard") {
-			hitGuard = true
+	for _, path := range []string{panel, policy} {
+		if !slices.ContainsFunc(pred.Files, func(file File) bool { return file.Path == path }) {
+			t.Errorf("want %s from history in prediction, got %v", path, pred.Files)
 		}
 	}
-	if !hitGuard {
-		t.Errorf("expected a guard file in the prediction, got %v", pred.Files)
-	}
-}
-
-func contains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }
 
 func TestUnrelatedDeclarationsScoreBelowRelatedOnes(t *testing.T) {
