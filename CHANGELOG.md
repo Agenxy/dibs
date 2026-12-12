@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.25] - 2026-12-12
+
 ### Fixed
 
 - Dibs 0.0.24 gives an upgrade message when opening a ledger with board links
