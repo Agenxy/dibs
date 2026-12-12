@@ -35,6 +35,11 @@ func (e *Engine) GrantRoleByHuman(ctx context.Context, agent, role string) (core
 // deadline. Replay stays exact and a broadcast is indistinguishable from the
 // coordinator having written to each agent by hand, which is what it is.
 func (e *Engine) Broadcast(ctx context.Context, token, msgType, body string) (core.Result, error) {
+	return e.BroadcastProject(ctx, token, msgType, body, "")
+}
+
+// BroadcastProject limits a fan-out to members of the named project.
+func (e *Engine) BroadcastProject(ctx context.Context, token, msgType, body, project string) (core.Result, error) {
 	// Resolve the sender and the recipient set inside the loop, so the fan-out
 	// is taken from one consistent snapshot of the board.
 	snap, err := e.query(ctx, func() core.Result {
@@ -42,24 +47,7 @@ func (e *Engine) Broadcast(ctx context.Context, token, msgType, body string) (co
 		if errRes != nil {
 			return errRes
 		}
-		if !l.IsCoordinator() {
-			return core.Result{"error": core.ErrNotCoordinator}
-		}
-		// Agents only. The person's seat and the daemon's own reporting row
-		// are rows on the board but not agents in the fleet: a broadcast is
-		// fleet direction, and on 2026-10-21 a survey question reached the
-		// person as a desktop dialog asking them to answer it. (Earlier
-		// broadcasts missed them only because the per-recipient rate limit
-		// happened to drop their copy.) To ask the person, send to "human".
-		human, reporter := e.humanRowLocked(), e.dibsRowLocked()
-		ids := []string{}
-		for _, to := range e.state.LiveAgentsExcept(l.ID) {
-			if to.ID == human || to.ID == reporter {
-				continue
-			}
-			ids = append(ids, to.ID)
-		}
-		return core.Result{"ids": ids}
+		return e.broadcastRecipients(l, project)
 	})
 	if err != nil {
 		return nil, err
@@ -79,7 +67,7 @@ func (e *Engine) Broadcast(ctx context.Context, token, msgType, body string) (co
 	for _, id := range ids {
 		res, err := e.Do(fanout, &core.Op{
 			Kind: core.OpSendMessage, Token: token, To: id, MsgType: msgType, Body: body,
-			Broadcast: true,
+			Broadcast: true, ProjectID: project,
 		})
 		if err != nil {
 			// Honest partial delivery: say who did not get it and why, rather
@@ -97,6 +85,33 @@ func (e *Engine) Broadcast(ctx context.Context, token, msgType, body string) (co
 		out["warning"] = "some agents did not receive this: see undelivered"
 	}
 	return out, nil
+}
+
+// broadcastRecipients runs on the writer. Each scoped delivery is checked
+// again because membership can change between snapshot and delivery.
+func (e *Engine) broadcastRecipients(l *core.Agent, project string) core.Result {
+	if project != "" {
+		if err := e.state.AdmitProjectPower(project, l, e.isTheHuman(l.ID)); err != nil {
+			return core.Result{"error": err}
+		}
+	} else if !l.IsCoordinator() {
+		return core.Result{"error": core.ErrNotCoordinator}
+	}
+	// Agents only. The person's seat and the daemon's own reporting row
+	// are rows on the board but not agents in the fleet: a broadcast is
+	// fleet direction, and on 2026-10-21 a survey question reached the
+	// person as a desktop dialog asking them to answer it. (Earlier
+	// broadcasts missed them only because the per-recipient rate limit
+	// happened to drop their copy.) To ask the person, send to "human".
+	human, reporter := e.humanRowLocked(), e.dibsRowLocked()
+	ids := []string{}
+	for _, to := range e.state.LiveAgentsExcept(l.ID) {
+		if to.ID == human || to.ID == reporter || project != "" && !e.state.ProjectMember(project, to.ID) {
+			continue
+		}
+		ids = append(ids, to.ID)
+	}
+	return core.Result{"ids": ids}
 }
 
 // AllMail returns every message, decrypted: the god view, for an agent the human

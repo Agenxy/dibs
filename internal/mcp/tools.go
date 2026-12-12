@@ -777,16 +777,13 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 			}, "token"),
 		},
 		{
-			"name": "adopt_agent",
-			"description": "Take over an ABANDONED mailbox, moving its mail to a live " +
-				"agent; the source row stays, roles do not move. Needs the human here " +
-				"(human_unlock), a coordinator (onto a third party) or an admin: without " +
-				"one, ASK, with send(to: \"coordinator\", type: \"request\", " +
-				"adopt: <the abandoned id>).",
+			"name":        "adopt_agent",
+			"description": "Move abandoned mail. Coordinators and project managers need an independent recipient.",
 			"inputSchema": b.obj(map[string]any{
-				"token": b.tok,
-				"agent": b.str("the abandoned agent whose mail to take over. Must not be active"),
-				"into":  b.str("who receives it (default: you)"),
+				"token":      b.tok,
+				"agent":      b.str("Abandoned mailbox holder."),
+				"into":       b.str("Recipient (default: you)."),
+				"project_id": b.str("Scope to project members."),
 			}, "token", "agent"),
 		},
 		{
@@ -845,13 +842,13 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 			}, "token"),
 		},
 		{
-			"name": "broadcast",
-			"description": "Coordinator only. Send to every other live agent. Each may decline. For a targeted message " +
-				"use send.",
+			"name":        "broadcast",
+			"description": "Coordinator fan-out, or manager fan-out with project_id.",
 			"inputSchema": b.obj(map[string]any{
-				"token": b.tok,
-				"type":  b.msgType,
-				"body":  b.str("message body"),
+				"token":      b.tok,
+				"type":       b.msgType,
+				"body":       b.str("message body"),
+				"project_id": b.str("Broadcast to members."),
 			}, "token", "type", "body"),
 		},
 		{
@@ -864,13 +861,13 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 			}, "token", "agent", "environment"),
 		},
 		{
-			"name": "force_release",
-			"description": "Coordinator only. Release a gone agent's claim and notify its holder. Ask them first with " +
-				"a request.",
+			"name":        "force_release",
+			"description": "Coordinator or project manager. Release a claim and notify its holder.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "path": b.str("claimed path/resource to release"),
-				"note":  b.str("why (shown to the holder)"),
-				"agent": b.str("which holder, when two machines hold this same path"),
+				"note":       b.str("why (shown to the holder)"),
+				"agent":      b.str("Claim holder. Required with project_id."),
+				"project_id": b.str("Scope to a member's claim."),
 			}, "token", "path"),
 		},
 		{

@@ -15,7 +15,7 @@ import (
 )
 
 func (e *Engine) prepareMailboxCapacity(op *core.Op, now time.Time) error {
-	if op.Kind != core.OpSendMessage {
+	if op.Kind != core.OpSendMessage && op.Kind != core.OpProjectLeaveRequest {
 		return nil
 	}
 	op.MailboxCapacity, op.MailboxUnreadOnly = true, true

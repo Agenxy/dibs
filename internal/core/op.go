@@ -34,11 +34,14 @@ type Op struct {
 
 	Kind string `json:"kind"`
 
-	ProjectID        string            `json:"project_id,omitempty"`
-	ProjectManagers  []string          `json:"project_managers,omitempty"`
-	ProjectVersion   uint64            `json:"project_version,omitempty"`
-	ProjectCharter   map[string]string `json:"project_charter,omitempty"`
-	ProjectMailHuman bool              `json:"-"` // ingress resolves the minted human identity
+	ProjectID         string            `json:"project_id,omitempty"`
+	ProjectManagers   []string          `json:"project_managers,omitempty"`
+	ProjectVersion    uint64            `json:"project_version,omitempty"`
+	ProjectCharter    map[string]string `json:"project_charter,omitempty"`
+	ProjectMailHuman  bool              `json:"-"` // ingress resolves the minted human identity
+	ProjectActorHuman bool              `json:"-"` // writer authority, used by Admit only
+	ProjectAssignment string            `json:"project_assignment,omitempty"`
+	ProjectPower      bool              `json:"project_power,omitempty"` // writer admitted scope for force_release
 
 	HostCredential *HostCredential `json:"host_credential,omitempty"`
 	HostPrincipal  HostPrincipal   `json:"-"`

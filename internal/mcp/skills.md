@@ -490,12 +490,28 @@ the suggestion for your current host and directory.
 
 Use `create_project(name, managers, charter)` to create a project.
 Managers publish the next charter with `publish_project_charter`. Each
-member receives notice. The version you accepted stays in effect until you accept
-the current version with `join_project` or call `leave_project`.
+member receives a notice. The version you accepted stays in effect until you
+accept the current version with `join_project` or leave.
 
 `outside_mail` defaults to `open`. With `via_manager`, send outside mail
 through a manager named by the board. You can always send to the person,
 admins and Dibs. Your project charter does not govern `declare` or `claim`.
+
+`assignment` defaults to `advisory`. With `manager_assigns`, requests from
+a project manager appear in `owed_work` below the person's asks and above
+ordinary work. Respond to accept, or give a reason in `body` if you decline.
+
+`leave` defaults to `free`. With `manager_approves`, call `leave_project`
+to request a decision. The manager uses `respond(approve)` to end your
+membership or `respond(deny)` to keep it. Call `leave_project` again if that
+manager goes away. Dibs routes to another active manager or lets you leave
+when none can decide. The person and admins can remove a member with
+`leave_project(project_id, agent)`.
+
+Managers pass `project_id` to `broadcast`, `force_release`, or `adopt_agent`.
+Broadcast reaches members. Force release requires the member's `agent` and
+claim path. Adoption moves a dormant member's mailbox to an independent
+member named by `into`. Board coordinators and admins can act across projects.
 
 ## Mail
 

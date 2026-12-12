@@ -20,6 +20,9 @@ const OpRequireV19Features = "require_dibs_v0.0.19"
 // OpRequireV20Features fences changes to the v0.0.20 fold.
 const OpRequireV20Features = "require_dibs_v0.0.20"
 
+// OpRequireV24Features fences project manager rules from earlier folds.
+const OpRequireV24Features = "require_dibs_v0.0.24"
+
 // Feature names are shared by the writer and snapshot format.
 const (
 	FeatureDesktopApproval       = "desktop-approval-confirmation/v1"
@@ -64,7 +67,8 @@ func SupportsV17Feature(feature string) bool {
 
 // ReaderRequirement identifies ledger reader-generation boundaries.
 func ReaderRequirement(kind string) bool {
-	return kind == OpRequireV17Features || kind == OpRequireV19Features || kind == OpRequireV20Features
+	return kind == OpRequireV17Features || kind == OpRequireV19Features ||
+		kind == OpRequireV20Features || kind == OpRequireV24Features
 }
 
 // SupportsReaderRequirement binds each known feature to its own generation.
@@ -72,7 +76,8 @@ func SupportsReaderRequirement(kind, feature string) bool {
 	return kind == OpRequireV17Features && SupportsV17Feature(feature) ||
 		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
 			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports) ||
-		kind == OpRequireV20Features && (feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch)
+		kind == OpRequireV20Features && (feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch) ||
+		kind == OpRequireV24Features && feature == FeatureProjectManagers
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {

@@ -9,14 +9,20 @@ func questionResponseHint(m *Message, fallback string) string {
 	if m.Type == MsgQuestion {
 		return dispositionHint(m.Type, m.Serial)
 	}
-	if m.Type == MsgRequest && (m.Grant != "" || m.Adopt != "" || m.RetiresIdentity() || m.State == MsgStateQueued) {
+	if m.Type == MsgRequest &&
+		(m.Grant != "" || m.Adopt != "" || m.ProjectLeave != "" || m.RetiresIdentity() || m.State == MsgStateQueued) {
 		return messageDispositionHint(m)
 	}
 	return fallback
 }
 
 func messageDispositionHint(m *Message) string {
-	if m.Type == MsgRequest && (m.Grant != "" || m.Adopt != "" || m.RetiresIdentity() || m.State == MsgStateQueued) {
+	if m.ProjectLeave != "" && !m.Terminal() {
+		return fmt.Sprintf("respond(msg_serial:%d, disposition:\"approve\") removes the member. "+
+			"Use deny to keep it.", m.Serial)
+	}
+	if m.Type == MsgRequest &&
+		(m.Grant != "" || m.Adopt != "" || m.ProjectLeave != "" || m.RetiresIdentity() || m.State == MsgStateQueued) {
 		if m.Terminal() && m.State != MsgStateQueued {
 			return fmt.Sprintf("nothing remains to approve or close; "+
 				"read_mail(msg_serial:%d) shows the completed outcome", m.Serial)

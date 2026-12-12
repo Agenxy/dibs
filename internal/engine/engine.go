@@ -549,6 +549,10 @@ func (e *Engine) execWithReceipt(
 	if err := e.prepareProjectIngress(op); err != nil {
 		return nil, err
 	}
+	var existingLeave core.Result
+	if op.Kind == core.OpProjectJoin || op.Kind == core.OpProjectLeave {
+		existingLeave = e.state.PrepareProjectMembership(e.state.AgentByToken(op.Token), op, now)
+	}
 	if err := e.admitAddressedOp(op); err != nil {
 		return nil, err
 	}
@@ -873,7 +877,7 @@ func (e *Engine) execWithReceipt(
 	// identity is known, and RECORDED, so replay does not have to re-decide it
 	// against a board whose roles have since changed.
 	if op.Kind == core.OpAdoptAgent && actor != nil {
-		op.AdoptAuthorised = e.mayAdopt(actor)
+		op.AdoptAuthorised = e.mayAdopt(actor) || op.ProjectID != ""
 		if err := e.guardHumanMailbox(actor, op.To); err != nil {
 			return nil, err
 		}
@@ -948,6 +952,12 @@ func (e *Engine) execWithReceipt(
 					"read again at the next start",
 			}, nil
 		}
+	}
+	if existingLeave != nil {
+		return existingLeave, nil
+	}
+	if op.Kind == core.OpForceRelease {
+		op.ProjectPower = op.ProjectID != ""
 	}
 	if err := e.prepareMailboxCapacity(op, now); err != nil {
 		return nil, err

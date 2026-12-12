@@ -1945,7 +1945,12 @@ no token to give: see SECURITY.md).
 groups. They use separate IDs and leave the registration codebase label in
 place. A join names the exact charter version. Publication advances the
 current version and queues a notice for each existing member, whose rules
-stay at the version they accepted. See [Projects and charters](docs/PROJECTS-AND-LINKED-BOARDS.md).
+stay at the version they accepted. Managers can scope `broadcast`,
+`force_release` and `adopt_agent` to current project members with
+`project_id`. A charter can mark manager requests as assigned work or
+route a leave request through an active manager. The person and admins can
+remove a member directly with `leave_project(project_id, agent)`.
+See [Projects and charters](docs/PROJECTS-AND-LINKED-BOARDS.md).
 
 `diagnose_wake(token, agent)` requires a coordinator on either MCP version.
 It reports the agent's current harness binding and the latest wake route and

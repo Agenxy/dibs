@@ -113,6 +113,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	wantOp := map[string]bool{
 		// Additive project state and explicit charter consent.
 		"project_id": true, "project_managers": true, "project_charter": true, "project_version": true,
+		"project_assignment": true, "project_power": true,
 		// Additive daemon observation of a replacement process on check-in.
 		"process_refresh": true,
 		// Additive admission decision; older registrations omit all three fields.
@@ -517,7 +518,7 @@ const (
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
 	// Adds host_credential. Removing it restores e8494ad266521b15.
-	frozenOpFingerprint       = "sha256:d7fc1616ce25744d"
+	frozenOpFingerprint       = "sha256:00ba97d45d2ac29a"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -532,7 +533,7 @@ const (
 	// FYI receipts add an announcement serial and consumption reason only.
 	// Merge adds typed effect and sender-ownership tags; no historical tag renamed.
 	// Finished wake notices add finished_wake_notice_serial only.
-	frozenMessageFingerprint = "sha256:a577e717d52273de"
+	frozenMessageFingerprint = "sha256:6e4bf1b9115cd1b7"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
 	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
@@ -671,6 +672,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 	for name, pair := range map[string]struct{ got, want string }{
 		"OpRequireV17Features":        {core.OpRequireV17Features, "require_dibs_v0.0.17"},
 		"OpRequireV19Features":        {core.OpRequireV19Features, "require_dibs_v0.0.19"},
+		"OpRequireV24Features":        {core.OpRequireV24Features, "require_dibs_v0.0.24"},
 		"OpRequireV20Features":        {core.OpRequireV20Features, "require_dibs_v0.0.20"},
 		"OpRegister":                  {core.OpRegister, "register"},
 		"OpProjectCreate":             {core.OpProjectCreate, "project_create"},
@@ -678,6 +680,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpProjectLeave":              {core.OpProjectLeave, "project_leave"},
 		"OpProjectPublish":            {core.OpProjectPublish, "project_publish"},
 		"OpProjectDecline":            {core.OpProjectDecline, "project_decline"},
+		"OpProjectLeaveRequest":       {core.OpProjectLeaveRequest, "project_leave_request"},
 		"OpProjectNotified":           {core.OpProjectNotified, "project_notified"},
 		"OpHostCredentialAdd":         {core.OpHostCredentialAdd, "host_credential_add"},
 		"OpHostCredentialRevoke":      {core.OpHostCredentialRevoke, "host_credential_revoke"},
@@ -797,6 +800,9 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 // the two op kinds above.
 func TestLedgerMessageFieldNamesAreFrozen(t *testing.T) {
 	frozen := map[string]bool{
+		// Additive scoped charter effects and the identity that consented.
+		"project_assignment": true, "project_assignment_to": true,
+		"project_leave": true, "project_leave_manager": true,
 		// Additive durable stall-notice suppression; historical zero is unchanged.
 		"stall_notified_declaration_serial": true,
 		"finished_wake_notice_serial":       true,

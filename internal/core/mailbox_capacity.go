@@ -202,7 +202,7 @@ func (s *State) admitMailboxCapacity(op *Op) error {
 		return nil
 	}
 	if op.Kind != OpSendMessage && op.Kind != OpStalledWorkNotified &&
-		op.Kind != OpProjectNotified && !finishedWakeNotice(op.Kind) {
+		op.Kind != OpProjectNotified && op.Kind != OpProjectLeaveRequest && !finishedWakeNotice(op.Kind) {
 		return errf("E_BAD_ARG", "mailbox capacity is recorded on sends only", "invalid capacity carrier")
 	}
 	if s.AgentByToken(op.Token) == nil {

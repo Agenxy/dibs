@@ -95,7 +95,7 @@ func (s *State) applyGrantRole(op *Op, now time.Time) (Result, []Event, error) {
 // reported to the holder: unsticking a shared resource is legitimate, doing it
 // invisibly is not.
 func (s *State) applyForceRelease(l *Agent, op *Op) (Result, []Event, error) {
-	if !l.IsCoordinator() {
+	if !l.IsCoordinator() && !op.ProjectPower {
 		return nil, nil, ErrNotCoordinator
 	}
 	path := CleanPath(op.Path)
@@ -119,10 +119,14 @@ func (s *State) applyForceRelease(l *Agent, op *Op) (Result, []Event, error) {
 		}
 		holder := c.Agent
 		s.Claims = append(s.Claims[:i], s.Claims[i+1:]...)
+		data := map[string]any{"path": path, "by": l.ID, "note": op.Note}
+		if op.ProjectID != "" {
+			data["project_id"] = op.ProjectID
+		}
 		return Result{"ok": true, "path": path, "was_held_by": holder},
 			[]Event{{
 				Type: "claim.force_released", Agent: l.ID, To: holder,
-				Data: map[string]any{"path": path, "by": l.ID, "note": op.Note},
+				Data: data,
 			}}, nil
 	}
 	if op.To != "" {

@@ -59,6 +59,11 @@ func (e *Engine) missingReaderFeaturesAt(op *core.Op, result core.Result) []stri
 }
 
 func (e *Engine) initializeReaderFeatures(now time.Time) {
+	if !slices.Contains(e.state.RequiredFeatures, core.FeatureProjectManagers) && e.state.HasProjectManagerData() {
+		if err := e.requireProjectManagerReader(now); err != nil {
+			panic(err)
+		}
+	}
 	if err := e.requireReaderFeatures(e.state.FeatureData(), now); err != nil {
 		panic(err)
 	}
@@ -85,7 +90,21 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 	if err := e.requireReaderVersion(core.OpRequireV20Features, v20Requirements(op), now); err != nil {
 		return err
 	}
+	if err := e.requireReaderVersion(core.OpRequireV24Features, v24Requirements(op), now); err != nil {
+		return err
+	}
 	return e.requireReaderFeatures(features, now)
+}
+
+func v24Requirements(op *core.Op) []string {
+	if op.UsesProjectManagerRules() {
+		return []string{core.FeatureProjectManagers}
+	}
+	return nil
+}
+
+func (e *Engine) requireProjectManagerReader(now time.Time) error {
+	return e.requireReaderVersion(core.OpRequireV24Features, []string{core.FeatureProjectManagers}, now)
 }
 
 func v19Requirements(op *core.Op) []string {

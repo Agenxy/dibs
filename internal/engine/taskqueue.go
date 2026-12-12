@@ -22,9 +22,10 @@ func parkRequestCall(serial uint64) string {
 }
 
 func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
-	obligations := e.obligationsOf(agent, now)
+	obligations := e.owedWorkMessages(agent, now)
+	worker := e.state.Agents[agent]
 	var stalled map[uint64]int64
-	if worker := e.state.Agents[agent]; len(obligations) > 0 && worker != nil && wakeHarness(worker) == "codex" {
+	if len(obligations) > 0 && worker != nil && wakeHarness(worker) == "codex" {
 		stalled = e.stalledWorkAt(worker, obligations, now).requests
 	}
 	var out []core.Result
@@ -33,7 +34,14 @@ func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
 			"msg_serial": m.Serial, "from": m.From, "from_name": e.agentName(m.From),
 			"state": m.State, "completion": owedCall(m),
 		}
+		if m.AssignedTo(worker) {
+			r["assigned_project"] = m.ProjectAssignment
+		}
 		switch m.State {
+		case core.MsgStatePending, core.MsgStateDelivered, core.MsgStateAcked:
+			delete(r, "completion")
+			r["start"] = fmt.Sprintf("respond(msg_serial:%d, disposition:\"approve\") to accept", m.Serial)
+			r["decline"] = fmt.Sprintf("respond(msg_serial:%d, disposition:\"decline\", body:...) to decline", m.Serial)
 		case core.MsgStateQueued:
 			r["start"] = fmt.Sprintf("when you choose to start: respond(msg_serial:%d, disposition:\"approve\")", m.Serial)
 		case core.MsgStateApproved:
@@ -43,6 +51,35 @@ func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
 			r["stalled"], r["unchanged_for_s"] = true, age
 		}
 		out = append(out, r)
+	}
+	return out
+}
+
+// The work view also shows incoming assignments before the recipient
+// decides. Only accepted obligations participate in work slots and continuation.
+func (e *Engine) owedWorkMessages(agent string, now time.Time) []*core.Message {
+	worker, human := e.state.Agents[agent], e.humanRowLocked()
+	var buckets [3][]*core.Message
+	for _, m := range e.state.MailTo(agent) {
+		if m.To != agent {
+			continue
+		}
+		priority := 2
+		if m.From == human && human != "" {
+			priority = 0
+		} else if m.AssignedTo(worker) {
+			priority = 1
+		}
+		unanswered := priority < 2 && m.Type == core.MsgRequest && !m.Terminal() &&
+			m.Grant == "" && m.Adopt == "" && m.ProjectLeave == "" && !m.RetiresIdentity()
+		if m.Owed(now) || unanswered {
+			buckets[priority] = append(buckets[priority], m)
+		}
+	}
+	var out []*core.Message
+	for _, group := range buckets {
+		sort.Slice(group, func(i, j int) bool { return group[i].Serial > group[j].Serial })
+		out = append(out, group...)
 	}
 	return out
 }
@@ -132,7 +169,7 @@ func (e *Engine) prepareQueueDebt(op *core.Op) error {
 	if op.Kind == core.OpRespond && (op.Disposition == "queue" || op.Disposition == "approve") {
 		m := e.state.Messages[op.MsgSerial]
 		op.QueueDebt = m != nil && m.Type == core.MsgRequest && m.Grant == "" && m.Adopt == "" &&
-			!m.RetiresIdentity() && m.From != m.To
+			m.ProjectLeave == "" && !m.RetiresIdentity() && m.From != m.To
 		if op.QueueDebt {
 			op.MailboxUnreadOnly = true
 			return e.state.Admit(op)

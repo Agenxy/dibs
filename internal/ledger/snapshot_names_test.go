@@ -79,7 +79,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing those five restores 61f1323e0eeee77f.
 	// Projects add State.Projects and the names on Project, ProjectMember and
 	// ProjectDecline. Removing those names restores 4b8d7eec37095f89.
-	const want = "sha256:1e4acf5543d0ce28"
+	// Manager rules add eight names for charter rules, assignment and leave.
+	// Removing them restores 1e4acf5543d0ce28.
+	const want = "sha256:811ba0af349266d3"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

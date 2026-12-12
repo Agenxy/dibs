@@ -13,8 +13,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Managers can publish new charters. Members receive one notice and keep
   their accepted rules until they consent to the current version or leave.
   A charter can route a member's outside mail through project managers.
+- Project managers can broadcast to members, force-release a member's claim,
+  and move a dormant member's mailbox to an independent member. Dibs records
+  the manager and the project for each action.
+- Charters can prioritize manager assignments and require a reason when
+  declining. They can also route membership exits through a manager approval.
+  When no manager is active, members can leave immediately. The person and
+  admins can remove a member directly.
 - A board with chartered projects requires a reader that understands the
-  new ledger operations and snapshot feature.
+  new ledger operations and snapshot features.
 
 ## [0.0.23] - 2026-12-11
 

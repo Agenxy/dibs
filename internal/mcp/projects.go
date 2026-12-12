@@ -14,6 +14,10 @@ func (b toolSchemas) projectTools() []map[string]any {
 	version := b.num("Exact charter version.")
 	charter := map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 		"outside_mail": map[string]any{"type": "string", "enum": []string{"open", "via_manager"}, "default": "open"},
+		"assignment": map[string]any{
+			"type": "string", "enum": []string{"advisory", "manager_assigns"}, "default": "advisory",
+		},
+		"leave": map[string]any{"type": "string", "enum": []string{"free", "manager_approves"}, "default": "free"},
 	}}
 	return []map[string]any{
 		{
@@ -26,19 +30,21 @@ func (b toolSchemas) projectTools() []map[string]any {
 		},
 		{
 			"name":        "list_projects",
-			"description": "Show managers, current charters and members' accepted versions.",
+			"description": "List managers and both current and accepted charters.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok}, "token"),
 		},
 		{
 			"name":        "join_project",
-			"description": "Join a project or accept its current charter version. Review it first.",
+			"description": "Accept the current charter to join or update consent.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "project_id": id, "charter_version": version},
 				"token", "project_id", "charter_version"),
 		},
 		{
 			"name":        "leave_project",
-			"description": "Leave this project freely.",
-			"inputSchema": b.obj(map[string]any{"token": b.tok, "project_id": id}, "token", "project_id"),
+			"description": "Leave or request approval under your accepted charter.",
+			"inputSchema": b.obj(map[string]any{
+				"token": b.tok, "project_id": id, "agent": b.str("Member to remove (person/admin)."),
+			}, "token", "project_id"),
 		},
 		{
 			"name":        "decline_project",

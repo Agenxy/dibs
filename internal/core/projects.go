@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Project operations and the snapshot feature that carries their state.
@@ -21,6 +22,7 @@ const (
 	OpProjectDecline       = "project_decline"
 	OpProjectNotified      = "project_notified"
 	FeatureProjectCharters = "project-charters/v1"
+	FeatureProjectManagers = "project-managers/v1"
 )
 
 const (
@@ -38,6 +40,7 @@ type Project struct {
 	Declines map[ProjectDecline]bool  `json:"-"` // gob snapshot only; internal directory evidence
 	Version  uint64                   `json:"version"`
 	Charters map[uint64]string        `json:"charters"` // version to outside_mail
+	Rules    map[uint64]ProjectRules  `json:"rules,omitempty"`
 }
 
 // ProjectMember records consent and the highest version for which mail was queued.
@@ -45,6 +48,7 @@ type ProjectMember struct {
 	CreatedSerial   uint64 `json:"created_serial"`
 	AcceptedVersion uint64 `json:"accepted_version"`
 	NotifiedVersion uint64 `json:"notified_version"`
+	PendingLeave    uint64 `json:"pending_leave,omitempty"`
 }
 
 // ProjectDecline identifies one agent's directory on one machine.
@@ -62,17 +66,30 @@ func projectDeclineAt(a *Agent) ProjectDecline {
 }
 
 func (p *Project) manager(a *Agent) bool {
+	if a == nil {
+		return false
+	}
 	c, present := p.Managers[a.ID]
 	return present && c == a.CreatedSerial
 }
 
 func (p *Project) member(a *Agent) bool {
+	if a == nil {
+		return false
+	}
 	m, present := p.Members[a.ID]
 	return present && m.CreatedSerial == a.CreatedSerial
 }
 
 func (s *State) admitProject(op *Op) error {
+	if err := s.admitScopedProjectOp(op); err != nil {
+		return err
+	}
 	switch op.Kind {
+	case OpRespond:
+		return s.admitProjectResponse(op)
+	case OpProjectLeaveRequest:
+		return s.admitProjectLeaveRequest(op)
 	case OpSendMessage:
 		return s.admitProjectMail(op)
 	case OpProjectNotified:
@@ -92,16 +109,27 @@ func (s *State) admitProject(op *Op) error {
 	if p == nil {
 		return errf("E_NO_PROJECT", "call list_projects for an existing project_id", "unknown project %q", op.ProjectID)
 	}
+	if op.Kind == OpProjectLeave {
+		return s.admitDirectProjectLeave(p, a, op)
+	}
 	return p.admit(a, op)
 }
 
 func admitProjectCharter(charter map[string]string) error {
-	rule := charter["outside_mail"]
-	if len(charter) == 0 || len(charter) == 1 && (rule == projectOpen || rule == projectViaManager) {
-		return nil
+	for _, key := range slices.Sorted(maps.Keys(charter)) {
+		value := charter[key]
+		switch {
+		case key == "outside_mail" && (value == projectOpen || value == projectViaManager),
+			key == "assignment" && (value == projectAdvisory || value == projectManagerAssigns),
+			key == "leave" && (value == projectFree || value == projectManagerApproves):
+			continue
+		default:
+			return errf("E_BAD_CHARTER",
+				"use outside_mail open|via_manager, assignment advisory|manager_assigns, or leave free|manager_approves",
+				"unsupported charter entry %q = %q", key, value)
+		}
 	}
-	return errf("E_BAD_CHARTER", "set charter.outside_mail to open or via_manager",
-		"this charter only supports outside_mail")
+	return nil
 }
 
 func (s *State) admitProjectCreate(op *Op) error {
@@ -189,12 +217,13 @@ func (p *Project) mailHint(s *State) string {
 	return "send through a project manager at " + strings.Join(names, " or ")
 }
 
-func (s *State) applyProject(a *Agent, op *Op) (Result, []Event) {
+func (s *State) applyProject(a *Agent, op *Op, now time.Time) (Result, []Event) {
 	if op.Kind == OpProjectCreate {
 		return s.createProject(a, op)
 	}
 	p := s.Projects[op.ProjectID]
 	result := Result{"ok": true, "project_id": p.ID, "charter_version": p.Version}
+	var evs []Event
 	switch op.Kind {
 	case OpProjectJoin:
 		m := p.Members[a.ID]
@@ -204,16 +233,27 @@ func (s *State) applyProject(a *Agent, op *Op) (Result, []Event) {
 		if m.AcceptedVersion == op.ProjectVersion {
 			return result, nil
 		}
+		evs = s.cancelProjectLeave(evs, a, m.PendingLeave, 0, now)
+		m.PendingLeave = 0
 		m.AcceptedVersion = op.ProjectVersion
 		p.Members[a.ID] = m
 	case OpProjectLeave:
-		if !p.member(a) {
+		target := a
+		if op.To != "" {
+			target = s.Agents[op.To]
+		}
+		if !p.member(target) {
 			return result, nil
 		}
-		delete(p.Members, a.ID)
+		evs = s.cancelProjectLeave(evs, a, p.Members[target.ID].PendingLeave, 0, now)
+		delete(p.Members, target.ID)
+		p.retainAcceptedCharters()
+		result["left"] = true
+		return result, append(evs, projectLeft(a.ID, target.ID, p.ID))
 	case OpProjectPublish:
 		p.Version = op.ProjectVersion
 		p.Charters[p.Version] = cmp.Or(op.ProjectCharter["outside_mail"], projectOpen)
+		p.setRules(op.ProjectCharter)
 		result["charter_version"] = p.Version
 	case OpProjectDecline:
 		key := projectDeclineAt(a)
@@ -226,7 +266,7 @@ func (s *State) applyProject(a *Agent, op *Op) (Result, []Event) {
 		p.Declines[key] = true
 	}
 	p.retainAcceptedCharters()
-	return result, []Event{{Type: op.Kind, Agent: a.ID, Data: map[string]any{"project_id": p.ID}}}
+	return result, append(evs, Event{Type: op.Kind, Agent: a.ID, Data: map[string]any{"project_id": p.ID}})
 }
 
 func (s *State) createProject(a *Agent, op *Op) (Result, []Event) {
@@ -236,6 +276,7 @@ func (s *State) createProject(a *Agent, op *Op) (Result, []Event) {
 		Managers: make(map[string]uint64, len(op.ProjectManagers)), Members: make(map[string]ProjectMember),
 		Charters: map[uint64]string{1: cmp.Or(op.ProjectCharter["outside_mail"], projectOpen)},
 	}
+	p.setRules(op.ProjectCharter)
 	for _, id := range op.ProjectManagers {
 		p.Managers[id] = s.Agents[id].CreatedSerial
 	}
@@ -255,6 +296,7 @@ func (p *Project) retainAcceptedCharters() {
 	for v := range p.Charters {
 		if !referenced[v] {
 			delete(p.Charters, v)
+			delete(p.Rules, v)
 		}
 	}
 }
@@ -272,7 +314,7 @@ func (s *State) ProjectDirectory() []Result {
 				member := p.Members[id]
 				members = append(members, Result{
 					"agent_id": id, "accepted_version": member.AcceptedVersion,
-					"charter": Result{"outside_mail": p.Charters[member.AcceptedVersion]},
+					"charter": p.charterView(member.AcceptedVersion),
 				})
 			}
 		}
@@ -285,7 +327,7 @@ func (s *State) ProjectDirectory() []Result {
 func (p *Project) summary() Result {
 	return Result{
 		"project_id": p.ID, "name": p.Name, "managers": slices.Sorted(maps.Keys(p.Managers)),
-		"charter_version": p.Version, "charter": Result{"outside_mail": p.Charters[p.Version]},
+		"charter_version": p.Version, "charter": p.charterView(p.Version),
 	}
 }
 
