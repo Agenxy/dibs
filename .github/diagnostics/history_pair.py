@@ -13,8 +13,9 @@ import tempfile
 
 REVISIONS = {
     "main": "febf8d85170687bfe643389c092570410f90f73e",
-    "buffer-reuse": "70adbabd356b3f46da3e0c60f32f709b67e84c6b",
+    "enrollment": "b6a91e906bcf8d9ace329521854343396548a99e",
 }
+METRIC = "8badaf72e346267591e6d019d827281bc9030bfa"
 BASELINES = ("baseline", "baseline-repeat-1", "baseline-repeat-2")
 ENV = os.environ | {
     "DIBS_HISTORY_PROBE_RECORDS": "100000",
@@ -35,38 +36,28 @@ def build(source, binary, overlay=None):
     subprocess.run([*command, "./internal/ledger"], cwd=source, check=True)
 
 
-def profile_overlay(source, report):
-    path = source / "internal/ledger/mail_history_warming_probe_test.go"
-    code = path.read_text()
-    code = code.replace('\t"runtime"\n', '\t"runtime"\n\t"runtime/pprof"\n', 1)
-    old = "\tvar mem runtime.MemStats\n\tfor {"
-    assert code.count(old) == 1
-    code = code.replace(old, """\tvar mem runtime.MemStats
-\tsample := 0
-\tstages := []uint64{20000, 60000, 90000}
-\tfor {""")
-    hook = "\t\tm := l.mail.Measurement()\n"
-    assert code.count(hook) == 1
-    code = code.replace(hook, hook + """\t\tif sample < len(stages) && m.BuiltSerial >= stages[sample] {
-\t\t\tpaths := []string{os.Getenv("HISTORY_WARM_HEAP_20"), os.Getenv("HISTORY_WARM_HEAP_60"), os.Getenv("HISTORY_WARM_HEAP_90")}
-\t\t\tfile, err := os.Create(paths[sample])
-\t\t\tif err != nil {
-\t\t\t\tt.Fatal(err)
-\t\t\t}
-\t\t\tif err := pprof.WriteHeapProfile(file); err != nil {
-\t\t\t\tt.Fatal(err)
-\t\t\t}
-\t\t\tif err := file.Close(); err != nil {
-\t\t\t\tt.Fatal(err)
-\t\t\t}
-\t\t\tt.Logf("HISTORY_HEAP_SAMPLE serial=%d heap=%d alloc=%d next_gc=%d gc=%d", m.BuiltSerial, mem.HeapAlloc, mem.TotalAlloc, mem.NextGC, mem.NumGC)
-\t\t\tsample++
+def metric_overlay(source, work, with_leak=False):
+    replaces = {}
+    for name in ("mail_history_production_probe_test.go", "mail_history_warming_probe_test.go"):
+        path = Path("internal/ledger") / name
+        text = subprocess.check_output(["git", "show", f"{METRIC}:{path}"], text=True)
+        if with_leak and name == "mail_history_production_probe_test.go":
+            start = "\tif l.mail != nil {\n\t\twarmSeconds, peak, peakGoal, p99 = measureProductionWarm"
+            assert text.count(start) == 1
+            text = text.replace(start, """\tif l.mail != nil {
+\t\tretained := make([]byte, 3<<20)
+\t\tfor page := 0; page < len(retained); page += 4096 {
+\t\t\tretained[page] = 1
 \t\t}
-""")
-    edited = report / "profile-probe.go"
-    edited.write_text(code)
-    overlay = report / "profile-overlay.json"
-    overlay.write_text(json.dumps({"Replace": {str(path): str(edited)}}))
+\t\twarmSeconds, peak, peakGoal, p99 = measureProductionWarm""")
+            original = "\t\twarmSeconds, peak, peakGoal, p99 = measureProductionWarm(t, ctx, eng, l, peak, peakGoal)"
+            assert text.count(original) == 1
+            text = text.replace(original, original + "\n\t\truntime.KeepAlive(retained)")
+        replacement = work / name
+        replacement.write_text(text)
+        replaces[str(source / path)] = str(replacement)
+    overlay = work / "metric-overlay.json"
+    overlay.write_text(json.dumps({"Replace": replaces}))
     return overlay
 
 
@@ -83,6 +74,7 @@ def arm(binary, fixture, report, mode, env=ENV, args=()):
     for line in output.splitlines():
         if any(marker in line for marker in ("HISTORY_WARM_PEAK_BOUND", "HISTORY_HEAP_SAMPLE")):
             print(report.name, status, line.strip(), flush=True)
+    return status, output
 
 
 def main():
@@ -97,7 +89,9 @@ def main():
         sources[label] = work / f"{label}-source"
         binaries[label] = work / label
         subprocess.run(["git", "worktree", "add", "--detach", str(sources[label]), revision], check=True)
-        build(sources[label], binaries[label])
+        metric = work / f"{label}-metric"
+        metric.mkdir()
+        build(sources[label], binaries[label], metric_overlay(sources[label], metric))
     arm(binaries["main"], fixture, report, "generate")
     original = fixture / ".history-production-probe" / "ledger.jsonl"
     with original.open("rb") as ledger:
@@ -118,28 +112,23 @@ def main():
             receipt = f"{step}.json"
             shutil.copy2(baseline_reports[label] / receipt, fixture / ".history-production-probe" / receipt)
 
-    for count, label in enumerate(("main", "buffer-reuse", "buffer-reuse", "main"), 1):
+    for count, label in enumerate(("main", "enrollment", "enrollment", "main", "main", "enrollment"), 1):
         restore_baselines(label)
         trial = report / f"{count:02d}-{label}"
         trial.mkdir()
-        arm(binaries[label], fixture, trial, "production")
+        status, output = arm(binaries[label], fixture, trial, "production")
+        assert status == 0 and "metric=next_gc" in output, output
 
     for label, source in sources.items():
         restore_baselines(label)
-        profile = report / f"{label}-profile"
-        profile.mkdir()
-        binary = work / f"{label}-profile"
-        build(source, binary, profile_overlay(source, profile))
-        env = ENV | {f"HISTORY_WARM_HEAP_{stage}": str(profile / f"warm-{stage}.pb.gz") for stage in (20, 60, 90)}
-        env |= {"GODEBUG": "gctrace=1"}
-        arm(binary, fixture, profile, "production", env, ("-test.memprofilerate=32768",))
-        for stage in (20, 60, 90):
-            sample = profile / f"warm-{stage}.pb.gz"
-            assert sample.is_file(), sample
-            for metric in ("inuse_space", "alloc_space"):
-                command = ["go", "tool", "pprof", "-top", "-nodecount=28", f"-{metric}", str(binary), str(sample)]
-                status = logged(command, fixture, profile / f"warm-{stage}-{metric}.txt")
-                assert status == 0, command
+        leak = work / f"{label}-leak-overlay"
+        leak.mkdir()
+        binary = work / f"{label}-leak"
+        build(source, binary, metric_overlay(source, leak, with_leak=True))
+        trial = report / f"{label}-retained-3mib"
+        trial.mkdir()
+        status, output = arm(binary, fixture, trial, "production")
+        assert status == 1 and "warming heap goal exceeds steady heap" in output and "metric=next_gc" in output, output
 
 
 if __name__ == "__main__":
