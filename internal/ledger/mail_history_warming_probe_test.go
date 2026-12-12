@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"runtime/metrics"
 	"slices"
 	"testing"
 	"time"
@@ -15,6 +16,11 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 )
+
+type historyWarmMeasurement struct {
+	heap, marked, goal uint64
+	seconds, p99       float64
+}
 
 // Each arm may append real coordination ops after replay, so it MUST get its
 // own byte-identical copy. Setup I/O is outside both arms' replay timing.
@@ -44,7 +50,10 @@ func copyHistoryProbeLedger(t *testing.T, source, destination string) string {
 // the fixed fixture. A slow sync or reader cannot turn the same measurement
 // into a much larger foreground workload by keeping the timer ticking.
 // The timer still samples the heap and limits how often the probe sends.
-func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine, l *Ledger, records, peak, peakGoal uint64) (float64, uint64, uint64, float64) {
+func measureProductionWarm(
+	t *testing.T, ctx context.Context, eng *engine.Engine, l *Ledger, records uint64,
+	warm historyWarmMeasurement, marked []metrics.Sample,
+) historyWarmMeasurement {
 	t.Helper()
 	const recordsPerCheckIn = 256
 	var actor, token string
@@ -61,8 +70,10 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 	var mem runtime.MemStats
 	for {
 		runtime.ReadMemStats(&mem)
-		peak = max(peak, mem.HeapAlloc)
-		peakGoal = max(peakGoal, mem.NextGC)
+		metrics.Read(marked)
+		warm.heap = max(warm.heap, mem.HeapAlloc)
+		warm.marked = max(warm.marked, marked[0].Value.Uint64())
+		warm.goal = max(warm.goal, mem.NextGC)
 		m := l.mail.Measurement()
 		if m.Failed {
 			t.Fatal("setup: background builder failed")
@@ -91,9 +102,8 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 		}
 	}
 	slices.Sort(latencies)
-	var p99 float64
 	if len(latencies) > 0 {
-		p99 = latencies[(len(latencies)-1)*99/100]
+		warm.p99 = latencies[(len(latencies)-1)*99/100]
 	} else if records >= 1_000_000 {
 		t.Fatal("probe did not measure a coordination op during warm-up")
 	}
@@ -101,6 +111,7 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 	if uint64(len(latencies)) > maxCheckIns {
 		t.Errorf("probe performed %d check-ins for %d records, above the %d check-in budget", len(latencies), records, maxCheckIns)
 	}
-	t.Logf("HISTORY_WARMING_COORDINATION samples=%d p99_seconds=%.9f max_samples=%d", len(latencies), p99, maxCheckIns)
-	return time.Since(started).Seconds(), peak, peakGoal, p99
+	t.Logf("HISTORY_WARMING_COORDINATION samples=%d p99_seconds=%.9f max_samples=%d", len(latencies), warm.p99, maxCheckIns)
+	warm.seconds = time.Since(started).Seconds()
+	return warm
 }

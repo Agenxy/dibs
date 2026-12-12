@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/metrics"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,8 +96,13 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 	bootSeconds := time.Since(started).Seconds()
 	runtime.GC()
 	var mem runtime.MemStats
+	marked := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 	runtime.ReadMemStats(&mem)
-	captureHeap, captureGoal := mem.HeapAlloc, mem.NextGC
+	metrics.Read(marked)
+	captureHeap := mem.HeapAlloc
+	warm := historyWarmMeasurement{
+		heap: captureHeap, marked: marked[0].Value.Uint64(), goal: mem.NextGC,
+	}
 	// Enter the same net/http Accept boundary as dibd. Starting the builder
 	// before this boundary would buy boot timing by measuring the wrong door.
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
@@ -112,22 +118,23 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 	}
 	_ = res.Body.Close()
 	seconds := bootSeconds + time.Since(servingAt).Seconds()
-	var warmSeconds, p99 float64
-	peak, peakGoal := captureHeap, captureGoal
 	if l.mail != nil {
-		warmSeconds, peak, peakGoal, p99 = measureProductionWarm(t, ctx, eng, l, uint64(n), peak, peakGoal)
+		warm = measureProductionWarm(t, ctx, eng, l, uint64(n), warm, marked)
 		representation = l.mail.Measurement()
 	}
 	runtime.GC()
 	runtime.ReadMemStats(&mem)
+	metrics.Read(marked)
+	steadyMarked := marked[0].Value.Uint64()
 	receipt := map[string]any{
 		"arm": arm, "case": mode, "records": n, "heap_alloc_bytes": mem.HeapAlloc,
 		"heap_inuse_bytes": mem.HeapInuse, "replay_seconds": seconds, "capture_replay_seconds": replaySeconds,
 		"boot_replay_seconds": replaySeconds,
 		"live_messages":       liveMessages, "live_agents": liveAgents, "representation": representation,
-		"capture_heap_bytes": captureHeap, "warming_peak_heap_bytes": peak,
-		"warming_peak_heap_goal_bytes": peakGoal,
-		"warm_seconds":                 warmSeconds, "warming_coordination_p99_seconds": p99,
+		"capture_heap_bytes": captureHeap, "warming_peak_heap_bytes": warm.heap,
+		"warming_peak_heap_goal_bytes":   warm.goal,
+		"warming_peak_marked_heap_bytes": warm.marked, "steady_marked_heap_bytes": steadyMarked,
+		"warm_seconds": warm.seconds, "warming_coordination_p99_seconds": warm.p99,
 	}
 	raw, err := json.Marshal(receipt)
 	if err != nil {
@@ -142,19 +149,31 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		baseline := readProductionProbeArm(t, dir, "baseline")
 		proportional := float64(count) * float64(64<<20) / 1_000_000
 		allowance := max(proportional, float64(8<<20))
-		// NextGC is the runtime's heap target based on reachable data. Keep
-		// the allocator high-water sample in the receipt for diagnosis.
-		above := float64(peakGoal) - float64(mem.HeapAlloc)
-		observed := float64(peak) - float64(mem.HeapAlloc)
+		// The runtime's goal includes collector headroom. The observed heap
+		// guard covers actual allocation, including unswept objects.
+		above := float64(warm.heap) - float64(mem.HeapAlloc)
+		goalAbove := float64(warm.goal) - float64(mem.HeapAlloc)
 		t.Logf("HISTORY_WARM_PEAK_BOUND above_steady_bytes=%.0f proportional_bytes=%.0f "+
-			"floor_bytes=%d allowance_bytes=%.0f proportional_pass=%t accepted_pass=%t observed_above_steady_bytes=%.0f metric=next_gc",
-			above, proportional, 8<<20, allowance, above <= proportional, above <= allowance, observed)
+			"floor_bytes=%d allowance_bytes=%.0f proportional_pass=%t accepted_pass=%t goal_above_steady_bytes=%.0f metric=heap_alloc",
+			above, proportional, 8<<20, allowance, above <= proportional, above <= allowance, goalAbove)
 		// Architect58415 applies the previously stated56771 fixed working-set
 		// floor. Preserve the proportional verdict alongside the fixed-cost steady bound.
 		if count > 0 && above > allowance {
-			t.Error("warming heap goal exceeds steady heap plus max(64 MiB per million records, 8 MiB)")
+			t.Error("warming observed heap exceeds steady heap plus max(64 MiB per million records, 8 MiB)")
 		}
-		t.Logf("HISTORY_WARMING_CAPTURE capture_increment_bytes=%d peak_increment_bytes=%d warm_seconds=%.9f coordination_p99_seconds=%.9f", int64(captureHeap)-int64(baseline.Heap), int64(peak)-int64(baseline.Heap), warmSeconds, p99)
+		// Marked bytes exclude collector headroom. Half the observed
+		// per-record allowance bounds the live component. The 3 MiB floor
+		// separates ordinary decoding and folding from the retained-memory
+		// control on the small fixtures.
+		markedAllowance := max(proportional/2, float64(3<<20))
+		markedAbove := float64(warm.marked) - float64(steadyMarked)
+		t.Logf("HISTORY_WARM_MARKED_BOUND above_steady_bytes=%.0f allowance_bytes=%.0f accepted_pass=%t",
+			markedAbove, markedAllowance, markedAbove <= markedAllowance)
+		if count > 0 && markedAbove > markedAllowance {
+			t.Error("warming marked heap exceeds steady live heap plus max(32 MiB per million records, 3 MiB)")
+		}
+		t.Logf("HISTORY_WARMING_CAPTURE capture_increment_bytes=%d peak_increment_bytes=%d warm_seconds=%.9f coordination_p99_seconds=%.9f",
+			int64(captureHeap)-int64(baseline.Heap), int64(warm.heap)-int64(baseline.Heap), warm.seconds, warm.p99)
 	}
 	runtime.KeepAlive(st)
 	runtime.KeepAlive(l)
