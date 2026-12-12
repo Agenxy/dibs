@@ -7,6 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Dibs 0.0.24 gives an upgrade message when opening a ledger with board links
+  or linked mail written by the new daemon.
+
 - Agent rows in the board panel no longer jump backward at the start of a
   fallback animation between status groups.
 - Stdio bridges allocate less memory when serving repeated tool catalog reads.

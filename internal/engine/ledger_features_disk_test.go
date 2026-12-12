@@ -129,6 +129,19 @@ func stateBytes(st *core.State) ([]byte, error) {
 
 func assertOldFeatureReader(t *testing.T, old, dir, path string, refuse bool) {
 	t.Helper()
+	out, runErr := oldReaderPreflight(t, old, dir, path)
+	t.Logf("old reader fenced=%v exit-error=%v output=%s", refuse, runErr, out)
+	if refuse {
+		if runErr == nil || !strings.Contains(out, requiredV17Kind) {
+			t.Fatalf("old reader did not refuse with the minimum reader version: %v %s", runErr, out)
+		}
+	} else if runErr != nil {
+		t.Fatalf("old reader cannot read the unfenced control: %v %s", runErr, out)
+	}
+}
+
+func oldReaderPreflight(t *testing.T, old, dir, path string) (string, error) {
+	t.Helper()
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -138,16 +151,9 @@ func assertOldFeatureReader(t *testing.T, old, dir, path string, refuse bool) {
 	cmd := procexec.Command(ctx, old, "-dir", dir, "-check", "-addr", "127.0.0.1:4777")
 	cmd.Env = append(os.Environ(), "DIBS_DIR="+dir, "DIBS_NOTIFY=off")
 	out, runErr := cmd.CombinedOutput()
-	t.Logf("old reader fenced=%v exit-error=%v output=%s", refuse, runErr, out)
-	if refuse {
-		if runErr == nil || !strings.Contains(string(out), requiredV17Kind) {
-			t.Fatalf("old reader did not refuse with the minimum reader version: %v %s", runErr, out)
-		}
-	} else if runErr != nil {
-		t.Fatalf("old reader cannot read the unfenced control: %v %s", runErr, out)
-	}
 	after, err := os.ReadFile(path)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("old read-only preflight altered ledger bytes:", err)
 	}
+	return string(out), runErr
 }

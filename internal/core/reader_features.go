@@ -20,7 +20,9 @@ const OpRequireV19Features = "require_dibs_v0.0.19"
 // OpRequireV20Features fences changes to the v0.0.20 fold.
 const OpRequireV20Features = "require_dibs_v0.0.20"
 
-// OpRequireV24Features fences project manager rules from earlier folds.
+// OpRequireV24Features is understood by v0.0.24 readers. An unknown
+// feature in that envelope stops those readers before they apply a later
+// operation, even when the board has no retained agent.
 const OpRequireV24Features = "require_dibs_v0.0.24"
 
 // Feature names are shared by the writer and snapshot format.
@@ -77,7 +79,8 @@ func SupportsReaderRequirement(kind, feature string) bool {
 		kind == OpRequireV19Features && (feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
 			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports) ||
 		kind == OpRequireV20Features && (feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch) ||
-		kind == OpRequireV24Features && (feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory)
+		kind == OpRequireV24Features && (feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory ||
+			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail)
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {
