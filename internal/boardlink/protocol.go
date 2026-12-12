@@ -16,8 +16,8 @@ import (
 	"strings"
 )
 
+// Link protocol header and route names. TLS proves the peer identity.
 const (
-	// Header names the generation. The TLS certificate authenticates it.
 	Header        = "X-Dibs-Link"
 	EnrollPath    = "/v1/enroll"
 	DirectoryPath = "/v1/directory"

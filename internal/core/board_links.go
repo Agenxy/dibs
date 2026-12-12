@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// Board-link ledger operation kinds and snapshot requirement.
 const (
 	OpLinkInvite      = "link_invite"
 	OpLinkPrepare     = "link_prepare"
@@ -35,7 +36,7 @@ type BoardLink struct {
 
 // BoardLinkError sends the operator back to the private enrollment surface.
 func BoardLinkError() *Error {
-	return errf("E_LINK_CREDENTIAL", "ask both board operators to check dibs link list and create a fresh invitation if necessary",
+	return errf("E_LINK_CREDENTIAL", "check dibs link list on both boards and create a fresh invitation if needed",
 		"link generation, invitation or peer key is unknown or no longer authorized")
 }
 
@@ -52,7 +53,7 @@ func validLinkAlias(v string) bool {
 		return false
 	}
 	for _, r := range v {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
 			return false
 		}
 	}
@@ -74,11 +75,7 @@ func (s *State) admitBoardLink(op *Op) error {
 	case OpLinkInvite, OpLinkPrepare:
 		return s.admitNewBoardLink(op, l, old, found)
 	case OpLinkRedeem:
-		if found && old.Issuer && op.LinkProofAccepted && isLinkHex(l.PeerPin, 32) {
-			if old.Ready && old.PeerPin == l.PeerPin || !old.Ready && op.LinkObserved.Before(old.InviteUntil) {
-				return nil
-			}
-		}
+		return admitLinkRedeem(op, old)
 	case OpLinkConfirm:
 		if found && !old.Issuer && old.PeerPin == l.PeerPin {
 			return nil
@@ -91,17 +88,30 @@ func (s *State) admitBoardLink(op *Op) error {
 	return BoardLinkError()
 }
 
+func admitLinkRedeem(op *Op, old BoardLink) error {
+	pin := op.BoardLink.PeerPin
+	if !old.Issuer || !op.LinkProofAccepted || !isLinkHex(pin, 32) {
+		return BoardLinkError()
+	}
+	if old.Ready && old.PeerPin == pin || !old.Ready && op.LinkObserved.Before(old.InviteUntil) {
+		return nil
+	}
+	return BoardLinkError()
+}
+
+func validLinkProposal(op *Op, l *BoardLink) bool {
+	if op.Kind == OpLinkInvite {
+		return l.Issuer && isLinkHex(l.InviteVerifier, 32) && l.PeerPin == "" && op.LinkObserved.Before(l.InviteUntil)
+	}
+	return !l.Issuer && isLinkHex(l.PeerPin, 32) && l.InviteVerifier == ""
+}
+
 func (s *State) admitNewBoardLink(op *Op, l *BoardLink, old BoardLink, found bool) error {
 	if !validLinkAlias(l.Alias) || l.Remote == "" || len(l.Remote) > 255 || l.Ready {
 		return errf("E_LINK_ARGUMENT", "use dibs link create or accept with a lowercase board alias and host:port",
 			"invalid link alias or endpoint")
 	}
-	if op.Kind == OpLinkInvite {
-		if !l.Issuer || !isLinkHex(l.InviteVerifier, 32) || l.PeerPin != "" ||
-			!op.LinkObserved.Before(l.InviteUntil) {
-			return BoardLinkError()
-		}
-	} else if l.Issuer || !isLinkHex(l.PeerPin, 32) || l.InviteVerifier != "" {
+	if !validLinkProposal(op, l) {
 		return BoardLinkError()
 	}
 	if found {

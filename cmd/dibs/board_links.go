@@ -10,7 +10,8 @@ import (
 	"strings"
 )
 
-const linkUsage = "usage: dibs link create <alias> --peer <host:port> | accept <code|-> [--as <alias>] | list | revoke <alias>"
+const linkUsage = "usage: dibs link create <alias> --peer <host:port> | " +
+	"accept <code|-> [--as <alias>] | list | revoke <alias>"
 
 func linkCmd(args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
@@ -26,18 +27,8 @@ func linkCmd(args []string) error {
 		}
 		input["alias"], input["peer"] = args[1], args[3]
 	case "accept":
-		if !(len(args) == 2 || len(args) == 4 && args[2] == "--as") {
-			return errors.New(linkUsage)
-		}
-		code := args[1]
-		if code == "-" {
-			if _, err := fmt.Fscan(os.Stdin, &code); err != nil {
-				return errors.New("could not read the link code; supply the code from dibs link create on stdin")
-			}
-		}
-		input["code"] = code
-		if len(args) == 4 {
-			input["alias"] = args[3]
+		if err := parseLinkAcceptance(args, input); err != nil {
+			return err
 		}
 	case "list":
 		if len(args) != 1 {
@@ -59,4 +50,21 @@ func linkCmd(args []string) error {
 		_, err = fmt.Println(strings.TrimSpace(string(body)))
 		return err
 	})
+}
+
+func parseLinkAcceptance(args []string, input map[string]string) error {
+	if len(args) != 2 && (len(args) != 4 || args[2] != "--as") {
+		return errors.New(linkUsage)
+	}
+	code := args[1]
+	if code == "-" {
+		if _, err := fmt.Fscan(os.Stdin, &code); err != nil {
+			return errors.New("could not read the link code; supply the code from dibs link create on stdin")
+		}
+	}
+	input["code"] = code
+	if len(args) == 4 {
+		input["alias"] = args[3]
+	}
+	return nil
 }

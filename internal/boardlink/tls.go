@@ -45,7 +45,8 @@ func OpenIdentity(dir string, now time.Time) (Identity, error) {
 	path := filepath.Join(dir, identityFile)
 	raw, err := localtransport.ReadPrivateFile(path)
 	var key ed25519.PrivateKey
-	if err == nil {
+	switch {
+	case err == nil:
 		pair, parseErr := tls.X509KeyPair(raw, raw)
 		if parseErr != nil {
 			return Identity{}, fmt.Errorf("read link identity: %w", parseErr)
@@ -58,12 +59,12 @@ func OpenIdentity(dir string, now time.Time) (Identity, error) {
 		if pair.Leaf != nil && now.After(pair.Leaf.NotBefore) && pair.Leaf.NotAfter.After(now.Add(30*24*time.Hour)) {
 			return Identity{cert: pair, Pin: keyPin(pair.Leaf)}, nil
 		}
-	} else if errors.Is(err, os.ErrNotExist) {
+	case errors.Is(err, os.ErrNotExist):
 		_, key, err = ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return Identity{}, err
 		}
-	} else {
+	default:
 		return Identity{}, fmt.Errorf("read private link identity: %w", err)
 	}
 	pair, raw, err := linkCertificate(key, now)
@@ -180,7 +181,8 @@ func (i Identity) clientTLS(pin string) *tls.Config {
 	cfg.ServerName = TLSName
 	// The independently exchanged public-key pin is the trust anchor for
 	// this self-signed certificate. VerifyConnection checks it on every dial.
-	cfg.InsecureSkipVerify = true // #nosec G402 -- VerifyConnection authenticates exact pinned SPKI and validates the certificate.
+	// #nosec G402 -- VerifyConnection authenticates the pinned key and validates the certificate.
+	cfg.InsecureSkipVerify = true
 	cfg.VerifyConnection = func(state tls.ConnectionState) error {
 		actual, err := checkCertificate(state.PeerCertificates, x509.ExtKeyUsageServerAuth)
 		if err != nil {
@@ -208,7 +210,9 @@ func (i Identity) CheckPeer(ctx context.Context, addr, pin string) error {
 }
 
 // Request sends one scoped request over a direct pinned TLS connection.
-func (i Identity) Request(ctx context.Context, addr, pin, generation, method, route string, data []byte) ([]byte, error) {
+func (i Identity) Request(
+	ctx context.Context, addr, pin, generation, method, route string, data []byte,
+) ([]byte, error) {
 	if !ValidAuthority(addr) || !validHex(pin, 32) {
 		return nil, errors.New("invalid board-link authority or pin")
 	}
@@ -224,7 +228,7 @@ func (i Identity) Request(ctx context.Context, addr, pin, generation, method, ro
 	}
 	r.Header.Set(Header, generation)
 	r.Header.Set("Content-Type", "application/json")
-	// #nosec G704 -- the local operator authorizes the authority and pins the peer, no redirects or proxy.
+	// #nosec G704 -- the operator authorizes and pins the endpoint, with redirects and proxying disabled.
 	reply, err := c.Do(r)
 	if err != nil {
 		return nil, err
