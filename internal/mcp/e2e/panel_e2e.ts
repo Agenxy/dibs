@@ -108,13 +108,25 @@ async function waitForBand(page: Page, target: string, status: string) {
   }, { target, status }, { timeout: 8000 })
 }
 
-async function sampleBandTravel(page: Page, board: unknown, target: string, status: string, native: boolean) {
-  const sample = await page.evaluate(async ({ board, target, native }) => {
+async function sampleBandTravel(
+  page: Page, board: unknown, target: string, status: string, native: boolean, overlapRise = false,
+) {
+  const sample = await page.evaluate(async ({ board, target, native, overlapRise }) => {
     const host = window as any
     const doc = host.__panelDoc() as Document
     const findRow = () => doc.querySelector(`#pane-board .entry[data-agent="${CSS.escape(target)}"]`)
     const before = findRow()
     if (!before) throw new Error("setup: travelling agent is absent from the roster")
+    const rise = (element: Element | null | undefined) => element?.getAnimations()
+      .find((animation) => (animation as CSSAnimation).animationName === "rise")
+    if (overlapRise) {
+      for (const element of [before, before.closest(".band-group")]) {
+        const animation = rise(element)
+        if (!animation) throw new Error("setup: missing roster entrance animation before the move")
+        animation.pause()
+        animation.currentTime = 0
+      }
+    }
     const fromTop = before.getBoundingClientRect().top
     const name = getComputedStyle(before).viewTransitionName
     const end = performance.now() + 2000
@@ -129,13 +141,22 @@ async function sampleBandTravel(page: Page, board: unknown, target: string, stat
           ? marker === "agent-band" && name.startsWith("panel-agent-") && pseudo === `::view-transition-group(${name})`
           : row && effect?.target === row && a.id === "panel-agent-travel"
         if (travels) {
+          if (overlapRise) {
+            // Sample the start of travel with the new group's separate rise
+            // settled and the row's rise still at its start. The old code
+            // measured its destination with both rises at their start.
+            a.currentTime = 0
+            const rowRise = rise(row)
+            if (rowRise) rowRise.currentTime = 0
+            rise(row?.closest(".band-group"))?.finish()
+          }
           return { duration: Number(effect?.getTiming().duration ?? 0), fromTop, frameTop: row?.getBoundingClientRect().top }
         }
       }
       await new Promise(requestAnimationFrame)
     }
     return { duration: 0, fromTop, frameTop: undefined }
-  }, { board, target, native })
+  }, { board, target, native, overlapRise })
   await waitForBand(page, target, status)
   const toTop = await page.frameLocator("#panel").locator(`#pane-board .entry[data-agent=${JSON.stringify(target)}]`)
     .evaluate((row) => row.getBoundingClientRect().top)
@@ -678,7 +699,8 @@ try {
       const bandBefore = await bandOf()
       check("the travelling agent carries a view-transition name",
         nameBefore.startsWith("panel-agent-"), `view-transition-name=${nameBefore}`)
-      const travel = await sampleBandTravel(page, withStatus(motionBoard, target, "active"), target, "active", nativeTravel)
+      const travel = await sampleBandTravel(page, withStatus(motionBoard, target, "active"), target, "active",
+        nativeTravel, !nativeTravel)
       check("an agent coming back runs the travel transition", travel.animated, JSON.stringify(travel))
       // A short or collapsed animation can still get a marker and a stable
       // name. Measure the target animation's resolved timing, not a JS timer.

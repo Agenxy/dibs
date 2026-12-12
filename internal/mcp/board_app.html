@@ -931,6 +931,16 @@ function animateBandChange(update) {
     }
   }
   update(false)
+  // Redrawing the roster starts its usual entrance effects on the new
+  // groups and rows. A band move already animates them from their painted
+  // origins. Measure the laid-out destinations after clearing the competing
+  // rise effects, which can otherwise shift a travelling row mid-flight.
+  const roster = document.getElementById("pane-board")
+  for (const animation of roster.getAnimations({ subtree: true })) {
+    if (animation.animationName === "rise" && animation.effect?.target?.closest(".band-group")) {
+      animation.cancel()
+    }
+  }
   const easing = getComputedStyle(document.documentElement).getPropertyValue("--ease").trim()
   // Translate the surviving live rows back to their old positions for the
   // first frame. Let them settle into the new layout without a snapshot.
