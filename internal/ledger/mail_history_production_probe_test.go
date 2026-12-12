@@ -115,7 +115,7 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 	var warmSeconds, p99 float64
 	peak, peakGoal := captureHeap, captureGoal
 	if l.mail != nil {
-		warmSeconds, peak, peakGoal, p99 = measureProductionWarm(t, ctx, eng, l, peak, peakGoal)
+		warmSeconds, peak, peakGoal, p99 = measureProductionWarm(t, ctx, eng, l, uint64(n), peak, peakGoal)
 		representation = l.mail.Measurement()
 	}
 	runtime.GC()
