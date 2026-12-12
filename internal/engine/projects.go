@@ -21,7 +21,15 @@ func (e *Engine) ListProjects(ctx context.Context, token string) (core.Result, e
 }
 
 func (e *Engine) prepareProjectIngress(op *core.Op) error {
-	if op.Kind == core.OpProjectNotified {
+	op.ProjectActorHuman = false
+	op.ProjectAssignment = ""
+	op.ProjectPower = false
+	if op.ProjectID != "" {
+		if actor := e.state.AgentByToken(op.Token); actor != nil {
+			op.ProjectActorHuman = e.isTheHuman(actor.ID)
+		}
+	}
+	if op.Kind == core.OpProjectNotified || op.Kind == core.OpProjectLeaveRequest {
 		return &core.Error{
 			Code: "E_FORBIDDEN", Msg: "only dibs issues charter notices",
 			Hint: "call list_projects to review the current charter",
@@ -32,6 +40,7 @@ func (e *Engine) prepareProjectIngress(op *core.Op) error {
 		actor := e.state.AgentByToken(op.Token)
 		op.ProjectMailHuman = op.To == core.HumanActor || human != "" &&
 			(op.To == human || actor != nil && actor.ID == human)
+		op.ProjectAssignment = e.state.ProjectAssignment(op)
 	}
 	if op.Kind != core.OpProjectCreate {
 		return nil

@@ -77,6 +77,9 @@ func (s *State) applyAdoptAgent(op *Op, l *Agent, now time.Time) (Result, []Even
 			"into_registered_from": into.RegisteredFrom,
 		},
 	}}
+	if op.ProjectID != "" {
+		evs[0].Data["project_id"] = op.ProjectID
+	}
 	evs = append(evs, s.adoptedMailEvents(into, from)...)
 	if op.AdoptionRecovery {
 		evs = append(evs, s.completeAdoption(from, into, now)...)

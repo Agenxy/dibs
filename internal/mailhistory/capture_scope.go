@@ -31,8 +31,8 @@ func scopeOf(kind string) (mailScope, bool) {
 		return scopeFull, true
 	case core.OpAckBoard, core.OpRespond, core.OpQueueUpdate, core.OpWithdrawMessage:
 		return scopeMailbox, true
-	case core.OpAckMessage, core.OpOutcomeRead, core.OpContactEscalate, core.OpContactDiagnosed,
-		core.OpContactHosted, core.OpContactJoin,
+	case core.OpProjectJoin, core.OpProjectLeave, core.OpAckMessage, core.OpOutcomeRead,
+		core.OpContactEscalate, core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin,
 		core.OpAntigravityApprovalContact, core.OpAntigravityQuotaContact:
 		return scopePoint, true
 	case core.OpMarkDelivered:
@@ -44,7 +44,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpContactNotified, core.OpContactResolved, core.OpMailboxFullEpisode, core.OpForceRelease,
 		core.OpGrantPermission, core.OpGrantRole, core.OpHeartbeat,
 		core.OpHostCredentialAdd, core.OpHostCredentialRevoke, core.OpHostRenamed,
-		core.OpProjectCreate, core.OpProjectJoin, core.OpProjectLeave, core.OpProjectPublish, core.OpProjectDecline,
+		core.OpProjectCreate, core.OpProjectPublish, core.OpProjectDecline,
 		core.OpPutBlob, core.OpReadAppRestart,
 		core.OpRegister, core.OpRelease, core.OpRelocate,
 		core.OpRelocateByHuman, core.OpResume, core.OpRevokePermission,
@@ -110,6 +110,9 @@ func (s *Snapshot) captureMailbox(st *core.State, op *core.Op, actor *core.Agent
 	}
 	if core.SendsMessage(op.Kind) {
 		s.newMessage = st.Serial + 1
+	}
+	if op.Kind == core.OpProjectLeaveRequest {
+		s.captureMessage(st, st.Messages[op.MsgSerial])
 	}
 	for _, m := range st.Messages {
 		if m.To == recipient {

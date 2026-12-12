@@ -118,7 +118,7 @@ retired those. The first charter vocabulary:
 |---|---|---|
 | `outside_mail` | `open` (default), `via_manager` | Under `via_manager`, a member's `send` to an agent outside the project is refused with a hint naming the manager to send it through. Mail to and from the person, admins and `dibs` is never restricted. Managers are never restricted. |
 | `assignment` | `advisory` (default), `manager_assigns` | Under `manager_assigns`, a manager's request to a member arrives as assigned work: it cannot be declined without a reason, and it shows on the member's `owed_work` ahead of everything except the person's asks. |
-| `leave` | `free` (default), `manager_approves` | Under `manager_approves`, leaving sends a request to the manager. The person and admins can always remove a member, so no agent is trapped. |
+| `leave` | `free` (default), `manager_approves` | Under `manager_approves`, leaving sends a request to an active manager. Approval leaves, and denial keeps the membership. |
 
 This is the autonomy the operator wants members to give up, and it is given up
 by consent, at a version the member saw.
@@ -134,7 +134,25 @@ Two of the project's own rules stay untouched:
 **Managers hold coordinator powers inside their project only.** That means
 broadcast to members, force_release of a member's claims and adoption of a
 dormant member's mailbox, each ledgered under the manager's name. Board-wide
-coordinator and admin keep their scope above every project.
+coordinator and admin keep their scope above every project. A manager passes
+`project_id` to those tools. Each broadcast leg checks current membership on the
+writer. Scoped `force_release` names one member with `agent`. Scoped adoption
+names a dormant source and an independent recipient, both current members.
+The ordinary adoption custody and mailbox safeguards also apply.
+
+Assignment is recorded when a manager sends a work request, using the recipient's
+accepted charter at that time. The recipient can decline with a non-empty
+reason. Pending assignments appear in `owed_work` with a response call.
+Acceptance still controls when a request becomes an obligation that can
+continue a Dibs-started turn.
+
+`leave_project` returns the serial of an existing leave request while its
+manager remains active. If that manager becomes unavailable, the next call
+routes through another active manager in ID order or leaves immediately when
+none are active. The person and admins can pass `agent` to remove a member
+directly. A leave decision applies only to the membership that requested it.
+Replacing a request, accepting another charter version or removing the member
+clears the older pending decision.
 
 ## Decision 4: trust between boards, with and without Supgang
 

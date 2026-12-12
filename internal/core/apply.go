@@ -129,7 +129,7 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	switch op.Kind {
 	case OpHostCredentialAdd, OpHostCredentialRevoke:
 		return s.applyHostCredential(op, now)
-	case OpRequireV17Features, OpRequireV19Features, OpRequireV20Features:
+	case OpRequireV17Features, OpRequireV19Features, OpRequireV20Features, OpRequireV24Features:
 		return s.applyReaderFeatures(op, now)
 	case OpInitializeReviewRead:
 		return s.applyInitializeReviewRead(op, now)
@@ -338,7 +338,9 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	case OpPutBlob:
 		res, evs, err = s.applyPutBlob(l, op, now)
 	case OpProjectCreate, OpProjectJoin, OpProjectLeave, OpProjectPublish, OpProjectDecline:
-		res, evs = s.applyProject(l, op)
+		res, evs = s.applyProject(l, op, now)
+	case OpProjectLeaveRequest:
+		res, evs, err = s.applyProjectLeaveRequest(l, op, now)
 	case OpProjectNotified:
 		res, evs, err = s.applyProjectNotice(l, op, now)
 	case OpSendMessage:
@@ -430,26 +432,6 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 }
 
 func dedupKey(agent, id string) string { return agent + "\x00" + id }
-
-// sendDigest binds a send's payload (recipient, type, body, deadline, and every
-// attachment handle) so op_id dedup rejects a retry that reused the id with
-// different content (SPEC §4).
-// sendDigest binds EVERY field that changes what the message does.
-//
-// op_id makes a retry safe by returning the original result when the payload
-// matches, and refusing with E_OP_ID_CONFLICT when it does not. That guarantee
-// is only as good as the list below: a field left out is a field an agent can
-// change while reusing an op_id, and the answer is `{"ok": true,
-// "deduplicated": true}` over a message that still carries the old value.
-//
-// grant and adopt were missing, which made that a privilege bug rather than a
-// nuisance: retry a plain request with `grant: "coordinator"` and the send
-// reports success while the stored request grants nothing, or drop `grant` from
-// a retry and the send reports success while approval still promotes somebody.
-// choices was missing too, so an answer space could be silently stale.
-//
-// Found by an independent review before release. The rule: if it reaches the
-// Message, it belongs here.
 
 func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 	if len(op.Name) > s.Limits.MaxNameBytes || len(op.Description) > s.Limits.MaxDescBytes ||
@@ -1578,7 +1560,13 @@ func (s *State) finishSend(
 		Serial: serial, From: l.ID, To: to.ID, Type: op.MsgType, Body: op.Body,
 		State: MsgStatePending, Deadline: deadline, Attachments: op.Attachments,
 		SentAt: now, Choices: op.Choices, Grant: op.Grant, Adopt: op.Adopt, Milestones: op.Milestones, Tracked: op.Track,
-		RequestPriority: op.RequestPriority, Broadcast: op.Broadcast,
+		RequestPriority: op.RequestPriority, Broadcast: op.Broadcast, ProjectAssignment: op.ProjectAssignment,
+	}
+	if m.ProjectAssignment != "" {
+		m.ProjectAssignmentTo = to.ID
+	}
+	if op.Kind == OpProjectLeaveRequest {
+		m.ProjectLeave, m.ProjectLeaveManager = op.ProjectID, op.To
 	}
 	if expecting && op.DeliveryStart {
 		m.ResponseWindowSec = int(responseWindow / time.Second)
@@ -1600,6 +1588,9 @@ func (s *State) finishSend(
 	s.mailChanged()
 	data := m.WakeMailData()
 	data["attachments"] = len(op.Attachments)
+	if op.ProjectID != "" {
+		data["project_id"] = op.ProjectID
+	}
 	evs := []Event{{Type: "message.sent", Agent: l.ID, To: to.ID, Data: data}}
 	if displaced != nil {
 		evs = append(evs, Event{
@@ -1829,6 +1820,7 @@ func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, 
 	if adopted != nil {
 		evs = s.applyRequestedAdoption(m, op, adopted, res, evs, now)
 	}
+	evs = s.finishProjectLeaveResponse(l, m, res, evs)
 	return res, evs, nil
 }
 

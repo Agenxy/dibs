@@ -685,7 +685,11 @@ func (l *Agent) CanHoldExclusive() bool {
 // Message is one mailbox item. Body/Response plaintext in memory; ciphertext
 // at rest.
 type Message struct {
-	Recovery *RecoveryRequest `json:"recovery,omitempty"`
+	ProjectAssignment   string           `json:"project_assignment,omitempty"`
+	ProjectAssignmentTo string           `json:"project_assignment_to,omitempty"`
+	ProjectLeave        string           `json:"project_leave,omitempty"`
+	ProjectLeaveManager string           `json:"project_leave_manager,omitempty"`
+	Recovery            *RecoveryRequest `json:"recovery,omitempty"`
 	// Zero in historical requests means no recorded stall notice. This survives
 	// the notice's retention because the approved request remains owed work.
 	StallNotifiedDeclaration uint64 `json:"stall_notified_declaration_serial,omitempty"`

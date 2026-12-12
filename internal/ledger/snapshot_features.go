@@ -219,6 +219,15 @@ var snapshotFeatures = []snapshotFeature{
 		present: func(st *core.State) bool { return len(st.RequiredFeatures) > 0 },
 	},
 	{
+		name: core.FeatureProjectManagers,
+		fields: []string{
+			"core.Project.Rules", "core.ProjectRules.ManagerAssigns", "core.ProjectRules.ManagerApproves",
+			"core.ProjectMember.PendingLeave", "core.Message.ProjectAssignment", "core.Message.ProjectAssignmentTo",
+			"core.Message.ProjectLeave", "core.Message.ProjectLeaveManager",
+		},
+		present: (*core.State).HasProjectManagerData,
+	},
+	{
 		name: core.FeatureProjectCharters,
 		fields: []string{
 			"core.State.Projects", "core.Project.ID", "core.Project.Name", "core.Project.Repo",

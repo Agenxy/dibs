@@ -1375,6 +1375,7 @@ func (s *Server) run(
 		// unsticking one machine removed the other's protection.
 		op.Kind, op.Path, op.Note, op.To = core.OpForceRelease,
 			releasedPath(ctx, params, a.Path, a.AgentRef), a.Note, a.AgentRef
+		op.ProjectID = a.ProjectID
 	case "hook_poll":
 		// cwd is canonicalised for the same reason the claim path is: it is
 		// compared as a string against the cwd the bridge recorded, and a
@@ -1429,6 +1430,7 @@ func (s *Server) run(
 		fillProjectOp(op, a, core.OpProjectJoin)
 	case "leave_project":
 		fillProjectOp(op, a, core.OpProjectLeave)
+		op.To = a.AgentRef
 	case "decline_project":
 		fillProjectOp(op, a, core.OpProjectDecline)
 	case "publish_project_charter":
@@ -1462,7 +1464,7 @@ func (s *Server) run(
 	case "human_unlock":
 		return s.humanUnlock(ctx, a)
 	case "adopt_agent":
-		op.Kind, op.To, op.Space = core.OpAdoptAgent, a.AgentRef, a.Into
+		op.Kind, op.To, op.Space, op.ProjectID = core.OpAdoptAgent, a.AgentRef, a.Into, a.ProjectID
 	case "retitle_space":
 		op.Kind, op.Space, op.Text = core.OpSpaceRetitle, a.SpaceID, a.Text
 	case "close_space":
@@ -1473,7 +1475,7 @@ func (s *Server) run(
 	case "all_mail":
 		return s.allMail(ctx, a)
 	case "broadcast":
-		return s.eng.Broadcast(ctx, a.Token, a.Type, a.Body)
+		return s.eng.BroadcastProject(ctx, a.Token, a.Type, a.Body, a.ProjectID)
 	case "events_since":
 		return s.eng.EventsSince(ctx, a.Token, a.Since, false)
 	case "await_events":

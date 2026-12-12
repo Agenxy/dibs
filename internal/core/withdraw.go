@@ -47,7 +47,7 @@ func senderOwnsMessage(m *Message, l *Agent) bool {
 
 func senderOwnsWithdrawalReplacement(m, replacement *Message, l *Agent) bool {
 	if !senderOwnsMessage(replacement, l) || replacement.Grant != "" ||
-		replacement.Adopt != "" || replacement.RetiresIdentity() {
+		replacement.Adopt != "" || replacement.ProjectLeave != "" || replacement.RetiresIdentity() {
 		return false
 	}
 	return replacement.Type == MsgRequest || replacement.Type == MsgQuestion ||
@@ -144,7 +144,7 @@ func withdrawalEligibility(m *Message) error {
 			return nil
 		}
 	case MsgStateApproved:
-		if m.Type == MsgRequest && m.Grant == "" && m.Adopt == "" && !m.RetiresIdentity() {
+		if m.Type == MsgRequest && m.Grant == "" && m.Adopt == "" && m.ProjectLeave == "" && !m.RetiresIdentity() {
 			return nil
 		}
 		return errf("E_MSG_FINAL", "approval already performed this effect; withdrawal cannot undo it",

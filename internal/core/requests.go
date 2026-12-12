@@ -71,7 +71,7 @@ func (s *State) HasPendingEffectRequest(agentID string) bool {
 		if m.From != agentID {
 			continue
 		}
-		if m.Grant != "" || m.Adopt != "" || m.RetiresIdentity() {
+		if m.Grant != "" || m.Adopt != "" || m.ProjectLeave != "" || m.RetiresIdentity() {
 			return true
 		}
 	}

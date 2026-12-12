@@ -57,7 +57,7 @@ func TestProjectsAdmitOnlyCurrentExplicitConsent(t *testing.T) {
 	publish.ProjectVersion = 3
 	charterError(t, s, publish, "E_CHARTER_VERSION")
 	publish.ProjectVersion = 2
-	publish.ProjectCharter["leave"] = "manager_approves"
+	publish.ProjectCharter["leave"] = "manager_suggests"
 	charterError(t, s, publish, "E_BAD_CHARTER")
 	delete(publish.ProjectCharter, "leave")
 	enterProject(t, s, publish)
@@ -143,5 +143,118 @@ func TestProjectDeclineSurvivesHostAdoption(t *testing.T) {
 	}
 	if n := len(s.ProjectDirectory()); n != 1 {
 		t.Fatalf("project directory has %d projects", n)
+	}
+}
+
+func TestProjectManagerRulesScopeAndRecordedAssignment(t *testing.T) {
+	s, id := charterState(t)
+	enterProject(t, s, &Op{
+		Kind: OpProjectPublish, Token: "manager", ProjectID: id, ProjectVersion: 2,
+		ProjectCharter: map[string]string{"assignment": projectManagerAssigns},
+	})
+	enterProject(t, s, &Op{Kind: OpProjectJoin, Token: "member", ProjectID: id, ProjectVersion: 2})
+	force := &Op{Kind: OpForceRelease, Token: "manager", ProjectID: id, To: "outsider"}
+	charterError(t, s, force, "E_PROJECT_SCOPE")
+	force.To = "member"
+	if err := s.Admit(force); err != nil {
+		t.Fatalf("member scope refused: %v", err)
+	}
+	broadcast := &Op{Kind: OpSendMessage, Token: "manager", ProjectID: id, To: "outsider", Broadcast: true}
+	charterError(t, s, broadcast, "E_PROJECT_SCOPE")
+	adopt := &Op{Kind: OpAdoptAgent, Token: "manager", ProjectID: id, To: "member", Space: "outsider"}
+	charterError(t, s, adopt, "E_PROJECT_SCOPE")
+
+	request := &Op{Kind: OpSendMessage, Token: "manager", To: "member", MsgType: MsgRequest, Body: "new work"}
+	request.ProjectAssignment = s.ProjectAssignment(request)
+	if request.ProjectAssignment != id || !request.UsesProjectManagerRules() {
+		t.Fatalf("missing assignment: %s", request.ProjectAssignment)
+	}
+	serial := enterProject(t, s, request)["msg_serial"].(uint64)
+	if m := s.Messages[serial]; !m.AssignedTo(s.Agents["member"]) || m.AssignedTo(s.Agents["outsider"]) {
+		t.Fatal("assignment is not bound to the member's mailbox")
+	}
+	enterProject(t, s, &Op{Kind: OpProjectPublish, Token: "manager", ProjectID: id, ProjectVersion: 3})
+	enterProject(t, s, &Op{Kind: OpProjectJoin, Token: "member", ProjectID: id, ProjectVersion: 3})
+	if s.ProjectAssignment(request) != "" {
+		t.Fatal("new requests must follow the currently accepted advisory policy")
+	}
+	decline := &Op{Kind: OpRespond, Token: "member", MsgSerial: serial, Disposition: "decline"}
+	charterError(t, s, decline, "E_ASSIGNMENT_REASON")
+	decline.Body = "Other work in progress."
+	enterProject(t, s, decline)
+	if !s.HasProjectManagerData() || s.Messages[serial].State != MsgStateDeclined {
+		t.Fatal("historical assignment must still require the reader feature")
+	}
+}
+
+func TestProjectLeaveApprovesOnlyTheCurrentMembership(t *testing.T) {
+	s, id := charterState(t)
+	enterProject(t, s, &Op{
+		Kind: OpProjectPublish, Token: "manager", ProjectID: id, ProjectVersion: 2,
+		ProjectCharter: map[string]string{"leave": projectManagerApproves},
+	})
+	join := &Op{Kind: OpProjectJoin, Token: "member", ProjectID: id, ProjectVersion: 2}
+	enterProject(t, s, join)
+	member := s.Agents["member"]
+	op := &Op{Kind: OpProjectLeave, Token: "member", ProjectID: id}
+	charterError(t, s, op, "E_PROJECT_LEAVE")
+	s.PrepareProjectMembership(member, op, t0)
+	if op.Kind != OpProjectLeaveRequest || op.To != "manager" {
+		t.Fatalf("expected a typed leave request: %+v", op)
+	}
+	ask := enterProject(t, s, op)["msg_serial"].(uint64)
+	retry := &Op{Kind: OpProjectLeave, Token: "member", ProjectID: id}
+	if got := s.PrepareProjectMembership(member, retry, t0); got["msg_serial"] != ask {
+		t.Fatalf("leave retry lost the pending request: %v", got)
+	}
+	decision := &Op{Kind: OpRespond, Token: "manager", MsgSerial: ask, Disposition: "queue"}
+	charterError(t, s, decision, "E_BAD_DISPOSITION")
+	rogueRemoval := &Op{Kind: OpProjectLeave, Token: "manager", ProjectID: id, To: "member"}
+	charterError(t, s, rogueRemoval, "E_FORBIDDEN")
+	adminRemoval := &Op{Kind: OpProjectLeave, Token: "admin", ProjectID: id, To: "member"}
+	s.PrepareProjectMembership(s.Agents["admin"], adminRemoval, t0)
+	enterProject(t, s, adminRemoval)
+	enterProject(t, s, join)
+	decision.Disposition = "approve"
+	if _, _, err := s.Apply(decision, t0); err == nil || !s.ProjectMember(id, "member") {
+		t.Fatalf("an old leave decision affected a new membership: %v", err)
+	}
+}
+
+func TestProjectLeaveReroutesWhenManagerBecomesDormant(t *testing.T) {
+	s, _ := charterState(t)
+	created := enterProject(t, s, &Op{
+		Kind: OpProjectCreate, Name: "other", Token: "manager",
+		ProjectManagers: []string{"manager", "outsider"}, ProjectCharter: map[string]string{"leave": projectManagerApproves},
+	})
+	id := created["project_id"].(string)
+	enterProject(t, s, &Op{Kind: OpProjectJoin, Token: "member", ProjectID: id, ProjectVersion: 1})
+	leave := func() *Op {
+		op := &Op{Kind: OpProjectLeave, Token: "member", ProjectID: id}
+		s.PrepareProjectMembership(s.Agents["member"], op, t0)
+		return op
+	}
+	first := leave()
+	if first.To != "manager" {
+		t.Fatalf("wrong initial manager: %s", first.To)
+	}
+	previous := enterProject(t, s, first)["msg_serial"].(uint64)
+	enterProject(t, s, &Op{Kind: OpSweep, DeadAgents: []string{"manager"}})
+	second := leave()
+	if second.To != "outsider" {
+		t.Fatalf("did not route to the other manager: %s", second.To)
+	}
+	replacement := enterProject(t, s, second)["msg_serial"].(uint64)
+	if prior := s.Messages[previous]; prior.State != MsgStateWithdrawn || prior.SupersededBy != replacement {
+		t.Fatalf("first leave request remains open: %+v", prior)
+	}
+	enterProject(t, s, &Op{Kind: OpSweep, DeadAgents: []string{"outsider"}})
+	direct := leave()
+	if direct.Kind != OpProjectLeave || direct.To != "" {
+		t.Fatalf("no active manager should permit an immediate exit: %+v", direct)
+	}
+	enterProject(t, s, direct)
+	if s.ProjectMember(id, "member") || s.Messages[replacement].State != MsgStateWithdrawn {
+		t.Fatal("the exit did not clear the membership and pending decision")
 	}
 }
