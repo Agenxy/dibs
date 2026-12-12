@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Standalone board link enrollment uses a one-use invitation and mutually
+  pinned link keys. Use `dibs link create`, `accept`, `list` and `revoke`
+  on private admin connections. The separate `[link]` TLS listener exports
+  project-manager and admin addresses to enrolled peers.
+
 - Projects can have managers and versioned charters. Registration suggests
   projects using host-aware repository evidence. Agents can decline a
   suggestion for their directory or join by accepting the current charter.

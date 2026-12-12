@@ -50,6 +50,7 @@ type Config struct {
 	Supervise         liveness.Settings `toml:"supervise"`          // stalled-subagent detection
 	Invites           InvitesConfig     `toml:"invites"`            // autonomous child invitations
 	Public            PublicConfig      `toml:"public"`             // optional invitation-only listener
+	Link              LinkConfig        `toml:"link"`               // optional standalone board-link listener
 	Join              JoinConfig        `toml:"join"`               // optional joined-host TLS listener
 
 	// set reports whether a key was written in the file, as opposed to holding
@@ -655,7 +656,7 @@ func (c Config) Validate() error {
 	for _, check := range []func() error{
 		c.validateAddr, c.validateClientTransport, c.ValidateName, c.validateTLS, c.validateLimits, c.validateMatch,
 		c.validateSupervise, c.validateWake, c.validateRoles, c.validateIdentity,
-		c.validateRelocate, c.validateInvites, c.validateLedger, c.validatePublic, c.Join.Validate,
+		c.validateRelocate, c.validateInvites, c.validateLedger, c.validatePublic, c.Join.Validate, c.Link.Validate,
 	} {
 		if err := check(); err != nil {
 			return err

@@ -243,6 +243,8 @@ func cliMain() {
 		err = inviteCmd(os.Args[2:])
 	case "host":
 		err = hostCmd(os.Args[2:])
+	case "link":
+		err = linkCmd(os.Args[2:])
 	case "mcp-config":
 		// --board prints a config for SOMEBODY ELSE'S board and reads no secret
 		// of this machine's, so it is not the thing the gate protects: the gate

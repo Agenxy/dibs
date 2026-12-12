@@ -111,6 +111,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
+		"board_link": true,
 		// Additive project state and explicit charter consent.
 		"project_id": true, "project_managers": true, "project_charter": true, "project_version": true,
 		"project_assignment": true, "project_power": true,
@@ -518,7 +519,7 @@ const (
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
 	// Adds host_credential. Removing it restores e8494ad266521b15.
-	frozenOpFingerprint       = "sha256:00ba97d45d2ac29a"
+	frozenOpFingerprint       = "sha256:ab4a6fcd3af4f180"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -578,6 +579,22 @@ func TestUpgradeAwarenessSnapshotFieldsAreFrozen(t *testing.T) {
 	}
 	if fingerprint(fields) != "sha256:5bdef97d48678053" {
 		t.Fatal("frozen upgrade-snapshot field list changed")
+	}
+}
+
+func TestBoardLinkWireFieldsAreFrozen(t *testing.T) {
+	want := map[string]bool{
+		"id": true, "alias": true, "remote": true, "peer_pin": true, "invite_verifier": true,
+		"invite_until": true, "issuer": true, "ready": true,
+	}
+	got := declaredTagsOf(reflect.TypeFor[core.BoardLink]())
+	if len(got) != len(want) {
+		t.Fatalf("board link ledger field names changed: %v", got)
+	}
+	for _, field := range got {
+		if !want[field] {
+			t.Fatalf("unexpected board link ledger field %q", field)
+		}
 	}
 }
 
@@ -682,6 +699,11 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpProjectDecline":            {core.OpProjectDecline, "project_decline"},
 		"OpProjectLeaveRequest":       {core.OpProjectLeaveRequest, "project_leave_request"},
 		"OpProjectNotified":           {core.OpProjectNotified, "project_notified"},
+		"OpLinkInvite":                {core.OpLinkInvite, "link_invite"},
+		"OpLinkPrepare":               {core.OpLinkPrepare, "link_prepare"},
+		"OpLinkRedeem":                {core.OpLinkRedeem, "link_redeem"},
+		"OpLinkConfirm":               {core.OpLinkConfirm, "link_confirm"},
+		"OpLinkRevoke":                {core.OpLinkRevoke, "link_revoke"},
 		"OpHostCredentialAdd":         {core.OpHostCredentialAdd, "host_credential_add"},
 		"OpHostCredentialRevoke":      {core.OpHostCredentialRevoke, "host_credential_revoke"},
 		"OpResume":                    {core.OpResume, "resume"},

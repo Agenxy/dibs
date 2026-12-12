@@ -463,6 +463,7 @@ tasks:
       - task: e2e:install
       - DIBD=$PWD/bin/dibd DIBS=$PWD/bin/dibs bun internal/mcp/e2e/remote_e2e.ts
       - DIBD=$PWD/bin/dibd DIBS=$PWD/bin/dibs bun internal/mcp/e2e/join_forward_e2e.ts
+      - DIBD=$PWD/bin/dibd DIBS=$PWD/bin/dibs bun internal/mcp/e2e/board_link_e2e.ts
   test:sidecar:
     env:
       # No dialogs from a test run: these suites spawn real daemons,

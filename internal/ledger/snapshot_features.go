@@ -239,6 +239,15 @@ var snapshotFeatures = []snapshotFeature{
 		present: func(st *core.State) bool { return len(st.Projects) > 0 },
 	},
 	{
+		name: core.FeatureBoardLinks,
+		fields: []string{
+			"core.State.BoardLinks", "core.BoardLink.ID", "core.BoardLink.Alias", "core.BoardLink.Remote",
+			"core.BoardLink.PeerPin", "core.BoardLink.InviteVerifier", "core.BoardLink.InviteUntil",
+			"core.BoardLink.Issuer", "core.BoardLink.Ready",
+		},
+		present: func(st *core.State) bool { return len(st.BoardLinks) > 0 },
+	},
+	{
 		name: core.FeatureHostCredentials,
 		fields: []string{
 			"core.State.HostCredentials", "core.HostCredential.HostID", "core.HostCredential.Label",

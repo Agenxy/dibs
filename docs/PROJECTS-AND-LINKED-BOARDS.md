@@ -177,6 +177,33 @@ can tell apart.
 
 Supgang's absence never breaks a link. It only adds the step of typing a code.
 
+### Standalone enrollment
+
+On both boards, enable a separate loopback listener in `dibs.toml`. Use a
+raw TCP forward between machines. The optional advertised endpoint is the
+address the other board actually dials.
+
+```toml
+[link]
+addr = "127.0.0.1:4780"
+advertise = "127.0.0.1:14780"
+```
+
+On A, run `dibs link create <alias-for-B> --peer <B-host:port>`. Pass the
+printed code privately to B's operator. On B, run
+`dibs link accept <code> --as <alias-for-A>`. Use `accept -` to read the code
+from stdin. The aliases are local. A's operator supplies B's address, and
+B's operator enters the code containing A's advertised address and key pin.
+
+The code expires after 15 minutes while unused. A consumed code can retrieve
+the same enrollment when the same B key retries after a lost receipt.
+Each board keeps its own private key and records only the other board's public
+key pin. `dibs link list` shows enrollment state, and `dibs link revoke <alias>`
+removes that board's trust immediately. Revoke on both boards to remove both
+records. The link listener exposes only the peer protocol, with the directory
+filtered before names cross the link.
+
+
 ## Decision 5: admin for dibs-architect
 
 The operator wants dibs-architect to be an admin. The paths that exist are
