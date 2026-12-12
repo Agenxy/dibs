@@ -10,9 +10,9 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-// ReportCodexHookApproval sends a durable notice from the daemon to the
+// ReportClientDrift sends a durable notice from the daemon to the
 // operator. The local observer keeps its episode ID across a delivery retry.
-func (e *Engine) ReportCodexHookApproval(ctx context.Context, episode, body string) error {
+func (e *Engine) ReportClientDrift(ctx context.Context, kind, episode, body string) error {
 	_, err := e.query(ctx, func() core.Result {
 		now := time.Now()
 		reporter := e.state.Agents[e.dibsRowLocked()]
@@ -27,7 +27,7 @@ func (e *Engine) ReportCodexHookApproval(ctx context.Context, episode, body stri
 		result, err := e.exec(&core.Op{
 			Kind: core.OpSendMessage, Token: reporter.Token, To: core.HumanActor,
 			MsgType: core.MsgNotify, RequestPriority: "high", Body: body,
-			OpID: "codex-hook-approval:" + episode,
+			OpID: "client-drift:" + kind + ":" + episode,
 		}, now)
 		if err != nil {
 			return core.Result{"error": err}

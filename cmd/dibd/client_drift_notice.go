@@ -18,12 +18,12 @@ import (
 	"github.com/agenxy/dibs/internal/plugins"
 )
 
-type codexApprovalState struct {
+type clientDriftState struct {
 	key  string
 	body string
 }
 
-func observeCodexApproval(report plugins.CodexHookReport, warnings []clientDriftWarning) codexApprovalState {
+func observeCodexApproval(report plugins.CodexHookReport, warnings []clientDriftWarning) clientDriftState {
 	var modified []string
 	knownClear := len(report.Hooks) > 0
 	for _, hook := range report.Hooks {
@@ -37,9 +37,9 @@ func observeCodexApproval(report plugins.CodexHookReport, warnings []clientDrift
 	}
 	if len(modified) == 0 {
 		if knownClear {
-			return codexApprovalState{key: "clear"}
+			return clientDriftState{key: "clear"}
 		}
-		return codexApprovalState{}
+		return clientDriftState{}
 	}
 	slices.Sort(modified)
 	key := sha256.Sum256([]byte(strings.Join(modified, "\x00")))
@@ -47,30 +47,32 @@ func observeCodexApproval(report plugins.CodexHookReport, warnings []clientDrift
 	for _, warning := range warnings {
 		lines = append(lines, warning.what+"\n"+warning.fix)
 	}
-	return codexApprovalState{key: hex.EncodeToString(key[:]), body: strings.Join(lines, "\n")}
+	return clientDriftState{key: hex.EncodeToString(key[:]), body: strings.Join(lines, "\n")}
 }
 
 // The receipt remembers only the last measured state. Clearing a real
 // episode permits the same symptom to alert again if it recurs.
-type codexApprovalReceipt struct {
+type clientDriftReceipt struct {
 	Key       string `json:"key"`
 	Episode   string `json:"episode,omitempty"`
 	Delivered bool   `json:"delivered,omitempty"`
 }
 
-func (s codexApprovalState) notify(
-	ctx context.Context, dir string, post func(context.Context, string, string) error,
+func (s clientDriftState) notify(
+	ctx context.Context, dir, kind string, post func(context.Context, string, string, string) error,
 ) error {
 	if s.key == "" {
 		return nil
 	}
-	return s.send(ctx, filepath.Join(dir, "codex-hook-approval-notice.json"), post)
+	return s.send(ctx, filepath.Join(dir, kind+"-notice.json"), func(ctx context.Context, episode, body string) error {
+		return post(ctx, kind, episode, body)
+	})
 }
 
-func (s codexApprovalState) send(
+func (s clientDriftState) send(
 	ctx context.Context, path string, post func(context.Context, string, string) error,
 ) error {
-	var receipt codexApprovalReceipt
+	var receipt clientDriftReceipt
 	// #nosec G304 G703 -- fixed local receipt in the daemon's own data directory.
 	raw, err := os.ReadFile(path)
 	switch {
@@ -86,7 +88,7 @@ func (s codexApprovalState) send(
 		return nil
 	}
 	if s.key != receipt.Key {
-		receipt = codexApprovalReceipt{Key: s.key}
+		receipt = clientDriftReceipt{Key: s.key}
 		if s.body != "" {
 			var episode [16]byte
 			_, _ = rand.Read(episode[:])
@@ -94,7 +96,7 @@ func (s codexApprovalState) send(
 		}
 		// Record the ID before asking the writer so a retry after an
 		// uncertain reply uses the same durable mail operation.
-		if err := storeCodexApprovalReceipt(path, receipt); err != nil {
+		if err := storeClientDriftReceipt(path, receipt); err != nil {
 			return err
 		}
 	}
@@ -105,11 +107,11 @@ func (s codexApprovalState) send(
 		return err
 	}
 	receipt.Delivered = true
-	return storeCodexApprovalReceipt(path, receipt)
+	return storeClientDriftReceipt(path, receipt)
 }
 
-func storeCodexApprovalReceipt(path string, receipt codexApprovalReceipt) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".hook-approval-")
+func storeClientDriftReceipt(path string, receipt clientDriftReceipt) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".client-drift-")
 	if err != nil {
 		return err
 	}

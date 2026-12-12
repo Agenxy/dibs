@@ -29,7 +29,7 @@ type codexTrustWatch struct {
 	previousInputs string
 	runtimeKey     string
 	warnings       []clientDriftWarning
-	approval       codexApprovalState
+	approval       clientDriftState
 	resolve        func() string
 	inspect        func(context.Context) (plugins.CodexHookReport, error)
 	enabled        func() bool
@@ -39,21 +39,24 @@ type codexTrustWatch struct {
 var codexTrustObserver = newCodexTrustWatch
 
 func newCodexTrustWatch() *codexTrustWatch {
-	return &codexTrustWatch{resolve: sibling.Codex, inspect: readCodexHookReport, inputs: codexApprovalInputs, enabled: func() bool {
-		home, err := plugins.CodexHome()
-		if err != nil {
-			return false
-		}
-		installed, _ := plugins.CodexInstalled(home)
-		return installed || plugins.CodexHookSourceShipped(filepath.Join(home, "hooks.json"))
-	}}
+	return &codexTrustWatch{
+		resolve: sibling.Codex, inspect: readCodexHookReport, inputs: codexApprovalInputs,
+		enabled: func() bool {
+			home, err := plugins.CodexHome()
+			if err != nil {
+				return false
+			}
+			installed, _ := plugins.CodexInstalled(home)
+			return installed || plugins.CodexHookSourceShipped(filepath.Join(home, "hooks.json"))
+		},
+	}
 }
 
 func (w *codexTrustWatch) observe(ctx context.Context) []clientDriftWarning {
 	if w.enabled != nil && !w.enabled() {
 		w.previous = ""
 		w.warnings = nil
-		w.approval = codexApprovalState{}
+		w.approval = clientDriftState{}
 		return nil
 	}
 	bin := w.resolve()
@@ -61,7 +64,7 @@ func (w *codexTrustWatch) observe(ctx context.Context) []clientDriftWarning {
 	if err != nil || !info.Mode().IsRegular() {
 		w.previous = ""
 		w.warnings = nil
-		w.approval = codexApprovalState{}
+		w.approval = clientDriftState{}
 		return nil
 	}
 	inputs := ""
@@ -76,7 +79,13 @@ func (w *codexTrustWatch) observe(ctx context.Context) []clientDriftWarning {
 	w.previousInfo = info
 	w.previousInputs = inputs
 	w.warnings = nil
-	w.approval = codexApprovalState{}
+	w.approval = clientDriftState{}
+	return w.readObservedTrust(ctx, bin, info, inputs, sameRuntime)
+}
+
+func (w *codexTrustWatch) readObservedTrust(
+	ctx context.Context, bin string, info os.FileInfo, inputs string, sameRuntime bool,
+) []clientDriftWarning {
 	identity := fmt.Sprintf("%s:%d:%d", bin, info.Size(), info.ModTime().UnixNano())
 	if !sameRuntime || w.runtimeKey == "" {
 		w.runtimeKey = ""

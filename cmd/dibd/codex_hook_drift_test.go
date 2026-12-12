@@ -69,7 +69,7 @@ func TestDaemonStartupReportsUnchangedHookTrustLoss(t *testing.T) {
 	_, stop, logs := qStartBoardCaptured(t, dir, "DIBS_TEST_HOOK_RUNTIME="+bin, "DIBS_TEST_HOOK_REPORT="+file,
 		"CODEX_HOME="+home, "DIBS_NOTIFY=off")
 	deadline := time.After(5 * time.Second)
-	for !codexTrustNoticeInLedger(dir) {
+	for !clientDriftNoticeInLedger(dir, "Dibs hooks as modified", "dibs codex-hooks --trust") {
 		select {
 		case <-deadline:
 			stop()
@@ -80,7 +80,7 @@ func TestDaemonStartupReportsUnchangedHookTrustLoss(t *testing.T) {
 	stop()
 }
 
-func codexTrustNoticeInLedger(dir string) bool {
+func clientDriftNoticeInLedger(dir, symptom, command string) bool {
 	node, err := os.ReadFile(filepath.Join(dir, "node_id"))
 	if err != nil {
 		return false
@@ -99,7 +99,9 @@ func codexTrustNoticeInLedger(dir string) bool {
 		return false
 	}
 	for _, msg := range state.Messages {
-		if strings.Contains(msg.Body, "Dibs hooks as modified") && strings.Contains(msg.Body, "dibs codex-hooks --trust") {
+		recipient := state.Agents[msg.To]
+		if recipient != nil && strings.HasPrefix(recipient.Nonce, "human:") &&
+			strings.Contains(msg.Body, symptom) && strings.Contains(msg.Body, command) {
 			return true
 		}
 	}
