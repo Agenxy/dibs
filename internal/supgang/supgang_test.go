@@ -99,7 +99,7 @@ func TestTheIdentityAndPeersAreReadFromSupgangsOwnEnvelopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if self.Fingerprint != "fed08b44" || len(peers) != 1 || peers[0].Name != "MacSolis" || !peers[0].Connected {
+	if self.Fingerprint != "fed08b44" || len(peers) != 1 || peers[0].Name != "MacSolis" || peers[0].Connected == nil || !*peers[0].Connected {
 		t.Errorf("Peers = %+v %+v", self, peers)
 	}
 	p, err := Resolve(ctx, "solis")

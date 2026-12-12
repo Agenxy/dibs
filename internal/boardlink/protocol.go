@@ -27,6 +27,27 @@ const (
 	codePrefix        = "dibs-link-v1."
 )
 
+// Diagnostic states describe the observed TLS path, independently of mail.
+const (
+	PinnedTLS  = "pinned_tls"
+	WrongKey   = "wrong_key"
+	DialFailed = "dial_failed"
+	TLSFailed  = "tls_failed"
+)
+
+// Diagnostic is one active link's reachability in the private admin response.
+type Diagnostic struct {
+	Alias  string `json:"alias"`
+	Remote string `json:"remote"`
+	State  string `json:"state"`
+}
+
+// Diagnostics is the result of the read-only link doctor check.
+type Diagnostics struct {
+	Links           []Diagnostic `json:"links"`
+	ListenerEnabled bool         `json:"listener_enabled"`
+}
+
 // Invitation is the authority and one-use proof passed between operators.
 type Invitation struct {
 	ID    string `json:"id"`

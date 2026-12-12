@@ -83,8 +83,10 @@ type Peer struct {
 	Tags        []string    `json:"tags"`
 	Fingerprint string      `json:"fingerprint"`
 	NodeID      string      `json:"node_id"`
-	Connected   bool        `json:"connected"`
+	Connected   *bool       `json:"connected,omitempty"`
 	Status      string      `json:"status"`
+	Generation  uint64      `json:"generation"`
+	Sequence    uint64      `json:"sequence"`
 	ExpiresAt   int64       `json:"expires_at"`
 	Candidates  []Candidate `json:"addresses"`
 	Services    []Service   `json:"services"`

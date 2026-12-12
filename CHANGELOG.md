@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `dibs link discover` lists Dibs board-link keys advertised by Supgang hive
+  members. `dibs doctor --links` checks the pinned endpoints of active links.
+
 ## [0.0.25] - 2026-12-12
 
 ### Added

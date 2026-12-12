@@ -186,6 +186,9 @@ try {
   const create = await cli(a.env, ["link", "create", "beta", "--peer", relay.address])
   check(create.status === 0, "the operator creates a one-use invitation")
   const { code, id, pin } = JSON.parse(create.stdout)
+  const fingerprint = await cli(a.env, ["link", "fingerprint"])
+  check(fingerprint.status === 0 && JSON.parse(fingerprint.stdout).key_pin === pin,
+    "the advertised link fingerprint equals the dedicated invitation pin")
   check(typeof code === "string" && typeof id === "string" && /^[0-9a-f]{64}$/.test(pin), "create returns code, generation and pin")
   const wire = JSON.parse(Buffer.from(code.split(".").at(-1), "base64url").toString("utf8"))
   wire.pin = "0".repeat(64)
@@ -195,6 +198,10 @@ try {
   check((await cli(b.env, ["link", "accept", code, "--as", "alpha"])).status === 0, "the same identity can retrieve its original enrollment")
   const c = await board("gamma")
   check((await cli(c.env, ["link", "accept", code, "--as", "alpha"])).status !== 0, "another board cannot redeem the spent invitation")
+  const checkForward = await cli(a.env, ["doctor", "--links", "--json"])
+  check(checkForward.status === 0 && JSON.parse(checkForward.stdout).checks.some((row: any) =>
+    row.level === "ok" && row.what.includes("reached the pinned TLS key")),
+    "doctor checks pinned TLS through the configured forward")
   const headers = { "X-Dibs-Link": id }
   check(await linkRequest(a, b, "/v1/directory", headers) === 200, "the enrolled certificate authorizes directory transport")
   check(await linkRequest(b, a, "/v1/directory", headers) === 200, "both boards recorded the other verifier")
@@ -285,6 +292,10 @@ try {
   )
 
   relay.block(true)
+  const blockedForward = await cli(a.env, ["doctor", "--links", "--json"])
+  check(blockedForward.status !== 0 && JSON.parse(blockedForward.stdout).checks.some((row: any) =>
+    row.level === "problem" && row.what.includes("opened TCP") && row.fix.includes("supgang forward")),
+    "doctor distinguishes an open forward that cannot reach peer TLS")
   const beforeBlocked = relay.rejected()
   const stalled = await call(a, "send", {
     token: alpha.token, to: beta.agent_id + "@beta", type: "notify", body: "retry after an inbound directory read",

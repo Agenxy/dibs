@@ -28,6 +28,9 @@ import (
 // This recording executable proves process/issuer wiring, NOT cryptography.
 // The real historical signed bundle has a separate network-denied probe.
 func TestMain(m *testing.M) {
+	if response, ok := os.LookupEnv("DIBS_TEST_LINK_SUPGANG_RESPONSE"); ok {
+		os.Exit(fakeLinkSupgang(response))
+	}
 	// Private copied images can be assessed without entering a notifier or tool.
 	if len(os.Args) == 2 && os.Args[1] == "--dibs-test-prepare" {
 		os.Exit(0)
