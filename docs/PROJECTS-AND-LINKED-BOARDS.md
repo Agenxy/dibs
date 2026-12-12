@@ -167,12 +167,13 @@ can tell apart.
   board B checks the fingerprint against what A serves, the way `dibs trust`
   already pins a hub, and both sides record the other's key. A machine with no
   keyboard can be linked over ssh.
-- **With Supgang, in the same hive:** no code. Each board already advertises
-  `dibs` on a port behind a key, in its own device-signed record
+- **With Supgang, in the same hive:** no code. Each linked board advertises
+  `dibs-link` with the dedicated link key in its device-signed record
   (`NETWORK.md` §6). A board can propose a link to any hive member that
   advertises one. Accepting stays an explicit act on the receiving board,
   unless that board's operator has set a standing policy such as "accept links
-  from my own hive". Transport can also ride `supgang expose` / `forward`, so a
+  from my own hive" with per-peer aliases and return routes. Transport can
+  also ride `supgang expose` / `forward`, so a
   board on loopback is reachable by hive members with no firewall change.
 
 Supgang's absence never breaks a link. It only adds the step of typing a code.

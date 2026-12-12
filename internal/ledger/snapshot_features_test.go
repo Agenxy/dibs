@@ -85,6 +85,11 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
+		{"hive link consent", func(s *core.State) {
+			s.BoardLinks = map[string]core.BoardLink{
+				"generation": {ID: "generation", Hive: &core.HiveBoardLink{AcceptedBy: core.HiveLinkLocalAdmin}},
+			}
+		}, []string{core.FeatureBoardLinks, core.FeatureHiveLinks}},
 		{"mail expiry receipt", func(s *core.State) {
 			s.Messages[1] = &core.Message{Serial: 1, State: core.MsgStateExpiredSilent, ExpirySerial: 2}
 		}, []string{mailExpiryReceiptsFeature}},

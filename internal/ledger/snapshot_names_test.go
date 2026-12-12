@@ -85,7 +85,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing these additions restores 811ba0af349266d3.
 	// Linked mail, receipts, and public directory selection extend those records.
 	// Removing the added fields restores a0e22f875972fadb.
-	const want = "sha256:8db1cbee9f91d892"
+	// Hive enrollment adds BoardLink.Hive and its three record types.
+	const want = "sha256:f147a3b180368ed0"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

@@ -20,6 +20,8 @@ import (
 const (
 	Header            = "X-Dibs-Link"
 	EnrollPath        = "/v1/enroll"
+	HiveOfferPath     = "/v1/hive/offer"
+	HiveReceiptPath   = "/v1/hive/receipt"
 	DirectoryPath     = "/v1/directory"
 	ReadyPath         = "/v1/ready"
 	DeliverPath       = "/v1/deliver"
