@@ -43,6 +43,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot,
 		core.OpContactNotified, core.OpContactResolved, core.OpMailboxFullEpisode, core.OpForceRelease,
 		core.OpGrantPermission, core.OpGrantRole, core.OpHeartbeat,
+		core.OpLinkInvite, core.OpLinkPrepare, core.OpLinkRedeem, core.OpLinkConfirm, core.OpLinkRevoke,
 		core.OpHostCredentialAdd, core.OpHostCredentialRevoke, core.OpHostRenamed,
 		core.OpProjectCreate, core.OpProjectPublish, core.OpProjectDecline,
 		core.OpPutBlob, core.OpReadAppRestart,

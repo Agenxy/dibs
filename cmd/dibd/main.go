@@ -577,6 +577,11 @@ func run() error {
 	registerWakeAPI(mux, eng, secret)
 	registerFolderAccessAPI(mux, folders)
 	registerAdminAPI(mux, eng)
+	links, err := newLinkService(eng, cfg.Link, *dir)
+	if err != nil {
+		return err
+	}
+	mux.HandleFunc("POST /api/admin/links", links.admin)
 	registerInvitationAPI(mux, inviteService)
 	registerTransferStatus(mux, publicCfg)
 	if publicCfg.Endpoint != nil {
@@ -686,6 +691,12 @@ func run() error {
 		return err
 	}
 	defer closeJoin()
+	linkFailure, closeLink, err := links.start(ctx, stop)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	defer closeLink()
 	// Roles are the one part of the config that grants standing privilege, and
 	// a typo in an agent name means the grant silently applies to nobody. Saying
 	// what it did lets an operator see that from the log rather than by reading
@@ -721,6 +732,8 @@ func run() error {
 	case err := <-publicFailure:
 		return err
 	case err := <-joinFailure:
+		return err
+	case err := <-linkFailure:
 		return err
 	default:
 	}

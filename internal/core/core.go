@@ -920,6 +920,7 @@ type State struct {
 	Projects map[string]*Project `json:"projects,omitempty"`
 
 	HostCredentials map[string]HostCredential `json:"host_credentials,omitempty"`
+	BoardLinks      map[string]BoardLink      `json:"board_links,omitempty"`
 
 	FullBoardSetting FullBoardSetting `json:"full_board_setting,omitzero"`
 	// Reader requirements survive collection of the feature's original data.

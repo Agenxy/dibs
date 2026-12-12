@@ -109,7 +109,7 @@ mise trust && mise install
 Then:
 
 ```bash
-task ci                   # THE gate: vet, lint, -race, build, 8 e2e suites + the
+task ci                   # THE gate: vet, lint, -race, build, 9 e2e suites + the
                           # sidecar contract, and the SPEC §17 coverage floor.
                           # Includes cross-compilation to all three release
                           # targets and govulncheck.

@@ -1017,6 +1017,7 @@ func TestEverySettingIsDocumentedAndEveryDocumentedSettingExists(t *testing.T) {
 	for _, rel := range []string{
 		"internal/boardconfig/boardconfig.go",
 		"internal/boardconfig/public.go",
+		"internal/boardconfig/link.go",
 		"cmd/dibd/config.go",
 		"cmd/dibd/roles.go",
 		"internal/liveness/settings.go",

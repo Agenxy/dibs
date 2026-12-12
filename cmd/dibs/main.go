@@ -65,6 +65,7 @@ agent-safe (agent-scoped or public, fine to run from any agent):
                            --json: one object per event)
   dibs verify [path]      verify ledger hash chain (--json)
   dibs host              enroll, list or revoke joined hosts, or import a credential
+  dibs link              create, accept, list or revoke a board link
   dibs trust <host:port>  accept a remote daemon's certificate, so this machine
                            can reach a board on another one (compare against
                            dibs fingerprint run over there before relying on it,
@@ -243,6 +244,8 @@ func cliMain() {
 		err = inviteCmd(os.Args[2:])
 	case "host":
 		err = hostCmd(os.Args[2:])
+	case "link":
+		err = linkCmd(os.Args[2:])
 	case "mcp-config":
 		// --board prints a config for SOMEBODY ELSE'S board and reads no secret
 		// of this machine's, so it is not the thing the gate protects: the gate
@@ -390,7 +393,7 @@ var commands = []string{
 	"put", "get",
 	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor",
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
-	"web", "admin", "invite", "host",
+	"web", "admin", "invite", "host", "link",
 	"desktop-approvals", "antigravity-plugin",
 	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-spawn", "hook-poll", "hook-session",
 	"identity",
@@ -1819,24 +1822,6 @@ func ago(t time.Time) string {
 	default:
 		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	}
-}
-
-// adminOnly gates human/admin commands behind an interactive terminal. This
-// is an agent-keeper, not a wall: same-user shell access can read the data dir
-// regardless (SPEC §5): the gate prevents honest agents from *drifting* into
-// admin surfaces, exactly like the awareness gate prevents drift on the board.
-func adminOnly(name string, fn func() error) error {
-	if os.Getenv("DIBS_ADMIN") == "1" {
-		return fn()
-	}
-	fi, err := os.Stdout.Stat()
-	if err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-		return fn()
-	}
-	return fmt.Errorf(`"dibs %s" is a human/admin command and needs an interactive terminal.
-Dibs: use your MCP tools instead: inbox/read_mail for mail, the board resource for state.
-Agent-safe CLI: dibs await | probe | board | log | verify.
-(Humans scripting: set DIBS_ADMIN=1.)`, name)
 }
 
 // warnIfDirIsNotTheAddressedDaemon prints a note when a file-reading command is

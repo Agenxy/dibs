@@ -127,6 +127,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	// Strip before BOTH comparisons and storage, through the one mutation door.
 	now = now.Round(0)
 	switch op.Kind {
+	case OpLinkInvite, OpLinkPrepare, OpLinkRedeem, OpLinkConfirm, OpLinkRevoke:
+		return s.applyBoardLink(op, now)
 	case OpHostCredentialAdd, OpHostCredentialRevoke:
 		return s.applyHostCredential(op, now)
 	case OpRequireV17Features, OpRequireV19Features, OpRequireV20Features, OpRequireV24Features:

@@ -81,7 +81,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// ProjectDecline. Removing those names restores 4b8d7eec37095f89.
 	// Manager rules add eight names for charter rules, assignment and leave.
 	// Removing them restores 1e4acf5543d0ce28.
-	const want = "sha256:811ba0af349266d3"
+	// Standalone links add State.BoardLinks and eight BoardLink fields.
+	// Removing these additions restores 811ba0af349266d3.
+	const want = "sha256:a0e22f875972fadb"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
