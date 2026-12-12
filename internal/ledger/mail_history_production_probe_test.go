@@ -292,6 +292,7 @@ func (p *productionFixture) cycle(ids []string, cycle int, mode string) {
 		Body: "quoted content stays solely in the existing encrypted ledger",
 	}
 	if mode == "large-body" {
+		// A 32 KiB body exercises decrypt and replay working storage.
 		send.Body = strings.Repeat("b", 32<<10)
 	}
 	if mode == "rich" {
