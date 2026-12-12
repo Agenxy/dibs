@@ -125,6 +125,14 @@ func withClientVersionNotice(request, reply []byte, daemon string) []byte {
 	if !versionAdviceTarget(method, tool, request) {
 		return reply
 	}
+	var notice clientVersionNotice
+	if method == "tools/list" {
+		// The catalog can be large. Check for advice before decoding it.
+		notice = bridgeVersionNotice(daemon)
+		if len(notice.Clients) == 0 {
+			return reply
+		}
+	}
 	message := decodeVersionObject(reply)
 	result, ok := message["result"].(map[string]any)
 	if !ok || result["isError"] == true {
@@ -134,7 +142,9 @@ func withClientVersionNotice(request, reply []byte, daemon string) []byte {
 	if tool == "check_in" && meta[mcp.FirstCheckInMetaKey] != true {
 		return reply
 	}
-	notice := bridgeVersionNotice(daemon)
+	if method != "tools/list" {
+		notice = bridgeVersionNotice(daemon)
+	}
 	if len(notice.Clients) == 0 || !addVersionNotice(result, method, tool, notice) {
 		return reply
 	}
