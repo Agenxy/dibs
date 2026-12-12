@@ -111,7 +111,8 @@ func publishBoardDrift(
 ) {
 	if err := state.notify(ctx, dir, kind, eng.ReportClientDrift); err != nil {
 		slog.Debug("client drift notice pending", "client_kind", kind, "err", err)
-	} else if state.body != "" {
+	}
+	if state.body != "" {
 		return
 	}
 	for _, warning := range warnings {

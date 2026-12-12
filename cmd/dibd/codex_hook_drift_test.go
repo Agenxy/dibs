@@ -135,6 +135,10 @@ func TestCodexTrustProbeRunsOncePerRuntimeIdentity(t *testing.T) {
 	if len(first) != 2 || calls != 1 {
 		t.Fatalf("startup report: %v queries=%d", first, calls)
 	}
+	if !strings.Contains(first[0].fix, "dibs codex-hooks --trust") ||
+		strings.Contains(first[1].fix, "dibs codex-hooks --trust") {
+		t.Fatalf("the warning did not distinguish shipped and changed hooks: %v", first)
+	}
 	_ = w.observe(t.Context())
 	if calls != 1 {
 		t.Fatal("unchanged executable repeated an app-server query")

@@ -186,7 +186,7 @@ func codexHookWarnings(report plugins.CodexHookReport, key string) []clientDrift
 			key + "-content",
 			fmt.Sprintf("Codex reports %d modified Dibs hooks whose source is different or unverified", changed),
 			"Inspect with `dibs codex-hooks` and review the changed source in Codex `/hooks`. " +
-				"After verifying the source, review approval with `dibs codex-hooks --trust`.",
+				"Restore the shipped plugin with `dibs codex-plugin install` if needed before reviewing approval.",
 		})
 	}
 	return warnings

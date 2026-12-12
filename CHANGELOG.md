@@ -8,7 +8,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Source installs report Codex hook approval problems and how to review them.
-  The board alerts the operator when Codex marks Dibs hooks modified or
+  The board alerts the operator and admins when Codex marks Dibs hooks modified or
   Claude Code has an older Dibs plugin installed. Each observed episode sends one
   notice with the corrective command.
 
