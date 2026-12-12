@@ -13,7 +13,7 @@ import tempfile
 
 REVISIONS = {
     "main": "febf8d85170687bfe643389c092570410f90f73e",
-    "enrollment": "b6a91e906bcf8d9ace329521854343396548a99e",
+    "buffer-reuse": "70adbabd356b3f46da3e0c60f32f709b67e84c6b",
 }
 BASELINES = ("baseline", "baseline-repeat-1", "baseline-repeat-2")
 ENV = os.environ | {
@@ -118,7 +118,7 @@ def main():
             receipt = f"{step}.json"
             shutil.copy2(baseline_reports[label] / receipt, fixture / ".history-production-probe" / receipt)
 
-    for count, label in enumerate(("main", "enrollment", "enrollment", "main", "main", "enrollment"), 1):
+    for count, label in enumerate(("main", "buffer-reuse", "buffer-reuse", "main"), 1):
         restore_baselines(label)
         trial = report / f"{count:02d}-{label}"
         trial.mkdir()

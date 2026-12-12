@@ -12,8 +12,8 @@ permissions:
 jobs:
   pair:
     if: github.head_ref == 'codex/history-pair-715806'
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
+    runs-on: macos-latest
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -24,7 +24,7 @@ jobs:
         with:
           version: 2026.11.10
           experimental: true
-      - name: Pair exact main and enrollment on one runner
+      - name: Pair exact main and buffer reuse on one macOS runner
         run: mise exec -- python3 .github/diagnostics/history_pair.py
       - name: Upload measurement and profile receipts
         if: always()
