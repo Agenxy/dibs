@@ -175,6 +175,9 @@ func PeerPin(state *tls.ConnectionState) (string, error) {
 	return checkCertificate(state.PeerCertificates, x509.ExtKeyUsageClientAuth)
 }
 
+// ErrPeerPinMismatch identifies a TLS endpoint serving a different key.
+var ErrPeerPinMismatch = errors.New("board-link key pin does not match; check the original invitation")
+
 func (i Identity) clientTLS(pin string) *tls.Config {
 	cfg := transport.BoardTLSConfig(nil)
 	cfg.Certificates = []tls.Certificate{i.cert}
@@ -189,7 +192,7 @@ func (i Identity) clientTLS(pin string) *tls.Config {
 			return err
 		}
 		if actual != pin {
-			return errors.New("board-link key pin does not match; check the original invitation")
+			return ErrPeerPinMismatch
 		}
 		return nil
 	}

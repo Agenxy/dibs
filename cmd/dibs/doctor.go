@@ -52,6 +52,7 @@ func doctor(args []string) error {
 	verbose := fs.Bool("verbose", false, "also say what was checked and found healthy")
 	fs.BoolVar(verbose, "v", false, "shorthand for --verbose")
 	asJSON := fs.Bool("json", false, jsonHelp)
+	links := fs.Bool("links", false, "check pinned endpoints for the local board's active links (private admin)")
 	ipcPreflight := fs.Bool("ipc-preflight", false,
 		"check local IPC directory ownership, modes and credential-file metadata without contacting a daemon")
 	requestFolders := fs.Bool("request-folder-access", false, "ask the local daemon to attempt ungranted "+
@@ -63,12 +64,18 @@ func doctor(args []string) error {
 		json: *asJSON, ipcPreflight: *ipcPreflight,
 		requestFolders: *requestFolders || (!*asJSON && interactive()),
 	}
-	if !*ipcPreflight {
+	if *links && (*ipcPreflight || *requestFolders) {
+		return fmt.Errorf("use dibs doctor --links separately from IPC and folder-access checks")
+	}
+	run := d.run
+	if *links {
+		run = d.runLinks
+	} else if !*ipcPreflight {
 		d.checkCodexPluginVersion()
 		d.checkLocalClientVersions()
 		d.checkAntigravityGrants()
 	}
-	err := d.run(*verbose)
+	err := run(*verbose)
 	if *asJSON {
 		// One document however far the run got: the early returns inside run
 		// stop the checking, never the report. Every level is carried, because

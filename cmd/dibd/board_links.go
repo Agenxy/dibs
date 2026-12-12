@@ -166,6 +166,10 @@ func (s linkService) adminLink(ctx context.Context, in linkAdminInput) (core.Res
 	switch in.Action {
 	case "list":
 		return s.eng.BoardLinks(ctx)
+	case "discover":
+		return s.discoverLinkPeers(ctx)
+	case "doctor":
+		return s.diagnoseLinks(ctx)
 	case "revoke":
 		return s.eng.WriteBoardLink(ctx, core.OpLinkRevoke, core.BoardLink{Alias: in.Alias})
 	}
@@ -176,6 +180,8 @@ func (s linkService) adminLink(ctx context.Context, in linkAdminInput) (core.Res
 		}
 	}
 	switch in.Action {
+	case "fingerprint":
+		return core.Result{"key_pin": s.identity.Pin}, nil
 	case "retry":
 		s.eng.SignalLinkWork()
 		return core.Result{"ok": true, "state": "scheduled"}, nil

@@ -465,6 +465,33 @@ host wakes. Local secrets, browser sessions and guest bootstrap credentials
 have no authority on it. Joined agents can exchange inline attachments.
 The primary board and guest invite listeners keep their own settings.
 
+**Discovering board links.** Enable the separate loopback `[link]` listener
+for cross-board mail. It has its own key. Get its public SPKI pin with
+`dibs link fingerprint` and copy the `key_pin` value. Configure the advert
+while Supgang is stopped. Start Supgang before exposing the port.
+
+```sh
+supgang advertise dibs-link 4780 --key-pin "<link-key-pin>"
+supgang expose dibs-link 4780
+```
+
+On the other computer, `dibs link discover` lists current signed
+`dibs-link` adverts. The listed endpoints are address claims. A stopped
+Supgang can show cached adverts and reports `live_roster: false`. To reach
+a loopback listener, keep a forward open on the requesting computer.
+
+```sh
+supgang forward 14780 <peer-node-id> dibs-link
+```
+
+Use the local forwarding address when selecting an enrollment route. For
+an active link, `dibs doctor --links` checks the configured address against
+its saved TLS pin. It distinguishes a refused TCP connection, an open
+connection where TLS fails, and a listener serving a different key.
+Run it on the board holding the route and check `supgang forward` there
+and `supgang expose` on its peer. Standalone `dibs link create` and
+`dibs link accept` also work without Supgang.
+
 **Layering, so nothing becomes a hard dependency.**
 
 | Layer | Provides | Dibs requires it? |
