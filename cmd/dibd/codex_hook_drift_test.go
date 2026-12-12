@@ -15,20 +15,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/plugins"
 )
 
-// Replace only external process/report I/O and notification posting. The real
-// factory must discover the owned hook file; the startup monitor must inspect
-// its approval, classify it and submit the warning.
+// Replace only the external process/report I/O. The real startup monitor
+// must use the report to deliver a notice through the board.
 func installCodexTrustFixture() {
 	bin := os.Getenv("DIBS_TEST_HOOK_RUNTIME")
 	if bin == "" {
 		return
-	}
-	clientDriftNotificationAvailable = func() bool { return true }
-	postClientDriftNotification = func(title, subtitle, body string) error {
-		return os.WriteFile(os.Getenv("DIBS_TEST_HOOK_POSTED"), []byte(title+"\n"+subtitle+"\n"+body), 0o600)
 	}
 	codexTrustObserver = func() *codexTrustWatch {
 		w := newCodexTrustWatch()
@@ -68,28 +65,47 @@ func TestDaemonStartupReportsUnchangedHookTrustLoss(t *testing.T) {
 	if err := os.WriteFile(file, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	posted := filepath.Join(home, "posted")
-	_, stop, logs := qStartBoardCaptured(t, qShortDir(t), "DIBS_TEST_HOOK_RUNTIME="+bin, "DIBS_TEST_HOOK_REPORT="+file,
-		"DIBS_TEST_HOOK_POSTED="+posted,
-		"HOME="+home, "CODEX_HOME="+home, "DIBS_NOTIFY=off")
-	want := "Codex reports 1 Dibs hooks as modified (source matches shipped bytes)"
+	dir := qShortDir(t)
+	_, stop, logs := qStartBoardCaptured(t, dir, "DIBS_TEST_HOOK_RUNTIME="+bin, "DIBS_TEST_HOOK_REPORT="+file,
+		"CODEX_HOME="+home, "DIBS_NOTIFY=off")
 	deadline := time.After(5 * time.Second)
-	for {
-		body, _ := os.ReadFile(posted)
-		if strings.Contains(string(body), want) && strings.Contains(string(body), "`dibs codex-hooks`") {
-			break
-		}
+	for !clientDriftNoticeInLedger(dir, "Dibs hooks as modified", "dibs codex-hooks --trust") {
 		select {
 		case <-deadline:
 			stop()
-			t.Fatalf("actual daemon startup did not submit hook approval alert and exact command: %s", logs())
-		case <-time.After(10 * time.Millisecond):
+			t.Fatalf("actual daemon startup did not deliver a hook approval notice to the board: %s", logs())
+		case <-time.After(20 * time.Millisecond):
 		}
 	}
 	stop()
-	if !strings.Contains(logs(), "Dibs changed no hook trust or enablement") {
-		t.Error("warning claimed or omitted approval boundary")
+}
+
+func clientDriftNoticeInLedger(dir, symptom, command string) bool {
+	node, err := os.ReadFile(filepath.Join(dir, "node_id"))
+	if err != nil {
+		return false
 	}
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		return false
+	}
+	reader, err := ledger.OpenReadOnly(filepath.Join(dir, "ledger.jsonl"), strings.TrimSpace(string(node)), box)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = reader.Close() }()
+	state := core.NewState(strings.TrimSpace(string(node)), core.DefaultLimits())
+	if _, err := reader.Replay(state); err != nil {
+		return false
+	}
+	for _, msg := range state.Messages {
+		recipient := state.Agents[msg.To]
+		if recipient != nil && strings.HasPrefix(recipient.Nonce, "human:") &&
+			strings.Contains(msg.Body, symptom) && strings.Contains(msg.Body, command) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestCodexTrustProbeRunsOncePerRuntimeIdentity(t *testing.T) {
@@ -103,8 +119,9 @@ func TestCodexTrustProbeRunsOncePerRuntimeIdentity(t *testing.T) {
 	write("old")
 	calls := 0
 	status := "modified"
+	inputs := "config-a"
 	queryFails := false
-	w := codexTrustWatch{resolve: func() string { return bin }, inspect: func(context.Context) (plugins.CodexHookReport, error) {
+	w := codexTrustWatch{resolve: func() string { return bin }, inputs: func() string { return inputs }, inspect: func(context.Context) (plugins.CodexHookReport, error) {
 		calls++
 		if queryFails {
 			return plugins.CodexHookReport{}, errors.New("fixture unavailable")
@@ -118,6 +135,10 @@ func TestCodexTrustProbeRunsOncePerRuntimeIdentity(t *testing.T) {
 	if len(first) != 2 || calls != 1 {
 		t.Fatalf("startup report: %v queries=%d", first, calls)
 	}
+	if !strings.Contains(first[0].fix, "dibs codex-hooks --trust") ||
+		strings.Contains(first[1].fix, "dibs codex-hooks --trust") {
+		t.Fatalf("the warning did not distinguish shipped and changed hooks: %v", first)
+	}
 	_ = w.observe(t.Context())
 	if calls != 1 {
 		t.Fatal("unchanged executable repeated an app-server query")
@@ -128,9 +149,9 @@ func TestCodexTrustProbeRunsOncePerRuntimeIdentity(t *testing.T) {
 		t.Fatal("runtime replacement did not create a fresh alert identity")
 	}
 	status = "trusted"
-	write("new trusted runtime")
-	if got := w.observe(t.Context()); len(got) != 0 || calls != 3 {
-		t.Fatal("trusted hooks generated an approval-loss alert", got, calls)
+	inputs = "config-b"
+	if got := w.observe(t.Context()); len(got) != 0 || calls != 3 || w.approval.key != "clear" {
+		t.Fatal("the same runtime did not observe recovered trust after a configuration change", got, calls)
 	}
 	queryFails = true
 	write("unverifiable new runtime")

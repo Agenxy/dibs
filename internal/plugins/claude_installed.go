@@ -82,14 +82,26 @@ func ClaudeShippedVersion() string {
 // OlderClaudeVersions compares the canonical marketplace install records
 // against the shipped manifest, including distinct installs in other scopes.
 func OlderClaudeVersions(home string) (older []string, shipped string) {
+	older, shipped, _ = ObserveClaudeVersions(home)
+	return older, shipped
+}
+
+// ObserveClaudeVersions distinguishes a clean installed-version observation
+// from an unavailable or unrecognizable registry.
+func ObserveClaudeVersions(home string) (older []string, shipped string, observed bool) {
 	shipped = ClaudeShippedVersion()
-	for _, entry := range claudeInstalls(home)["dibs@dibs"] {
+	installs := claudeInstalls(home)
+	observed = installs != nil && shipped != ""
+	for _, entry := range installs["dibs@dibs"] {
 		value := entry.Version
+		if !release.Comparable(value) {
+			observed = false
+		}
 		if order, err := release.Compare(value, shipped); err == nil && order < 0 &&
 			len(value) <= 128 && !strings.ContainsAny(value, "\r\n\t\x1b") {
 			older = append(older, value)
 		}
 	}
 	slices.Sort(older)
-	return slices.Compact(older), shipped
+	return slices.Compact(older), shipped, observed
 }

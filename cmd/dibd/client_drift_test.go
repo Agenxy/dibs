@@ -39,7 +39,8 @@ func TestDaemonWarnsAboutLocalClientVersions(t *testing.T) {
 		`{"mcpServers":{"dibs":{"command":"dibs"}}}`, 0o600)
 	other := filepath.Join(path, "dibd")
 	write(other, "not a Go executable", 0o700)
-	_, stop, logs := qStartBoardCaptured(t, qShortDir(t),
+	dir := qShortDir(t)
+	_, stop, logs := qStartBoardCaptured(t, dir,
 		"HOME="+home, "CODEX_HOME="+codex, "PATH="+path+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"DIBS_TEST_DAEMON_BUILD=0.0.19", "DIBS_NOTIFY=off")
 	wants := []string{
@@ -49,12 +50,16 @@ func TestDaemonWarnsAboutLocalClientVersions(t *testing.T) {
 		stale + " is an older Dibs binary (0.0.5)",
 	}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if strings.Contains(logs(), wants[len(wants)-1]) {
+		if strings.Contains(logs(), wants[len(wants)-1]) &&
+			clientDriftNoticeInLedger(dir, wants[0], "claude plugin update dibs@dibs") {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	stop()
+	if !clientDriftNoticeInLedger(dir, wants[0], "claude plugin update dibs@dibs") {
+		t.Fatal("the daemon did not post the outdated Claude plug-in notice and corrective command")
+	}
 	for _, want := range wants {
 		if !strings.Contains(logs(), want) {
 			t.Errorf("daemon startup omitted %q: %s", want, logs())

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,15 +35,6 @@ var (
 
 func localClientDrift() []clientDriftWarning {
 	var warnings []clientDriftWarning
-	home, _ := os.UserHomeDir()
-	if older, shipped := plugins.OlderClaudeVersions(home); len(older) > 0 {
-		warnings = append(warnings, clientDriftWarning{
-			"claude-plugin",
-			fmt.Sprintf("Claude Code's Dibs plugin includes older versions (%s); this build ships %s",
-				strings.Join(older, ", "), shipped),
-			plugins.ClaudeUpdate,
-		})
-	}
 	if home, err := plugins.CodexHome(); err == nil {
 		if installed, current, _ := plugins.CodexRootStatus(home, mcp.ToolsFingerprint()); installed && !current {
 			warnings = append(warnings, clientDriftWarning{
@@ -58,28 +50,73 @@ func localClientDrift() []clientDriftWarning {
 	return warnings
 }
 
+const (
+	codexHookApprovalDrift = "codex-hook-approval"
+	claudePluginDrift      = "claude-plugin"
+)
+
+func observeClaudeDrift() (clientDriftState, []clientDriftWarning) {
+	home, _ := os.UserHomeDir()
+	older, shipped, observed := plugins.ObserveClaudeVersions(home)
+	if len(older) == 0 {
+		if observed {
+			return clientDriftState{key: "clear"}, nil
+		}
+		return clientDriftState{}, nil
+	}
+	what := fmt.Sprintf("Claude Code's Dibs plugin includes older versions (%s); this build ships %s",
+		strings.Join(older, ", "), shipped)
+	digest := sha256.Sum256([]byte(what))
+	return clientDriftState{key: fmt.Sprintf("%x", digest), body: what + "\n" + plugins.ClaudeUpdate},
+		[]clientDriftWarning{{claudePluginDrift, what, plugins.ClaudeUpdate}}
+}
+
 func monitorClientDrift(ctx context.Context, eng *engine.Engine, dir string) {
 	seen := make(map[clientDriftWarning]bool)
 	hooks := codexTrustObserver()
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		current := make(map[clientDriftWarning]bool)
-		warnings := append(localClientDrift(), hooks.observe(ctx)...)
-		for _, warning := range warnings {
-			current[warning] = true
-			if !seen[warning] {
-				slog.Warn(warning.what, "client_kind", warning.kind, "fix", warning.fix)
-			}
+		local := localClientDrift()
+		hookWarnings := hooks.observe(ctx)
+		claude, claudeWarnings := observeClaudeDrift()
+		seen = logClientDrift(seen, slices.Concat(local, hookWarnings, claudeWarnings))
+		for _, warning := range local {
 			notifyClientDrift(dir, warning)
 		}
-		seen = current
+		publishBoardDrift(ctx, eng, dir, codexHookApprovalDrift, hooks.approval, hookWarnings)
+		publishBoardDrift(ctx, eng, dir, claudePluginDrift, claude, claudeWarnings)
 		eng.PruneBridgeBuilds(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
+	}
+}
+
+func logClientDrift(seen map[clientDriftWarning]bool, warnings []clientDriftWarning) map[clientDriftWarning]bool {
+	current := make(map[clientDriftWarning]bool, len(warnings))
+	for _, warning := range warnings {
+		current[warning] = true
+		if !seen[warning] {
+			slog.Warn(warning.what, "client_kind", warning.kind, "fix", warning.fix)
+		}
+	}
+	return current
+}
+
+func publishBoardDrift(
+	ctx context.Context, eng *engine.Engine, dir, kind string, state clientDriftState, warnings []clientDriftWarning,
+) {
+	if err := state.notify(ctx, dir, kind, eng.ReportClientDrift); err != nil {
+		slog.Debug("client drift notice pending", "client_kind", kind, "err", err)
+	}
+	if state.body != "" {
+		return
+	}
+	for _, warning := range warnings {
+		notifyClientDrift(dir, warning)
 	}
 }
 
