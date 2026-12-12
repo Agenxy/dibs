@@ -105,7 +105,10 @@ func (b *Box) open(sealed string) (string, error) {
 	if len(ct) < ns {
 		return "", fmt.Errorf("ciphertext too short")
 	}
-	plain, err := b.aead.Open(nil, ct[:ns], ct[ns:], nil)
+	// The decoded ciphertext is private to this call. Reuse its storage for
+	// the plaintext so replay does not allocate another body-sized buffer.
+	ciphertext := ct[ns:]
+	plain, err := b.aead.Open(ciphertext[:0], ct[:ns], ciphertext, nil)
 	if err != nil {
 		return "", fmt.Errorf("decrypt: %w", err)
 	}
