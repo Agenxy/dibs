@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Source installs report Codex hook approval problems and how to review them.
+  The board alerts the operator when Codex marks Dibs hooks modified, once
+  per observed episode.
+
 - Dibs 0.0.24 gives an upgrade message when opening a ledger with board links
   or linked mail written by the new daemon.
 

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/agenxy/dibs/internal/plugins"
@@ -20,21 +21,25 @@ import (
 )
 
 // Observations, not approvals. The existing client monitor calls this at
-// startup and checks the resolved runtime's file identity on later passes.
-// The expensive read-only hooks/list query runs only when that identity changes.
+// startup and checks identities for the runtime and the approval inputs on
+// later passes. hooks/list runs when one of those observations changes.
 type codexTrustWatch struct {
-	previous     string
-	previousInfo os.FileInfo
-	warnings     []clientDriftWarning
-	resolve      func() string
-	inspect      func(context.Context) (plugins.CodexHookReport, error)
-	enabled      func() bool
+	previous       string
+	previousInfo   os.FileInfo
+	previousInputs string
+	runtimeKey     string
+	warnings       []clientDriftWarning
+	approval       codexApprovalState
+	resolve        func() string
+	inspect        func(context.Context) (plugins.CodexHookReport, error)
+	enabled        func() bool
+	inputs         func() string
 }
 
 var codexTrustObserver = newCodexTrustWatch
 
 func newCodexTrustWatch() *codexTrustWatch {
-	return &codexTrustWatch{resolve: sibling.Codex, inspect: readCodexHookReport, enabled: func() bool {
+	return &codexTrustWatch{resolve: sibling.Codex, inspect: readCodexHookReport, inputs: codexApprovalInputs, enabled: func() bool {
 		home, err := plugins.CodexHome()
 		if err != nil {
 			return false
@@ -48,6 +53,7 @@ func (w *codexTrustWatch) observe(ctx context.Context) []clientDriftWarning {
 	if w.enabled != nil && !w.enabled() {
 		w.previous = ""
 		w.warnings = nil
+		w.approval = codexApprovalState{}
 		return nil
 	}
 	bin := w.resolve()
@@ -55,31 +61,67 @@ func (w *codexTrustWatch) observe(ctx context.Context) []clientDriftWarning {
 	if err != nil || !info.Mode().IsRegular() {
 		w.previous = ""
 		w.warnings = nil
+		w.approval = codexApprovalState{}
 		return nil
 	}
-	if w.previous == bin && sameCodexRuntime(info, w.previousInfo) {
+	inputs := ""
+	if w.inputs != nil {
+		inputs = w.inputs()
+	}
+	sameRuntime := w.previous == bin && sameCodexRuntime(info, w.previousInfo)
+	if sameRuntime && w.previousInputs == inputs {
 		return w.warnings
 	}
 	w.previous = bin
 	w.previousInfo = info
+	w.previousInputs = inputs
 	w.warnings = nil
+	w.approval = codexApprovalState{}
 	identity := fmt.Sprintf("%s:%d:%d", bin, info.Size(), info.ModTime().UnixNano())
-	digest, err := codexRuntimeDigest(bin)
-	if err != nil {
-		return w.unverified(identity)
+	if !sameRuntime || w.runtimeKey == "" {
+		w.runtimeKey = ""
+		digest, err := codexRuntimeDigest(bin)
+		if err != nil {
+			return w.unverified(identity)
+		}
+		w.runtimeKey = fmt.Sprintf("codex-hook-trust-%x", sha256.Sum256([]byte(identity+":"+digest)))
 	}
-	identity += ":" + digest
 	report, err := w.inspect(ctx)
 	if ctx.Err() != nil {
 		return nil
 	}
-	key := fmt.Sprintf("codex-hook-trust-%x", sha256.Sum256([]byte(identity)))
 	current, statErr := os.Stat(bin)
 	if err != nil || report.Binary != bin || statErr != nil || !sameCodexRuntime(info, current) {
 		return w.unverified(identity)
 	}
-	w.warnings = codexHookWarnings(report, key)
+	if w.inputs != nil && w.inputs() != inputs {
+		return nil // observed configuration changed during the read
+	}
+	w.warnings = codexHookWarnings(report, w.runtimeKey)
+	w.approval = observeCodexApproval(report, w.warnings)
 	return w.warnings
+}
+
+func codexApprovalInputs() string {
+	home, err := plugins.CodexHome()
+	if err != nil {
+		return ""
+	}
+	cache := plugins.CodexCacheBase(home)
+	files := []string{filepath.Join(home, "config.toml"), filepath.Join(home, "hooks.json"), cache}
+	entries, _ := os.ReadDir(cache)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			files = append(files, filepath.Join(cache, entry.Name(), "hooks.json"))
+		}
+	}
+	var observed strings.Builder
+	for _, file := range files {
+		if info, err := os.Stat(file); err == nil {
+			_, _ = fmt.Fprintf(&observed, "%s:%d:%d:%d\n", file, info.Size(), info.Mode(), info.ModTime().UnixNano())
+		}
+	}
+	return observed.String()
 }
 
 func sameCodexRuntime(a, b os.FileInfo) bool {
@@ -101,7 +143,7 @@ func codexRuntimeDigest(bin string) (string, error) {
 func (w *codexTrustWatch) unverified(identity string) []clientDriftWarning {
 	w.warnings = []clientDriftWarning{{
 		fmt.Sprintf("codex-hook-trust-%x", sha256.Sum256([]byte(identity))),
-		"Codex hook approval could not be verified after a runtime change",
+		"Codex hook approval could not be verified after a runtime or configuration change",
 		"Run `dibs codex-hooks` to inspect hook approval; Dibs changed no trust or enablement.",
 	}}
 	return w.warnings
@@ -126,16 +168,16 @@ func codexHookWarnings(report plugins.CodexHookReport, key string) []clientDrift
 			fmt.Sprintf(
 				"Codex reports %d Dibs hooks as modified (source matches shipped bytes); approval needs review", unchanged,
 			),
-			"Review the hooks with `dibs codex-hooks` and Codex `/hooks`; verify `dibs doctor` afterwards. " +
-				"Dibs changed no hook trust or enablement.",
+			"Inspect with `dibs codex-hooks`, then review with `dibs codex-hooks --trust` or Codex `/hooks`. " +
+				"Already-loaded threads may need a hook reload.",
 		})
 	}
 	if changed > 0 {
 		warnings = append(warnings, clientDriftWarning{
 			key + "-content",
 			fmt.Sprintf("Codex reports %d modified Dibs hooks whose source is different or unverified", changed),
-			"Run `dibs codex-hooks` and review the hook source in Codex `/hooks` before approving it. " +
-				"Dibs did not trust content that differs from its shipped hooks.",
+			"Inspect with `dibs codex-hooks` and review the changed source in Codex `/hooks`. " +
+				"After verifying the source, review approval with `dibs codex-hooks --trust`.",
 		})
 	}
 	return warnings

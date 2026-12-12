@@ -65,13 +65,25 @@ func monitorClientDrift(ctx context.Context, eng *engine.Engine, dir string) {
 	defer tick.Stop()
 	for ctx.Err() == nil {
 		current := make(map[clientDriftWarning]bool)
-		warnings := append(localClientDrift(), hooks.observe(ctx)...)
-		for _, warning := range warnings {
+		local := localClientDrift()
+		localCount := len(local)
+		warnings := append(local, hooks.observe(ctx)...)
+		for index, warning := range warnings {
 			current[warning] = true
 			if !seen[warning] {
 				slog.Warn(warning.what, "client_kind", warning.kind, "fix", warning.fix)
 			}
-			notifyClientDrift(dir, warning)
+			if index < localCount || hooks.approval.body == "" {
+				notifyClientDrift(dir, warning)
+			}
+		}
+		if err := hooks.approval.notify(ctx, dir, eng.ReportCodexHookApproval); err != nil {
+			slog.Debug("Codex hook approval notice pending", "err", err)
+			if hooks.approval.body != "" {
+				for _, warning := range warnings[localCount:] {
+					notifyClientDrift(dir, warning)
+				}
+			}
 		}
 		seen = current
 		eng.PruneBridgeBuilds(ctx)
