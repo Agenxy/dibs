@@ -59,6 +59,10 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 	defer tick.Stop()
 	var latencies []float64
 	var mem runtime.MemStats
+	var retained []byte
+	if os.Getenv("DIBS_GC_EVIDENCE_RETAIN") == "1" {
+		retained = make([]byte, 3<<20)
+	}
 	evidence := newHeapEvidence()
 	defer evidence.report(t)
 	for {
@@ -105,5 +109,6 @@ func measureProductionWarm(t *testing.T, ctx context.Context, eng *engine.Engine
 		t.Errorf("probe performed %d check-ins for %d records, above the %d check-in budget", len(latencies), records, maxCheckIns)
 	}
 	t.Logf("HISTORY_WARMING_COORDINATION samples=%d p99_seconds=%.9f max_samples=%d", len(latencies), p99, maxCheckIns)
+	runtime.KeepAlive(retained)
 	return time.Since(started).Seconds(), peak, peakGoal, p99
 }

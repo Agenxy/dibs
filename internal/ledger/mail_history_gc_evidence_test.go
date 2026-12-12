@@ -27,7 +27,7 @@ func newHeapEvidence() *heapEvidence {
 			{Name: "/gc/scan/stack:bytes"},
 			{Name: "/gc/scan/globals:bytes"},
 		},
-		profileThreshold: 6_000_000,
+		profileThreshold: 5_000_000,
 	}
 }
 
@@ -51,7 +51,7 @@ func (e *heapEvidence) observe(t *testing.T, mem *runtime.MemStats, serial, reco
 	if point.Live > e.livePeak.Live {
 		e.livePeak = point
 	}
-	if path := os.Getenv("DIBS_GC_EVIDENCE_PROFILE"); path != "" && point.Live > e.profileThreshold {
+	if path := os.Getenv("DIBS_GC_EVIDENCE_PROFILE"); path != "" && serial > 50_000 && point.Live > e.profileThreshold {
 		f, err := os.Create(path)
 		if err != nil {
 			t.Fatal(err)
