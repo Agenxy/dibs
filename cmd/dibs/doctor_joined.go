@@ -76,16 +76,29 @@ func checkJoinedWakeRoutes(dir string, b *boardView, hosts hubHosts, ok reportFn
 	checkJoinedWakeRoutesWithDesktop(dir, b, hosts, antigravity.Installed(), ok, warn)
 }
 
-func checkJoinedWakeRoutesWithDesktop(dir string, b *boardView, hosts hubHosts, installed bool, ok reportFn, warn fixFn) {
+func checkJoinedWakeRoutesWithDesktop(
+	dir string, b *boardView, hosts hubHosts, installed bool, ok reportFn, warn fixFn,
+) {
 	var j joinedWake
-	host := hostID()
+	machine := hostID()
+	nativeAntigravity := false
 	if cfg, err := boardconfig.Load(dir); err == nil {
 		reportRemovedWakeCooldowns(dir, cfg, warn)
 		for h := range cfg.Wake.Exec {
-			j.configured = append(j.configured, strings.ToLower(h))
+			if h = strings.ToLower(h); !isAntigravityHarness(h) {
+				j.configured = append(j.configured, h)
+			}
 		}
 	}
-	nativeAntigravity := j.observeBridge(host, hosts.bridges)
+	for _, h := range hosts.bridges {
+		if h.Host == machine {
+			j.attached = true
+			nativeAntigravity = h.Antigravity
+			for _, name := range h.Harnesses {
+				j.advertised = append(j.advertised, strings.ToLower(name))
+			}
+		}
+	}
 	// The agents this machine's bridge is FOR: persistent, wakeable, and
 	// recorded as being here. One with no resumable thread is counted
 	// SEPARATELY rather than skipped: the wake is refused for it whatever
@@ -93,29 +106,10 @@ func checkJoinedWakeRoutesWithDesktop(dir string, b *boardView, hosts hubHosts, 
 	// every wakeable agent recorded here" about a machine whose only agent
 	// could not be woken at all. Round twenty-seven of the pre-release
 	// review; it was round twenty-five's own filter.
-	j.agents = map[string]int{}
-	nativeRows := 0
-	for _, a := range b.Agents {
-		if a.Kind != "persistent" || !wakeable(a) || a.Agent == nil || a.Agent.HostID != host {
-			continue
-		}
-		h := strings.ToLower(a.Agent.Harness)
-		if h == antigravity.Harness || h == antigravity.Client {
-			nativeRows++
-			reportJoinedAntigravity(a, installed, j.attached, nativeAntigravity, ok, warn)
-			continue
-		}
-		if !a.Resumable {
-			j.threadless++
-			continue
-		}
-		if h == "" {
-			h = "(no harness recorded)"
-		}
-		j.agents[h]++
-	}
-	if nativeRows > 0 && len(j.configured) == 0 && len(j.agents) == 0 && j.threadless == 0 {
-		return // The native rows were diagnosed without requiring a command route.
+	antigravityAgents := j.classifyAgents(b.Agents, machine)
+	reportJoinedAntigravity(antigravityAgents, installed, j.attached, nativeAntigravity, ok, warn)
+	if len(antigravityAgents) > 0 && len(j.agents) == 0 && j.threadless == 0 && len(j.configured) == 0 {
+		return
 	}
 	okMsg, warnMsg, fix := joinedWakeAdvice(j, b.Node, dir)
 	if okMsg != "" {
@@ -126,37 +120,28 @@ func checkJoinedWakeRoutesWithDesktop(dir string, b *boardView, hosts hubHosts, 
 	}
 }
 
-func (j *joinedWake) observeBridge(host string, bridges []engine.HostBridgeInfo) bool {
-	for _, bridge := range bridges {
-		if bridge.Host != host {
+func (j *joinedWake) classifyAgents(agents []boardAgent, machine string) []boardAgent {
+	j.agents = map[string]int{}
+	var antigravityAgents []boardAgent
+	for _, a := range agents {
+		if a.Kind != "persistent" || !wakeable(a) || a.Agent == nil || a.Agent.HostID != machine {
 			continue
 		}
-		j.attached = true
-		for _, name := range bridge.Harnesses {
-			j.advertised = append(j.advertised, strings.ToLower(name))
+		if isAntigravityHarness(strings.ToLower(a.Agent.Harness)) {
+			antigravityAgents = append(antigravityAgents, a)
+			continue
 		}
-		return bridge.Antigravity
+		if !a.Resumable {
+			j.threadless++
+			continue
+		}
+		h := strings.ToLower(a.Agent.Harness)
+		if h == "" {
+			h = "(no harness recorded)"
+		}
+		j.agents[h]++
 	}
-	return false
-}
-
-func reportJoinedAntigravity(agent boardAgent, installed, attached, capable bool, ok reportFn, warn fixFn) {
-	switch {
-	case !installed:
-		warn("Antigravity wake unavailable for "+agent.ID+": the desktop app is unavailable on this host",
-			"install the supported Antigravity desktop app on this machine")
-	case !attached:
-		warn("Antigravity wake unavailable for "+agent.ID+": this host bridge is detached",
-			"run `dibs host-bridge` using this joined profile")
-	case !capable:
-		warn("Antigravity wake unavailable for "+agent.ID+": this host bridge did not advertise desktop input",
-			"use a host bridge with Antigravity support on the desktop machine and restart it with this joined profile")
-	case agent.AntigravityWakeBound == nil || !*agent.AntigravityWakeBound:
-		warn("Antigravity wake unavailable for "+agent.ID+": this host has no verified conversation binding",
-			"open the original conversation on this machine and let the host bridge verify its local workspace")
-	default:
-		ok("joined Antigravity desktop conversation recorded for " + agent.ID)
-	}
+	return antigravityAgents
 }
 
 // joinedWake is what doctor knows about this machine's wake route on a
@@ -239,7 +224,7 @@ func joinedWakeAdvice(j joinedWake, node, dir string) (okMsg, warnMsg, fix strin
 				"which is what records the thread; until then their mail waits for their next check_in"
 	}
 	return fmt.Sprintf("this board is served by another daemon (node %s); the host bridge attached for "+
-		"this machine can start %s, which covers every wakeable agent recorded here",
+		"this machine can start %s, which covers every wakeable agent using command routes here",
 		node, strings.Join(j.advertised, ", ")), "", ""
 }
 

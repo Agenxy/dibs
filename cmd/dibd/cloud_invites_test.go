@@ -42,7 +42,6 @@ type cloudFixture struct {
 	public, private *httptest.Server
 	dir, key        string
 	t               *testing.T
-	eng             *engine.Engine
 }
 
 func TestCloudInvitationExpiryAndLegacyHandshakeUseTheSameGate(t *testing.T) {
@@ -176,7 +175,7 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 	gate.hostCredentials = eng
 	private := httptest.NewTLSServer(gate.wrap(mux))
 	t.Cleanup(private.Close)
-	f := &cloudFixture{public: proxy, private: private, dir: dir, t: t, eng: eng}
+	f := &cloudFixture{public: proxy, private: private, dir: dir, t: t}
 	code, minted := f.admin("mint", "cloud-worker")
 	if code != 200 {
 		t.Fatalf("setup: invitation issuance refused: %d %v", code, minted)

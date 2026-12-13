@@ -136,17 +136,16 @@ func localWakeRoutes(dir string, nativeAntigravity ...bool) (map[string]boardcon
 // start, and how a command is run (replaceable by a test).
 type wakeBridge struct {
 	antigravity        bool
-	prepareAntigravity func(context.Context, string, string) (func(context.Context, string) error, error)
 	verifyAntigravity  func(context.Context, string, string) error
-
-	origin  string
-	secret  string
-	host    string
-	routes  map[string]boardconfig.WakeExec
-	client  *http.Client // reports
-	streams *http.Client // the listen, with no deadline
-	run     func(argv, fallback []string, agent, dir string, timeout, grace time.Duration) wakeexec.CommandOutcome
-	show    harnessenv.Shower // opens a thread in its app (replaceable by a test)
+	prepareAntigravity func(context.Context, string, string) (func(context.Context, string) error, error)
+	origin             string
+	secret             string
+	host               string
+	routes             map[string]boardconfig.WakeExec
+	client             *http.Client // reports
+	streams            *http.Client // the listen, with no deadline
+	run                func([]string, []string, string, string, time.Duration, time.Duration) wakeexec.CommandOutcome
+	show               harnessenv.Shower // opens a thread in its app (replaceable by a test)
 	// EVERYTHING A HUB CAN MAKE THIS MACHINE DO IS BOUNDED HERE. slots
 	// bounds how many wake commands run at once; reports bounds the
 	// refusals waiting to be posted, drained by one goroutine; running and
@@ -189,8 +188,8 @@ const rememberedWakes = 256
 
 func newWakeBridge(origin, secret, host string, routes map[string]boardconfig.WakeExec) *wakeBridge {
 	return &wakeBridge{
-		prepareAntigravity: antigravity.Prepare,
 		verifyAntigravity:  antigravity.VerifyConversation,
+		prepareAntigravity: antigravity.Prepare,
 		origin:             origin,
 		secret:             secret,
 		host:               host,
@@ -383,14 +382,6 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 		return &listenRefused{msg: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, excerptOf(body))}
 	}
 	attached := false
-	inspectCtx, cancelInspect := context.WithCancel(ctx)
-	var inspecting <-chan struct{}
-	defer func() {
-		cancelInspect()
-		if inspecting != nil {
-			<-inspecting
-		}
-	}()
 	eachSSEData(resp.Body, func(data []byte) {
 		var msg struct {
 			Method string `json:"method"`
@@ -404,11 +395,6 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 		}
 		switch msg.Method {
 		case "notifications/subscriptions/acknowledged":
-			if !attached && b.antigravity {
-				done := make(chan struct{})
-				inspecting = done
-				go func() { defer close(done); b.inspectJoinedAntigravity(inspectCtx) }()
-			}
 			attached = true
 			b.newStream()
 			slog.Info("attached: the hub will hand this machine its agents' wakes",
@@ -442,7 +428,7 @@ func (b *wakeBridge) dispatch(ctx context.Context, wr engine.WakeRequest) {
 			slog.Warn("wake refused: a command for this agent is still running here",
 				"request", wr.ID, "agent", wr.Agent)
 			b.refuse(engine.WakeResult{
-				ID: wr.ID, Host: b.host, OK: false,
+				ID: wr.ID, Host: b.host, Attestation: wr.Attestation,
 				Detail: "this machine's bridge is still running a wake command for " + wr.Agent,
 			})
 			return
@@ -455,7 +441,7 @@ func (b *wakeBridge) dispatch(ctx context.Context, wr engine.WakeRequest) {
 		slog.Warn("wake refused: this bridge is already running its bound of wake commands",
 			"request", wr.ID, "agent", wr.Agent, "bound", maxConcurrentWakes)
 		b.refuse(engine.WakeResult{
-			ID: wr.ID, Host: b.host, OK: false,
+			ID: wr.ID, Host: b.host, Attestation: wr.Attestation,
 			Detail: fmt.Sprintf("this machine's bridge is already running %d wake commands", maxConcurrentWakes),
 		})
 		return
@@ -478,6 +464,10 @@ func (b *wakeBridge) refuse(res engine.WakeResult) {
 
 // serve runs one wake the hub decided on and reports how it went.
 func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
+	if wr.Attestation != "" {
+		b.attestAntigravity(ctx, wr)
+		return
+	}
 	res := engine.WakeResult{ID: wr.ID, Host: b.host}
 	var outcome wakeexec.NativeOutcome
 	res.OK, res.Detail, outcome = b.executeWake(ctx, wr)

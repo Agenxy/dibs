@@ -164,14 +164,10 @@ func (e *Engine) enqueueRemoteWake(plan *wakePlan, agent string) (pendingWake, u
 		}
 		return pendingWake{}, 0
 	}
-	if hw.next == 0 {
-		hw.next = uint64(time.Now().UnixNano())
-	}
-	hw.next++
 	req := plan.request
-	req.ID = hw.next
+	req.ID = hw.nextRequestIDLocked()
 	pending := pendingWake{
-		host: plan.host, ch: make(chan WakeResult, 1), plan: *plan,
+		host: plan.host, bridge: b, ch: make(chan WakeResult, 1), plan: *plan,
 		native: req.AntigravityBinding != 0 || b.nativeApp && req.Surface == harnessenv.ChatGPTApp,
 	}
 	if hw.pending == nil {

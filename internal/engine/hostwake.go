@@ -47,6 +47,9 @@ import (
 // handed to that machine's bridge to run: exactly the substitutions a
 // [wake.exec] entry there may take, and nothing an agent wrote.
 type WakeRequest struct {
+	// Attestation requests a read-only Antigravity check. Its nonce never
+	// identifies mail and a bridge must not submit anything for this frame.
+	Attestation string `json:"antigravity_attestation,omitempty"`
 	// AntigravityBinding fences a native desktop wake to the verified
 	// conversation on this host. Only an explicitly capable bridge sees it.
 	AntigravityBinding uint64 `json:"antigravity_binding,omitempty"`
@@ -71,6 +74,7 @@ type WakeRequest struct {
 // WakeResult is the bridge's report on one request: the exit status the hub
 // would have seen had the command run here.
 type WakeResult struct {
+	Attestation    string `json:"antigravity_attestation,omitempty"`
 	NativeDelivery string `json:"native_delivery,omitempty"`
 	NoRetry        bool   `json:"no_retry,omitempty"`
 	ID             uint64 `json:"id"`
@@ -91,11 +95,12 @@ type HostBridgeInfo struct {
 }
 
 type hostBridge struct {
-	antigravity    bool
-	nativeOnly     bool
-	backgroundOnly bool
-	nativeApp      bool // additive delivery support, never inferred for a dormant old bridge
-	harnesses      map[string]bool
+	antigravityChecks map[string]joinedAntigravityCheck
+	antigravity       bool
+	nativeOnly        bool
+	backgroundOnly    bool
+	nativeApp         bool // additive delivery support, never inferred for a dormant old bridge
+	harnesses         map[string]bool
 	// cooldowns is what the bridge's own [wake.exec] table says per harness,
 	// zero for the default: the hub spends the joined machine's cooldown for
 	// its agents, not its own. Round nine of the pre-release review found
@@ -125,6 +130,7 @@ type hostWakes struct {
 // only that host's bridge may report it, and only that host's detaching
 // fails it.
 type pendingWake struct {
+	bridge *hostBridge
 	native bool
 	plan   wakePlan
 	host   string
@@ -189,24 +195,7 @@ func (e *Engine) AttachHostBridgeCapabilities(
 		// that agent meanwhile. Found by the pre-release review.
 		hw.failPendingLocked(host, "the host's bridge reconnected before reporting")
 	}
-	b := &hostBridge{
-		harnesses: map[string]bool{}, cooldowns: map[string]time.Duration{},
-		since: time.Now(), ch: make(chan WakeRequest, wakeRequestBuffer), awayOpen: awayOpen,
-	}
-	var flags [4]bool
-	copy(flags[:], nativeApp)
-	b.nativeApp, b.nativeOnly = flags[0], flags[0] && flags[1]
-	b.backgroundOnly, b.antigravity = flags[2], flags[3]
-	for _, h := range harnesses {
-		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
-			b.harnesses[h] = true
-		}
-	}
-	for h, d := range cooldowns {
-		if h = strings.ToLower(strings.TrimSpace(h)); h != "" && d > 0 {
-			b.cooldowns[h] = d
-		}
-	}
+	b := newHostBridge(harnesses, cooldowns, awayOpen, nativeApp)
 	hw.bridges[host] = b
 	// The mail this machine's agents were owed while no bridge was here: a
 	// wake refused for want of a bridge schedules no retry, so without this
@@ -233,15 +222,40 @@ func (e *Engine) AttachHostBridgeCapabilities(
 	return b.ch, release, nil
 }
 
+func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayOpen int, nativeApp []bool) *hostBridge {
+	b := &hostBridge{
+		harnesses: map[string]bool{}, cooldowns: map[string]time.Duration{},
+		since: time.Now(), ch: make(chan WakeRequest, wakeRequestBuffer), awayOpen: awayOpen,
+	}
+	b.nativeApp = len(nativeApp) >= 1 && nativeApp[0]
+	b.nativeOnly = len(nativeApp) >= 2 && nativeApp[1] && b.nativeApp
+	b.backgroundOnly = len(nativeApp) >= 3 && nativeApp[2]
+	b.antigravity = len(nativeApp) >= 4 && nativeApp[3]
+	for _, h := range harnesses {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			b.harnesses[h] = true
+		}
+	}
+	for h, d := range cooldowns {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" && d > 0 {
+			b.cooldowns[h] = d
+		}
+	}
+	return b
+}
+
 // rearmHostWakes arms one retry for every agent on host that holds blocking
 // mail, the way rearmDeferredWakes does for the whole board at boot.
 func (e *Engine) rearmHostWakes(host string) {
 	_, _ = e.query(context.Background(), func() core.Result {
 		for id, l := range e.state.Agents {
-			if l.Retired() || e.remoteHostOf(l) != host || !e.hasBlockingMail(id) {
+			if l.Retired() || e.remoteHostOf(l) != host {
 				continue
 			}
-			e.retryWakeDecision(id)
+			e.rearmJoinedAntigravityCheck(host, l)
+			if e.hasBlockingMail(id) {
+				e.retryWakeDecision(id)
+			}
 		}
 		return core.Result{}
 	})
@@ -320,15 +334,27 @@ func (e *Engine) SelfHostIDs() []string {
 	return out
 }
 
+func (hw *hostWakes) nextRequestIDLocked() uint64 {
+	if hw.next == 0 {
+		hw.next = uint64(time.Now().UnixNano())
+	}
+	hw.next++
+	return hw.next
+}
+
 // ReportWakeResult delivers a bridge's report to the wake waiting on it.
 // False when nothing is waiting: an unknown id, a report for a request the
 // hub already gave up on, or a bridge reporting for a host it did not run.
 func (e *Engine) ReportWakeResult(res WakeResult) bool {
+	return e.reportHostWakeResult(res, false)
+}
+
+func (e *Engine) reportHostWakeResult(res WakeResult, joined bool) bool {
 	hw := &e.hostWakes
 	hw.mu.Lock()
 	p, ok := hw.pending[res.ID]
 	hw.mu.Unlock()
-	if !ok || p.host != strings.TrimSpace(res.Host) {
+	if !ok || p.host != strings.TrimSpace(res.Host) || p.plan.request.AntigravityBinding != 0 && !joined {
 		return false // nothing waiting, or a host reporting a wake it did not run
 	}
 	select {
@@ -495,8 +521,7 @@ func (e *Engine) awaitRemoteWake(
 		return false
 	case <-timer.C:
 		if plan.request.AntigravityBinding != 0 && plan.nativeOutcome != nil {
-			// The bridge may have handed the notice to the desktop before
-			// this deadline. Missing its report cannot authorize another write.
+			// The bridge may have submitted before the report deadline.
 			plan.nativeOutcome.NoRetry = true
 			plan.nativeOutcome.Disposition = "unknown"
 		}

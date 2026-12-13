@@ -7,9 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Joined host bridges can deliver background wakes to verified Antigravity
-  desktop conversations. The bridge checks its own machine's session and
-  workspace, and `dibs doctor` explains missing desktop wake coverage.
+- Joined hosts can deliver Antigravity wakes through their local desktop app
+  after the host bridge verifies the agent’s conversation and workspace.
+  `dibs doctor` on the joined host identifies missing app, bridge or binding evidence.
 
 ## [0.0.26] - 2026-12-12
 

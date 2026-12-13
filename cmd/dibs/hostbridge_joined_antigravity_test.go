@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -119,7 +120,12 @@ func testJoinedWakeThroughStream(t *testing.T, settle bool) {
 	streamCtx, stopStream := context.WithCancel(ctx)
 	stream := make(chan error, 1)
 	go func() { stream <- b.attachOnce(streamCtx) }()
-	defer func() { stopStream(); _ = <-stream }()
+	defer func() {
+		stopStream()
+		if err := <-stream; err != nil && !errors.Is(err, context.Canceled) {
+			t.Errorf("closing the fixture stream: %v", err)
+		}
+	}()
 	for len(eng.HostBridges()) == 0 {
 		select {
 		case <-ctx.Done():
@@ -127,8 +133,10 @@ func testJoinedWakeThroughStream(t *testing.T, settle bool) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	mail := do(core.Op{Kind: core.OpSendMessage, Token: sender, To: "joined-worker", MsgType: core.MsgNotify,
-		Body: "mail body stays on the board"})["msg_serial"].(uint64)
+	mail := do(core.Op{
+		Kind: core.OpSendMessage, Token: sender, To: "joined-worker", MsgType: core.MsgNotify,
+		Body: "mail body stays on the board",
+	})["msg_serial"].(uint64)
 	select {
 	case <-checking:
 	case <-ctx.Done():

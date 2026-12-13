@@ -934,7 +934,7 @@ func (e *Engine) remoteWakeRoute(l *core.Agent) (cool time.Duration, byCommand, 
 			"agent", l.ID, "host", host)
 		return 0, false, false, true
 	}
-	if threadIDOf(l) == "" {
+	if joinedAntigravityBinding(l) == 0 && threadIDOf(l) == "" {
 		slog.Debug("no wake by the host's bridge: no harness thread id for this agent",
 			"agent", l.ID, "host", host)
 		return 0, false, false, true
@@ -1457,6 +1457,9 @@ func (e *Engine) remotePullOnlyNote(l *core.Agent) (note string, remote bool) {
 	host := e.remoteHostOf(l)
 	if host == "" {
 		return "", false
+	}
+	if antigravityHarness(l) {
+		return e.joinedAntigravityWakeNote(l), true
 	}
 	named := wakeHarness(l)
 	if named == "" {

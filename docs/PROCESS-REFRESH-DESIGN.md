@@ -167,28 +167,28 @@ real victim chain, a nested child, a sibling session under one app, delegated
 or stale connections, PID reuse and replayed remote proof. Proposed mechanism
 and this decision remain subject to architect review.
 
-## Joined-host Antigravity enrollment
+### Joined Antigravity hosts
 
-For joined Antigravity desktop wakes, the trusted principal is the `HostID`
-enrollment issued by a human or administrator. The joined bridge can attest
-only current Antigravity rows already assigned to that exact host. This is
-limited to confirming the row's existing conversation and workspace. Session
-replacement, relocation and another host's rows remain outside that authority.
+A human or hub admin enrolls a specific HostID. That enrollment authorizes its
+host bridge to inspect conversations on its own machine for agents assigned to
+that host. A check-in supplies a candidate conversation through the existing
+agent and host authentication. The MCP fields alone carry no attestation. If a capable bridge attaches after a
+successful check-in in the current activation, the hub also offers the recorded
+candidate to that bridge. An activation without a candidate can supply one
+with its next destination check-in.
 
-The live bridge advertises Antigravity separately on the authenticated
-`dibs://wake` stream. It fetches its own unbound targets through the
-host-scoped `/api/antigravity-binding` route. Its local inspection identifies
-one live desktop hub, checks the recorded conversation and workspace, and
-rechecks the language-server process and descriptor on that machine. The hub
-rechecks the enrolled host, agent incarnation, current session, workspace and
-binding serial on the writer before recording the existing binding operation.
-No Antigravity stdio metadata, desktop credentials or remote process IDs enter
-this proof. A missing workspace or an unverifiable conversation leaves the
-row without a native wake route.
+The hub hands a short-lived, random, single-use challenge to the enrolled
+host's attached bridge. The bridge verifies the installed desktop hub,
+conversation and workspace through the local Antigravity adapter and discards
+the submission function. The hub consumes the receipt on its writer after
+checking the current host credential generation, agent incarnation and
+activation, precise conversation, workspace and unbound revision. A reconnect
+discards an earlier attachment's challenges. The ledger records the resulting
+binding together with the enrolled principal.
 
-The hub still decides whether an original wake is owed. The bridge checks
-`/api/wake-owed` before local preparation and again before delivery. The app
-receives a factual background notice in its existing conversation. An
-ambiguous submission leaves the mail in place without another delivery
-attempt or a command fallback. Joined `dibs doctor` distinguishes the
-installed app, attached capability and current conversation enrollment.
+The enrolled host is trusted for its own agents. This design does not claim
+process-origin attestation from a shared bearer. The principal confers no
+authority to bind an agent assigned to a different host or a hub-local agent.
+Every wake repeats the destination-side inspection and the hub's owed-mail and
+binding fence before native submission. Missing proof leaves delivery pull-only.
+An ambiguous submission produces an unknown result and no automatic retries.

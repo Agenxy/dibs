@@ -71,7 +71,7 @@ func (e *Engine) antigravityBinding(l *core.Agent) uint64 {
 
 func joinedAntigravityBinding(l *core.Agent) uint64 {
 	if l == nil || l.Retired() || !antigravityHarness(l) || hostedHeadlessly(l) || invitedAgent(l) ||
-		!core.LooksLikeThreadID(l.CurrentSession) {
+		(!core.LooksLikeThreadID(l.CurrentSession) || cwdOf(l) == "") {
 		return 0
 	}
 	return l.AntigravityBindingSerial

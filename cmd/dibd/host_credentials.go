@@ -33,8 +33,7 @@ func (g *authGate) serveJoinedHost(next http.Handler, w http.ResponseWriter, r *
 	// Do not fall through to local auth, including when the sender also
 	// supplies a cookie or a local credential.
 	switch r.Method + " " + r.URL.Path {
-	case "POST /mcp", "POST /api/wake-result", "POST /api/wake-owed", "GET /api/hosts",
-		"GET " + engine.JoinedAntigravityBindingPath, "POST " + engine.JoinedAntigravityBindingPath:
+	case "POST /mcp", "POST /api/wake-result", "POST /api/wake-owed", "GET /api/hosts":
 		next.ServeHTTP(w, r.WithContext(ctx))
 	default:
 		publicError(w, http.StatusForbidden, "E_HOST_SCOPE", "this route is outside joined-host authority",

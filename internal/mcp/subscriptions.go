@@ -365,15 +365,16 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 			if !open || ctx.Err() != nil {
 				return
 			}
-			params := map[string]any{"uri": WakeURI, "_meta": map[string]any{
+			meta := map[string]any{
 				"id": wr.ID, "host": wr.Host, "agent": wr.Agent, "harness": wr.Harness,
 				"thread": wr.Thread, "cwd": wr.CWD, "from": wr.From, "msg_type": wr.MsgType, "notice": wr.Notice,
-			}}
-			if wr.AntigravityBinding != 0 {
-				meta := params["_meta"].(map[string]any)
-				meta["antigravity_binding"] = wr.AntigravityBinding
-				meta["no_navigation"] = wr.NoNavigation
 			}
+			if wr.Attestation != "" || wr.AntigravityBinding != 0 {
+				meta["no_navigation"] = wr.NoNavigation
+				meta["antigravity_attestation"] = wr.Attestation
+				meta["antigravity_binding"] = wr.AntigravityBinding
+			}
+			params := map[string]any{"uri": WakeURI, "_meta": meta}
 			if !stream.send(notification("notifications/resources/updated", params, subID)) {
 				return
 			}

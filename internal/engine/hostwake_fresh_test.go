@@ -66,8 +66,10 @@ func TestHostWakeFenceUsesOriginalMailAndIdentity(t *testing.T) {
 
 func TestJoinedAntigravityMissingReportLeavesAcceptanceUnknown(t *testing.T) {
 	e := hubEngine()
-	plan := wakePlan{host: "remote-host", request: WakeRequest{AntigravityBinding: 1},
-		nativeOutcome: new(wakeexec.NativeOutcome)}
+	plan := wakePlan{
+		host: "remote-host", request: WakeRequest{AntigravityBinding: 1},
+		nativeOutcome: new(wakeexec.NativeOutcome),
+	}
 	pending := pendingWake{native: true, ch: make(chan WakeResult)}
 	if e.awaitRemoteWake(&plan, pending, 1, "worker", 0) || !plan.nativeOutcome.NoRetry ||
 		plan.nativeOutcome.Disposition != "unknown" {
