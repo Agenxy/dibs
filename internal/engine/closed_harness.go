@@ -31,7 +31,7 @@ func (e *Engine) closedClaudeContactEpisode(l *core.Agent) uint64 {
 
 func noSessionSendNote(l *core.Agent) string {
 	return "Stored in " + l.ID + "'s mailbox. It has no reachable session. " +
-		"Mail waits for the recipient to check in or open its inbox. For a reply, send to another agent."
+		"Delivery is pull-only until the recipient checks in or opens its inbox. For a reply, send to another agent."
 }
 
 func (e *Engine) closedClaudeSendNote(l *core.Agent, m *core.Message, alert appBindingAlert) string {
