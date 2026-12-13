@@ -168,14 +168,14 @@ func importHostCredential(dir string, input io.Reader) error {
 	}
 	// Publish the mode before the key. Missing, invalid or unreadable keys
 	// in this mode always refuse, even if a legacy local.secret is present.
-	if err := publishHostProfileFile(dir, joinedHostMode, "v1\n"); err != nil {
+	if err := publishProfileFile(dir, joinedHostMode, "v1\n"); err != nil {
 		return err
 	}
-	return publishHostProfileFile(dir, hostauth.File, key+"\n")
+	return publishProfileFile(dir, hostauth.File, key+"\n")
 }
 
-func publishHostProfileFile(dir, name, value string) error {
-	f, err := os.CreateTemp(dir, ".host-credential-*")
+func publishProfileFile(dir, name, value string) error {
+	f, err := os.CreateTemp(dir, ".profile-credential-*")
 	if err != nil {
 		return err
 	}

@@ -181,9 +181,7 @@ func codexHooks(out io.Writer, trust bool) error {
 
 // codexBinary prefers the ChatGPT app's Codex when it exists: that is the one
 // the desktop app's sessions run, and the one on PATH is often an older shim.
-func codexBinary() string {
-	return sibling.Codex()
-}
+var codexBinary = sibling.Codex
 
 // listHooks prints each hook with the two things that decide whether it
 // runs: Codex's trust, and Codex's own on/off switch.

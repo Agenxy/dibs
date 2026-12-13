@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/adminpw"
+	"github.com/agenxy/dibs/internal/cliadmin"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/humanauth"
 	"github.com/agenxy/dibs/internal/web"
@@ -49,7 +50,7 @@ func loadOrCreateSecret(path string) (string, error) {
 	return s, nil
 }
 
-// randHex returns n random bytes as hex, or "" when the OS RNG failed.
+// randomSessionToken returns 32 random bytes as hex, or "" when the OS RNG failed.
 //
 // FAIL CLOSED. The error was discarded and the buffer returned regardless, so a
 // failing RNG produced a zero or half-filled bootstrap token, session token and
@@ -57,12 +58,12 @@ func loadOrCreateSecret(path string) (string, error) {
 // the board's front door, minted silently. Every other secret in this tree
 // propagates an entropy failure. Both callers refuse now, and a refused mint is
 // a link that does not work, which is the correct outcome and a loud one.
-func randHex(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
+func randomSessionToken() string {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
 		return ""
 	}
-	return hex.EncodeToString(b)
+	return hex.EncodeToString(b[:])
 }
 
 func strconvItoa(n int) string { return strconv.Itoa(n) }
@@ -111,8 +112,9 @@ type authGate struct {
 	mu            sync.Mutex
 	boot          map[string]time.Time    // one-time bootstrap tokens
 	sessions      map[string]boardSession // god-view session cookie tokens
-	adminFails    int                     // consecutive wrong admin passwords
-	adminLockTill time.Time               // throttle window for /bootstrap
+	cliAdmin      cliAdminSession
+	adminFails    int       // consecutive wrong admin passwords
+	adminLockTill time.Time // throttle window for /bootstrap
 }
 
 const (
@@ -149,7 +151,7 @@ func (g *authGate) adminHash() string {
 }
 
 func (g *authGate) mintBootstrap() string {
-	t := randHex(32)
+	t := randomSessionToken()
 	if t == "" {
 		return "" // no entropy: no token, rather than a guessable one
 	}
@@ -171,7 +173,7 @@ func (g *authGate) redeemBootstrap(t string) (string, bool) {
 	if !ok || time.Now().After(exp) {
 		return "", false
 	}
-	sess, page := randHex(32), randHex(32)
+	sess, page := randomSessionToken(), randomSessionToken()
 	if sess == "" || page == "" {
 		return "", false // no entropy: no session, rather than a guessable one
 	}
@@ -601,6 +603,11 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 			return
 		}
 
+		if r.URL.Path == cliadmin.Path {
+			g.serveCLIAdminSession(w, r)
+			return
+		}
+
 		// Mint a god-view bootstrap token: requires BOTH the local secret
 		// (same-user) AND the admin password (human). `dibs web` calls this.
 		if r.Method == http.MethodPost && r.URL.Path == "/bootstrap" {
@@ -720,6 +727,12 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 			// never leak via Referer.
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
+			if cliAdminOperation(r) {
+				if g.authorizeCLIAdminOperation(w, r) {
+					next.ServeHTTP(w, r)
+				}
+				return
+			}
 			if !g.godViewAuthorized(r) {
 				g.unauthorized(w, r)
 				return

@@ -13,6 +13,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   approval on the hub moves the mail. A joined host still cannot approve the
   adoption itself, and `recover_from`, `grant` and `merge` stay refused there.
 
+### Fixed
+
+- Local administrative commands share a Touch ID session that expires after ten
+  minutes of idle time. The first confirmation names the command that requested it.
+  Run `dibs admin lock` to revoke the session immediately. Disabling desktop
+  approval confirmation, granting admin, and revoking a joined host each
+  require fresh authorization.
+
 ## [0.0.26] - 2026-12-12
 
 ### Added

@@ -45,7 +45,7 @@ func recordForwardTrust(dir, authority, pin string, certs []*x509.Certificate) (
 	}
 	name := forwardTrustName(authority)
 	record := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})
-	if err := publishHostProfileFile(dir, name, string(record)); err != nil {
+	if err := publishProfileFile(dir, name, string(record)); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, name), nil
