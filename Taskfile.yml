@@ -249,9 +249,18 @@ tasks:
       CODEX_VERSION: '0.177.4'
     cmds:
       - mise install codex@{{.CODEX_VERSION}}
-      # The test changes HOME. Pass the executable so a mise shim cannot
-      # resolve a different Codex or write to the test's JSON receipt stream.
-      - DIBS_CODEX_TEST_BIN="$(mise where codex@{{.CODEX_VERSION}})/bin/codex" go test -race ./cmd/dibs -run '^TestCodexCheckoutPreservesInstalledPlugin$' -count=1 -timeout=90s
+      - task: test:codex-marketplace:run
+        vars:
+          CODEX_VERSION: '{{.CODEX_VERSION}}'
+
+  test:codex-marketplace:run:
+    internal: true
+    vars:
+      CODEX_ROOT:
+        sh: mise where codex@{{.CODEX_VERSION}}
+    cmds:
+      # Resolve the binary before the test changes HOME, so it never calls a shim.
+      - DIBS_CODEX_TEST_BIN="{{.CODEX_ROOT}}/bin/codex" go test -race ./cmd/dibs -run '^TestCodexCheckoutPreservesInstalledPlugin$' -count=1 -timeout=90s
 
   test:dev:
     env:
