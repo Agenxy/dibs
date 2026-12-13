@@ -23,9 +23,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An author waiting on review and the agent reviewing the same ref are no
   longer warned that they are about to duplicate each other's work.
 - The `suggest-only` matching hint and the daemon's boot log no longer claim
-  agents are never joined automatically: a match on wording is only
-  suggested, and a declared ref that names a space still joins it unless
-  `auto_join = "never"`.
+  agents are never joined automatically. They now say what happens: scored
+  matches are suggested, and a ref you declare joins the space that names it
+  unless `auto_join = "never"`.
 - Local administrative commands share a Touch ID session that expires after ten
   minutes of idle time. The first confirmation names the command that requested it.
   Run `dibs admin lock` to revoke the session immediately. Disabling desktop

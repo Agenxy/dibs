@@ -526,8 +526,8 @@ func (f *scorerFlags) bringUp(ctx context.Context, eng *engine.Engine, held *cla
 	if f.join == 0 {
 		// Said once, at boot, because a silently-suggest-only board looks
 		// identical to a broken one from the outside.
-		slog.Info("no join threshold set: matches on wording are suggested, never joined; " +
-			"a declared ref that names a space still joins it unless auto_join = never. " +
+		slog.Info("no join threshold set: scored matches are suggested; a ref an agent " +
+			"declares joins the space that names it unless auto_join = never. " +
 			"run `dibs calibrate` and pass -match-join")
 	}
 	return true

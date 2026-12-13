@@ -441,10 +441,11 @@ func matchHint(st MatchStatus) string {
 		// Not "never joined": auto_join = "declared", the default, still joins
 		// on a ref both sides declared in a space that carries it, and this
 		// sentence said otherwise while it happened (request 722131).
-		return "no join threshold is set, so a match on wording alone is suggested, never " +
-			"joined. A ref you declared that names a space (pr:…, issue:…, its key) still " +
-			"joins it unless auto_join = \"never\". Run `dibs calibrate` and pass " +
-			"-match-join <value> to join on wording too"
+		// TestTheSuggestOnlyHintSaysWhatTheJoinPathDoes guards this sentence
+		// against the join rule it describes.
+		return "no join threshold is set, so scored matches are suggested; a ref you " +
+			"declare joins the space that names it (unless auto_join = \"never\"). Run " +
+			"`dibs calibrate` and pass -match-join <value> to join on scores too"
 	case MatchReady:
 		return ""
 	}

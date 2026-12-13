@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,5 +166,36 @@ func TestASharedRefDoesNotPullAnImplementerIntoASpaceAboutOtherWork(t *testing.T
 	// does not hide that two agents named the same PR.
 	if ov, _ := res["overlaps"].([]core.SlotOverlap); len(ov) == 0 {
 		t.Errorf("the shared pr:794 is no longer reported at all; want it in overlaps, got %v", res["overlaps"])
+	}
+}
+
+// The suggest-only hint said "never joined automatically" while the default
+// policy joined on declared refs (722131): a sentence describing a rule that
+// lives somewhere else, with nothing tying the two. This ties them. It asks
+// the join decision itself, under a zero threshold, what it does with a
+// scored match and with a declared ref the space carries, and requires the
+// hint to say the same. Change either rule without the other and this fails.
+func TestTheSuggestOnlyHintSaysWhatTheJoinPathDoes(t *testing.T) {
+	hint := matchHint(MatchStatus{Phase: MatchNoThreshold})
+	scored := core.AgentMatch{Relation: core.RelationPossible, Score: 0.9}
+	declared := core.AgentMatch{Relation: core.RelationSameItem, SharedIDs: []string{"pr:1"}}
+	cfg := MatchConfig{} // the default policy, JoinThreshold 0: suggest-only
+	if shouldAutoJoin(cfg, scored) && cfg.JoinThreshold > 0 {
+		t.Fatal("setup: a scored match joined with no threshold set")
+	}
+	if !strings.Contains(hint, "scored matches are suggested") {
+		t.Errorf("hint %q does not say scored matches are only suggested", hint)
+	}
+	joinsDeclared := shouldAutoJoin(cfg, declared) && len(declared.SharedIDs) > 0
+	saysJoins := strings.Contains(hint, "joins the space that names it")
+	if joinsDeclared != saysJoins {
+		t.Errorf("join path joins a declared ref: %v; hint says it does: %v (%q)",
+			joinsDeclared, saysJoins, hint)
+	}
+	if strings.Contains(hint, "never joined") {
+		t.Errorf("hint %q claims nothing is joined", hint)
+	}
+	if !strings.Contains(hint, AutoJoinNever) || shouldAutoJoin(MatchConfig{AutoJoin: AutoJoinNever}, declared) {
+		t.Errorf("hint must name the auto_join = %q exception, and that setting must stop the join", AutoJoinNever)
 	}
 }
