@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.27] - 2026-12-13
+
 ### Added
 
 - An agent that moves to a joined host keeps its mailbox. Its new seat on that

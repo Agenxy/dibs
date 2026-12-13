@@ -17,6 +17,21 @@ has no non-test 2026-07-28 client path, Hermes still pins `mcp==2.3.0`), and
 the installed versions below are unchanged. No wire session was re-measured,
 so the rows keep their dates.
 
+Re-checked **2026-12-13 (UTC)** before v0.0.27 at Codex `9596d6e4c`,
+opencode `27c5682eff`, pi-mono `8c7aea3f5`, Gemini `1ae374f`, Hermes
+`7de6470a1d`, ext-apps `ceb8dba` (still 2.1.0) and ext-tasks `09781e8`.
+Every row's source predicate reads as before. Codex still gates on
+`mcp_2026_07_28` and keeps `CoreHookMcpExecutor`. pi keeps
+`LATEST_PROTOCOL_VERSION` at 2025-11-25. Hermes still pins `mcp==2.3.0`.
+opencode's only new 2026-07-28 hits are type definitions in its
+`packages/cli-rs` port, repeating the `auto`/`legacy` protocol option the row
+already describes. Installed versions are unchanged except the ChatGPT app's
+Codex CLI, now **0.177.4** (ChatGPT **26.1209.41427**). On that build, loaded
+threads did not pick up re-approved Dibs hooks without an app restart, and
+the app's owner IPC socket refused connections. That was measured on
+2026-12-13 and is why `dibs codex-hooks` now says to restart ChatGPT. No wire
+session was re-measured, so the rows keep their dates.
+
 The fetched revisions are Codex `48c7f84d7`, opencode `e1ab2c8e9`,
 pi-mono `cb8a92f81`, Gemini `47337ee`, Hermes `65fec565f5`, ext-tasks
 `09781e8` and ext-apps `87bcdc8`.
