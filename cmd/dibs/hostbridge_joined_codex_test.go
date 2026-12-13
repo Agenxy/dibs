@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -60,12 +61,19 @@ func testJoinedCodexWakeThroughStream(t *testing.T, mode string) {
 	b.show = harnessenv.Shower{Open: func([]string) error { opened.Add(1); return nil }}
 	streamCtx, stop := context.WithCancel(ctx)
 	stream := make(chan error, 1)
-	go func() { stream <- b.attachOnce(streamCtx) }()
-	defer func() { stop(); <-stream }()
+	go func() {
+		defer close(stream)
+		stream <- b.attachOnce(streamCtx)
+	}()
+	defer func() {
+		stop()
+		if err := <-stream; err != nil && !errors.Is(err, context.Canceled) {
+			t.Errorf("closing the joined wake stream: %v", err)
+		}
+	}()
 	for len(eng.HostBridges()) == 0 {
 		select {
 		case err := <-stream:
-			stream <- err
 			t.Fatalf("could not attach joined wake stream: %v", err)
 		case <-ctx.Done():
 			t.Fatal("joined wake stream did not attach")
