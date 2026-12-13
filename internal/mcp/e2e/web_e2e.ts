@@ -32,7 +32,6 @@ import { fixtureDaemonEnv } from "./daemon_env"
 
 const ADDR = `127.0.0.1:${process.env.PORT ?? 4932}`
 const PASSWORD = "e2e-scratch-password"
-const sleep = (ms: number) => Bun.sleep(ms)
 
 let failures = 0
 let checks = 0
@@ -138,13 +137,7 @@ async function expectEvent(token: string, type: string, match: (e: any) => boole
 }
 
 try {
-  for (let i = 0; ; i++) {
-    try { await fetch(`http://${ADDR}/`); break } catch {
-      if (i > 60) throw new Error("daemon never came up")
-      await sleep(200)
-    }
-  }
-  secret = (await Bun.file(join(dir, "local.secret")).text()).trim()
+  secret = await daemonReady(dir, `http://${ADDR}`, { proc: daemon, label: "web" })
 
   // ── seed something worth drawing ─────────────────────────────────────────
   const a = await tool("register", { name: "builder", description: "on the web board", session_id: "w1" })

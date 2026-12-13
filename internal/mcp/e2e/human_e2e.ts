@@ -30,15 +30,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { checkConfirmedBoard } from "./confirmed_board.ts"
 import { fixtureDaemonEnv } from "./daemon_env"
+import { daemonReady, freeLoopbackPort } from "./ready.ts"
 
 let failures = 0
 function check(name: string, ok: boolean, detail = "") {
   if (ok) console.log(`  \x1b[32m✓\x1b[0m ${name}`)
   else { failures++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ". " + detail : ""}`) }
 }
-
-const DEV_ADDR = "127.0.0.1:47811"
-const REL_ADDR = "127.0.0.1:47812"
 
 const devSource = process.env.LANESD_DEV ?? `${process.cwd()}/bin/dibd-dev`
 const relBin = process.env.DIBD ?? `${process.cwd()}/bin/dibd`
@@ -179,20 +177,14 @@ async function enrol(n: Node, name: string, session: string): Promise<any> {
 }
 
 async function waitUp(n: Node) {
-  for (let i = 0; ; i++) {
-    try { await fetch(`http://${n.addr}/`); break } catch {
-      if (i > 60) throw new Error(`daemon at ${n.addr} never came up`)
-      await Bun.sleep(200)
-    }
-  }
-  n.secret = (await Bun.file(join(n.dir, "local.secret")).text()).trim()
+  n.secret = await daemonReady(n.dir, `http://${n.addr}`, { proc: n.proc, label: "human" })
 }
 
 try {
   const devBin = isolate(devSource)
-  const dev = start(devBin, DEV_ADDR, "verified")
-  const rel = start(isolate(relBin), REL_ADDR, "verified")
+  const dev = start(devBin, `127.0.0.1:${await freeLoopbackPort()}`, "verified")
   await waitUp(dev)
+  const rel = start(isolate(relBin), `127.0.0.1:${await freeLoopbackPort()}`, "verified")
   await waitUp(rel)
 
   // ── the boundary ─────────────────────────────────────────────────────────
@@ -232,7 +224,7 @@ try {
     ["declined", "declined"],
     ["unavailable", "unavailable"],
   ] as const) {
-    const n = start(devBin, `127.0.0.1:${verdict === "declined" ? 47813 : 47814}`, verdict)
+    const n = start(devBin, `127.0.0.1:${await freeLoopbackPort()}`, verdict)
     await waitUp(n)
     const caller = await enrol(n, "prober", "human-e2e-" + verdict)
     const r = await attempt(n, "human_unlock", { token: caller.token, note: "probe" })

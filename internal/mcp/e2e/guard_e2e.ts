@@ -30,7 +30,7 @@
 import { mkdtempSync, rmSync, mkdirSync, symlinkSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { daemonReady } from "./ready.ts"
+import { daemonReady, freeLoopbackPort } from "./ready.ts"
 import { fixtureDaemonEnv } from "./daemon_env"
 
 const PORT = process.env.PORT ?? "4933"
@@ -101,6 +101,40 @@ async function call(name: string, args: Record<string, unknown>): Promise<any> {
 
 console.log("\nguard e2e")
 console.log("─".repeat(60))
+
+// A TCP success, and even another board's auth refusal, must not send the
+// suite into a listener that does not own the fixture's data directory.
+{
+  const probeDir = mkdtempSync(join(tmpdir(), "dibs-guard-ready-"))
+  let leakedSecret = false
+  let status = 404
+  const stranger = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      leakedSecret ||= req.headers.has("X-Dibs-Local")
+      return new Response("not found\n", {
+        status,
+        headers: status === 401 ? { "X-Dibs-Board": "another-board" } : {},
+      })
+    },
+  })
+  try {
+    await Bun.write(join(probeDir, "node_id"), "guard-readiness-fixture")
+    await Bun.write(join(probeDir, "local.secret"), "synthetic-readiness-secret")
+    for (const unexpectedStatus of [404, 401]) {
+      status = unexpectedStatus
+      const reason = await daemonReady(probeDir, stranger.url.href, { timeoutMs: 250 })
+        .then(() => "reported ready", (err: Error) => err.message)
+      check(`readiness rejects an unrelated HTTP ${status} listener`,
+        reason.includes(`HTTP ${status} did not verify the fixture identity`), reason)
+    }
+    check("readiness sends no credential to an unverified listener", !leakedSecret)
+  } finally {
+    stranger.stop(true)
+    rmSync(probeDir, { recursive: true, force: true })
+  }
+}
 
 // ── the holder: an agent that has taken the project exclusively ────────────
 const holder = await call("register", { name: "holder", session_id: "holder-session", cwd: project })
@@ -322,7 +356,7 @@ check("the holder may still edit what it claimed", own.decision === "allow", own
 
   // Now the poisoned case, on its own daemon so the counters are clean.
   const dBad = mkdtempSync(join(tmpdir(), "agents-inert-"))
-  const ADDR2 = `127.0.0.1:${Number(PORT) + 5}`
+  const ADDR2 = `127.0.0.1:${await freeLoopbackPort()}`
   const p2Started = performance.now()
   const p2 = Bun.spawn({
     cmd: [dibd, "-dir", dBad, "-addr", ADDR2],
