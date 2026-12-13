@@ -368,9 +368,9 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 			meta := map[string]any{
 				"id": wr.ID, "host": wr.Host, "agent": wr.Agent, "harness": wr.Harness,
 				"thread": wr.Thread, "cwd": wr.CWD, "from": wr.From, "msg_type": wr.MsgType, "notice": wr.Notice,
+				"surface": wr.Surface, "no_navigation": wr.NoNavigation,
 			}
 			if wr.Attestation != "" || wr.AntigravityBinding != 0 {
-				meta["no_navigation"] = wr.NoNavigation
 				meta["antigravity_attestation"] = wr.Attestation
 				meta["antigravity_binding"] = wr.AntigravityBinding
 			}
