@@ -62,7 +62,7 @@ func TestFirstContactPostRecordsBothReceiptFormats(t *testing.T) {
 				return r
 			}
 			sender := do(&core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
-			do(&core.Op{Kind: core.OpRegister, Name: "worker"})
+			do(&core.Op{Kind: core.OpRegister, Name: "worker", SessionID: "fixture-worker-session"})
 			e.humanDelivery.mu.Lock()
 			fresh := e.humanDelivery.bySerial == nil
 			e.humanDelivery.mu.Unlock()

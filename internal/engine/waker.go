@@ -1595,11 +1595,11 @@ func (e *Engine) configuredPullOnlyNote(l *core.Agent, harness string) string {
 	// and not an arrival. Found by the pre-release review, round three.
 	self, _ := e.SelfWaking(l.ID)
 	socket := e.mightReachOverSocket(l) || self
-	if !socket && e.noSessionToOpen(l) {
-		return noSessionSendNote(l)
-	}
 	if note := e.closedHarnessNote(l, socket); note != "" {
 		return note
+	}
+	if !socket && e.noSessionToOpen(l) {
+		return noSessionSendNote(l)
 	}
 	// Sleeping covers stale and dormant leases. Archiving also leaves retained
 	// mail to recover, and the agent needs to register again with its nonce.

@@ -67,6 +67,9 @@ func (e *Engine) closedHarnessNote(l *core.Agent, socket bool) string {
 		e.processContact[l.ID] == recordedProcess(l) {
 		return ""
 	}
+	if e.noSessionToOpen(l) {
+		return "The recorded harness closed. " + noSessionSendNote(l)
+	}
 	note := "Stored in " + l.ID + "'s mailbox; harness closed. No started turn or read mail is confirmed. " +
 		"The mail waits for the original harness to start or a supported background wake to reach it. " +
 		"An unanswered question or request can expire. " +
