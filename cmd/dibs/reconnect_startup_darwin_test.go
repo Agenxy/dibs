@@ -276,8 +276,14 @@ func appReconnectContract(t *testing.T, lost, clockBack, legacy, lateStamp bool)
 	do(&core.Op{Kind: core.OpSendMessage, Token: asker["token"].(string), To: "other-host", MsgType: core.MsgQuestion, Body: "another computer's mail"})
 	do(&core.Op{Kind: core.OpSendMessage, Token: asker["token"].(string), To: worker["agent_id"].(string), MsgType: core.MsgQuestion, Body: "mail must survive app restart", OpID: "receipt-check"})
 	waitQueueCount(t, home, 1)
+	// The queue file can expose a row before its writer has exited and
+	// released the app's queue lock. Complete admission before sending
+	// the next item, and again before inspecting or replacing the queue.
+	workerReceipt := waitReconnectQueueReceipt(t, dir, thread)
+	fyiSession := strings.Replace(thread, "aaaa", "3333", 1)
 	fyi := do(&core.Op{Kind: core.OpSendMessage, Token: asker["token"].(string), To: "fyi-only", MsgType: core.MsgNotify, Body: "authored FYI must reach its recipient"})
 	waitQueueCount(t, home, 2)
+	waitReconnectQueueReceipt(t, dir, fyiSession)
 	// Consuming an app queue entry is not an agent reading it. Present the
 	// authored FYI through a real check-in, deliberately leave it unacked,
 	// and prove two later idle epochs and app reconnect do not wake it again.
@@ -287,7 +293,6 @@ func appReconnectContract(t *testing.T, lost, clockBack, legacy, lateStamp bool)
 		mail[0].State != core.MsgStateDelivered || mail[0].Consumed {
 		t.Fatal("setup: authored FYI was not presented once and left unacked")
 	}
-	fyiSession := strings.Replace(thread, "aaaa", "3333", 1)
 	for range 2 {
 		if _, er := eng.HookPoll(ctx, fyiSession, "PreToolUse", "", false, true); er != nil {
 			t.Fatal("setup: next FYI turn:", er)
@@ -322,9 +327,7 @@ func appReconnectContract(t *testing.T, lost, clockBack, legacy, lateStamp bool)
 	if clockBack {
 		// The earlier queue receipt was written before the clock moved back.
 		// Reconnect must invalidate it regardless of wall-clock ordering.
-		key := sha256.Sum256([]byte(thread))
-		path := filepath.Join(dir, "queued-wakes", hex.EncodeToString(key[:])+".json")
-		waitFutureQueueReceipt(t, path)
+		waitFutureQueueReceipt(t, workerReceipt)
 	}
 	if lost {
 		if er := os.WriteFile(filepath.Join(home, "pending.json"), []byte("[]"), 0o600); er != nil {
@@ -455,6 +458,26 @@ func appReconnectContract(t *testing.T, lost, clockBack, legacy, lateStamp bool)
 		!strings.Contains(receipt.Note, "Queue admission does not confirm a started turn or read mail") {
 		t.Fatalf("send did not report the observed queue admission honestly: %+v", receipt)
 	}
+}
+
+// The daemon records this receipt only after the queue subprocess returns.
+func waitReconnectQueueReceipt(t *testing.T, dir, thread string) string {
+	t.Helper()
+	key := sha256.Sum256([]byte(thread))
+	path := filepath.Join(dir, "queued-wakes", hex.EncodeToString(key[:])+".json")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var receipt struct {
+			QueuedAt time.Time `json:"queued_at"`
+		}
+		b, err := os.ReadFile(path)
+		if err == nil && json.Unmarshal(b, &receipt) == nil && !receipt.QueuedAt.IsZero() {
+			return path
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("queue admission receipt did not arrive for thread %s", thread)
+	return ""
 }
 
 func waitFutureQueueReceipt(t *testing.T, path string) {
