@@ -59,8 +59,10 @@ func TestJoinedHostSeatAdoptsItsHubSeatWithCoordinatorApproval(t *testing.T) {
 		t.Helper()
 		status, data := f.post(f.private, "/mcp",
 			map[string]string{"X-Dibs-Host-Credential": credential, "MCP-Protocol-Version": "2026-07-28"},
-			map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-				"params": map[string]any{"name": name, "arguments": args}})
+			map[string]any{
+				"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+				"params": map[string]any{"name": name, "arguments": args},
+			})
 		if status != http.StatusOK {
 			t.Fatalf("%s: HTTP %d %v", name, status, data)
 		}

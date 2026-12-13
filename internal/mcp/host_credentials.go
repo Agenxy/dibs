@@ -54,15 +54,7 @@ func prepareJoinedHostTool(ctx context.Context, name string, a *toolArgs) (conte
 			Hint: "use agent-scoped coordination tools; ask the hub operator for local or administrative actions",
 		}
 	}
-	// An adoption ASK is how an agent that moved to this host keeps its old
-	// mailbox: its nonce cannot follow it here, because a joined host may not
-	// act for an identity recorded on another host. The ask carries no
-	// authority. The coordinator's or human's approve on the hub does, and a
-	// joined host cannot issue that (core hostResponseGrantsAuthority).
-	// recover_from, grant and merge carry authority without such an approval,
-	// so they stay refused.
-	adoptionAsk := name == "send" && a.Adopt != "" && a.Type == core.MsgRequest
-	if a.RecoverFrom != "" || a.Grant != "" || a.Adopt != "" && !adoptionAsk || a.Merge != nil {
+	if joinedHostCarriesAuthority(name, a) {
 		return ctx, core.HostScopeError()
 	}
 	if name == "put_blob" && a.Path != "" || name == "get_blob" && a.As == "path" {
@@ -75,4 +67,17 @@ func prepareJoinedHostTool(ctx context.Context, name string, a *toolArgs) (conte
 		a.As = "inline"
 	}
 	return engine.WithHostAgentToken(ctx, a.Token), nil
+}
+
+// joinedHostCarriesAuthority reports a call that would exercise authority a
+// joined host does not have. An adoption ASK is allowed: it is how an agent
+// that moved to this host keeps its old mailbox, since its nonce cannot follow
+// it here (a joined host may not act for an identity recorded on another
+// host). The ask carries no authority. The coordinator's or human's approve on
+// the hub does, and a joined host cannot issue that (core
+// hostResponseGrantsAuthority). recover_from, grant and merge carry authority
+// without such an approval, so they stay refused.
+func joinedHostCarriesAuthority(name string, a *toolArgs) bool {
+	adoptionAsk := name == "send" && a.Adopt != "" && a.Type == core.MsgRequest
+	return a.RecoverFrom != "" || a.Grant != "" || a.Adopt != "" && !adoptionAsk || a.Merge != nil
 }
