@@ -1276,6 +1276,17 @@ func (s *State) MatchAgentsRefs(
 	return s.MatchAgentsEvidence(agent, Slot{Refs: refs, Predicted: pred}, "", "", nil, overlay, limit)
 }
 
+// spaceIdentity keeps only the identifying refs the space itself carries, and
+// stops calling it the same work item when it carries none: a member's ref
+// may join nobody to a space about other work. See carriedRefs.
+func spaceIdentity(ch *Space, sharedRefs []string, rel Relation) ([]string, Relation) {
+	ids := carriedRefs(ch, identifying(sharedRefs))
+	if rel == RelationSameItem && len(ids) == 0 {
+		rel = RelationPossible
+	}
+	return ids, rel
+}
+
 // MatchAgentsEvidence is the full form: it carries the declaring SLOT and the
 // agent's location, so every match can report typed evidence computed against
 // each member's own live declaration rather than the agent's accumulated union.
@@ -1326,12 +1337,13 @@ func (s *State) MatchAgentsEvidence(
 		if worthless(score, sharedRefs, rel) {
 			continue
 		}
+		ids, rel := spaceIdentity(ch, sharedRefs, rel)
 		_, in := ch.Members[agent]
 		out = append(out, AgentMatch{
 			Space: ch.ID, Topic: ch.Topic, Score: score, Shared: shared,
 			Members: len(ch.Members), Owner: ch.Owner, AlreadyIn: in,
 			Declined: ch.Declined[agent], SharedRefs: sharedRefs,
-			SharedIDs: identifying(sharedRefs),
+			SharedIDs: ids,
 			Evidence:  ev, Relation: rel,
 		})
 	}

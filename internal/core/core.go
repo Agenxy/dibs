@@ -308,15 +308,37 @@ func Complementary(a, b string) bool {
 	if a == "" || b == "" || a == b {
 		return false
 	}
-	role := map[string]string{
-		"implement": "write", "build": "write", "fix": "write", "refactor": "write",
-		"review": "check", "test": "check", "audit": "check", "verify": "check",
-		"investigate": "study", "document": "study", "design": "study",
-		"release": "ship", "deploy": "ship",
+	ra, rb := activityRole(a), activityRole(b)
+	return ra != "" && rb != "" && ra != rb
+}
+
+func activityRole(activity string) string {
+	switch strings.ToLower(strings.TrimSpace(activity)) {
+	case "implement", "build", "fix", "refactor":
+		return "write"
+	case "review", "test", "audit", "verify":
+		return "check"
+	case "investigate", "document", "design":
+		return "study"
+	case "release", "deploy":
+		return "ship"
 	}
-	ra, oka := role[a]
-	rb, okb := role[b]
-	return oka && okb && ra != rb
+	return ""
+}
+
+// ReviewerAndAuthor reports a checker and an agent WAITING on someone, on
+// the same declared work: an author parked on review, and its reviewer.
+//
+// An author waiting on review usually declares no activity at all, so
+// Complementary, which needs both roles named, called the pair duplicates and
+// told the author it was "about to duplicate" its reviewer's work (request
+// 722131, measured on a live board). Waiting is the author's half of the
+// handoff; a second checker that is also waiting is not.
+func ReviewerAndAuthor(aActivity, aWaiting, bActivity, bWaiting string) bool {
+	checks := func(act string) bool { return activityRole(act) == "check" }
+	waits := func(act, waiting string) bool { return strings.TrimSpace(waiting) != "" && !checks(act) }
+	return (checks(aActivity) && waits(bActivity, bWaiting)) ||
+		(checks(bActivity) && waits(aActivity, aWaiting))
 }
 
 // AgentInfo is who is behind an agent, for the human reading the board.
