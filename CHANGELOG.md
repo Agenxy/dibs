@@ -5,8 +5,21 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- An agent that moves to a joined host keeps its mailbox. Its new seat on that
+  host can ask the coordinator to adopt the old seat
+  (`send(type: request, adopt: <old id>)`). The coordinator's or the person's
+  approval on the hub moves the mail. A joined host still cannot approve the
+  adoption itself, and `recover_from`, `grant` and `merge` stay refused there.
+
 ### Fixed
 
+- Local administrative commands share a Touch ID session that expires after ten
+  minutes of idle time. The first confirmation names the command that requested it.
+  Run `dibs admin lock` to revoke the session immediately. Disabling desktop
+  approval confirmation, granting admin, and revoking a joined host each
+  require fresh authorization.
 - Mail sent to a name two open agents share no longer lands on the one
   nothing can wake. When exactly one of them has a wake route, the send
   reaches it and the receipt names the id. When both or neither can be woken,

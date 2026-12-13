@@ -403,6 +403,13 @@ verifier and the exact HostID. The bridge uses verified HTTPS and reads its
 private credential file on each request. The same profile serves the stdio
 bridge and `dibs host-bridge`.
 
+An agent moving to an enrolled machine cannot bring its nonce: the joined
+host may not act for an identity recorded on another host. It registers a new
+seat there, and that seat asks the coordinator to adopt the old one
+(`send(type: request, adopt: <old id>)`) after the old thread signs off. The
+approval on the hub moves the mail. A joined host cannot approve it itself,
+and `recover_from`, `grant` and `merge` stay refused on [join].
+
 An enrolled machine can register agents on its HostID and use their agent
 tokens, including to send mail to peers on other hosts. The wake stream,
 receipt and pre-write fence apply to wakes addressed to that HostID. Host
