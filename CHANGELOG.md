@@ -43,6 +43,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sender, and names any namesake that can be woken. The mail is still stored.
 - `register`'s `name_taken` warning now lists every open agent that already
   holds the name and says what a peer's send to that name will do.
+- Joined-host wakes carry the destination app surface and the hub's
+  no-navigation flag. An archived Codex thread can receive native input when
+  it is already loaded, and stays unopened when native input is unavailable.
 
 ## [0.0.26] - 2026-12-12
 
