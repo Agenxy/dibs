@@ -15,6 +15,16 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A hub moved to another computer by copying its data directory no longer
+  becomes the computer it was copied from. The copy remembered the old
+  machine's ids and adopted them, so the new hub read the old machine's
+  agents as its own: their claims were checked against the wrong
+  filesystem and their wakes went looking for threads on the other
+  computer. The data directory now records which computer serves it, a
+  daemon that finds itself elsewhere refuses to start, and `dibd
+  -relocate` (docs/STANDBY.md) makes the move deliberate: the old
+  computer's agents stay its own, and it rejoins as a joined host.
+
 - Local administrative commands share a Touch ID session that expires after ten
   minutes of idle time. The first confirmation names the command that requested it.
   Run `dibs admin lock` to revoke the session immediately. Disabling desktop
