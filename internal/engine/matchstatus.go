@@ -46,8 +46,9 @@ const (
 	// weaker, and presenting them as tier 2 would be a lie about how much is
 	// known (SPEC-CHANNELS.md §10.5).
 	MatchDegraded MatchPhase = "degraded"
-	// MatchNoThreshold means scoring works but no join bar was calibrated, so agents
-	// are suggested and never joined. Looks identical to "broken" from outside.
+	// MatchNoThreshold means scoring works but no join bar was calibrated, so a
+	// match on wording is suggested and never joined; a declared ref the space
+	// carries still joins (see matchHint). Looks identical to "broken" from outside.
 	MatchNoThreshold MatchPhase = "suggest-only"
 )
 
@@ -437,8 +438,14 @@ func matchHint(st MatchStatus) string {
 			"scorer: results are real but weaker. Check the service named in the daemon log, " +
 			"or run `dibs doctor`"
 	case MatchNoThreshold:
-		return "no join threshold is set, so agents are suggested and never joined automatically. " +
-			"Run `dibs calibrate` and pass -match-join <value>"
+		// Not "never joined": auto_join = "declared", the default, still joins
+		// on a ref both sides declared in a space that carries it, and this
+		// sentence said otherwise while it happened (request 722131).
+		// TestTheSuggestOnlyHintSaysWhatTheJoinPathDoes guards this sentence
+		// against the join rule it describes.
+		return "no join threshold is set, so scored matches are suggested; a ref you " +
+			"declare joins the space that names it (unless auto_join = \"never\"). Run " +
+			"`dibs calibrate` and pass -match-join <value> to join on scores too"
 	case MatchReady:
 		return ""
 	}

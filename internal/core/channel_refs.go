@@ -3,7 +3,10 @@
 
 package core
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // Ref matching: the DECLARED half of the matcher.
 //
@@ -74,4 +77,46 @@ func identifying(refs []string) []string {
 		}
 	}
 	return out
+}
+
+// carriedRefs keeps the identifying refs this SPACE is about, as opposed to
+// refs some member of it happens to have declared for other work.
+//
+// A space's members are agents, and an agent's slots describe everything it
+// is doing, not only the work of this space. Reading a member's ref as the
+// space's ref meant a reviewer holding pr:794 in its slot made every space it
+// belonged to "the same work item" as pr:794, and the author of pr:794 was
+// joined to all of them (request 722131, measured on a live board). A space
+// carries a ref when the ref names it: its coordination key, the id a
+// ref-born space was given (pr:794 opens pr-794, retried as pr-794-2), or the
+// ref written into its topic.
+func carriedRefs(ch *Space, refs []string) []string {
+	var out []string
+	for _, r := range refs {
+		if carriesRef(ch, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func carriesRef(ch *Space, ref string) bool {
+	if ch == nil || ref == "" {
+		return false
+	}
+	if ch.Key != "" && strings.EqualFold(ref, ch.Key) { // Key already reads "key:…"
+		return true
+	}
+	if strings.Contains(strings.ToLower(ch.Topic), strings.ToLower(ref)) {
+		return true
+	}
+	id := cleanID(strings.Replace(ref, ":", " ", 1))
+	if id == "" {
+		return false
+	}
+	if ch.ID == id {
+		return true
+	}
+	rest, ok := strings.CutPrefix(ch.ID, id+"-")
+	return ok && rest != "" && strings.Trim(rest, "0123456789") == ""
 }
