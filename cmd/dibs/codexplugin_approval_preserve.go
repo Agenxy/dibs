@@ -7,10 +7,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,39 +20,105 @@ import (
 )
 
 type priorHookApproval struct {
-	hooks  []codexHook
-	reason string
+	previous []codexHook
+	updated  []codexHook
+	reason   string
 }
 
-// The previous approval comes from Codex itself, before replacing its cache.
-// Only an enabled, already trusted hook in the prior installed Dibs root can
-// carry approval forward. The manifest and MCP wiring must also agree.
-func (p *codexPluginPlan) previousHookApproval() priorHookApproval {
+// Resolve both sides with Codex before publishing the candidate. The staged
+// probe has its own config and cache, so it cannot publish into this profile.
+// Carry forward only a saved user approval for the same enabled shipped hook.
+func (p *codexPluginPlan) prepareHookApproval() (priorHookApproval, error) {
 	root, reason := p.previousApprovalRoot()
 	if reason != "" {
-		return priorHookApproval{reason: reason}
+		return priorHookApproval{reason: reason}, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	app, err := startAppServerForHome(ctx, p.bin, p.home)
 	if err != nil {
-		return priorHookApproval{reason: "the prior Codex app-server could not start: " + err.Error()}
+		return priorHookApproval{}, fmt.Errorf("could not inspect existing Codex hook approval before publishing: %w", err)
 	}
 	defer app.close()
-	hooks, err := app.dibsHooks()
+	// Fence the live approval check as well as the staged probe. An edit
+	// during either must invalidate this install's write.
+	state, version := app.userHookApprovals(p.home)
+	hooks, err := app.dibsHooksAt(p.home)
 	if err != nil {
-		return priorHookApproval{reason: "Codex could not read the prior hook list: " + err.Error()}
+		return priorHookApproval{}, fmt.Errorf("could not read the existing Codex hook list before publishing: %w", err)
 	}
-	var trusted []codexHook
-	for _, hook := range hooks {
-		if hook.TrustStatus == "trusted" && hook.Enabled != nil && *hook.Enabled && hook.inDibsRoot(root) {
-			trusted = append(trusted, hook)
+	approval := priorHookApproval{previous: slices.DeleteFunc(hooks, func(h codexHook) bool {
+		return h.TrustStatus != "trusted" || h.Enabled == nil || !*h.Enabled || !h.inDibsRoot(root)
+	})}
+	if len(approval.previous) == 0 {
+		return priorHookApproval{reason: "Codex reported no enabled trusted Dibs hook in the previous cache root"}, nil
+	}
+	if version == "" {
+		return approval, errors.New("missing versioned Codex user approval configuration before publishing")
+	}
+	candidate, err := p.stagedHooks(ctx)
+	if err != nil {
+		return approval, err
+	}
+	approval.updated = eligibleHookApprovals(approval.previous, candidate, state)
+	if len(approval.updated) == 0 {
+		approval.reason = "no verified prior approval matched the current hook declaration and saved content"
+		return approval, nil
+	}
+	if err := p.saveHookApproval(app, approval.updated, version); err != nil {
+		return approval, fmt.Errorf("could not save carried-forward Codex hook approval before publishing: %w", err)
+	}
+	approval.reason = "Codex did not report the carried-forward approval after publishing"
+	return approval, nil
+}
+
+func (p *codexPluginPlan) stagedHooks(ctx context.Context) ([]codexHook, error) {
+	stage, err := os.MkdirTemp("", "dibs-codex-approval-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(stage) }() // #nosec G703 -- private scratch Codex profile
+	candidateRoot := filepath.Join(plugins.CodexCacheBase(stage), p.version)
+	if err := p.stageForHookApproval(stage, candidateRoot); err != nil {
+		return nil, err
+	}
+	probe, err := startAppServerForHome(ctx, p.bin, stage)
+	if err != nil {
+		return nil, fmt.Errorf("starting Codex to inspect the staged hooks: %w", err)
+	}
+	defer probe.close()
+	candidate, err := probe.dibsHooksAt(stage)
+	if err != nil {
+		return nil, fmt.Errorf("could not read staged Codex hooks before publishing: %w", err)
+	}
+	candidate = slices.DeleteFunc(candidate, func(h codexHook) bool { return !h.inDibsRoot(candidateRoot) })
+	if len(candidate) == 0 {
+		return nil, errors.New("no staged Dibs hooks reported by Codex before publishing")
+	}
+	return candidate, nil
+}
+
+func (p *codexPluginPlan) saveHookApproval(app *appServer, hooks []codexHook, version string) error {
+	if err := app.trustAtVersion(hooks, version); err != nil {
+		return err
+	}
+	saved, _ := app.userHookApprovals(p.home)
+	for _, h := range hooks {
+		if saved[h.Key].hash() != h.CurrentHash {
+			return errors.New("saved approval could not be confirmed by Codex")
 		}
 	}
-	if len(trusted) == 0 {
-		return priorHookApproval{reason: "Codex reported no enabled trusted Dibs hook in the previous cache root"}
+	return nil
+}
+
+func (p *codexPluginPlan) stageForHookApproval(stage, root string) error {
+	if err := p.writePayload(root); err != nil {
+		return fmt.Errorf("stage the verified Codex plugin: %w", err)
 	}
-	return priorHookApproval{hooks: trusted}
+	if !plugins.ExactCodexInventory(root, p.files) || p.verifyFiles(root) != nil {
+		return errors.New("the staged Dibs plugin could not be verified")
+	}
+	return writePluginFile(filepath.Join(stage, "config.toml"), []byte("[plugins.\"dibs@dibs\"]\nenabled = true\n"))
 }
 
 func (p *codexPluginPlan) previousApprovalRoot() (root, reason string) {
@@ -66,6 +134,11 @@ func (p *codexPluginPlan) previousApprovalRoot() (root, reason string) {
 	root = filepath.Join(p.cacheBase(), entries[0].Name())
 	if !plugins.ExactCodexInventory(root, p.files) {
 		return "", "the previous Dibs plugin inventory differs from the installed payload"
+	}
+	shipped, ok := plugins.For("codex")
+	if !ok || p.files["hooks.json"] != shipped.Files["hooks.json"] ||
+		!plugins.CodexHookSourceShipped(filepath.Join(root, "hooks.json")) {
+		return "", "the previous or staged Dibs hook bytes differ from the shipped declaration"
 	}
 	// #nosec G304 G703 -- regular, fixed files in the preceding Dibs cache root.
 	mcp, err := os.ReadFile(filepath.Join(root, ".mcp.json"))
@@ -110,6 +183,8 @@ type savedHookApproval struct {
 	Content     string `json:"trusted_content_hash"`
 }
 
+func (a savedHookApproval) hash() string { return a.Declaration + "/" + a.Content }
+
 // Codex exposes the config version and the prior approval through config/read.
 // The expected version lets a concurrent operator edit take precedence.
 func (a *appServer) userHookApprovals(home string) (map[string]savedHookApproval, string) {
@@ -134,36 +209,48 @@ func (a *appServer) userHookApprovals(home string) (map[string]savedHookApproval
 	return nil, ""
 }
 
-func (p *codexPluginPlan) preserveHookApproval(
-	out io.Writer, app *appServer, previous, current []codexHook,
-) ([]codexHook, string) {
-	root := filepath.Join(p.cacheBase(), p.version)
-	if !plugins.ExactCodexInventory(root, p.files) || p.verifyFiles(root) != nil {
-		return current, "the newly installed Dibs plugin could not be verified"
+// Restore only hashes still equal to this install's write. Keep unrelated
+// config and operator edits, and let Codex enforce the latest config version.
+func (p *codexPluginPlan) restoreHookApproval(approval priorHookApproval) error {
+	if len(approval.updated) == 0 {
+		return nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	app, err := startAppServerForHome(ctx, p.bin, p.home)
+	if err != nil {
+		return fmt.Errorf("restoring prior Codex hook approval: %w", err)
+	}
+	defer app.close()
 	state, version := app.userHookApprovals(p.home)
 	if version == "" {
-		return current, "Codex did not provide a versioned user approval configuration"
+		return errors.New("restoring prior Codex hook approval: no versioned user configuration")
 	}
-	refresh := eligibleHookApprovals(root, previous, current, state)
-	if len(refresh) == 0 {
-		return current, "no verified prior approval matched the current hook declaration and saved content"
+	var restore []codexHook
+	for _, current := range approval.updated {
+		if state[current.Key].hash() != current.CurrentHash {
+			continue
+		}
+		for _, previous := range approval.previous {
+			if previous.Key == current.Key {
+				restore = append(restore, previous)
+				break
+			}
+		}
 	}
-	if err := app.trustAtVersion(refresh, version); err != nil {
-		return current, "Codex declined to carry forward prior hook approval: " + err.Error()
+	if len(restore) == 0 {
+		return nil
 	}
-	verified, err := app.dibsHooks()
-	if err != nil || len(verified) != len(current) {
-		return current, "Codex could not verify the carried-forward approval"
+	if err := app.trustAtVersion(restore, version); err != nil {
+		return fmt.Errorf("restoring prior Codex hook approval: %w", err)
 	}
-	reportCarriedHookApprovals(out, verified, refresh)
-	return verified, "some hooks still lack a confirmed approval for their current declaration and content"
+	return nil
 }
 
-func eligibleHookApprovals(root string, previous, current []codexHook, state map[string]savedHookApproval) []codexHook {
+func eligibleHookApprovals(previous, current []codexHook, state map[string]savedHookApproval) []codexHook {
 	var refresh []codexHook
 	for _, h := range current {
-		if h.TrustStatus == "modified" && h.Enabled != nil && *h.Enabled && h.inDibsRoot(root) &&
+		if h.TrustStatus == "untrusted" && h.Enabled != nil && *h.Enabled &&
 			priorHookApprovalMatches(h, previous, state[h.Key]) {
 			refresh = append(refresh, h)
 		}
@@ -188,7 +275,7 @@ func priorHookApprovalMatches(h codexHook, previous []codexHook, stored savedHoo
 		return false
 	}
 	for _, old := range previous {
-		if old.Key == h.Key && old.CurrentHash == stored.Declaration+"/"+stored.Content {
+		if old.Key == h.Key && old.CurrentHash == stored.hash() {
 			return true
 		}
 	}
