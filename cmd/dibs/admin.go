@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/adminpw"
+	"github.com/agenxy/dibs/internal/cliadmin"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
@@ -149,29 +150,10 @@ An admin gets the god view, mail included: grant it only to an agent you trust
 as you trust yourself. Either way, only a human can grant it: agents can never
 promote themselves.`
 
-// setAgentRole calls the god-view admin endpoint, which requires the local
-// secret AND the admin password. That is the whole point: promotion is a human
-// decision, so it travels the human's path.
 func pruneAgents(agent string) error {
-	auth, err := adminCredential()
+	raw, err := adminPost("/api/admin/prune", map[string]string{"agent": agent})
 	if err != nil {
 		return err
-	}
-	body, _ := json.Marshal(map[string]string{"agent": agent})
-	req, err := http.NewRequest(http.MethodPost, origin()+"/api/admin/prune", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	auth(req)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := daemonClient(0).Do(req)
-	if err != nil {
-		return reachErr(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(raw)))
 	}
 	var out struct {
 		Pruned []string `json:"pruned"`
@@ -187,25 +169,8 @@ func pruneAgents(agent string) error {
 }
 
 func setAgentRole(agent, role string) error {
-	auth, err := adminCredential()
-	if err != nil {
+	if _, err := adminPost("/api/admin/role", map[string]string{"agent": agent, "role": role}); err != nil {
 		return err
-	}
-	body, _ := json.Marshal(map[string]string{"agent": agent, "role": role})
-	req, err := http.NewRequest(http.MethodPost, origin()+"/api/admin/role", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	auth(req)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := daemonClient(0).Do(req)
-	if err != nil {
-		return reachErr(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(raw)))
 	}
 	fmt.Printf("%s is now %s %s\n", agent, article(role), role)
 	return nil
@@ -312,11 +277,18 @@ func promptAdminForGodView() (string, error) {
 
 // adminPost sends one admin call with both credentials and returns the body.
 func adminPost(route string, payload any) ([]byte, error) {
-	auth, err := adminCredential()
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}
-	body, _ := json.Marshal(payload)
+	stepUp, err := cliadmin.StepUpCommand(route, body)
+	if err != nil {
+		return nil, err
+	}
+	auth, err := adminCredential(stepUp)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequest(http.MethodPost, origin()+route, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -329,6 +301,9 @@ func adminPost(route string, payload any) ([]byte, error) {
 		return nil, reachErr(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.Header.Get(cliadmin.MockedPresenceHeader) == "1" {
+		fmt.Fprintln(os.Stderr, "# NO HUMAN WAS CHECKED: scripted verdict from a dev build")
+	}
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(raw)))

@@ -34,7 +34,7 @@ var (
 		"run the command in your terminal to confirm it")
 )
 
-func adminCredential() (adminAuth, error) {
+func adminCredential(stepUp string) (adminAuth, error) {
 	selected, err := paths.SelectDir(false)
 	if err != nil {
 		return nil, err
@@ -48,6 +48,12 @@ func adminCredential() (adminAuth, error) {
 		return nil, err
 	}
 	interactive := adminTerminal()
+	if stepUp != "" {
+		if interactive && kind == localtransport.Local && adminPresenceAvailable() {
+			return stepUpAdminAuth(secret, stepUp)
+		}
+		return passwordAdminAuth(secret, interactive)
+	}
 	if kind == localtransport.Local {
 		auth, err := localAdminCredential(selected.Dir, secret, interactive)
 		if auth != nil || err != nil {
@@ -55,6 +61,19 @@ func adminCredential() (adminAuth, error) {
 		}
 	}
 	return passwordAdminAuth(secret, interactive)
+}
+
+func stepUpAdminAuth(secret, command string) (adminAuth, error) {
+	code, err := presenceCode()
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(os.Stderr, "# Confirm %s on the sheet showing code %s.\n", command, code)
+	return func(r *http.Request) {
+		r.Header.Set("X-Dibs-Local", secret)
+		r.Header.Set(cliadmin.StepUpHeader, "1")
+		r.Header.Set(cliadmin.CodeHeader, code)
+	}, nil
 }
 
 func localAdminCredential(dir, secret string, interactive bool) (adminAuth, error) {

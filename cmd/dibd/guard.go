@@ -407,9 +407,6 @@ func godViewPath(p string) bool {
 // the admin password somewhere; the file secret alone is never enough. An agent
 // holding the secret still lacks the password, so it cannot pass.
 func (g *authGate) godViewAuthorized(r *http.Request) bool {
-	if strings.HasPrefix(path.Clean(r.URL.Path), "/api/admin/") && g.cliAdminAccess(r, true, false) {
-		return true
-	}
 	if g.validSession(r) {
 		// THE COOKIE IS NOT ENOUGH, and cannot be made to be.
 		//
@@ -730,6 +727,12 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 			// never leak via Referer.
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
+			if cliAdminOperation(r) {
+				if g.authorizeCLIAdminOperation(w, r) {
+					next.ServeHTTP(w, r)
+				}
+				return
+			}
 			if !g.godViewAuthorized(r) {
 				g.unauthorized(w, r)
 				return

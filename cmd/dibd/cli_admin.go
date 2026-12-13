@@ -80,17 +80,7 @@ func (g *authGate) openCLIAdminSession(w http.ResponseWriter, r *http.Request) {
 	}
 	reason := "open a CLI admin session requested by " + command +
 		". It permits further admin commands until ten minutes of inactivity. " + presenceCodeLine(code)
-	verdict, err := humanauth.Check(r.Context(), reason)
-	if err != nil && verdict != humanauth.Unavailable {
-		msg := "CLI admin confirmation failed; run the command in your terminal again"
-		if errors.Is(err, humanauth.ErrPromptBusy) {
-			msg = "another confirmation is waiting; decline it if you did not start it, then try again"
-		}
-		http.Error(w, msg, statusForPresenceErr(err))
-		return
-	}
-	if verdict != humanauth.Verified {
-		cliAdminPresenceRefusal(w, verdict)
+	if !checkCLIAdminPresence(w, r, reason) {
 		return
 	}
 	token := randomSessionToken()
@@ -104,6 +94,27 @@ func (g *authGate) openCLIAdminSession(w http.ResponseWriter, r *http.Request) {
 	g.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(cliadmin.Grant{Token: token, Mocked: humanauth.Mocked()})
+}
+
+func checkCLIAdminPresence(w http.ResponseWriter, r *http.Request, reason string) bool {
+	verdict, err := humanauth.Check(r.Context(), reason)
+	if err != nil && verdict != humanauth.Unavailable {
+		msg := "CLI admin confirmation failed; run the command in your terminal again"
+		if errors.Is(err, humanauth.ErrPromptBusy) {
+			msg = "another confirmation is waiting; decline it if you did not start it, then try again"
+		}
+		http.Error(w, msg, statusForPresenceErr(err))
+		return false
+	}
+	if verdict != humanauth.Verified {
+		cliAdminPresenceRefusal(w, verdict)
+		return false
+	}
+	if r.Context().Err() != nil {
+		http.Error(w, "the CLI admin request expired; run the command again", http.StatusRequestTimeout)
+		return false
+	}
+	return true
 }
 
 func cliAdminPresenceRefusal(w http.ResponseWriter, verdict humanauth.Verdict) {

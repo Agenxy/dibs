@@ -68,7 +68,7 @@ func cliAdminFixture(t *testing.T) (local, tcp *http.Client, gate *authGate) {
 	gate = newAuthGate("fixture-secret", filepath.Join(dir, "admin.hash"), "127.0.0.1:4777")
 	eng, _ := testEngine(t)
 	mux := http.NewServeMux()
-	registerHostCredentialAPI(mux, eng)
+	registerAdminAPI(mux, eng)
 	handler := gate.wrap(mux)
 
 	server := httptest.NewServer(handler)
@@ -101,8 +101,14 @@ func (f cliAdminTCPFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func cliAdminRequest(t *testing.T, client *http.Client, method, route, secret, token string, want int) *http.Response {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, "http://127.0.0.1:4777"+route,
-		strings.NewReader(`{"action":"list"}`))
+	return cliAdminFixtureRequest(t, client, method, route, secret, token, `{"action":"list"}`, false, want)
+}
+
+func cliAdminFixtureRequest(
+	t *testing.T, client *http.Client, method, route, secret, token, body string, stepUp bool, want int,
+) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, "http://127.0.0.1:4777"+route, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +116,9 @@ func cliAdminRequest(t *testing.T, client *http.Client, method, route, secret, t
 	req.Header.Set(cliadmin.Header, token)
 	req.Header.Set(cliadmin.CommandHeader, "dibs host list")
 	req.Header.Set(cliadmin.CodeHeader, "QRST")
+	if stepUp {
+		req.Header.Set(cliadmin.StepUpHeader, "1")
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -129,4 +138,32 @@ func openFixtureCLIAdmin(t *testing.T, client *http.Client) string {
 		t.Fatalf("could not open a valid mocked CLI session: %v", err)
 	}
 	return grant.Token
+}
+
+func TestCLIAdminSessionCannotAuthorizeProtectedCommands(t *testing.T) {
+	t.Setenv("DIBS_PRESENCE_MOCK", "verified")
+	client, tcp, _ := cliAdminFixture(t)
+	token := openFixtureCLIAdmin(t, client)
+	const desktop = "/api/admin/desktop-approvals"
+	step := func(client *http.Client, route, body, bearer string, presence bool, want int) {
+		t.Helper()
+		cliAdminFixtureRequest(t, client, "POST", route, "fixture-secret", bearer, body, presence, want)
+	}
+	step(client, desktop, `{"enabled":true}`, token, false, http.StatusOK)
+	for _, protected := range []struct{ path, body string }{
+		{desktop, `{"enabled":false}`},
+		{"/api/admin/role", `{"agent":"fixture-worker","role":"admin"}`},
+		{"/api/admin/host-credentials", `{"action":"revoke","host_id":"fixture-host"}`},
+	} {
+		step(client, protected.path, protected.body, token, false, http.StatusForbidden)
+	}
+	step(tcp, desktop, `{"enabled":false}`, "", true, http.StatusUnauthorized)
+	t.Setenv("DIBS_PRESENCE_MOCK", "declined")
+	step(client, desktop, `{"enabled":false}`, "", true, http.StatusUnauthorized)
+	t.Setenv("DIBS_PRESENCE_MOCK", "verified")
+	step(client, desktop, `{"enabled":false}`, "", true, http.StatusOK)
+	// The original session still works for routine commands, but the fresh
+	// confirmation did not add any standing authority to it.
+	step(client, desktop, `{}`, token, false, http.StatusOK)
+	step(client, desktop, `{"enabled":false}`, token, false, http.StatusForbidden)
 }

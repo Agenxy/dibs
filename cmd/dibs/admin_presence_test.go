@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
@@ -47,7 +48,7 @@ func TestHostCommandsReuseCLIAdminSession(t *testing.T) {
 	})
 
 	token := strings.Repeat("3b", 32)
-	var requests, prompts atomic.Int32
+	var requests, prompts, stepUps atomic.Int32
 	var promptName atomic.Value
 	srv := newLocalTestServer(t, dir, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
@@ -77,6 +78,14 @@ func TestHostCommandsReuseCLIAdminSession(t *testing.T) {
 			}
 			requests.Add(1)
 			_, _ = w.Write([]byte("{}"))
+		case "POST /api/admin/desktop-approvals":
+			if r.Header.Get("X-Dibs-CLI-Step-Up") != "1" || r.Header.Get("X-Dibs-Presence-Code") == "" ||
+				r.Header.Get("X-Dibs-CLI-Admin") != "" {
+				http.Error(w, "desktop approvals off needs its own confirmation", http.StatusForbidden)
+				return
+			}
+			stepUps.Add(1)
+			_, _ = w.Write([]byte(`{"setting":"human.confirm_privileged_desktop","value":"false"}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -99,6 +108,18 @@ func TestHostCommandsReuseCLIAdminSession(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("session file must be private: %v, %v", info, err)
 	}
+	os.Args = []string{"dibs", "desktop-approvals", "off"}
+	t.Setenv("DIBS_TOKEN", "")
+	if err := desktopApprovalsCmd([]string{"off"}); err != nil {
+		t.Fatalf("desktop approvals off with a live session: %v", err)
+	}
+	if stepUps.Load() != 1 || prompts.Load() != 1 {
+		t.Fatal("protected command did not ask afresh without opening a reusable session")
+	}
+	adminTerminal = func() bool { return false }
+	if err := desktopApprovalsCmd([]string{"off"}); err == nil || stepUps.Load() != 1 {
+		t.Fatal("unattended command used the live session to disable desktop confirmation")
+	}
 }
 
 func TestCodexHooksTrustUsesOnlyCodex(t *testing.T) {
@@ -107,7 +128,7 @@ func TestCodexHooksTrustUsesOnlyCodex(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./testdata/codexplugin").CombinedOutput(); err != nil {
+	if out, err := procexec.Command(t.Context(), "go", "build", "-o", binary, "./testdata/codexplugin").CombinedOutput(); err != nil {
 		t.Fatalf("build Codex fixture: %v %s", err, out)
 	}
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))

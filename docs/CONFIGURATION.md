@@ -1141,8 +1141,9 @@ terminal before approving. The board then authorizes admin commands using a CLI
 session from the private data directory. It expires after ten minutes without
 admin use, on daemon restart, or when you run `dibs admin lock`. Any process
 running as your OS user can access the private file while the session is active.
-The session is scoped to the daemon’s local IPC admin routes. Opening the
-browser board still uses `dibs web`.
+The session covers routine local IPC admin calls. Disabling desktop approval
+confirmation, granting an admin role, and revoking a joined host each ask for
+a fresh confirmation of that command. Opening the browser board uses `dibs web`.
 
 For scripts using a configured admin password, set `DIBS_ADMIN=1` and supply the
 password on stdin. The flag alone grants no authority.

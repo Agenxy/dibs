@@ -9,7 +9,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Local administrative commands share a Touch ID session that expires after ten
   minutes of idle time. The first confirmation names the command that requested it.
-  Run `dibs admin lock` to revoke the session immediately.
+  Run `dibs admin lock` to revoke the session immediately. Disabling desktop
+  approval confirmation, granting admin, and revoking a joined host each
+  require fresh authorization.
 
 ## [0.0.26] - 2026-12-12
 

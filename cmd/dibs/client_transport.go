@@ -49,7 +49,9 @@ func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.R
 	if err != nil {
 		return nil, err
 	}
-	if kind != localtransport.Local && (r.URL.Path == cliadmin.Path || r.Header.Get(cliadmin.Header) != "") {
+	cliSession := r.URL.Path == cliadmin.Path || r.Header.Get(cliadmin.Header) != "" ||
+		r.Header.Get(cliadmin.StepUpHeader) != ""
+	if kind != localtransport.Local && cliSession {
 		return nil, errors.New("CLI admin sessions require private local IPC; use the board's local profile")
 	}
 	if r.Header.Get(hostauth.Header) != "" && kind != localtransport.HTTPS {
