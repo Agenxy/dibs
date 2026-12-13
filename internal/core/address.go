@@ -221,6 +221,12 @@ func (s *State) nameIsAnotherAddress(op *Op, l *Agent) error {
 // WARN, NEVER REFUSE (rule 4): a shared label is legitimate after an adoption
 // across hosts, where the old seat and the new coexist for a while.
 func (s *State) sharedNameNote(id, name string) string {
+	// When the name is ANOTHER row's id, that row wins every send to it and
+	// shadowedNameNote already says so; a sentence about reachability here
+	// would be false.
+	if holder, ok := s.Agents[name]; ok && holder.ID != id {
+		return ""
+	}
 	var others []string
 	for _, other := range sortedKeys(s.Agents) {
 		l := s.Agents[other]
