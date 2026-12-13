@@ -25,6 +25,7 @@ file was bash that shelled out to python3 seven times to parse its own JSON,
 which is the shape of a program telling you what language it wanted to be.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -36,6 +37,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 PORT = int(os.environ.get("PORT", "4966"))
@@ -84,6 +86,12 @@ def fixture_daemon_env(data: Path) -> dict[str, str]:
     }
 
 
+def free_loopback_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
 class Daemon:
     """One dibd, its data directory, and an authenticated client for it."""
 
@@ -99,33 +107,33 @@ class Daemon:
             stderr=subprocess.STDOUT,
         )
         self.secret = ""
-        for _ in range(60):
-            try:
-                self.secret = (self.dir / "local.secret").read_text().strip()
-                if self.secret:
-                    break
-            except OSError:
-                pass
-            time.sleep(0.5)
-        # local.secret is written well before the listener binds (see
-        # cmd/dibd/main.go:152 vs :349), so the file appearing is not the
-        # daemon being up. Waiting on the file and then connecting races the
-        # bind and loses often enough to fail a CI run on a working daemon.
-        # Wait for something that accepts a connection.
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
                 raise RuntimeError(
                     f"dibd on port {port} exited with status {self.proc.returncode} "
                     f"during startup; see {self.log}")
+            client = HTTPConnection("127.0.0.1", port, timeout=0.5)
             try:
-                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-                    break
-            except OSError:
-                time.sleep(0.05)
+                node = (self.dir / "node_id").read_text().strip()
+                secret = (self.dir / "local.secret").read_text().strip()
+                if node and secret:
+                    # Match the coordination refusal's boardconfig fingerprint
+                    # without sending the fixture secret to an unverified listener.
+                    expected = hashlib.sha256(b"dibs-board-identity\0" + node.encode()).hexdigest()[:32]
+                    client.request("POST", "/mcp")
+                    with client.getresponse() as response:
+                        if response.status == 401 and response.getheader("X-Dibs-Board") == expected:
+                            if self.proc.poll() is None:
+                                self.secret = secret
+                                break
+            except (OSError, HTTPException):
+                pass
+            finally:
+                client.close()
+            time.sleep(0.05)
         else:
-            raise RuntimeError(
-                f"dibd never accepted a connection on port {port}; see {self.log}")
+            raise RuntimeError(f"dibd could not verify its listener on port {port}; see {self.log}")
 
     def wait_for_matching(self, timeout: float = 60.0, step: float = 1.0) -> bool:
         """Block until the daemon says its index is built.
@@ -724,7 +732,7 @@ def crashed_agent_never_inherits(work: Path) -> None:
     cdir = work / "crash"
     cdir.mkdir(parents=True, exist_ok=True)
     (cdir / "dibs.toml").write_text('[limits]\nagent_ttl = "6s"\n')
-    d = Daemon(cdir, PORT + 9, log=cdir / "log")
+    d = Daemon(cdir, free_loopback_port(), log=cdir / "log")
     if not d.secret:
         no("crash daemon", "never started")
         d.stop()
@@ -900,7 +908,7 @@ def main() -> int:
         if embeddings_available(embed_url, embed_model):
             print()
             print(f"  same probes, tier 2 ({embed_model}): content, not paths")
-            e = Daemon(work / "embed", PORT + 7, "-match-repo", str(proj),
+            e = Daemon(work / "embed", free_loopback_port(), "-match-repo", str(proj),
                        "-match-join", "0.25", "-match-notify", "0.10",
                        "-match-embed-url", embed_url, "-match-embed-model", embed_model,
                        log=work / "embed.log")

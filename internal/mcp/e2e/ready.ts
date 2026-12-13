@@ -1,84 +1,80 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Agenxy
 
-// Waiting for a daemon, honestly.
-//
-// Every suite here used to start `dibd` and then poll for `local.secret` to
-// appear, treating that as "the daemon is up". It is not. The daemon writes the
-// secret at cmd/dibd/main.go:152 and does not bind its listener until
-// cmd/dibd/main.go:349, so the file exists for the whole of startup while
-// nothing is accepting connections. The first request after the poll races the
-// listen, and loses often enough to fail a CI run roughly one time in a few
-// dozen: `error: Unable to connect ... code: "ConnectionRefused"`, from a suite
-// whose subject was working perfectly.
-//
-// The readiness signal for "can I make a request" is a socket that answers a
-// request. That is what this waits for.
-//
-// It also watches the process. A daemon that exited during startup (no local
-// secret, a port already taken, a bad config) used to present as the full
-// timeout followed by a connection error, which reads like a slow machine and
-// sends the reader to look at timing. Handed the process, this reports the exit
-// status instead, because "dibd exited with status 1" is the actual finding.
+import { createHash } from "node:crypto"
+import { createServer } from "node:net"
+import { join } from "node:path"
 
-/** Options for {@link daemonReady}. */
 export type ReadyOpts = {
-  /** The spawned daemon, if the caller has it: lets a startup crash be
-   *  reported as a crash rather than as a timeout. */
-  proc?: { exited: Promise<number>; exitCode: number | null }
-  /** How long to wait for each stage. Default 10s, enough for a cold binary
-   *  under `-race` on a loaded machine. */
+  proc?: { exitCode: number | null }
   timeoutMs?: number
-  /** What to call this daemon when reporting a failure. */
   label?: string
 }
 
-const POLL_MS = 25
-
-/** Reports whether a fetch rejection means "nothing is listening yet", as
- *  opposed to a socket that answered and then did something else. A TLS
- *  handshake failure counts as up: something accepted the connection. */
-function isNotListening(err: unknown): boolean {
-  const e = err as { code?: string; message?: string }
-  if (e?.code === "ConnectionRefused" || e?.code === "ECONNREFUSED") return true
-  return /unable to connect|connection refused|econnrefused/i.test(e?.message ?? "")
+/** Let the OS choose a secondary fixture port. Readiness still checks its owner
+ * after the probe releases it and the child binds. */
+export async function freeLoopbackPort(): Promise<number> {
+  const server = createServer()
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", resolve)
+  })
+  try {
+    const address = server.address()
+    if (!address || typeof address === "string") throw new Error("expected a TCP address")
+    return address.port
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve()))
+  }
 }
 
-/**
- * Waits for a dibd to be answering requests at `base`, and returns the local
- * secret it wrote into `dir`.
- *
- * Throws rather than returning a sentinel: a suite that continues past a daemon
- * that never came up produces a page of failures whose cause is one line above
- * them, and the point of this is to put the cause where it is read first.
- */
+// Match boardconfig.BoardFingerprint. The local coordination refusal exposes
+// this diagnostic fingerprint without asking the caller to send credentials.
+function boardFingerprint(node: string): string {
+  return createHash("sha256").update("dibs-board-identity\0" + node).digest("hex").slice(0, 32)
+}
+
+/** Return the fixture secret only once OUR listener is answering. HTTPS
+ * fixtures prove possession of a certificate under their generated CA.
+ * Plain loopback fixtures prove the board fingerprint from their data dir. */
 export async function daemonReady(dir: string, base: string, opts: ReadyOpts = {}): Promise<string> {
   const timeoutMs = opts.timeoutMs ?? 10_000
   const who = opts.label ?? base
+  const deadline = performance.now() + timeoutMs
+  const url = new URL(base)
+  const tls = url.protocol === "https:"
+  const identityFile = Bun.file(join(dir, tls ? "tls-ca.pem" : "node_id"))
+  const secretFile = Bun.file(join(dir, "local.secret"))
+  let detail = "fixture identity files unavailable"
 
-  let dead: string | null = null
-  if (opts.proc) {
-    void opts.proc.exited.then((code) => { dead = `dibd (${who}) exited with status ${code}` })
-  }
-
-  const deadline = Date.now() + timeoutMs
-
-  let secret = ""
-  while (!secret && Date.now() < deadline) {
-    if (dead) throw new Error(`${dead} before writing local.secret`)
-    try { secret = (await Bun.file(`${dir}/local.secret`).text()).trim() } catch { await Bun.sleep(POLL_MS) }
-  }
-  if (!secret) throw new Error(`dibd (${who}) never wrote local.secret within ${timeoutMs}ms`)
-
-  while (Date.now() < deadline) {
-    if (dead) throw new Error(`${dead} after writing local.secret, before binding ${base}`)
-    try {
-      await fetch(`${base}/api/hook-health`, { headers: { "X-Dibs-Local": secret } })
-      return secret
-    } catch (err) {
-      if (!isNotListening(err)) return secret // it answered, just not with 200
-      await Bun.sleep(POLL_MS)
+  while (performance.now() < deadline) {
+    const code = opts.proc?.exitCode
+    if (code !== undefined && code !== null) {
+      throw new Error(`dibd (${who}) exited with status ${code} before its listener was verified at ${base}`)
     }
+    try {
+      const [identity, secret] = (await Promise.all([identityFile.text(), secretFile.text()])).map((s) => s.trim())
+      if (identity && secret) {
+        if (detail === "fixture identity files unavailable") detail = "fixture listener did not answer"
+        const signal = AbortSignal.timeout(Math.max(1, Math.min(1000, Math.ceil(deadline - performance.now()))))
+        const response = await fetch(new URL(tls ? "/livez" : "/mcp", url), {
+          method: tls ? "GET" : "POST",
+          redirect: "error",
+          signal,
+          ...(tls ? { tls: { ca: identity } } : {}),
+        })
+        const verified = tls
+          ? response.ok && (await response.text()) === "ok\n"
+          : response.status === 401 && response.headers.get("X-Dibs-Board") === boardFingerprint(identity)
+        if (!response.bodyUsed) await response.body?.cancel()
+        if (verified && opts.proc?.exitCode == null) return secret
+        detail = `HTTP ${response.status} did not verify the fixture identity`
+      }
+    } catch {
+      // File creation, bind or TLS may still be in progress. An unrelated
+      // listener's reply can never satisfy the identity check.
+    }
+    await Bun.sleep(25)
   }
-  throw new Error(`dibd (${who}) wrote local.secret but never accepted a connection on ${base} within ${timeoutMs}ms`)
+  throw new Error(`dibd (${who}) could not verify its listener at ${base} within ${timeoutMs}ms: ${detail}`)
 }

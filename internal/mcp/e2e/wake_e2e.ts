@@ -38,7 +38,7 @@
 import { existsSync, mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
-import { daemonReady } from "./ready.ts"
+import { daemonReady, freeLoopbackPort } from "./ready.ts"
 import { fixtureDaemonEnv } from "./daemon_env"
 
 const PORT = process.env.PORT ?? "4939"
@@ -365,7 +365,7 @@ if (await Bun.file(Bun.argv[2] + ".fail").exists()) process.exit(3)
 [wake.exec.codex]
 argv = ["${process.execPath}", "${rec}", "${lg}", "{thread}"]
 `)
-  const port = String(Number(PORT) + 1)
+  const port = String(await freeLoopbackPort())
   const a = `127.0.0.1:${port}`
   const dae = Bun.spawn({
     cmd: [dibd, "-dir", d, "-addr", a],
@@ -463,7 +463,7 @@ async function mailDuringALongTurnIsNotLost(postMarkerDelay = 0) {
   const tokenFile = join(d, "sleeper.token")
   const readyFile = join(d, "ready")
   const endedFile = join(d, "ended")
-  const port = String(Number(PORT) + 2)
+  const port = String(await freeLoopbackPort())
   const a = `127.0.0.1:${port}`
 
   // Records the wake, then behaves like the agent it stands in for: calls
