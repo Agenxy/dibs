@@ -90,7 +90,19 @@ promote**: a board that is down is recoverable, and a forked board is not.
 
 1. If the latest copy is a filesystem snapshot, restore it to the data
    directory. If it is a stopped copy, it is already in place.
-2. Start `dibd` with the same `-dir` and the address clients will reach.
+2. Start `dibd` with the same `-dir`, the address clients will reach, and
+   `-relocate`. The directory records the computer that served it, and a
+   daemon that finds itself on another one refuses to start without that
+   flag: every id the copy remembers names the OLD computer, and a daemon
+   that adopted them would serve as that computer, reading its agents as
+   local here. `-relocate` records those ids as departed instead, so the
+   old computer's agents stay its own and it can rejoin as a joined host
+   under the same id (NETWORK.md §6). If the old computer had no Supgang,
+   its agents carry the ledger's node id, which travels with the ledger:
+   the new computer then needs an identity of its own (a Supgang member)
+   and the daemon refuses to serve until it has one. A container whose
+   machine-id is regenerated on every recreation should set
+   `DIBS_MACHINE_ID` to something stable, or each recreation reads as a move.
    If that address differs from the primary's, `dibd` issues a new leaf
    certificate for it from the copied CA. Joined machines pinned the CA, not
    the leaf, so they trust it without a new `dibs trust`.
