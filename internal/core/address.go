@@ -206,3 +206,45 @@ func (s *State) nameIsAnotherAddress(op *Op, l *Agent) error {
 		"%q is the id of %s (currently named %q), which is on the board (%s)",
 		op.Name, other.ID, other.Name, other.Status)
 }
+
+// sharedNameNote is the clause register's name_taken adds about ADDRESSING:
+// what a peer's send to the shared name now does, and every open row that
+// holds it.
+//
+// name_taken says what this agent will not receive (its sibling's mail). It
+// said nothing about the other direction, and that is the one that produced
+// dead mail: two seats called gpt-circuits-catalogue, a cloud-exec row nobody
+// could wake and the live seat, and mail to the name landed on the dead one.
+// So say, while picking another name is still free, which ids hold the name
+// and how a send to it resolves (Engine.onlyReachable, core.AgentRef).
+//
+// WARN, NEVER REFUSE (rule 4): a shared label is legitimate after an adoption
+// across hosts, where the old seat and the new coexist for a while.
+func (s *State) sharedNameNote(id, name string) string {
+	// When the name is ANOTHER row's id, that row wins every send to it and
+	// shadowedNameNote already says so; a sentence about reachability here
+	// would be false.
+	if holder, ok := s.Agents[name]; ok && holder.ID != id {
+		return ""
+	}
+	var others []string
+	for _, other := range sortedKeys(s.Agents) {
+		l := s.Agents[other]
+		if l == nil || other == id || l.Name != name || l.Gone() {
+			continue
+		}
+		others = append(others, other+" ("+string(l.Status)+")")
+	}
+	if name == "" || len(others) == 0 {
+		return ""
+	}
+	note := " " + name + " is also the name of " + joinAnd(others) + ". "
+	if id == name {
+		note += "Your id is " + id + " and an id wins over a name, so mail peers address to " + name +
+			" now reaches you, not them."
+	} else {
+		note += "A name several agents hold does not reliably address you: a send to it reaches " +
+			"the only one Dibs can wake, or is refused."
+	}
+	return note + " Tell peers your id, " + id + ", or pick a distinct name with update(name=…)."
+}
