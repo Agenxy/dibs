@@ -24,7 +24,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { daemonReady } from "./ready.ts"
+import { daemonReady, freeLoopbackPort } from "./ready.ts"
 import { fixtureDaemonEnv } from "./daemon_env"
 
 const ADDR = `127.0.0.1:${process.env.PORT ?? 4934}`
@@ -75,7 +75,7 @@ const repo = process.env.MATCH_REPO ?? new URL("../../..", import.meta.url).path
  */
 async function measureTheBar(): Promise<number> {
   const mdir = mkdtempSync(join(tmpdir(), "agents-space-e2e-measure-"))
-  const maddr = `127.0.0.1:${Number(process.env.PORT ?? 4934) + 2}`
+  const maddr = `127.0.0.1:${await freeLoopbackPort()}`
   const md = Bun.spawn({
     cmd: [dibd, "-dir", mdir, "-addr", maddr,
           "-match-repo", repo, "-match-join", "0.95", "-match-notify", "0.05"],
@@ -642,7 +642,7 @@ let annSerial = 0
 // clearly belongs in never opened to it.
 {
   const dirDir = mkdtempSync(join(tmpdir(), "agents-space-e2e-gated-"))
-  const ADDR3 = `127.0.0.1:${Number(process.env.PORT ?? 4934) + 2}`
+  const ADDR3 = `127.0.0.1:${await freeLoopbackPort()}`
   const d3 = Bun.spawn({
     cmd: [dibd, "-dir", dirDir, "-addr", ADDR3, "-match-repo", repo,
           // Measured, not fixed: this daemon scores the same live repository,
@@ -755,7 +755,7 @@ let annSerial = 0
 // vacuously: if the threshold stops being consulted, this fails immediately.
 {
   const dir2 = mkdtempSync(join(tmpdir(), "agents-space-e2e-hi-"))
-  const ADDR2 = `127.0.0.1:${Number(process.env.PORT ?? 4934) + 1}`
+  const ADDR2 = `127.0.0.1:${await freeLoopbackPort()}`
   const d2 = Bun.spawn({
     cmd: [dibd, "-dir", dir2, "-addr", ADDR2,
           "-match-repo", repo, "-match-join", "0.95", "-match-notify", "0.05"],
@@ -843,7 +843,7 @@ let annSerial = 0
     }
 
     const d2 = mkdtempSync(join(tmpdir(), "agents-embed-e2e-"))
-    const ADDR3 = `127.0.0.1:${Number(process.env.PORT ?? 4934) + 2}`
+    const ADDR3 = `127.0.0.1:${await freeLoopbackPort()}`
     const proc = Bun.spawn({
       cmd: [dibd, "-dir", d2, "-addr", ADDR3,
             "-match-repo", tiny, "-match-join", "0.40", "-match-notify", "0.20",
@@ -917,7 +917,7 @@ let annSerial = 0
 // predict, and all three were silent.
 {
   const d3 = mkdtempSync(join(tmpdir(), "agents-director-"))
-  const ADDR5 = `127.0.0.1:${Number(process.env.PORT ?? 4934) + 4}`
+  const ADDR5 = `127.0.0.1:${await freeLoopbackPort()}`
   const tiny = mkdtempSync(join(tmpdir(), "agents-director-repo-"))
   // The filename must share a token with what the agents declare: tier 0
   // matches words against PATHS, so "token validation retry" against a file
@@ -1071,7 +1071,7 @@ let annSerial = 0
   // The same call against a daemon with NO repository configured must be
   // distinguishable: that is the whole point.
   const dOff = mkdtempSync(join(tmpdir(), "agents-nomatch-"))
-  const ADDR4 = `127.0.0.1:${Number(process.env.PORT ?? 4934) + 3}`
+  const ADDR4 = `127.0.0.1:${await freeLoopbackPort()}`
   const off = Bun.spawn({ cmd: [dibd, "-dir", dOff, "-addr", ADDR4], env: fixtureDaemonEnv(dOff), stdout: "ignore", stderr: "ignore" })
   try {
     const sec4 = await daemonReady(dOff, `http://${ADDR4}`, { proc: off, label: "matching-off" })
