@@ -146,8 +146,12 @@ func TestCodexHooksTrustUsesOnlyCodex(t *testing.T) {
 	oldBinary := codexBinary
 	codexBinary = func() string { return binary }
 	t.Cleanup(func() { codexBinary = oldBinary })
-	if err := codexHooksCmd([]string{"--trust"}); err != nil {
+	out, err := captureStdout(t, func() error { return codexHooksCmd([]string{"--trust"}) })
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Restart ChatGPT to reload Dibs hooks.") {
+		t.Fatalf("the trust command omitted the recovery action: %q", out)
 	}
 	if _, err := os.Stat(filepath.Join(home, "fixture-hook-approval.json")); err != nil {
 		t.Fatalf("hook approval did not reach the Codex app-server: %v", err)

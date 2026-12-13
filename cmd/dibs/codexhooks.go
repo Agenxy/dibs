@@ -53,8 +53,8 @@ ChatGPT app. Trusts nothing that is not a Dibs hook.
 ` + codexHookReloadNotice + `
 `
 
-const codexHookReloadNotice = "Already-loaded ChatGPT threads may keep stale hooks " +
-	"until the app reloads their hook configuration."
+const codexHookReloadNotice = "WARNING: Already-loaded ChatGPT threads may keep stale hooks. " +
+	"Restart ChatGPT to reload Dibs hooks."
 
 func codexHooksCmd(args []string) error {
 	if len(args) == 1 && args[0] == "--install-check" {

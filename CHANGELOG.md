@@ -65,6 +65,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no-navigation flag. An archived Codex thread can receive native input when
   it is already loaded, and stays unopened when native input is unavailable.
 
+- Codex plugin installation and `dibs codex-hooks --trust` now tell operators
+  to restart ChatGPT when loaded threads may still have stale hooks.
+
 ## [0.0.26] - 2026-12-12
 
 ### Added

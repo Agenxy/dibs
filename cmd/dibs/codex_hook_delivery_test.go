@@ -164,7 +164,9 @@ func TestActualCurrentDaemonUpgradeReportsHookTrust(t *testing.T) {
 	if err != nil {
 		t.Fatalf("actual upgrade: %v %s", err, out)
 	}
-	for _, want := range []string{"Codex plugin verified", "dibs codex-hooks --trust", "nothing to do"} {
+	for _, want := range []string{
+		"Codex plugin verified", "dibs codex-hooks --trust", "Restart ChatGPT to reload Dibs hooks.", "nothing to do",
+	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("actual upgrade omitted %q: %s", want, out)
 		}
