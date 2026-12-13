@@ -307,7 +307,8 @@ func EvidenceBetween(
 		}
 	}
 	ev.Contended = sharedStrings(a.Holds, b.Holds)
-	if Complementary(a.Activity, b.Activity) || sharedWaitingRefs(a, b) {
+	if Complementary(a.Activity, b.Activity) || sharedWaitingRefs(a, b) ||
+		ReviewerAndAuthor(a.Activity, a.Waiting, b.Activity, b.Waiting) {
 		ev.Complementary = true
 	}
 	for _, r := range a.Refs {

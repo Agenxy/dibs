@@ -492,8 +492,9 @@ func (s *State) slotOverlaps(me, them *Agent, want map[string]bool, mine Slot) [
 			if coordinated {
 				signal = SignalCoordination
 			}
+			handoff := ReviewerAndAuthor(mine.Activity, mine.Waiting, sl.Activity, sl.Waiting)
 			out = append(out, SlotOverlap{
-				Agent: them.ID, Signal: signal, Kind: "slot", Complementary: coordinated,
+				Agent: them.ID, Signal: signal, Kind: "slot", Complementary: coordinated || handoff,
 				Text: sl.Text, Refs: shared, Activity: sl.Activity,
 			})
 			continue // strong signal already reported for this slot
