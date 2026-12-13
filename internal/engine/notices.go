@@ -174,16 +174,9 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 		return
 	}
 	if ev.Type == "contact.escalated" {
-		if c := e.state.Contacts[ev.Serial]; c != nil && c.HostAgent == "" && !c.MailboxFull {
-			if hasNoSessionOrHarness(e.state.Agents[c.Recipient]) {
-				return
-			}
-			if c.Reason != "" {
-				text += " " + contactFailureHint(c)
-			}
-		}
-		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.contactRecoveryAdvice(l) != "" {
-			text += " " + strings.TrimSuffix(e.contactOpenHint(e.agentName(ev.Agent), l), ".") + "."
+		text = e.contactEventText(ev, text)
+		if text == "" {
+			return
 		}
 	}
 	if ev.Type == "wake.turn_stuck" {
@@ -193,6 +186,21 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 	// the event; msg_serial is what the agent is told to read.
 	msg, _ := ev.Data["msg_serial"].(uint64)
 	e.pushNoticeKind(who, text, ev.Serial, msg, blocking, ev.TS, ev.Type)
+}
+
+func (e *Engine) contactEventText(ev core.Event, text string) string {
+	if c := e.state.Contacts[ev.Serial]; c != nil && c.HostAgent == "" && !c.MailboxFull {
+		if hasNoSessionOrHarness(e.state.Agents[c.Recipient]) {
+			return ""
+		}
+		if c.Reason != "" {
+			text += " " + contactFailureHint(c)
+		}
+	}
+	if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.contactRecoveryAdvice(l) != "" {
+		text += " " + strings.TrimSuffix(e.contactOpenHint(e.agentName(ev.Agent), l), ".") + "."
+	}
+	return text
 }
 
 // situationalNotice is what one event tells the agent it happened to: pure,

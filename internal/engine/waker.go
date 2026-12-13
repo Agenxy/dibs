@@ -1437,6 +1437,10 @@ func (e *Engine) localCommandConfigured(harness string) bool {
 	return ok && len(cmd.argv) > 0
 }
 
+func (e *Engine) noSessionToOpen(l *core.Agent) bool {
+	return hasNoSessionOrHarness(l) && e.state.OpenVouchedParent(l) == nil
+}
+
 // remotePullOnlyNote is PullOnlyNote for an agent on another machine, whose
 // route is that machine's bridge and never the hub's own command. remote is
 // false for a local agent, and the caller goes on to the local answer.
@@ -1461,7 +1465,7 @@ func (e *Engine) remotePullOnlyNote(l *core.Agent) (note string, remote bool) {
 	if host == "" {
 		return "", false
 	}
-	if hasNoSessionOrHarness(l) && e.state.OpenVouchedParent(l) == nil {
+	if e.noSessionToOpen(l) {
 		return noSessionSendNote(l), true
 	}
 	if antigravityHarness(l) {
@@ -1591,7 +1595,7 @@ func (e *Engine) configuredPullOnlyNote(l *core.Agent, harness string) string {
 	// and not an arrival. Found by the pre-release review, round three.
 	self, _ := e.SelfWaking(l.ID)
 	socket := e.mightReachOverSocket(l) || self
-	if !socket && hasNoSessionOrHarness(l) && e.state.OpenVouchedParent(l) == nil {
+	if !socket && e.noSessionToOpen(l) {
 		return noSessionSendNote(l)
 	}
 	if note := e.closedHarnessNote(l, socket); note != "" {

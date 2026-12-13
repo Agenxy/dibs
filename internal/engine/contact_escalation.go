@@ -436,17 +436,22 @@ func (e *Engine) escalateContact(agent string) {
 	if hasNoSessionOrHarness(l) || unboundGuestWithoutMailReads(l) {
 		return
 	}
+	e.escalateUnreadContact(l)
+}
+
+func (e *Engine) escalateUnreadContact(l *core.Agent) {
 	alert, closedClaude := e.closedClaudeBinding(l)
 	var episode uint64
 	if closedClaude {
 		episode = e.closedClaudeContactEpisode(l)
 	}
-	for _, m := range e.state.Inbox(agent) {
+	for _, m := range e.state.Inbox(l.ID) {
 		if m.State != core.MsgStatePending || m.Consumed || m.ContactEscalatedAt != 0 || !m.ContactEligible() {
 			continue
 		}
 		e.recordContactEscalation(l, m, alert, closedClaude, episode)
-		if c := e.state.Contacts[m.ContactEscalatedAt]; closedClaude && c != nil && c.Reason == core.ContactClaudeUnavailable {
+		c := e.state.Contacts[m.ContactEscalatedAt]
+		if closedClaude && c != nil && c.Reason == core.ContactClaudeUnavailable {
 			episode = c.Serial
 		}
 	}
@@ -479,7 +484,7 @@ func (e *Engine) recordContactEscalation(
 	if !closedClaude {
 		return
 	}
-	slog.Info("Claude Desktop wake unavailable; human contact recorded", "agent", l.ID,
+	slog.Info("Claude Desktop wake unavailable; mail linked to a contact alert", "agent", l.ID,
 		"app_session", alert.appSession, "cli_session", alert.thread, "sender", m.From,
 		"msg", m.Serial, "contact", m.ContactEscalatedAt)
 	if c := e.state.Contacts[m.ContactEscalatedAt]; c != nil && !c.NotifiedAt.IsZero() &&
