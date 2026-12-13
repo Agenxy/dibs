@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"time"
 
 	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/engine"
@@ -66,13 +67,56 @@ func (b *wakeBridge) fenceAntigravityWake(ctx context.Context, wr engine.WakeReq
 	return nil
 }
 
+// The control lane is bounded and tied to the connection. A slow
+// conversation lookup leaves the four ordinary delivery workers available.
+func (b *wakeBridge) readOnlyAntigravityChecks(parent context.Context) (chan<- engine.WakeRequest, func()) {
+	if !b.antigravity {
+		return nil, func() {}
+	}
+	ctx, cancel := context.WithCancel(parent)
+	probes := make(chan engine.WakeRequest, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case wr := <-probes:
+				if ctx.Err() == nil {
+					b.attestAntigravity(ctx, wr)
+				}
+			}
+		}
+	}()
+	return probes, func() {
+		cancel()
+		<-done
+	}
+}
+
+func (b *wakeBridge) dispatchStreamFrame(ctx context.Context, wr engine.WakeRequest, probes chan<- engine.WakeRequest) {
+	if wr.Attestation == "" {
+		b.dispatch(ctx, wr)
+		return
+	}
+	select {
+	case probes <- wr:
+	default:
+		slog.Warn("joined Antigravity control lane over capacity; the challenge will expire", "request", wr.ID)
+	}
+}
+
 func (b *wakeBridge) attestAntigravity(ctx context.Context, wr engine.WakeRequest) {
 	result := engine.WakeResult{ID: wr.ID, Host: b.host, Attestation: wr.Attestation}
 	if b.acceptsAntigravity(wr) {
-		result.OK = b.verifyAntigravity(ctx, wr.Thread, wr.CWD) == nil
+		probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		result.OK = b.verifyAntigravity(probeCtx, wr.Thread, wr.CWD) == nil
+		cancel()
 	}
-	b.finish(wr.ID, wr.Agent)
-	if err := b.report(ctx, result); err != nil {
+	reportCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := b.report(reportCtx, result); err != nil {
 		slog.Debug("the hub refused the Antigravity attestation", "request", wr.ID, "err", err)
 	}
 }

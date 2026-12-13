@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -29,13 +30,12 @@ func (e *Engine) RequestJoinedAntigravityCheck(ctx context.Context, token, conve
 	if !scoped || !core.LooksLikeThreadID(conversation) || token == "" {
 		return
 	}
-	challenge := rand.Text()
 	_, _ = e.query(WithHostAgentToken(ctx, token), func() core.Result {
 		l := e.state.AgentByToken(token)
 		if !joinedAntigravityCandidate(l, p.HostID, conversation) || e.remoteHostOf(l) != p.HostID {
 			return nil
 		}
-		e.queueJoinedAntigravityCheck(p, l, challenge)
+		e.queueJoinedAntigravityCheck(p, l)
 		return nil
 	})
 }
@@ -49,7 +49,7 @@ func (e *Engine) rearmJoinedAntigravityCheck(host string, l *core.Agent) {
 		return
 	}
 	principal := core.HostPrincipal{HostID: host, Generation: credential.Generation}
-	e.queueJoinedAntigravityCheck(principal, l, rand.Text())
+	e.queueJoinedAntigravityCheck(principal, l)
 }
 
 func joinedAntigravityCandidate(l *core.Agent, host, conversation string) bool {
@@ -58,7 +58,7 @@ func joinedAntigravityCandidate(l *core.Agent, host, conversation string) bool {
 		l.CurrentSession == conversation && cwdOf(l) != "" && l.AntigravityBindingSerial == 0
 }
 
-func (e *Engine) queueJoinedAntigravityCheck(p core.HostPrincipal, l *core.Agent, challenge string) {
+func (e *Engine) queueJoinedAntigravityCheck(p core.HostPrincipal, l *core.Agent) {
 	hw := &e.hostWakes
 	hw.mu.Lock()
 	defer hw.mu.Unlock()
@@ -66,37 +66,82 @@ func (e *Engine) queueJoinedAntigravityCheck(p core.HostPrincipal, l *core.Agent
 	if b == nil || !b.antigravity {
 		return
 	}
-	now := time.Now()
-	for key, old := range b.antigravityChecks {
-		if !now.Before(old.until) {
-			delete(b.antigravityChecks, key)
-			continue
-		}
-		if old.request.Agent == l.ID {
-			if old.matches(l, p) {
-				return
-			}
-			delete(b.antigravityChecks, key)
-		}
-	}
-	if len(b.antigravityChecks) >= wakeRequestBuffer {
+	if active := b.antigravityActive; active != nil && active.request.Agent == l.ID && active.matches(l, p) {
 		return
 	}
-	req := WakeRequest{
-		ID: hw.nextRequestIDLocked(), Host: p.HostID, Agent: l.ID, Harness: wakeHarness(l),
-		Thread: l.CurrentSession, CWD: cwdOf(l), NoNavigation: true, Attestation: challenge,
+	// Keep one candidate per seat. Prune moved, retired or superseded seats
+	// while enqueuing so churn cannot grow this attachment's backlog.
+	b.antigravityQueue = slices.DeleteFunc(b.antigravityQueue, func(old joinedAntigravityCheck) bool {
+		return old.request.Agent == l.ID || !old.matches(e.state.Agents[old.request.Agent], p)
+	})
+	b.antigravityQueue = append(b.antigravityQueue, joinedAntigravityCheck{
+		principal: p, created: l.CreatedSerial, activation: l.Activation,
+		request: WakeRequest{
+			Host: p.HostID, Agent: l.ID, Harness: wakeHarness(l),
+			Thread: l.CurrentSession, CWD: cwdOf(l), NoNavigation: true,
+		},
+	})
+	e.drainJoinedAntigravityLocked(p.HostID, b)
+}
+
+// Caller holds the writer and the host-bridge lock. Only one read-only
+// check per attachment is in flight, independently of the wake slots.
+func (e *Engine) drainJoinedAntigravityLocked(host string, b *hostBridge) {
+	if b.antigravityActive != nil {
+		return
 	}
-	select {
-	case b.ch <- req:
-		if b.antigravityChecks == nil {
-			b.antigravityChecks = make(map[string]joinedAntigravityCheck)
+	for len(b.antigravityQueue) > 0 {
+		proof := b.antigravityQueue[0]
+		if !e.state.HostPrincipalActive(proof.principal) ||
+			!proof.matches(e.state.Agents[proof.request.Agent], proof.principal) {
+			b.antigravityQueue = slices.Delete(b.antigravityQueue, 0, 1)
+			continue
 		}
-		b.antigravityChecks[challenge] = joinedAntigravityCheck{
-			principal: p, request: req, created: l.CreatedSerial, activation: l.Activation,
-			until: now.Add(joinedAntigravityCheckTTL),
+		proof.request.ID = e.hostWakes.nextRequestIDLocked()
+		proof.request.Attestation = rand.Text()
+		proof.until = time.Now().Add(joinedAntigravityCheckTTL)
+		select {
+		case b.ch <- proof.request:
+			b.antigravityQueue = slices.Delete(b.antigravityQueue, 0, 1)
+			b.antigravityActive = &proof
+			b.antigravityExpiry = time.AfterFunc(joinedAntigravityCheckTTL, func() {
+				e.expireJoinedAntigravityCheck(host, b, proof.request.ID)
+			})
+		default:
+			// The slot can still contain an expired challenge. Its eventual
+			// report or a replacement attachment makes room to drain again.
 		}
-	default:
+		return
 	}
+}
+
+func (e *Engine) drainJoinedAntigravity(host string) {
+	hw := &e.hostWakes
+	hw.mu.Lock()
+	defer hw.mu.Unlock()
+	if b := hw.bridges[host]; b != nil {
+		e.drainJoinedAntigravityLocked(host, b)
+	}
+}
+
+func (e *Engine) expireJoinedAntigravityCheck(host string, bridge *hostBridge, id uint64) {
+	_, _ = e.query(e.deliveryContext(), func() core.Result {
+		hw := &e.hostWakes
+		hw.mu.Lock()
+		defer hw.mu.Unlock()
+		if hw.bridges[host] == bridge && bridge.antigravityActive != nil && bridge.antigravityActive.request.ID == id {
+			bridge.clearJoinedAntigravityCheck()
+			e.drainJoinedAntigravityLocked(host, bridge)
+		}
+		return nil
+	})
+}
+
+func (b *hostBridge) clearJoinedAntigravityCheck() {
+	if b.antigravityExpiry != nil {
+		b.antigravityExpiry.Stop()
+	}
+	b.antigravityActive, b.antigravityExpiry = nil, nil
 }
 
 func (p joinedAntigravityCheck) matches(l *core.Agent, principal core.HostPrincipal) bool {
@@ -139,12 +184,13 @@ func (e *Engine) takeJoinedAntigravityCheck(p core.HostPrincipal, result WakeRes
 	if b == nil {
 		return joinedAntigravityCheck{}, false
 	}
-	proof, ok := b.antigravityChecks[result.Attestation]
-	if !ok || proof.principal != p || proof.request.ID != result.ID {
+	proof := b.antigravityActive
+	if proof == nil || proof.principal != p || proof.request.ID != result.ID ||
+		proof.request.Attestation != result.Attestation {
 		return joinedAntigravityCheck{}, false
 	}
-	delete(b.antigravityChecks, result.Attestation)
-	return proof, time.Now().Before(proof.until)
+	b.clearJoinedAntigravityCheck()
+	return *proof, time.Now().Before(proof.until)
 }
 
 func (e *Engine) joinedAntigravityWakeNote(l *core.Agent) string {

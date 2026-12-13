@@ -95,7 +95,9 @@ type HostBridgeInfo struct {
 }
 
 type hostBridge struct {
-	antigravityChecks map[string]joinedAntigravityCheck
+	antigravityActive *joinedAntigravityCheck
+	antigravityExpiry *time.Timer
+	antigravityQueue  []joinedAntigravityCheck
 	antigravity       bool
 	nativeOnly        bool
 	backgroundOnly    bool
@@ -185,6 +187,7 @@ func (e *Engine) AttachHostBridgeCapabilities(
 		hw.bridges = map[string]*hostBridge{}
 	}
 	if old := hw.bridges[host]; old != nil {
+		old.clearJoinedAntigravityCheck()
 		close(old.ch)
 		// Whatever the old connection was waiting on is failed now, the way a
 		// detach fails it. A request the old bridge read and is still running
@@ -216,6 +219,7 @@ func (e *Engine) AttachHostBridgeCapabilities(
 			return // replaced already; the replacement owns the host now
 		}
 		delete(hw.bridges, host)
+		b.clearJoinedAntigravityCheck()
 		close(b.ch)
 		hw.failPendingLocked(host, "the host's bridge detached before reporting")
 	}
@@ -231,6 +235,9 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 	b.nativeOnly = len(nativeApp) >= 2 && nativeApp[1] && b.nativeApp
 	b.backgroundOnly = len(nativeApp) >= 3 && nativeApp[2]
 	b.antigravity = len(nativeApp) >= 4 && nativeApp[3]
+	if b.antigravity {
+		b.ch = make(chan WakeRequest, wakeRequestBuffer+1) // reserve room for one read-only check
+	}
 	for _, h := range harnesses {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
 			b.harnesses[h] = true

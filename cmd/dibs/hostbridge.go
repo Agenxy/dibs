@@ -381,6 +381,8 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 		}
 		return &listenRefused{msg: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, excerptOf(body))}
 	}
+	probes, stopProbes := b.readOnlyAntigravityChecks(ctx)
+	defer stopProbes()
 	attached := false
 	eachSSEData(resp.Body, func(data []byte) {
 		var msg struct {
@@ -401,7 +403,7 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 				"host", b.host, "harnesses", b.harnesses())
 		case "notifications/resources/updated":
 			if msg.Params.URI == mcp.WakeURI {
-				b.dispatch(ctx, msg.Params.Meta)
+				b.dispatchStreamFrame(ctx, msg.Params.Meta, probes)
 			}
 		}
 	})
@@ -428,7 +430,7 @@ func (b *wakeBridge) dispatch(ctx context.Context, wr engine.WakeRequest) {
 			slog.Warn("wake refused: a command for this agent is still running here",
 				"request", wr.ID, "agent", wr.Agent)
 			b.refuse(engine.WakeResult{
-				ID: wr.ID, Host: b.host, Attestation: wr.Attestation,
+				ID: wr.ID, Host: b.host,
 				Detail: "this machine's bridge is still running a wake command for " + wr.Agent,
 			})
 			return
@@ -441,7 +443,7 @@ func (b *wakeBridge) dispatch(ctx context.Context, wr engine.WakeRequest) {
 		slog.Warn("wake refused: this bridge is already running its bound of wake commands",
 			"request", wr.ID, "agent", wr.Agent, "bound", maxConcurrentWakes)
 		b.refuse(engine.WakeResult{
-			ID: wr.ID, Host: b.host, Attestation: wr.Attestation,
+			ID: wr.ID, Host: b.host,
 			Detail: fmt.Sprintf("this machine's bridge is already running %d wake commands", maxConcurrentWakes),
 		})
 		return
@@ -464,10 +466,6 @@ func (b *wakeBridge) refuse(res engine.WakeResult) {
 
 // serve runs one wake the hub decided on and reports how it went.
 func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
-	if wr.Attestation != "" {
-		b.attestAntigravity(ctx, wr)
-		return
-	}
 	res := engine.WakeResult{ID: wr.ID, Host: b.host}
 	var outcome wakeexec.NativeOutcome
 	res.OK, res.Detail, outcome = b.executeWake(ctx, wr)
@@ -500,6 +498,9 @@ func (b *wakeBridge) executeOutcome(wr engine.WakeRequest) (bool, string, wakeex
 }
 
 func (b *wakeBridge) executeWake(ctx context.Context, wr engine.WakeRequest) (bool, string, wakeexec.NativeOutcome) {
+	if wr.Attestation != "" {
+		return false, "an Antigravity check is read-only", wakeexec.NativeOutcome{NoRetry: true}
+	}
 	if wr.Host != b.host {
 		return false, "the request names host " + wr.Host + " and this bridge is " + b.host, wakeexec.NativeOutcome{}
 	}

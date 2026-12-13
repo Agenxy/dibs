@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -288,4 +289,68 @@ func antigravityWakeTool(
 		t.Fatalf("%s returned no tool data: %v", name, err)
 	}
 	return result
+}
+
+func TestJoinedAntigravityAttachDrainsEveryCheckedInSeat(t *testing.T) {
+	const host = "antigravity-lab"
+	const seats = maxConcurrentWakes + 2
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	eng := startupEngine(t, t.TempDir())
+	key := enrollAntigravityFixture(t, eng, host)
+	reports := make(chan antigravityBridgeReceipt, seats)
+	hub := startAntigravityWakeHub(t, eng, reports)
+	pinAntigravityWakeHub(t, hub, cliIPCProfile(t), key)
+	cwd := t.TempDir()
+	for i := range seats {
+		name := fmt.Sprintf("joined-seat-%d", i)
+		thread := fmt.Sprintf("019dfea4-5f0a-7e37-9bd3-%012d", i)
+		recip := antigravityWakeTool(t, hub, key, "register", map[string]any{
+			"name": name, "nonce": name + "-nonce", "kind": "persistent", "harness": antigravity.Client, "cwd": cwd,
+		}, nil, false)
+		antigravityWakeTool(t, hub, key, "check_in", map[string]any{"token": recip["token"]}, map[string]any{
+			antigravity.BridgeMeta: true, antigravity.ConversationMeta: thread,
+		}, false)
+	}
+	b := newWakeBridge(hub.URL, "fixture-joined-host", host, nil)
+	b.antigravity = true
+	started := make(chan struct{}, seats)
+	release := make(chan struct{})
+	b.verifyAntigravity = func(ctx context.Context, _, _ string) error {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	go b.reporter(ctx)
+	done := make(chan error, 1)
+	go func() { done <- b.attachOnce(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Errorf("closing the joined fixture stream: %v", err)
+		}
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("the attached bridge did not start any checks")
+	}
+	// Keep the first real local probe busy until the historical implementation
+	// has had a chance to exhaust its slots and give up on the remaining seats.
+	select {
+	case dropped := <-reports:
+		t.Fatalf("the bridge reported a seat without probing it: %+v", dropped)
+	case <-time.After(350 * time.Millisecond):
+	}
+	close(release)
+	for range seats {
+		report := waitAntigravityReceipt(t, ctx, reports)
+		if !report.accepted || !report.OK || report.Attestation == "" {
+			t.Fatalf("a checked-in seat was lost during drain: %+v", report)
+		}
+	}
 }

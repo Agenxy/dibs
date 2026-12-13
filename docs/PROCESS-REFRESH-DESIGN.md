@@ -175,7 +175,9 @@ that host. A check-in supplies a candidate conversation through the existing
 agent and host authentication. The MCP fields alone carry no attestation. If a capable bridge attaches after a
 successful check-in in the current activation, the hub also offers the recorded
 candidate to that bridge. An activation without a candidate can supply one
-with its next destination check-in.
+with its next destination check-in. Each attachment holds one pending candidate
+per seat and advances after a receipt or timeout. Read-only checks use their own
+worker, so a batch of verifications leaves ordinary wake slots available.
 
 The hub hands a short-lived, random, single-use challenge to the enrolled
 host's attached bridge. The bridge verifies the installed desktop hub,
