@@ -27,8 +27,8 @@ type CodexHookApproval struct {
 }
 
 // CodexHookSourceShipped compares actual local source bytes, not plugin names,
-// path spelling or Codex's revision-dependent hash algorithm. This classifies
-// a warning only: it is never permission to record a new hook approval.
+// path spelling or Codex's revision-dependent hash algorithm. Byte equality
+// alone is never permission to record a hook approval.
 func CodexHookSourceShipped(path string) bool {
 	if !filepath.IsAbs(path) {
 		return false

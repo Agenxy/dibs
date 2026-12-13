@@ -22,7 +22,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   routing advice for the sender. A past mail read alone no longer triggers
   alerts for the coordinator or the person. Later mail for a closed Claude
   Desktop session joins the same unresolved contact alert.
-
+- Codex plugin upgrades save existing approval for unchanged Dibs hooks
+  before publishing the new version, narrowing the approval gap during
+  activation. Already-loaded Codex threads still need a separate hook
+  configuration reload.
 - A hub moved to another computer by copying its data directory no longer
   becomes the computer it was copied from. The copy remembered the old
   machine's ids and adopted them, so the new hub read the old machine's

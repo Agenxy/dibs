@@ -399,6 +399,10 @@ func (a *appServer) call(method string, params any, result any) error {
 // keeps the ones that are Dibs's, by the handler they run (isDibsHook).
 func (a *appServer) dibsHooks() ([]codexHook, error) {
 	cwd, _ := os.Getwd()
+	return a.dibsHooksAt(cwd)
+}
+
+func (a *appServer) dibsHooksAt(cwd string) ([]codexHook, error) {
 	var res struct {
 		Data []struct {
 			Hooks []json.RawMessage `json:"hooks"`

@@ -61,6 +61,15 @@ func main() {
 	if err := json.Unmarshal(b, &manifest); err != nil {
 		panic(err)
 	}
+	if os.Getenv("DIBS_TEST_APPROVAL_REFRESH") != "" {
+		state, err := os.ReadFile(filepath.Join(home, "fixture-hook-approval.json"))
+		if err != nil && !os.IsNotExist(err) {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, "approval-at-publication"), state, 0o600); err != nil {
+			panic(err)
+		}
+	}
 	base := filepath.Join(home, "plugins", "cache", "dibs", "dibs")
 	if err := os.RemoveAll(base); err != nil {
 		panic(err)
