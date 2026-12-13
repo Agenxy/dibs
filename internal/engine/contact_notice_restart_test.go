@@ -95,9 +95,45 @@ func TestContactNoticeRebuildSkipsPrunedRecipient(t *testing.T) {
 	}
 }
 
+func TestReplayedUnboundContactDoesNotPageThePersonOrCoordinator(t *testing.T) {
+	led := &memLedger{}
+	e, ctx := runContactReplayEngine(t, core.NewState("contact-restart", core.DefaultLimits()), led, nil)
+	lead := contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRegister, Name: "lead", Nonce: "nonce-lead"})
+	leadToken := lead["token"].(string)
+	contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpAckBoard, Token: leadToken})
+	contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpGrantRole, To: "lead", Mode: core.RoleCoordinator})
+	contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRegister, Name: "broker"})
+	sent := contactReplayDo(t, e, ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: leadToken, To: "broker", MsgType: core.MsgRequest, Body: "fixture request",
+	})
+	mail := sent["msg_serial"].(uint64)
+	// Seed the legacy writer's accepted contact operation.
+	contact := contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpContactEscalate, MsgSerial: mail})["contact_serial"].(uint64)
+	rebuilt, replayCtx := replayContactEngine(t, e, ctx, led)
+	pending, err := rebuilt.PendingForHuman(replayCtx)
+	if err != nil || len(pending) != 0 {
+		t.Errorf("legacy contact reappeared for the person: %v / %v", pending, err)
+	}
+	update := readContactUpdates(t, rebuilt, replayCtx, leadToken, "inbox")
+	if strings.Contains(update, fmt.Sprintf("contact alert %d", contact)) {
+		t.Errorf("legacy contact reappeared for the coordinator: %s", update)
+	}
+	result, err := rebuilt.query(replayCtx, func() core.Result {
+		return core.Result{
+			"contact": rebuilt.state.Contacts[contact] != nil,
+			"state":   rebuilt.state.Messages[mail].State,
+		}
+	})
+	if err != nil || result["contact"] != true || result["state"] != core.MsgStatePending {
+		t.Fatalf("legacy contact or unread mail was lost during replay: %v / %v", result, err)
+	}
+}
+
 func assertLaterContactStillUnread(t *testing.T, e *Engine, ctx context.Context, led *memLedger, tokens map[string]string, old string) {
 	t.Helper()
-	contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRegister, Name: "later-unreachable"})
+	contactReplayDo(t, e, ctx, &core.Op{
+		Kind: core.OpRegister, Name: "later-unreachable", SessionID: "fixture-later-session",
+	})
 	mail := contactReplayDo(t, e, ctx, &core.Op{
 		Kind: core.OpSendMessage, Token: tokens["sender"],
 		To: "later-unreachable", MsgType: core.MsgRequest, Body: "new unread source",
@@ -120,7 +156,9 @@ func TestContactNoticeReadSurvivesLedgerReplayAndActivation(t *testing.T) {
 			e, ctx := runContactReplayEngine(t, core.NewState("contact-restart", core.DefaultLimits()), led, nil)
 			tokens := map[string]string{}
 			for _, name := range []string{"lead", "sender", "unreachable"} {
-				tokens[name] = contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRegister, Name: name, Nonce: "nonce-" + name})["token"].(string)
+				tokens[name] = contactReplayDo(t, e, ctx, &core.Op{
+					Kind: core.OpRegister, Name: name, Nonce: "nonce-" + name, SessionID: "fixture-session-" + name,
+				})["token"].(string)
 				contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpAckBoard, Token: tokens[name]})
 			}
 			contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpGrantRole, To: "lead", Mode: core.RoleCoordinator})

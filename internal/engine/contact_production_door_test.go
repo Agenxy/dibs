@@ -19,7 +19,7 @@ func TestUnreachableUnreadRequestAppearsOnTheBoard(t *testing.T) {
 		if _, _, err := state.Apply(&core.Op{
 			Kind: core.OpRegister, Name: name,
 			NewToken: "tok-" + name, AgentKind: core.KindPersistent,
-			Nonce: "nonce-" + name,
+			Nonce: "nonce-" + name, SessionID: "fixture-session-" + name,
 		}, now); err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,7 @@ func TestUnreachableHighNotifyEscalatesButNormalNotifyDoesNot(t *testing.T) {
 			for _, name := range []string{"sender", "closed"} {
 				if _, _, err := state.Apply(&core.Op{
 					Kind: core.OpRegister, Name: name, NewToken: "tok-" + name,
-					AgentKind: core.KindPersistent, Nonce: "nonce-" + name,
+					AgentKind: core.KindPersistent, Nonce: "nonce-" + name, SessionID: "fixture-session-" + name,
 				}, now); err != nil {
 					t.Fatal(err)
 				}

@@ -1437,6 +1437,10 @@ func (e *Engine) localCommandConfigured(harness string) bool {
 	return ok && len(cmd.argv) > 0
 }
 
+func (e *Engine) noSessionToOpen(l *core.Agent) bool {
+	return hasNoSessionOrHarness(l) && e.state.OpenVouchedParent(l) == nil
+}
+
 // remotePullOnlyNote is PullOnlyNote for an agent on another machine, whose
 // route is that machine's bridge and never the hub's own command. remote is
 // false for a local agent, and the caller goes on to the local answer.
@@ -1451,12 +1455,18 @@ func (e *Engine) remotePullOnlyNote(l *core.Agent) (note string, remote bool) {
 			return "Stored for " + l.ID + ", an invited guest with no session and no recorded mail reads. " +
 				"Delivery is pull-only by design. For a reply, send to another agent.", true
 		}
+		if hasNoSessionOrHarness(l) {
+			return noSessionSendNote(l), true
+		}
 		return "delivered to " + l.ID + ", an invited cloud agent: pull-only by design. " +
 			"It arrives when that agent next calls inbox or check_in; a host bridge cannot wake it", true
 	}
 	host := e.remoteHostOf(l)
 	if host == "" {
 		return "", false
+	}
+	if e.noSessionToOpen(l) {
+		return noSessionSendNote(l), true
 	}
 	if antigravityHarness(l) {
 		return e.joinedAntigravityWakeNote(l), true
@@ -1587,6 +1597,9 @@ func (e *Engine) configuredPullOnlyNote(l *core.Agent, harness string) string {
 	socket := e.mightReachOverSocket(l) || self
 	if note := e.closedHarnessNote(l, socket); note != "" {
 		return note
+	}
+	if !socket && e.noSessionToOpen(l) {
+		return noSessionSendNote(l)
 	}
 	// Sleeping covers stale and dormant leases. Archiving also leaves retained
 	// mail to recover, and the agent needs to register again with its nonce.
