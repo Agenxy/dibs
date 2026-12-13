@@ -135,9 +135,7 @@ func codexHooks(out io.Writer, trust bool) error {
 		return err
 	}
 	if len(hooks) == 0 {
-		_, _ = fmt.Fprintln(out, "Codex reports no Dibs hooks: install the plugin (`codex plugin marketplace add "+
-			"<path to the dibs checkout>` then `codex plugin add dibs@dibs`), or put plugins/codex/hooks.json "+
-			"at ~/.codex/hooks.json")
+		_, _ = fmt.Fprintln(out, "Codex reports no Dibs hooks. Install the plugin with `dibs codex-plugin install`.")
 		return nil
 	}
 	_, _ = fmt.Fprintf(out, "codex: %s\n", bin)

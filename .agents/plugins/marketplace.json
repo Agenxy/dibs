@@ -1,14 +1,8 @@
 {
-  "name": "dibs",
+  "name": "dibs-checkout",
   "owner": { "name": "Agenxy" },
   "metadata": {
-    "description": "Machine-local AI-agent coordination: a shared board, typed mailboxes, and directory claims, with mail delivered into your session."
+    "description": "This empty Codex catalog takes precedence over the Claude catalog. Install Dibs from the Dibs binary."
   },
-  "plugins": [
-    {
-      "name": "dibs",
-      "source": "./plugins/codex",
-      "description": "Machine-local AI-agent coordination via the Dibs board, with mail delivered at Codex lifecycle boundaries."
-    }
-  ]
+  "plugins": []
 }
