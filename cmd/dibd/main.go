@@ -110,6 +110,7 @@ type daemonOpts struct {
 	publicForward *string
 	publicAddr    *string
 	acceptACME    *bool
+	relocate      *bool
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
@@ -146,6 +147,9 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	o.publicAddr = fs.String("public-addr", "",
 		"second listener address (default :443 with public-host, 127.0.0.1:4778 with public-url, "+
 			"[public-ip]:4778 with public-ip)")
+	o.relocate = fs.Bool("relocate", false,
+		"this data directory was copied here from another computer, which is fenced: serve it "+
+			"here, and keep the agents of the computer it left as that computer's (docs/STANDBY.md)")
 	o.acceptACME = fs.Bool("acme-accept-terms", false,
 		"operator accepts the ACME CA terms for public-host; no automatic acceptance")
 	return o, registerScorerFlagsOn(fs)
@@ -386,7 +390,13 @@ func run() error {
 	eng.SetAdvisoryFile(filepath.Join(*dir, "scorer-advisories.json"))
 	// SETTLED BEFORE SERVING. Nothing changes this identity afterwards; see
 	// keepAskingSupgang.
+	if _, err := checkRelocation(*dir, *opts.relocate, eng.NodeID()); err != nil {
+		return err
+	}
 	identified, adopted := identifyHost(eng, *dir)
+	if err := checkHostIsNotDeparted(eng, *dir); err != nil {
+		return err
+	}
 	folders := newFolderAccess()
 	eng.SetFolderAccess(folders)
 	eng.SetBlobs(bs)
@@ -1414,6 +1424,9 @@ func adoptIdentity(eng *engine.Engine, dir, id string) hostAdoption {
 	if b, err := os.ReadFile(filepath.Join(dir, "host_id")); err == nil { // #nosec G304 -- the operator's own -dir
 		previous = append(previous, strings.TrimSpace(string(b)))
 	}
+	// A computer this board MOVED from is not a former name of this one:
+	// its rows stay its own (relocation.go).
+	previous = withoutDeparted(dir, previous)
 	eng.SetHostID(id)
 	eng.SetHostAliases(previous...)
 	// AND THE ROWS AND CLAIMS ALREADY HERE are renamed by the caller, once
