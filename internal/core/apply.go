@@ -948,7 +948,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 			" adopt: \"" + sib.ID + "\", body: why it is yours). Their Approve moves that" +
 			" mailbox onto you. Address the human's row instead if nobody holds the" +
 			" coordinator role. Do not carry on as a sibling: that is how a board fills up" +
-			" with -2 and -3."
+			" with -2 and -3." + s.sharedNameNote(id, op.Name) // see address.go
 	}
 	return res, evs, nil
 }

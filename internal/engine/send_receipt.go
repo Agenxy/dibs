@@ -6,10 +6,12 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
 type sendReceiptKey struct{}
@@ -205,6 +207,9 @@ func (e *Engine) sendAgentAdvisories(to string, res core.Result, now time.Time) 
 	} else if note := e.sendDeliveryNote(agent, message); note != "" {
 		res["note"] = note
 	}
+	if warn := e.unwakeableRecipientWarning(agent); warn != "" {
+		res["unwakeable"] = warn
+	}
 	if view["scope"] == "previous" {
 		note, _ := res["note"].(string)
 		if view["outcome"] != nil {
@@ -229,4 +234,40 @@ func beginSendStage(op *core.Op, stage string) func() {
 			slog.Debug("send stage", "stage", stage, "event", "complete", "elapsed", time.Since(started))
 		})
 	}
+}
+
+// unwakeableRecipientWarning tells the SENDER, in its own field, that the row
+// its mail reached is bound only to a cloud-exec Codex thread and nothing will
+// wake it.
+//
+// A field of its own because the note above is chosen from several routes and
+// can be replaced by queue or scope wording; this fact must survive all of
+// them. And addressed to the sender: the binding remedy in the note is for the
+// RECIPIENT (re-register from a local thread), which a sender cannot act on.
+// What a sender can do is address a namesake that can be woken, so name it.
+// The mail is still stored: advisory, never refused (PHILOSOPHY rule 4).
+func (e *Engine) unwakeableRecipientWarning(l *core.Agent) string {
+	if l == nil || l.Retired() || surfaceOf(l) != harnessenv.ChatGPTCloudExec {
+		return ""
+	}
+	warn := "Stored, but " + l.ID + " is bound only to a cloud-environment Codex thread, which Dibs " +
+		"cannot wake: this waits until that agent calls inbox or check_in on its own."
+	if others := e.reachableNamesakes(l); len(others) > 0 {
+		warn += " " + joinIDs(others) + " also answer" + plural(len(others)) + " to this name and can be woken: " +
+			"if that is who you meant, send to it by id and withdraw this one with respond(msg_serial, disposition:\"withdraw\")."
+	} else {
+		warn += " To reach whoever holds this seat now, ask the coordinator which row it is and send by id."
+	}
+	return warn
+}
+
+func joinIDs(ids []string) string {
+	return strings.Join(ids, ", ")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return "s"
+	}
+	return ""
 }

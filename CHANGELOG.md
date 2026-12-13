@@ -5,6 +5,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Mail sent to a name two open agents share no longer lands on the one
+  nothing can wake. When exactly one of them has a wake route, the send
+  reaches it and the receipt names the id. When both or neither can be woken,
+  the send is still refused with `E_AMBIGUOUS_AGENT` listing the ids. An exact
+  id still always wins.
+- A send to an agent bound only to a cloud-environment Codex thread now says
+  so in a separate `unwakeable` field of the send result, written for the
+  sender, and names any namesake that can be woken. The mail is still stored.
+- `register`'s `name_taken` warning now lists every open agent that already
+  holds the name and says what a peer's send to that name will do.
+
 ## [0.0.26] - 2026-12-12
 
 ### Added

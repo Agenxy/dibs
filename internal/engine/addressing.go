@@ -123,7 +123,10 @@ func (e *Engine) resolveAgentRefs(op *core.Op) (resolved map[string]string, err 
 	for _, ref := range refs {
 		was := *ref.at
 		id, ambiguous := e.nameAliases.Resolve(e.state, was, false)
-		if len(ambiguous) > 0 {
+		if len(ambiguous) > 0 && ref.label == "to" && op.Kind == core.OpSendMessage {
+			id = e.onlyReachable(ambiguous)
+		}
+		if id == "" && len(ambiguous) > 0 {
 			return nil, core.ErrAmbiguousAgent(was, ambiguous)
 		}
 		if id == "" || id == was {
@@ -209,4 +212,72 @@ func (e *Engine) addressedNote(op *core.Op, resolved map[string]string) string {
 		return ""
 	}
 	return note + ". For a durable reference use the stable id; for this mail use respond(msg_serial)."
+}
+
+// onlyReachable picks, among the live rows sharing a name, the single one a
+// wake can reach, and returns "" when that is zero or several.
+//
+// MAIL ONLY, and only the recipient. A name two rows share is still refused
+// everywhere else, merge_agents above all, because the row it picks keeps a
+// seat. For mail the question is narrower and has an honest answer: the dead
+// row of a pair (a cloud-exec thread, an abandoned seat after an adoption) is
+// one nothing will ever wake, so delivering there is the silent loss this
+// refusal exists to prevent, not a safer default. Found live: two seats named
+// gpt-circuits-catalogue, one bound to a cloud thread, and mail to the name sat
+// unread on it.
+//
+// Reachability is the engine's impure judgment (routes, sockets, bridges), so
+// it is decided here at ingress and the op that reaches the ledger carries the
+// chosen id: replay never re-asks it. Two reachable namesakes are still a guess
+// and are still refused.
+func (e *Engine) onlyReachable(candidates []string) string {
+	pick := ""
+	for _, id := range candidates {
+		if !e.wakeReachable(e.state.Agents[id]) {
+			continue
+		}
+		if pick != "" {
+			return ""
+		}
+		pick = id
+	}
+	return pick
+}
+
+// wakeReachable reports whether Dibs has a route that can wake this agent now:
+// a session socket or in-session bridge, a [wake.exec] command with a thread to
+// name, or a remote host bridge with one. A cloud-exec binding, a binding the
+// app reports gone, an invited guest and the human are never reachable this way.
+func (e *Engine) wakeReachable(l *core.Agent) bool {
+	if l == nil || l.Gone() || e.isTheHuman(l.ID) || invitedAgent(l) || e.bindingNeedsRecovery(l) {
+		return false
+	}
+	if e.remoteHostOf(l) != "" {
+		_, ok := e.hostRouteFor(l)
+		return ok && threadIDOf(l) != ""
+	}
+	if socket, _ := e.sendNoteSocketRoute(l); socket {
+		return true
+	}
+	return e.localCommandConfigured(wakeHarness(l)) && threadIDOf(l) != ""
+}
+
+// reachableNamesakes lists the other live rows that answer to the address a
+// row holds (its id or its name) and that a wake can reach: the agents a sender
+// most likely meant when the row it reached cannot be woken.
+func (e *Engine) reachableNamesakes(l *core.Agent) []string {
+	if l == nil {
+		return nil
+	}
+	var out []string
+	for _, id := range sortedAgentIDs(e.state) {
+		o := e.state.Agents[id]
+		if o == nil || o.ID == l.ID || o.Gone() || (o.Name != l.ID && o.Name != l.Name) {
+			continue
+		}
+		if e.wakeReachable(o) {
+			out = append(out, o.ID)
+		}
+	}
+	return out
 }
