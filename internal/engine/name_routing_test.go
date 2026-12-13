@@ -32,15 +32,21 @@ func TestSendToASharedNameReachesTheOnlyWakeableNamesake(t *testing.T) {
 	e.SetWakeCommands(map[string]WakeCommand{"codex": {Argv: []string{"/bin/true", "{thread}"}}})
 	_, peerTok := regFor(t, e, ctx, "peer")
 	onLoop(t, ctx, e, func(s *core.State) {
-		s.Agents["cat-old"] = &core.Agent{ID: "cat-old", Name: "catalogue", Status: core.StatusActive,
+		s.Agents["cat-old"] = &core.Agent{
+			ID: "cat-old", Name: "catalogue", Status: core.StatusActive,
 			CurrentSession: cloudThread,
-			Agent:          &core.AgentInfo{Harness: "codex", Surface: harnessenv.ChatGPTCloudExec}}
-		s.Agents["cat-new"] = &core.Agent{ID: "cat-new", Name: "catalogue", Status: core.StatusActive,
-			CurrentSession: liveThread, Agent: &core.AgentInfo{Harness: "codex"}}
+			Agent:          &core.AgentInfo{Harness: "codex", Surface: harnessenv.ChatGPTCloudExec},
+		}
+		s.Agents["cat-new"] = &core.Agent{
+			ID: "cat-new", Name: "catalogue", Status: core.StatusActive,
+			CurrentSession: liveThread, Agent: &core.AgentInfo{Harness: "codex"},
+		}
 	})
 
-	res, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: peerTok, To: "catalogue",
-		MsgType: core.MsgNotify, Body: "which one?"})
+	res, err := e.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: peerTok, To: "catalogue",
+		MsgType: core.MsgNotify, Body: "which one?",
+	})
 	if err != nil {
 		t.Fatalf("send to a shared name with one wakeable holder was refused: %v", err)
 	}
@@ -73,12 +79,16 @@ func TestSendToASharedNameStillRefusesWhenReachabilityDoesNotDecide(t *testing.T
 			onLoop(t, ctx, e, func(s *core.State) {
 				for i, id := range []string{"sol-2", "sol-3"} {
 					thread := []string{liveThread, cloudThread}[i]
-					s.Agents[id] = &core.Agent{ID: id, Name: "sol", Status: core.StatusActive, CurrentSession: thread,
-						Agent: &core.AgentInfo{Harness: "codex", Surface: tc.surface}}
+					s.Agents[id] = &core.Agent{
+						ID: id, Name: "sol", Status: core.StatusActive, CurrentSession: thread,
+						Agent: &core.AgentInfo{Harness: "codex", Surface: tc.surface},
+					}
 				}
 			})
-			_, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: peerTok, To: "sol",
-				MsgType: core.MsgNotify, Body: "which sol?"})
+			_, err := e.Do(ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: peerTok, To: "sol",
+				MsgType: core.MsgNotify, Body: "which sol?",
+			})
 			var ce *core.Error
 			if !errors.As(err, &ce) || ce.Code != "E_AMBIGUOUS_AGENT" ||
 				!strings.Contains(ce.Hint, "sol-2") || !strings.Contains(ce.Hint, "sol-3") {
@@ -98,15 +108,21 @@ func TestSendToACloudBoundRowWarnsTheSenderAndNamesTheLiveNamesake(t *testing.T)
 	e.SetWakeCommands(map[string]WakeCommand{"codex": {Argv: []string{"/bin/true", "{thread}"}}})
 	_, peerTok := regFor(t, e, ctx, "peer")
 	onLoop(t, ctx, e, func(s *core.State) {
-		s.Agents["catalogue"] = &core.Agent{ID: "catalogue", Name: "catalogue", Status: core.StatusActive,
+		s.Agents["catalogue"] = &core.Agent{
+			ID: "catalogue", Name: "catalogue", Status: core.StatusActive,
 			CurrentSession: cloudThread,
-			Agent:          &core.AgentInfo{Harness: "codex", Surface: harnessenv.ChatGPTCloudExec}}
-		s.Agents["catalogue-2"] = &core.Agent{ID: "catalogue-2", Name: "catalogue", Status: core.StatusActive,
-			CurrentSession: liveThread, Agent: &core.AgentInfo{Harness: "codex"}}
+			Agent:          &core.AgentInfo{Harness: "codex", Surface: harnessenv.ChatGPTCloudExec},
+		}
+		s.Agents["catalogue-2"] = &core.Agent{
+			ID: "catalogue-2", Name: "catalogue", Status: core.StatusActive,
+			CurrentSession: liveThread, Agent: &core.AgentInfo{Harness: "codex"},
+		}
 	})
 
-	res, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: peerTok, To: "catalogue",
-		MsgType: core.MsgNotify, Body: "hello"})
+	res, err := e.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: peerTok, To: "catalogue",
+		MsgType: core.MsgNotify, Body: "hello",
+	})
 	if err != nil {
 		t.Fatalf("send by exact id was refused: %v", err)
 	}
@@ -121,8 +137,10 @@ func TestSendToACloudBoundRowWarnsTheSenderAndNamesTheLiveNamesake(t *testing.T)
 	}
 
 	// And a row with a local binding draws no such warning.
-	res, err = e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: peerTok, To: "catalogue-2",
-		MsgType: core.MsgNotify, Body: "hello"})
+	res, err = e.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: peerTok, To: "catalogue-2",
+		MsgType: core.MsgNotify, Body: "hello",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +158,10 @@ func TestRegisterWarnsWhenTheNameIsAnotherOpenRowsName(t *testing.T) {
 	onLoop(t, ctx, e, func(s *core.State) {
 		s.Agents["cat-old"] = &core.Agent{ID: "cat-old", Name: "catalogue", Status: core.StatusDormant}
 	})
-	res, err := e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "catalogue", AgentKind: core.KindPersistent,
-		Nonce: "nonce-cat-new", NewToken: "tok-cat-new"})
+	res, err := e.Do(ctx, &core.Op{
+		Kind: core.OpRegister, Name: "catalogue", AgentKind: core.KindPersistent,
+		Nonce: "nonce-cat-new", NewToken: "tok-cat-new",
+	})
 	if err != nil || res["agent_id"] == nil {
 		t.Fatalf("register with a shared name must succeed (advisory): %v %v", res, err)
 	}
@@ -154,8 +174,10 @@ func TestRegisterWarnsWhenTheNameIsAnotherOpenRowsName(t *testing.T) {
 	onLoop(t, ctx, e, func(s *core.State) {
 		s.Agents["dog-old"] = &core.Agent{ID: "dog-old", Name: "dog", Status: core.StatusClosed}
 	})
-	res, err = e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "dog", AgentKind: core.KindPersistent,
-		Nonce: "nonce-dog-new", NewToken: "tok-dog-new"})
+	res, err = e.Do(ctx, &core.Op{
+		Kind: core.OpRegister, Name: "dog", AgentKind: core.KindPersistent,
+		Nonce: "nonce-dog-new", NewToken: "tok-dog-new",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -122,12 +122,9 @@ func (e *Engine) resolveAgentRefs(op *core.Op) (resolved map[string]string, err 
 	}
 	for _, ref := range refs {
 		was := *ref.at
-		id, ambiguous := e.nameAliases.Resolve(e.state, was, false)
-		if len(ambiguous) > 0 && ref.label == "to" && op.Kind == core.OpSendMessage {
-			id = e.onlyReachable(ambiguous)
-		}
-		if id == "" && len(ambiguous) > 0 {
-			return nil, core.ErrAmbiguousAgent(was, ambiguous)
+		id, err := e.resolveOneRef(op, ref.label, was)
+		if err != nil {
+			return nil, err
 		}
 		if id == "" || id == was {
 			continue
@@ -212,6 +209,21 @@ func (e *Engine) addressedNote(op *core.Op, resolved map[string]string) string {
 		return ""
 	}
 	return note + ". For a durable reference use the stable id; for this mail use respond(msg_serial)."
+}
+
+// resolveOneRef resolves one written reference, refusing an ambiguous name
+// unless it is a send's recipient and exactly one holder can be woken.
+func (e *Engine) resolveOneRef(op *core.Op, label, was string) (string, error) {
+	id, ambiguous := e.nameAliases.Resolve(e.state, was, false)
+	if len(ambiguous) == 0 {
+		return id, nil
+	}
+	if label == "to" && op.Kind == core.OpSendMessage {
+		if pick := e.onlyReachable(ambiguous); pick != "" {
+			return pick, nil
+		}
+	}
+	return "", core.ErrAmbiguousAgent(was, ambiguous)
 }
 
 // onlyReachable picks, among the live rows sharing a name, the single one a

@@ -254,7 +254,8 @@ func (e *Engine) unwakeableRecipientWarning(l *core.Agent) string {
 		"cannot wake: this waits until that agent calls inbox or check_in on its own."
 	if others := e.reachableNamesakes(l); len(others) > 0 {
 		warn += " " + joinIDs(others) + " also answer" + plural(len(others)) + " to this name and can be woken: " +
-			"if that is who you meant, send to it by id and withdraw this one with respond(msg_serial, disposition:\"withdraw\")."
+			"if that is who you meant, send to it by id and withdraw this one with " +
+			"respond(msg_serial, disposition:\"withdraw\")."
 	} else {
 		warn += " To reach whoever holds this seat now, ask the coordinator which row it is and send by id."
 	}
