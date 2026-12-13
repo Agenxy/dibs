@@ -17,6 +17,23 @@ func (e *Engine) closedClaudeBinding(l *core.Agent) (appBindingAlert, bool) {
 		!e.lastEvidenceOf(l).After(alert.evidence)
 }
 
+// Contact resolution follows a read, withdrawal, or diagnosed binding change.
+func (e *Engine) closedClaudeContactEpisode(l *core.Agent) uint64 {
+	var serial uint64
+	for id, c := range e.state.Contacts {
+		if c.Recipient == l.ID && c.Reason == core.ContactClaudeUnavailable &&
+			c.ResolvedAt.IsZero() && id >= l.CreatedSerial {
+			serial = max(serial, id)
+		}
+	}
+	return serial
+}
+
+func noSessionSendNote(l *core.Agent) string {
+	return "Stored in " + l.ID + "'s mailbox. It has no reachable session. " +
+		"Delivery is pull-only until the recipient checks in or opens its inbox. For a reply, send to another agent."
+}
+
 func (e *Engine) closedClaudeSendNote(l *core.Agent, m *core.Message, alert appBindingAlert) string {
 	note := "Stored in " + l.ID + "'s mailbox. Claude Desktop has no available background input route. " +
 		"A started turn and a mail read are unconfirmed."
@@ -49,6 +66,9 @@ func (e *Engine) closedHarnessNote(l *core.Agent, socket bool) string {
 		e.prober.Alive(l.PID) || e.sessionMovedProcess(l) ||
 		e.processContact[l.ID] == recordedProcess(l) {
 		return ""
+	}
+	if e.noSessionToOpen(l) {
+		return "The recorded harness closed. " + noSessionSendNote(l)
 	}
 	note := "Stored in " + l.ID + "'s mailbox; harness closed. No started turn or read mail is confirmed. " +
 		"The mail waits for the original harness to start or a supported background wake to reach it. " +

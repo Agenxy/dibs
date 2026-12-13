@@ -18,6 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mail for an agent with no bound session or harness stays in its mailbox with
+  routing advice for the sender. A past mail read alone no longer triggers
+  alerts for the coordinator or the person. Later mail for a closed Claude
+  Desktop session joins the same unresolved contact alert.
 - Codex plugin upgrades save existing approval for unchanged Dibs hooks
   before publishing the new version, narrowing the approval gap during
   activation. Already-loaded Codex threads still need a separate hook
