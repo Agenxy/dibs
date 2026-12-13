@@ -39,6 +39,12 @@ func daemonContactIngressError(kind string) error {
 	}
 }
 
+// Past mailbox reads establish that a seat pulled mail. They do not supply
+// a session to open or a harness to look for when it stops polling.
+func hasNoSessionOrHarness(l *core.Agent) bool {
+	return l != nil && len(sessionsOf(l)) == 0 && wakeHarness(l) == "" && surfaceOf(l) == ""
+}
+
 // An active agent that just spoke may read mail on its own turn even when it
 // has no external wake route. A finished hook overrides that recency. The
 // caller refuses without scheduling; a later event may reconsider the route.
@@ -237,7 +243,8 @@ func (e *Engine) contactStillOutstanding(serial uint64) bool {
 func (e *Engine) outstandingHumanContact(c *core.ContactEscalation) bool {
 	return c != nil && c.HostAgent == "" && c.NotifiedAt.IsZero() && c.ResolvedAt.IsZero() &&
 		(c.Quota == nil || time.Now().Before(c.Quota.ResetAt)) &&
-		!c.MailboxFull && !hostedHeadlessly(e.state.Agents[c.Recipient])
+		!c.MailboxFull && !hostedHeadlessly(e.state.Agents[c.Recipient]) &&
+		!hasNoSessionOrHarness(e.state.Agents[c.Recipient])
 }
 
 func (e *Engine) deliverContactNotice(n HumanNotice) {
@@ -426,22 +433,34 @@ func (e *Engine) escalateContact(agent string) {
 		e.escalateHostedContact(l, parent, core.ContactVouchedParentHosted)
 		return
 	}
-	if unboundGuestWithoutMailReads(l) {
+	if hasNoSessionOrHarness(l) || unboundGuestWithoutMailReads(l) {
 		return
 	}
 	alert, closedClaude := e.closedClaudeBinding(l)
+	var episode uint64
+	if closedClaude {
+		episode = e.closedClaudeContactEpisode(l)
+	}
 	for _, m := range e.state.Inbox(agent) {
-		if m.State != core.MsgStatePending || m.ContactEscalatedAt != 0 || !m.ContactEligible() {
+		if m.State != core.MsgStatePending || m.Consumed || m.ContactEscalatedAt != 0 || !m.ContactEligible() {
 			continue
 		}
-		e.recordContactEscalation(l, m, alert, closedClaude)
+		e.recordContactEscalation(l, m, alert, closedClaude, episode)
+		if c := e.state.Contacts[m.ContactEscalatedAt]; closedClaude && c != nil && c.Reason == core.ContactClaudeUnavailable {
+			episode = c.Serial
+		}
 	}
 }
 
-func (e *Engine) recordContactEscalation(l *core.Agent, m *core.Message, alert appBindingAlert, closedClaude bool) {
+func (e *Engine) recordContactEscalation(
+	l *core.Agent, m *core.Message, alert appBindingAlert, closedClaude bool, episode uint64,
+) {
 	op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: m.Serial}
 	if closedClaude {
 		op.Kind, op.ContactReason, op.AgentID = core.OpContactDiagnosed, core.ContactClaudeUnavailable, l.ID
+	}
+	if episode != 0 {
+		op.Kind, op.ContactSerial = core.OpContactJoin, episode
 	}
 	if err := e.state.Admit(op); err != nil {
 		slog.Debug("contact escalation is no longer eligible", "agent", l.ID, "msg", m.Serial, "err", err)

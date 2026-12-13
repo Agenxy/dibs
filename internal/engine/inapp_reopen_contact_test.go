@@ -147,6 +147,65 @@ func TestClosedClaudeHighPriorityPostsContactWithoutOpening(t *testing.T) {
 	})
 }
 
+func TestClosedClaudePostsOnceWhileContactRemainsUnresolved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newReopenContactFixture(t)
+		posted := make(chan humanask.Message, 4)
+		f.e.SetHumanNotifier(firstContactDesktop{detailed: true, posted: posted})
+		send := func() uint64 {
+			r := f.do(t, &core.Op{
+				Kind: core.OpSendMessage, Token: f.sender, To: "lead",
+				MsgType: core.MsgRequest, RequestPriority: "high", Body: "fixture request",
+			})
+			synctest.Sleep(time.Second)
+			synctest.Wait()
+			return r["msg_serial"].(uint64)
+		}
+		first := send()
+		var initial humanask.Message
+		select {
+		case initial = <-posted:
+			if initial.Contact == nil || initial.Contact.Message != first {
+				t.Fatalf("initial alert did not identify the first request: %+v", initial)
+			}
+		default:
+			t.Fatal("setup: no human alert for the initial outage")
+		}
+		synctest.Sleep(core.ContactWindow)
+		second := send()
+		select {
+		case duplicate := <-posted:
+			t.Errorf("another alert posted for the same unresolved Claude outage: %+v", duplicate.Contact)
+		default:
+		}
+		snapshot, err := f.e.query(f.ctx, func() core.Result {
+			m := f.e.state.Messages[first]
+			c := f.e.state.Contacts[m.ContactEscalatedAt]
+			return core.Result{
+				"first": m.ContactEscalatedAt, "second": f.e.state.Messages[second].ContactEscalatedAt,
+				"count": c.Count, "posted": !c.NotifiedAt.IsZero(),
+			}
+		})
+		if err != nil || snapshot["first"] != snapshot["second"] || snapshot["count"] != 2 || snapshot["posted"] != true {
+			t.Errorf("later mail did not join the posted outage alert: %v / %v", snapshot, err)
+		}
+		if _, err := f.e.Inbox(f.ctx, f.recipient); err != nil {
+			t.Fatal(err)
+		}
+		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
+		synctest.Sleep(contactActivityGrace + time.Second)
+		third := send()
+		select {
+		case next := <-posted:
+			if next.Contact == nil || next.Contact.Message != third {
+				t.Fatalf("next outage did not identify its own request: %+v", next)
+			}
+		default:
+			t.Error("a new outage after reading the old mail did not post a contact alert")
+		}
+	})
+}
+
 func (f reopenContactFixture) do(t *testing.T, op *core.Op) core.Result {
 	t.Helper()
 	r, err := f.e.Do(f.ctx, op)

@@ -35,6 +35,9 @@ func TestVouchedChildUsesParentContactOnlyWithoutOwnRoute(t *testing.T) {
 				if mode == "dormant nonce" {
 					recoveryResult = "reattached"
 				}
+			case "unproven", "closed parent":
+				// These controls are independently known to have a harness.
+				args["harness"] = "fixture-terminal"
 			case "session reattach":
 				delete(args, "kind")
 				args["session_id"] = "fixture-session"

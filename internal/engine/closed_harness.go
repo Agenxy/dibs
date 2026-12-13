@@ -17,6 +17,23 @@ func (e *Engine) closedClaudeBinding(l *core.Agent) (appBindingAlert, bool) {
 		!e.lastEvidenceOf(l).After(alert.evidence)
 }
 
+// Contact resolution follows a read, withdrawal, or diagnosed binding change.
+func (e *Engine) closedClaudeContactEpisode(l *core.Agent) uint64 {
+	var serial uint64
+	for id, c := range e.state.Contacts {
+		if c.Recipient == l.ID && c.Reason == core.ContactClaudeUnavailable &&
+			c.ResolvedAt.IsZero() && id >= l.CreatedSerial {
+			serial = max(serial, id)
+		}
+	}
+	return serial
+}
+
+func noSessionSendNote(l *core.Agent) string {
+	return "Stored in " + l.ID + "'s mailbox. It has no reachable session. " +
+		"Mail waits for the recipient to check in or open its inbox. For a reply, send to another agent."
+}
+
 func (e *Engine) closedClaudeSendNote(l *core.Agent, m *core.Message, alert appBindingAlert) string {
 	note := "Stored in " + l.ID + "'s mailbox. Claude Desktop has no available background input route. " +
 		"A started turn and a mail read are unconfirmed."

@@ -174,8 +174,13 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 		return
 	}
 	if ev.Type == "contact.escalated" {
-		if c := e.state.Contacts[ev.Serial]; c != nil && c.Reason != "" && c.HostAgent == "" {
-			text += " " + contactFailureHint(c)
+		if c := e.state.Contacts[ev.Serial]; c != nil && c.HostAgent == "" && !c.MailboxFull {
+			if hasNoSessionOrHarness(e.state.Agents[c.Recipient]) {
+				return
+			}
+			if c.Reason != "" {
+				text += " " + contactFailureHint(c)
+			}
 		}
 		if l := e.state.Agents[ev.Agent]; chatGPTContactURL(l) != "" || e.contactRecoveryAdvice(l) != "" {
 			text += " " + strings.TrimSuffix(e.contactOpenHint(e.agentName(ev.Agent), l), ".") + "."

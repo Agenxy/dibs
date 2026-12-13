@@ -1451,12 +1451,18 @@ func (e *Engine) remotePullOnlyNote(l *core.Agent) (note string, remote bool) {
 			return "Stored for " + l.ID + ", an invited guest with no session and no recorded mail reads. " +
 				"Delivery is pull-only by design. For a reply, send to another agent.", true
 		}
+		if hasNoSessionOrHarness(l) {
+			return noSessionSendNote(l), true
+		}
 		return "delivered to " + l.ID + ", an invited cloud agent: pull-only by design. " +
 			"It arrives when that agent next calls inbox or check_in; a host bridge cannot wake it", true
 	}
 	host := e.remoteHostOf(l)
 	if host == "" {
 		return "", false
+	}
+	if hasNoSessionOrHarness(l) && e.state.OpenVouchedParent(l) == nil {
+		return noSessionSendNote(l), true
 	}
 	if antigravityHarness(l) {
 		return e.joinedAntigravityWakeNote(l), true
@@ -1585,6 +1591,9 @@ func (e *Engine) configuredPullOnlyNote(l *core.Agent, harness string) string {
 	// and not an arrival. Found by the pre-release review, round three.
 	self, _ := e.SelfWaking(l.ID)
 	socket := e.mightReachOverSocket(l) || self
+	if !socket && hasNoSessionOrHarness(l) && e.state.OpenVouchedParent(l) == nil {
+		return noSessionSendNote(l)
+	}
 	if note := e.closedHarnessNote(l, socket); note != "" {
 		return note
 	}

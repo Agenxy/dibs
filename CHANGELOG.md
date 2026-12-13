@@ -18,6 +18,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mail for an agent with no bound session or harness stays in its mailbox with
+  routing advice for the sender. A past mail read alone no longer triggers
+  alerts for the coordinator or the person. Later mail for a closed Claude
+  Desktop session joins the same unresolved contact alert.
+
 - A hub moved to another computer by copying its data directory no longer
   becomes the computer it was copied from. The copy remembered the old
   machine's ids and adopted them, so the new hub read the old machine's

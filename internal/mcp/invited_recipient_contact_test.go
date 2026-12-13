@@ -15,16 +15,18 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 )
 
-func TestSendContactDistinguishesAnUnreadUnboundGuest(t *testing.T) {
-	for _, mode := range []string{"guest without a reader", "guest that read mail", "local seat with a session"} {
+func TestSendContactRequiresASessionOrHarness(t *testing.T) {
+	for _, mode := range []string{"guest without a reader", "guest that read mail", "guest with a harness that read mail", "local seat with a session", "local seat without a binding"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			srv, eng, stop := restartableQueueServer(t, dir)
 			sender := sendNoteCall(t, srv, "register", map[string]any{"name": "sender", "nonce": "fixture-sender-nonce"})
 			const recipient = "fixture-recipient"
 			args := map[string]any{"name": recipient, "nonce": "fixture-receiver-nonce", "kind": "persistent"}
-			if mode == "local seat with a session" {
-				args["session_id"] = "fixture-session"
+			if strings.HasPrefix(mode, "local seat") {
+				if mode == "local seat with a session" {
+					args["session_id"] = "fixture-session"
+				}
 				sendNoteCall(t, srv, "register", args)
 			} else {
 				guest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,11 +34,14 @@ func TestSendContactDistinguishesAnUnreadUnboundGuest(t *testing.T) {
 					srv.Config.Handler.ServeHTTP(w, r.WithContext(ctx))
 				}))
 				defer guest.Close()
+				if mode == "guest with a harness that read mail" {
+					args["harness"] = "fixture-terminal"
+				}
 				registered := sendNoteCall(t, guest, "register", args)
 				if registered["agent_id"] != recipient || registered["token"] == nil {
 					t.Fatalf("setup: invited registration failed: %v", registered)
 				}
-				if mode == "guest that read mail" {
+				if strings.HasSuffix(mode, "that read mail") {
 					const body = "fixture mail read before disconnect"
 					sendNoteCall(t, srv, "send", map[string]any{
 						"token": sender["token"], "to": recipient, "type": "notify", "body": body,
@@ -59,10 +64,11 @@ func TestSendContactDistinguishesAnUnreadUnboundGuest(t *testing.T) {
 			if !ok {
 				t.Fatalf("setup: request was not stored: %v", sent)
 			}
-			wantContact := mode != "guest without a reader"
+			wantContact := mode == "guest with a harness that read mail" || mode == "local seat with a session"
 			note := fmt.Sprint(sent["note"])
-			hasReadAdvice := strings.Contains(note, "no session") && strings.Contains(note, "no recorded mail reads") &&
-				strings.Contains(note, "send to another")
+			noSession := strings.Contains(note, "no reachable session") ||
+				strings.Contains(note, "no session and no recorded mail reads")
+			hasReadAdvice := noSession && strings.Contains(note, "send to another")
 			if hasReadAdvice == wantContact {
 				t.Errorf("incorrect send-time routing advice: %q", note)
 			}
@@ -101,7 +107,7 @@ func waitForRecipientContact(t *testing.T, events <-chan core.Event, recipient s
 		case ev := <-events:
 			if ev.Type == "contact.escalated" && ev.Agent == recipient && ev.Data["msg_serial"] == serial {
 				if !want {
-					t.Error("an unbound guest without mail reads escalated contact")
+					t.Error("a seat with no reachable session escalated contact")
 				}
 				return
 			}
