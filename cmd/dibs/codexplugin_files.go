@@ -31,13 +31,8 @@ func (p *codexPluginPlan) materialize() error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }() // #nosec G703 -- own freshly created staging directory
-	for name, body := range p.files {
-		if !fs.ValidPath(name) {
-			return fmt.Errorf("invalid embedded plugin path %q", name)
-		}
-		if err := writePluginFile(filepath.Join(tmp, "plugin", filepath.FromSlash(name)), []byte(body)); err != nil {
-			return err
-		}
+	if err := p.writePayload(filepath.Join(tmp, "plugin")); err != nil {
+		return err
 	}
 	marketplace := []byte(`{"name":"dibs","owner":{"name":"Agenxy"},` +
 		`"plugins":[{"name":"dibs","source":"./plugin"}]}` + "\n")
@@ -45,6 +40,18 @@ func (p *codexPluginPlan) materialize() error {
 		return err
 	}
 	return os.Rename(tmp, p.source) // #nosec G703 -- generated immutable version root, under operator's Codex home
+}
+
+func (p *codexPluginPlan) writePayload(root string) error {
+	for name, body := range p.files {
+		if !fs.ValidPath(name) {
+			return fmt.Errorf("invalid embedded plugin path %q", name)
+		}
+		if err := writePluginFile(filepath.Join(root, filepath.FromSlash(name)), []byte(body)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writePluginFile(path string, b []byte) error {
@@ -92,20 +99,25 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	if version := p.currentVersion(); version != "" {
 		return p.reportExisting(out, version)
 	}
-	if err := p.materialize(); err != nil {
-		return err
-	}
 	rollback, cleanup, err := backupPluginRoot(p.cacheBase())
 	if err != nil {
 		return err
 	}
 	defer cleanup()
+	approval, err := p.prepareHookApproval()
+	activationStarted := false
 	defer func() {
 		if retErr != nil {
-			retErr = errors.Join(retErr, rollback())
+			retErr = errors.Join(retErr, p.rollbackInstall(activationStarted, rollback, approval))
 		}
 	}()
-	previousApproval := p.previousHookApproval()
+	if err != nil {
+		return err
+	}
+	if err := p.materialize(); err != nil {
+		return err
+	}
+	activationStarted = true
 	b, err := runCodexPlugin(p.bin, p.args())
 	if err != nil {
 		return fmt.Errorf("codex plugin installer failed: %w (%s); run %s",
@@ -121,8 +133,17 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	_ = os.Remove(filepath.Join(parent, "refresh-failed")) // #nosec G703 -- own diagnostic marker
 	_, _ = fmt.Fprintf(out, "Codex plugin verified at %s. New chats/genuine app refreshes can load it; "+
 		"running chats retain their tool list. Hook approval is separate.\n", p.version)
-	p.reportHookApproval(out, previousApproval)
+	p.reportHookApproval(out, approval)
 	return nil
+}
+
+func (p *codexPluginPlan) rollbackInstall(activated bool, rollback func() error, approval priorHookApproval) error {
+	if activated {
+		if err := rollback(); err != nil {
+			return err // the active root is uncertain, so leave the saved approval alone
+		}
+	}
+	return p.restoreHookApproval(approval)
 }
 
 func (p *codexPluginPlan) reportExisting(out io.Writer, version string) error {

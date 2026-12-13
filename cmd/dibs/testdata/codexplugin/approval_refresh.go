@@ -55,6 +55,12 @@ func approvalRefreshFixture(method string, params json.RawMessage) any {
 		if !found {
 			panic("approval write must use the compound value from hooks/list")
 		}
+		if source := os.Getenv("DIBS_TEST_APPROVAL_PENDING_SOURCE"); source != "" &&
+			content == fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(filepath.Base(source)))) {
+			if _, err := os.Stat(source); !os.IsNotExist(err) {
+				panic("marketplace source already visible when saving the candidate approval")
+			}
+		}
 		body, _ := json.Marshal(fixtureApproval{declaration, content})
 		if err := os.WriteFile(statePath, body, 0o600); err != nil {
 			panic(err)

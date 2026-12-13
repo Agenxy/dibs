@@ -18,6 +18,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Codex plugin upgrades carry forward existing approval for unchanged Dibs
+  hooks before activating the new plugin version.
 - A hub moved to another computer by copying its data directory no longer
   becomes the computer it was copied from. The copy remembered the old
   machine's ids and adopted them, so the new hub read the old machine's

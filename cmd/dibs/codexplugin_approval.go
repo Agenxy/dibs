@@ -33,13 +33,8 @@ func (p *codexPluginPlan) reportHookApproval(out io.Writer, previous priorHookAp
 		warnHookApproval(out, "Codex returned no Dibs hooks")
 		return
 	}
-	reason := previous.reason
-	if len(previous.hooks) > 0 {
-		if pending, _ := sortHooks(hooks); len(pending) > 0 {
-			hooks, reason = p.preserveHookApproval(out, app, previous.hooks, hooks)
-		}
-	}
-	reportHookApprovalState(out, hooks, reason)
+	reportCarriedHookApprovals(out, hooks, previous.updated)
+	reportHookApprovalState(out, hooks, previous.reason)
 }
 
 func reportHookApprovalState(out io.Writer, hooks []codexHook, reason string) {

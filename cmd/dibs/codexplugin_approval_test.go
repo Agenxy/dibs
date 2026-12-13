@@ -57,12 +57,13 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 	t.Setenv("DIBS_TEST_APPROVAL_REFRESH", "1")
 	for _, tc := range []struct {
 		name, changedFile, before, after, reason string
-		approved, carry                          bool
+		approved, carry, fail                    bool
 	}{
-		{"skill documentation", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", "", true, true},
-		{"hook definition", "hooks.json", "Checking Dibs", "Reading Dibs", "prior approval matched the current hook declaration", true, false},
-		{"MCP wiring", ".mcp.json", "fixture-dibs", "another-dibs", "MCP wiring changed", true, false},
-		{"unapproved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", "no enabled trusted Dibs hook", false, false},
+		{"skill documentation", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", "", true, true, false},
+		{"hook definition", "hooks.json", "Checking Dibs", "Reading Dibs", "hook bytes differ from the shipped declaration", true, false, false},
+		{"MCP wiring", ".mcp.json", "fixture-dibs", "another-dibs", "MCP wiring changed", true, false, false},
+		{"unapproved hook", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", "no enabled trusted Dibs hook", false, false, false},
+		{"failed publication", "skills/dibs/SKILL.md", "", "\nAdditional skill help.\n", "", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -84,6 +85,12 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 			if tc.approved {
 				approvePluginFixture(t, p)
 			}
+			oldVersion := p.version
+			statePath := filepath.Join(home, "fixture-hook-approval.json")
+			prior, err := os.ReadFile(statePath)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
 			if tc.before == "" {
 				files[tc.changedFile] += tc.after
 			} else {
@@ -94,9 +101,39 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 				t.Fatalf("restamp did not change bundle: %v", err)
 			}
 			p.version, p.source = version, filepath.Join(home, "dibs-marketplace", version)
+			t.Setenv("DIBS_TEST_APPROVAL_PENDING_SOURCE", p.source)
+			if tc.fail {
+				t.Setenv("DIBS_PLUGIN_FIXTURE", "late-fail")
+			}
 			var out bytes.Buffer
-			if err := p.install(&out); err != nil {
+			installErr := p.install(&out)
+			if (installErr != nil) != tc.fail {
+				t.Fatalf("install error = %v, want failure %t", installErr, tc.fail)
+			}
+			published, err := os.ReadFile(filepath.Join(home, "approval-at-publication"))
+			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.fail {
+				current, err := os.ReadFile(statePath)
+				if err != nil || !bytes.Equal(prior, current) || bytes.Equal(prior, published) {
+					t.Fatalf("failed publication did not restore its earlier approval: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(p.cacheBase(), oldVersion, "hooks.json")); err != nil {
+					t.Fatal("failed publication did not restore the active plugin", err)
+				}
+				return
+			}
+			if tc.carry {
+				current, err := os.ReadFile(statePath)
+				if err != nil || bytes.Equal(prior, current) {
+					t.Fatalf("setup: Codex did not record the updated approval: %v", err)
+				}
+				if !bytes.Equal(published, current) {
+					t.Error("Codex could observe the new plugin before its approval was saved")
+				}
+			} else if !bytes.Equal(published, prior) {
+				t.Error("the installer changed approval for an ineligible hook")
 			}
 			want := "need re-trust"
 			if tc.carry {
