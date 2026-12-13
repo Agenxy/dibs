@@ -15,6 +15,17 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A ref you declare no longer joins you to a space just because one of its
+  members declared the same ref for other work. A ref now joins a space only
+  when it names that space: the space's key, the id a ref opened it under
+  (`pr:794` opens `pr-794`), or its topic. The shared ref is still reported
+  under `overlaps`.
+- An author waiting on review and the agent reviewing the same ref are no
+  longer warned that they are about to duplicate each other's work.
+- The `suggest-only` matching hint and the daemon's boot log no longer claim
+  agents are never joined automatically: a match on wording is only
+  suggested, and a declared ref that names a space still joins it unless
+  `auto_join = "never"`.
 - Local administrative commands share a Touch ID session that expires after ten
   minutes of idle time. The first confirmation names the command that requested it.
   Run `dibs admin lock` to revoke the session immediately. Disabling desktop

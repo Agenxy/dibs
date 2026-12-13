@@ -1262,7 +1262,7 @@ func (s *State) applySetSlot(l *Agent, op *Op) (Result, []Event, error) {
 	// slot is always set (we never block someone from declaring work) but
 	// BOTH sides learn immediately that two agents intend the same scope, which
 	// is the earliest honest moment to catch duplicated effort.
-	overlaps := s.overlapsForSlot(Slot{Refs: op.Refs, Dirs: op.Dirs, Waiting: op.Waiting}, l.ID)
+	overlaps := s.overlapsForSlot(Slot{Refs: op.Refs, Dirs: op.Dirs, Waiting: op.Waiting, Activity: op.Activity}, l.ID)
 	complementary := 0
 	for i := range overlaps {
 		o := &overlaps[i]
