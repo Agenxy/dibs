@@ -57,8 +57,10 @@ func testJoinedWakeThroughStream(t *testing.T, settle bool) {
 	}
 	secret := credential["credential"].(string)
 	workspace := t.TempDir()
-	worker := do(core.Op{Kind: core.OpRegister, Name: "joined-worker", SessionAlias: joinedWakeThread, V7Semantics: true,
-		Agent: &core.AgentInfo{Harness: "antigravity", HostID: host, CWD: workspace}})["token"].(string)
+	worker := do(core.Op{
+		Kind: core.OpRegister, Name: "joined-worker", SessionAlias: joinedWakeThread, V7Semantics: true,
+		Agent: &core.AgentInfo{Harness: "antigravity", HostID: host, CWD: workspace},
+	})["token"].(string)
 	proof := do(core.Op{Kind: core.OpAntigravityBinding, Token: worker, SessionID: joinedWakeThread})
 	if proof["changed"] != true {
 		t.Fatalf("fixture has no conversation binding: %v", proof)
@@ -117,7 +119,7 @@ func testJoinedWakeThroughStream(t *testing.T, settle bool) {
 	streamCtx, stopStream := context.WithCancel(ctx)
 	stream := make(chan error, 1)
 	go func() { stream <- b.attachOnce(streamCtx) }()
-	defer func() { stopStream(); <-stream }()
+	defer func() { stopStream(); _ = <-stream }()
 	for len(eng.HostBridges()) == 0 {
 		select {
 		case <-ctx.Done():

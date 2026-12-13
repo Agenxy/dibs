@@ -31,8 +31,10 @@ func joinedAntigravityTarget(l *core.Agent, host string) (JoinedAntigravityTarge
 		cwdOf(l) == "" || l.AntigravityBindingSerial != 0 {
 		return JoinedAntigravityTarget{}, false
 	}
-	return JoinedAntigravityTarget{Host: host, Agent: l.ID, CreatedSerial: l.CreatedSerial,
-		Session: l.CurrentSession, Workspace: cwdOf(l), Binding: l.AntigravityBindingSerial}, true
+	return JoinedAntigravityTarget{
+		Host: host, Agent: l.ID, CreatedSerial: l.CreatedSerial,
+		Session: l.CurrentSession, Workspace: cwdOf(l), Binding: l.AntigravityBindingSerial,
+	}, true
 }
 
 func (e *Engine) joinedAntigravityAttached(host string) bool {

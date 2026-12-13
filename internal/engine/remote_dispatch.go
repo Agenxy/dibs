@@ -148,7 +148,7 @@ func (e *Engine) enqueueRemoteWake(plan *wakePlan, agent string) (pendingWake, u
 	hw.mu.Lock()
 	defer hw.mu.Unlock()
 	b := hw.bridges[plan.host]
-	if b == nil || (plan.request.AntigravityBinding == 0 && !b.harnesses[plan.request.Harness]) {
+	if !b.canWake(plan.request.Harness, plan.request.AntigravityBinding) {
 		slog.Info("no wake: the agent's host has no bridge attached", "agent", agent, "host", plan.host)
 		return pendingWake{}, 0
 	}

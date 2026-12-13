@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/wakeexec"
@@ -192,10 +193,10 @@ func (e *Engine) AttachHostBridgeCapabilities(
 		harnesses: map[string]bool{}, cooldowns: map[string]time.Duration{},
 		since: time.Now(), ch: make(chan WakeRequest, wakeRequestBuffer), awayOpen: awayOpen,
 	}
-	b.nativeApp = len(nativeApp) >= 1 && nativeApp[0]
-	b.nativeOnly = len(nativeApp) >= 2 && nativeApp[1] && b.nativeApp
-	b.backgroundOnly = len(nativeApp) >= 3 && nativeApp[2]
-	b.antigravity = len(nativeApp) >= 4 && nativeApp[3]
+	var flags [4]bool
+	copy(flags[:], nativeApp)
+	b.nativeApp, b.nativeOnly = flags[0], flags[0] && flags[1]
+	b.backgroundOnly, b.antigravity = flags[2], flags[3]
 	for _, h := range harnesses {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
 			b.harnesses[h] = true
@@ -371,14 +372,17 @@ func (e *Engine) hostRouteFor(l *core.Agent) (host string, ok bool) {
 	hw := &e.hostWakes
 	hw.mu.Lock()
 	defer hw.mu.Unlock()
-	b := hw.bridges[host]
+	return host, hw.bridges[host].canWake(wakeHarness(l), joinedAntigravityBinding(l))
+}
+
+func (b *hostBridge) canWake(harness string, binding uint64) bool {
 	if b == nil {
-		return host, false
+		return false
 	}
-	if antigravityHarness(l) {
-		return host, b.antigravity && joinedAntigravityBinding(l) != 0
+	if harness == antigravity.Harness || harness == antigravity.Client {
+		return b.antigravity && binding != 0
 	}
-	return host, b.harnesses[wakeHarness(l)]
+	return b.harnesses[harness]
 }
 
 // hostCooldownFor is the cooldown the agent's host bridge stated for its
@@ -490,6 +494,12 @@ func (e *Engine) awaitRemoteWake(
 			"request", id, "detail", res.Detail)
 		return false
 	case <-timer.C:
+		if plan.request.AntigravityBinding != 0 && plan.nativeOutcome != nil {
+			// The bridge may have handed the notice to the desktop before
+			// this deadline. Missing its report cannot authorize another write.
+			plan.nativeOutcome.NoRetry = true
+			plan.nativeOutcome.Disposition = "unknown"
+		}
 		slog.Info("the agent's host never reported on the wake", "agent", agent, "host", plan.host, "request", id)
 		return false
 	case <-e.deliveryContext().Done():

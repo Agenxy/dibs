@@ -37,9 +37,11 @@ func TestJoinedAntigravityBindingRequiresOwnHostAndCurrentTarget(t *testing.T) {
 		}
 		t.Cleanup(release)
 	}
-	res, err := f.eng.Do(t.Context(), &core.Op{Kind: core.OpRegister, Name: "joined-seat",
+	res, err := f.eng.Do(t.Context(), &core.Op{
+		Kind: core.OpRegister, Name: "joined-seat",
 		SessionAlias: conversation, V7Semantics: true,
-		Agent: &core.AgentInfo{HostID: "joined-a", CWD: workspace, Harness: "antigravity"}})
+		Agent: &core.AgentInfo{HostID: "joined-a", CWD: workspace, Harness: "antigravity"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

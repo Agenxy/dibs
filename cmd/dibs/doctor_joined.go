@@ -79,22 +79,13 @@ func checkJoinedWakeRoutes(dir string, b *boardView, hosts hubHosts, ok reportFn
 func checkJoinedWakeRoutesWithDesktop(dir string, b *boardView, hosts hubHosts, installed bool, ok reportFn, warn fixFn) {
 	var j joinedWake
 	host := hostID()
-	nativeAntigravity := false
 	if cfg, err := boardconfig.Load(dir); err == nil {
 		reportRemovedWakeCooldowns(dir, cfg, warn)
 		for h := range cfg.Wake.Exec {
 			j.configured = append(j.configured, strings.ToLower(h))
 		}
 	}
-	for _, h := range hosts.bridges {
-		if h.Host == host {
-			j.attached = true
-			nativeAntigravity = h.Antigravity
-			for _, name := range h.Harnesses {
-				j.advertised = append(j.advertised, strings.ToLower(name))
-			}
-		}
-	}
+	nativeAntigravity := j.observeBridge(host, hosts.bridges)
 	// The agents this machine's bridge is FOR: persistent, wakeable, and
 	// recorded as being here. One with no resumable thread is counted
 	// SEPARATELY rather than skipped: the wake is refused for it whatever
@@ -133,6 +124,20 @@ func checkJoinedWakeRoutesWithDesktop(dir string, b *boardView, hosts hubHosts, 
 	if warnMsg != "" {
 		warn(warnMsg, fix)
 	}
+}
+
+func (j *joinedWake) observeBridge(host string, bridges []engine.HostBridgeInfo) bool {
+	for _, bridge := range bridges {
+		if bridge.Host != host {
+			continue
+		}
+		j.attached = true
+		for _, name := range bridge.Harnesses {
+			j.advertised = append(j.advertised, strings.ToLower(name))
+		}
+		return bridge.Antigravity
+	}
+	return false
 }
 
 func reportJoinedAntigravity(agent boardAgent, installed, attached, capable bool, ok reportFn, warn fixFn) {

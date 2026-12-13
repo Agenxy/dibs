@@ -138,14 +138,15 @@ type wakeBridge struct {
 	antigravity        bool
 	prepareAntigravity func(context.Context, string, string) (func(context.Context, string) error, error)
 	verifyAntigravity  func(context.Context, string, string) error
-	origin             string
-	secret             string
-	host               string
-	routes             map[string]boardconfig.WakeExec
-	client             *http.Client // reports
-	streams            *http.Client // the listen, with no deadline
-	run                func(argv, fallback []string, agent, dir string, timeout, grace time.Duration) wakeexec.CommandOutcome
-	show               harnessenv.Shower // opens a thread in its app (replaceable by a test)
+
+	origin  string
+	secret  string
+	host    string
+	routes  map[string]boardconfig.WakeExec
+	client  *http.Client // reports
+	streams *http.Client // the listen, with no deadline
+	run     func(argv, fallback []string, agent, dir string, timeout, grace time.Duration) wakeexec.CommandOutcome
+	show    harnessenv.Shower // opens a thread in its app (replaceable by a test)
 	// EVERYTHING A HUB CAN MAKE THIS MACHINE DO IS BOUNDED HERE. slots
 	// bounds how many wake commands run at once; reports bounds the
 	// refusals waiting to be posted, drained by one goroutine; running and

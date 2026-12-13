@@ -12,6 +12,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/testcodexipc"
+	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
 func TestHostWakeFenceUsesOriginalMailAndIdentity(t *testing.T) {
@@ -61,4 +62,15 @@ func TestHostWakeFenceUsesOriginalMailAndIdentity(t *testing.T) {
 		t.Fatal("setup report refused")
 	}
 	waitWakeDone(t, e, "worker")
+}
+
+func TestJoinedAntigravityMissingReportLeavesAcceptanceUnknown(t *testing.T) {
+	e := hubEngine()
+	plan := wakePlan{host: "remote-host", request: WakeRequest{AntigravityBinding: 1},
+		nativeOutcome: new(wakeexec.NativeOutcome)}
+	pending := pendingWake{native: true, ch: make(chan WakeResult)}
+	if e.awaitRemoteWake(&plan, pending, 1, "worker", 0) || !plan.nativeOutcome.NoRetry ||
+		plan.nativeOutcome.Disposition != "unknown" {
+		t.Fatalf("a missing joined desktop report authorized another attempt: %+v", plan.nativeOutcome)
+	}
 }

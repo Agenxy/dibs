@@ -288,7 +288,8 @@ func (s *Server) serveWakeSubscription(w http.ResponseWriter, r *http.Request, r
 	backgroundOnly, _ := p.Meta[BackgroundOnlyMetaKey].(bool)
 	antigravity, _ := p.Meta[AntigravityWakeMetaKey].(bool)
 	reqs, release, err := s.eng.AttachHostBridgeCapabilities(
-		host, harnesses, wakeCooldownsIn(p.Meta), awayOpenIn(p.Meta), native, nativeOnly, backgroundOnly, scoped && antigravity)
+		host, harnesses, wakeCooldownsIn(p.Meta), awayOpenIn(p.Meta),
+		native, nativeOnly, backgroundOnly, scoped && antigravity)
 	if err != nil {
 		writeRPC(w, http.StatusBadRequest, req.ID, nil, &rpcError{
 			Code: -32602, Message: WakeURI + " subscription requires the bridge's host in _meta['" + HostMetaKey + "']",

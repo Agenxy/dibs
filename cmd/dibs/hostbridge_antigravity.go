@@ -62,7 +62,9 @@ func (b *wakeBridge) refreshJoinedAntigravity(ctx context.Context) {
 	}
 }
 
-func (b *wakeBridge) antigravityBindingRequest(ctx context.Context, method string, target *engine.JoinedAntigravityTarget, result any) error {
+func (b *wakeBridge) antigravityBindingRequest(
+	ctx context.Context, method string, target *engine.JoinedAntigravityTarget, result any,
+) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var body []byte
@@ -73,7 +75,8 @@ func (b *wakeBridge) antigravityBindingRequest(ctx context.Context, method strin
 			return err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, b.origin+engine.JoinedAntigravityBindingPath, bytes.NewReader(body))
+	url := b.origin + engine.JoinedAntigravityBindingPath
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
