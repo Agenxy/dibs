@@ -33,6 +33,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Run `dibs admin lock` to revoke the session immediately. Disabling desktop
   approval confirmation, granting admin, and revoking a joined host each
   require fresh authorization.
+- Joined-host wakes carry the destination app surface and the hub's
+  no-navigation flag. An archived Codex thread can receive native input when
+  it is already loaded, and stays unopened when native input is unavailable.
 
 ## [0.0.26] - 2026-12-12
 
