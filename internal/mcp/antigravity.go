@@ -19,9 +19,25 @@ type antigravityCallKey struct{}
 
 type antigravityCall struct {
 	conversation string
+	joined       bool
 }
 
 var verifyAntigravityBridge = antigravity.Bridge
+
+func antigravityClaim(params json.RawMessage) (string, bool) {
+	var p struct {
+		Meta map[string]json.RawMessage `json:"_meta"`
+	}
+	if json.Unmarshal(params, &p) != nil || string(p.Meta[antigravity.BridgeMeta]) != "true" {
+		return "", false
+	}
+	var conversation string
+	_ = json.Unmarshal(p.Meta[antigravity.ConversationMeta], &conversation)
+	if !core.LooksLikeThreadID(conversation) {
+		conversation = ""
+	}
+	return conversation, true
+}
 
 func (s *Server) antigravityCall(ctx context.Context, params json.RawMessage) *antigravityCall {
 	peer := localtransport.PeerPID(ctx)
@@ -31,27 +47,29 @@ func (s *Server) antigravityCall(ctx context.Context, params json.RawMessage) *a
 	if _, invited := engine.InvitationFrom(ctx); invited {
 		return nil
 	}
-	var p struct {
-		Meta map[string]json.RawMessage `json:"_meta"`
-	}
-	if json.Unmarshal(params, &p) != nil || string(p.Meta[antigravity.BridgeMeta]) != "true" ||
-		metaHostless(params) || !slices.Contains(s.eng.SelfHostIDs(), resolveHostID(ctx, params)) {
+	conversation, marked := antigravityClaim(params)
+	if !marked || metaHostless(params) || !slices.Contains(s.eng.SelfHostIDs(), resolveHostID(ctx, params)) {
 		return nil
 	}
 	_, ok := verifyAntigravityBridge(peer)
 	if !ok {
 		return nil
 	}
-	var conversation string
-	_ = json.Unmarshal(p.Meta[antigravity.ConversationMeta], &conversation)
-	if !core.LooksLikeThreadID(conversation) {
-		conversation = ""
-	}
 	return &antigravityCall{conversation: conversation}
 }
 
-func (s *Server) prepareSessionForTool(ctx context.Context, token string, params json.RawMessage) context.Context {
+func (s *Server) prepareSessionForTool(
+	ctx context.Context, tool, token string, params json.RawMessage,
+) context.Context {
 	if _, scoped := engine.HostPrincipalFrom(ctx); scoped {
+		switch tool {
+		case "register", "resume", "check_in":
+			if conversation, _ := antigravityClaim(params); conversation != "" {
+				return context.WithValue(ctx, antigravityCallKey{}, &antigravityCall{
+					conversation: conversation, joined: true,
+				})
+			}
+		}
 		return ctx // local process observation cannot authenticate a joined host
 	}
 	if app := s.antigravityCall(ctx, params); app != nil {
@@ -77,7 +95,9 @@ func (s *Server) bindAntigravityCall(ctx context.Context, tool, token string, re
 	default:
 		return
 	}
-	if token != "" {
+	if app.joined {
+		s.eng.RequestJoinedAntigravityCheck(ctx, token, app.conversation)
+	} else if token != "" {
 		s.eng.BindAntigravity(ctx, token, app.conversation)
 	}
 }
@@ -86,7 +106,7 @@ func (s *Server) prepareAgentRegistration(
 	ctx context.Context, params json.RawMessage, a *toolArgs, client *clientInfoJSON, op *core.Op,
 ) {
 	op.Agent = agentInfo(ctx, params, a, client)
-	if app, _ := ctx.Value(antigravityCallKey{}).(*antigravityCall); app != nil {
+	if app, _ := ctx.Value(antigravityCallKey{}).(*antigravityCall); app != nil && !app.joined {
 		op.Agent.Harness = antigravity.Harness
 		op.Agent.Surface = harnessenv.AntigravityApp
 		op.NoProcess = true

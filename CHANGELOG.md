@@ -12,6 +12,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`send(type: request, adopt: <old id>)`). The coordinator's or the person's
   approval on the hub moves the mail. A joined host still cannot approve the
   adoption itself, and `recover_from`, `grant` and `merge` stay refused there.
+- Joined hosts can deliver Antigravity wakes through their local desktop app
+  after the host bridge verifies the agent’s conversation and workspace.
+  `dibs doctor` on the joined host identifies missing app, bridge or binding evidence.
 
 ### Fixed
 

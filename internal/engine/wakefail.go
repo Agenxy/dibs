@@ -119,6 +119,8 @@ func (e *Engine) decorateWakeStatus(row map[string]any, l *core.Agent) {
 	}
 	if e.localAntigravity(l) {
 		row["antigravity_wake_bound"] = e.antigravityBinding(l) != 0
+	} else if e.remoteHostOf(l) != "" && antigravityHarness(l) {
+		row["antigravity_wake_bound"] = joinedAntigravityBinding(l) != 0
 	}
 }
 

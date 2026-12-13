@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/harnessenv"
@@ -66,7 +67,7 @@ func hostBridge(args []string) error {
 	if help {
 		fmt.Println("usage: dibs host-bridge [--service]")
 		fmt.Println()
-		fmt.Println("  Runs this machine's own [wake.exec] commands for its agents on a board")
+		fmt.Println("  Delivers native wakes and runs this machine's [wake.exec] commands for agents")
 		fmt.Println("  served elsewhere. Set DIBS_ADDR and DIBS_DIR as `dibs mcp-config --board`")
 		fmt.Println("  printed; the [wake.exec] table is read from that DIBS_DIR's dibs.toml.")
 		fmt.Println()
@@ -86,7 +87,8 @@ func hostBridge(args []string) error {
 		return fmt.Errorf("no usable coordination credential in %s: follow `dibs mcp-config --board`: %w",
 			paths.DataDir(), err)
 	}
-	routes, err := localWakeRoutes(paths.DataDir())
+	app := hostAntigravityAvailable(paths.DataDir())
+	routes, err := localWakeRoutes(paths.DataDir(), app)
 	if err != nil {
 		return err
 	}
@@ -94,14 +96,15 @@ func hostBridge(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	b := newWakeBridge(boardOrigin(), secret, host, routes)
-	slog.Info("host bridge attaching", "board", b.origin, "host", host, "harnesses", b.harnesses())
+	b.antigravity = app
+	slog.Info("host bridge attaching", "board", b.origin, "host", host, "harnesses", b.harnesses(), "antigravity", app)
 	return b.follow(ctx)
 }
 
 // localWakeRoutes is this machine's [wake.exec] table, keyed by lowercased
 // harness. Empty is refused: a bridge that can start nobody would attach,
 // be handed nothing, and read as coverage in the hub's doctor.
-func localWakeRoutes(dir string) (map[string]boardconfig.WakeExec, error) {
+func localWakeRoutes(dir string, nativeAntigravity ...bool) (map[string]boardconfig.WakeExec, error) {
 	cfg, err := boardconfig.Load(dir)
 	if err != nil {
 		return nil, err
@@ -121,7 +124,7 @@ func localWakeRoutes(dir string) (map[string]boardconfig.WakeExec, error) {
 	for h, x := range delivering {
 		routes[strings.ToLower(strings.TrimSpace(h))] = x
 	}
-	if len(routes) == 0 {
+	if len(routes) == 0 && (len(nativeAntigravity) == 0 || !nativeAntigravity[0]) {
 		return nil, fmt.Errorf("nothing to deliver with: %s has no [wake.exec] entry that delivers into a "+
 			"running harness, so this bridge could reach no agent here. Add one (docs/CONFIGURATION.md) and "+
 			"run this again", filepath.Join(dir, "dibs.toml"))
@@ -132,14 +135,17 @@ func localWakeRoutes(dir string) (map[string]boardconfig.WakeExec, error) {
 // wakeBridge is one attachment: where the hub is, who we are, what we can
 // start, and how a command is run (replaceable by a test).
 type wakeBridge struct {
-	origin  string
-	secret  string
-	host    string
-	routes  map[string]boardconfig.WakeExec
-	client  *http.Client // reports
-	streams *http.Client // the listen, with no deadline
-	run     func(argv, fallback []string, agent, dir string, timeout, grace time.Duration) wakeexec.CommandOutcome
-	show    harnessenv.Shower // opens a thread in its app (replaceable by a test)
+	antigravity        bool
+	verifyAntigravity  func(context.Context, string, string) error
+	prepareAntigravity func(context.Context, string, string) (func(context.Context, string) error, error)
+	origin             string
+	secret             string
+	host               string
+	routes             map[string]boardconfig.WakeExec
+	client             *http.Client // reports
+	streams            *http.Client // the listen, with no deadline
+	run                func([]string, []string, string, string, time.Duration, time.Duration) wakeexec.CommandOutcome
+	show               harnessenv.Shower // opens a thread in its app (replaceable by a test)
 	// EVERYTHING A HUB CAN MAKE THIS MACHINE DO IS BOUNDED HERE. slots
 	// bounds how many wake commands run at once; reports bounds the
 	// refusals waiting to be posted, drained by one goroutine; running and
@@ -182,19 +188,21 @@ const rememberedWakes = 256
 
 func newWakeBridge(origin, secret, host string, routes map[string]boardconfig.WakeExec) *wakeBridge {
 	return &wakeBridge{
-		origin:  origin,
-		secret:  secret,
-		host:    host,
-		routes:  routes,
-		client:  daemonClient(30 * time.Second),
-		streams: daemonClient(0),
-		run:     wakeexec.RunCommandsWithOutcome,
-		show:    harnessenv.RealShower,
-		slots:   make(chan struct{}, maxConcurrentWakes),
-		reports: make(chan engine.WakeResult, reportQueue),
-		running: map[uint64]struct{}{},
-		seen:    map[uint64]struct{}{},
-		busy:    map[string]uint64{},
+		verifyAntigravity:  antigravity.VerifyConversation,
+		prepareAntigravity: antigravity.Prepare,
+		origin:             origin,
+		secret:             secret,
+		host:               host,
+		routes:             routes,
+		client:             daemonClient(30 * time.Second),
+		streams:            daemonClient(0),
+		run:                wakeexec.RunCommandsWithOutcome,
+		show:               harnessenv.RealShower,
+		slots:              make(chan struct{}, maxConcurrentWakes),
+		reports:            make(chan engine.WakeResult, reportQueue),
+		running:            map[uint64]struct{}{},
+		seen:               map[uint64]struct{}{},
+		busy:               map[string]uint64{},
 	}
 }
 
@@ -293,12 +301,13 @@ func (b *wakeBridge) listenBody() []byte {
 		"params": map[string]any{
 			"notifications": map[string]any{"resourceSubscriptions": []string{mcp.WakeURI}},
 			"_meta": map[string]any{
-				mcp.HostMetaKey:           b.host,
-				mcp.WakeHarnessesMetaKey:  b.harnesses(),
-				mcp.AwayOpenMetaKey:       3,
-				mcp.NativeAppMetaKey:      true,
-				mcp.NativeOnlyMetaKey:     true,
-				mcp.BackgroundOnlyMetaKey: true,
+				mcp.HostMetaKey:            b.host,
+				mcp.WakeHarnessesMetaKey:   b.harnesses(),
+				mcp.AwayOpenMetaKey:        3,
+				mcp.NativeAppMetaKey:       true,
+				mcp.NativeOnlyMetaKey:      true,
+				mcp.BackgroundOnlyMetaKey:  true,
+				mcp.AntigravityWakeMetaKey: b.antigravity,
 			},
 		},
 	})
@@ -372,6 +381,8 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 		}
 		return &listenRefused{msg: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, excerptOf(body))}
 	}
+	probes, stopProbes := b.readOnlyAntigravityChecks(ctx)
+	defer stopProbes()
 	attached := false
 	eachSSEData(resp.Body, func(data []byte) {
 		var msg struct {
@@ -392,7 +403,7 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 				"host", b.host, "harnesses", b.harnesses())
 		case "notifications/resources/updated":
 			if msg.Params.URI == mcp.WakeURI {
-				b.dispatch(ctx, msg.Params.Meta)
+				b.dispatchStreamFrame(ctx, msg.Params.Meta, probes)
 			}
 		}
 	})
@@ -419,7 +430,7 @@ func (b *wakeBridge) dispatch(ctx context.Context, wr engine.WakeRequest) {
 			slog.Warn("wake refused: a command for this agent is still running here",
 				"request", wr.ID, "agent", wr.Agent)
 			b.refuse(engine.WakeResult{
-				ID: wr.ID, Host: b.host, OK: false,
+				ID: wr.ID, Host: b.host,
 				Detail: "this machine's bridge is still running a wake command for " + wr.Agent,
 			})
 			return
@@ -432,7 +443,7 @@ func (b *wakeBridge) dispatch(ctx context.Context, wr engine.WakeRequest) {
 		slog.Warn("wake refused: this bridge is already running its bound of wake commands",
 			"request", wr.ID, "agent", wr.Agent, "bound", maxConcurrentWakes)
 		b.refuse(engine.WakeResult{
-			ID: wr.ID, Host: b.host, OK: false,
+			ID: wr.ID, Host: b.host,
 			Detail: fmt.Sprintf("this machine's bridge is already running %d wake commands", maxConcurrentWakes),
 		})
 		return
@@ -457,7 +468,7 @@ func (b *wakeBridge) refuse(res engine.WakeResult) {
 func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 	res := engine.WakeResult{ID: wr.ID, Host: b.host}
 	var outcome wakeexec.NativeOutcome
-	res.OK, res.Detail, outcome = b.executeOutcome(wr)
+	res.OK, res.Detail, outcome = b.executeWake(ctx, wr)
 	res.NativeDelivery, res.NoRetry = outcome.Disposition, outcome.NoRetry
 	// The agent is free BEFORE the hub hears the outcome: a retry the hub
 	// sends on reading the report must not find the agent still engaged.
@@ -483,8 +494,19 @@ func (b *wakeBridge) execute(wr engine.WakeRequest) (bool, string) {
 }
 
 func (b *wakeBridge) executeOutcome(wr engine.WakeRequest) (bool, string, wakeexec.NativeOutcome) {
+	return b.executeWake(context.Background(), wr)
+}
+
+func (b *wakeBridge) executeWake(ctx context.Context, wr engine.WakeRequest) (bool, string, wakeexec.NativeOutcome) {
+	if wr.Attestation != "" {
+		return false, "an Antigravity check is read-only", wakeexec.NativeOutcome{NoRetry: true}
+	}
 	if wr.Host != b.host {
 		return false, "the request names host " + wr.Host + " and this bridge is " + b.host, wakeexec.NativeOutcome{}
+	}
+	if wr.AntigravityBinding != 0 {
+		outcome := b.executeAntigravity(ctx, wr)
+		return outcome.OK, outcome.Detail, outcome
 	}
 	x, ok := b.routes[strings.ToLower(wr.Harness)]
 	if !ok {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/engine"
 )
@@ -72,16 +73,27 @@ func (d *diagnosis) checkJoinedHostCredential(dir string) error {
 // configured here and can be checked here: the entries exist, and a bridge
 // is attached for this host.
 func checkJoinedWakeRoutes(dir string, b *boardView, hosts hubHosts, ok reportFn, warn fixFn) {
+	checkJoinedWakeRoutesWithDesktop(dir, b, hosts, antigravity.Installed(), ok, warn)
+}
+
+func checkJoinedWakeRoutesWithDesktop(
+	dir string, b *boardView, hosts hubHosts, installed bool, ok reportFn, warn fixFn,
+) {
 	var j joinedWake
+	machine := hostID()
+	nativeAntigravity := false
 	if cfg, err := boardconfig.Load(dir); err == nil {
 		reportRemovedWakeCooldowns(dir, cfg, warn)
 		for h := range cfg.Wake.Exec {
-			j.configured = append(j.configured, strings.ToLower(h))
+			if h = strings.ToLower(h); !isAntigravityHarness(h) {
+				j.configured = append(j.configured, h)
+			}
 		}
 	}
 	for _, h := range hosts.bridges {
-		if h.Host == hostID() {
+		if h.Host == machine {
 			j.attached = true
+			nativeAntigravity = h.Antigravity
 			for _, name := range h.Harnesses {
 				j.advertised = append(j.advertised, strings.ToLower(name))
 			}
@@ -94,9 +106,29 @@ func checkJoinedWakeRoutes(dir string, b *boardView, hosts hubHosts, ok reportFn
 	// every wakeable agent recorded here" about a machine whose only agent
 	// could not be woken at all. Round twenty-seven of the pre-release
 	// review; it was round twenty-five's own filter.
+	antigravityAgents := j.classifyAgents(b.Agents, machine)
+	reportJoinedAntigravity(antigravityAgents, installed, j.attached, nativeAntigravity, ok, warn)
+	if len(antigravityAgents) > 0 && len(j.agents) == 0 && j.threadless == 0 && len(j.configured) == 0 {
+		return
+	}
+	okMsg, warnMsg, fix := joinedWakeAdvice(j, b.Node, dir)
+	if okMsg != "" {
+		ok(okMsg)
+	}
+	if warnMsg != "" {
+		warn(warnMsg, fix)
+	}
+}
+
+func (j *joinedWake) classifyAgents(agents []boardAgent, machine string) []boardAgent {
 	j.agents = map[string]int{}
-	for _, a := range b.Agents {
-		if a.Kind != "persistent" || !wakeable(a) || a.Agent == nil || a.Agent.HostID != hostID() {
+	var antigravityAgents []boardAgent
+	for _, a := range agents {
+		if a.Kind != "persistent" || !wakeable(a) || a.Agent == nil || a.Agent.HostID != machine {
+			continue
+		}
+		if isAntigravityHarness(strings.ToLower(a.Agent.Harness)) {
+			antigravityAgents = append(antigravityAgents, a)
 			continue
 		}
 		if !a.Resumable {
@@ -109,13 +141,7 @@ func checkJoinedWakeRoutes(dir string, b *boardView, hosts hubHosts, ok reportFn
 		}
 		j.agents[h]++
 	}
-	okMsg, warnMsg, fix := joinedWakeAdvice(j, b.Node, dir)
-	if okMsg != "" {
-		ok(okMsg)
-	}
-	if warnMsg != "" {
-		warn(warnMsg, fix)
-	}
+	return antigravityAgents
 }
 
 // joinedWake is what doctor knows about this machine's wake route on a
@@ -198,7 +224,7 @@ func joinedWakeAdvice(j joinedWake, node, dir string) (okMsg, warnMsg, fix strin
 				"which is what records the thread; until then their mail waits for their next check_in"
 	}
 	return fmt.Sprintf("this board is served by another daemon (node %s); the host bridge attached for "+
-		"this machine can start %s, which covers every wakeable agent recorded here",
+		"this machine can start %s, which covers every wakeable agent using command routes here",
 		node, strings.Join(j.advertised, ", ")), "", ""
 }
 

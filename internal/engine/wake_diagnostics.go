@@ -101,6 +101,11 @@ func (e *Engine) wakeDiagnosticTarget(l *core.Agent) wakeDiagnosticTarget {
 	defer e.wakers.mu.Unlock()
 	x.queueEpoch, x.commandEpoch = e.wakers.queueEpoch.Load(), e.commandEpoch[l.ID]
 	x.antigravity = e.antigravityBinding(l)
+	if e.remoteHostOf(l) != "" && antigravityHarness(l) {
+		x.antigravity = joinedAntigravityBinding(l)
+		x.thread, x.session = l.CurrentSession, l.CurrentSession
+		return x // this machine cannot inspect the destination app
+	}
 	if x.thread == "" || !e.queueWakeEligible(l) {
 		return x
 	}
@@ -122,12 +127,7 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	if surfaceOf(l) == harnessenv.ChatGPTCloudExec {
 		out["thread_source"] = "cloud"
 	}
-	if e.localAntigravity(l) {
-		out["antigravity_wake_bound"] = target.antigravity != 0
-		if model := e.antigravityModelView(l, time.Now()); model != nil {
-			out["antigravity_wake"] = model
-		}
-	}
+	e.decorateAntigravityDiagnostics(out, l, target.antigravity)
 	if q := e.queueWakeView(l, time.Now()); q != nil {
 		out["last_queue_observation"] = q
 	}
@@ -161,6 +161,19 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	}
 	e.decorateVouchedContact(out, l)
 	return out
+}
+
+func (e *Engine) decorateAntigravityDiagnostics(out core.Result, l *core.Agent, binding uint64) {
+	if e.localAntigravity(l) {
+		out["antigravity_wake_bound"] = binding != 0
+		if model := e.antigravityModelView(l, time.Now()); model != nil {
+			out["antigravity_wake"] = model
+		}
+	}
+	if e.remoteHostOf(l) != "" && antigravityHarness(l) {
+		out["antigravity_wake_bound"] = binding != 0
+		out["route_note"] = e.joinedAntigravityWakeNote(l)
+	}
 }
 
 func (e *Engine) latestContactDiagnostic(l *core.Agent) core.Result {
@@ -229,13 +242,13 @@ func diagnosticWakeResult(plan *wakePlan, success bool) (route, outcome string) 
 		disposition = plan.nativeOutcome.Disposition
 	}
 	switch {
+	case max(plan.request.AntigravityBinding, plan.antigravity) != 0:
+		return antigravityRoute, antigravityDiagnosticOutcome(plan, outcome)
 	case plan.host != "":
 		if disposition != "" {
 			return "host_bridge", disposition
 		}
 		return "host_bridge", outcome
-	case plan.antigravity != 0:
-		return antigravityRoute, antigravityDiagnosticOutcome(plan, outcome)
 	case plan.queueOutcome != nil && plan.queueOutcome.ThreadState == "gone":
 		return "app_queue", "gone"
 	case plan.queueOutcome != nil && plan.queueOutcome.Admission != "":
@@ -277,7 +290,7 @@ func (e *Engine) noteWakeDiagnostic(plan *wakePlan, agent string, at time.Time, 
 	e.storeWakeDiagnosticLocked(agent, wakeDiagnostic{
 		Route: route, Outcome: outcome, ObservedAt: time.Now().UTC(),
 		created: plan.createdSerial, session: plan.session, thread: plan.thread, attemptedAt: at,
-		antigravity: plan.antigravity,
+		antigravity: max(plan.antigravity, plan.request.AntigravityBinding),
 	})
 	e.wakers.mu.Unlock()
 }
