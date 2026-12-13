@@ -38,6 +38,7 @@ import { join } from "node:path"
 import { checkBlobContent } from "./blob_content.ts"
 import { checkCompactBoard } from "./compact_board.ts"
 import { fixtureDaemonEnv } from "./daemon_env"
+import { daemonReady } from "./ready.ts"
 
 const HERE = import.meta.dir
 const DAEMON = `127.0.0.1:${process.env.PORT ?? 4931}`
@@ -224,13 +225,7 @@ const tool = (name: string, args: unknown) => rpc("tools/call", { name, argument
 const textOf = (r: any) => JSON.parse(r.content[0].text)
 
 try {
-  for (let i = 0; ; i++) {
-    try { await fetch(`http://${DAEMON}/`); break } catch {
-      if (i > 60) throw new Error("daemon never came up")
-      await Bun.sleep(200)
-    }
-  }
-  secret = (await Bun.file(join(dir, "local.secret")).text()).trim()
+  secret = await daemonReady(dir, `http://${DAEMON}`, { proc: daemon, label: "panel" })
 
   // ── seed a board worth rendering ─────────────────────────────────────────
   const me = textOf(await tool("register", {
