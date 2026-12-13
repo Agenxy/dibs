@@ -5,12 +5,28 @@
 package antigravity
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/agenxy/dibs/internal/procinfo"
 )
+
+// Installed reports whether this host has the supported native desktop
+// binaries. Delivery independently verifies the live hub at send time.
+func Installed() bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	for _, path := range []string{binary, appExecutable} {
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return false
+		}
+	}
+	return true
+}
 
 const (
 	// ConversationMeta is the per-call field supplied by the Antigravity app.
