@@ -31,11 +31,22 @@ func (e *Engine) HostWakeOwed(ctx context.Context, id uint64, host string) (bool
 	if !found || p.host != host {
 		return false, ErrWakeFenceDenied
 	}
+	if p.plan.request.AntigravityBinding != 0 {
+		principal, joined := HostPrincipalFrom(ctx)
+		if !joined || principal.HostID != host {
+			return false, ErrWakeFenceDenied
+		}
+	}
 	res, err := e.query(ctx, func() core.Result {
 		e.hostWakes.mu.Lock()
 		current, found := e.hostWakes.pending[id]
+		bridge := e.hostWakes.bridges[host]
 		e.hostWakes.mu.Unlock()
 		if !found || current.ch != p.ch {
+			return core.Result{"owed": false}
+		}
+		if p.plan.request.AntigravityBinding != 0 &&
+			(bridge != p.bridge || !e.remotePlanCurrent(e.state.Agents[p.plan.agent], p.plan)) {
 			return core.Result{"owed": false}
 		}
 		return core.Result{"owed": e.originalNativeWakeOwed(p.plan, p.plan.agent)}

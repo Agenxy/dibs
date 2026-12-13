@@ -486,7 +486,7 @@ func checkHarnessConfigs(sec, addr string, ok reportFn, warn, bad fixFn) {
 func checkWakeRoutes(dir string, b *boardView, hosts hubHosts, ok reportFn, warn fixFn) {
 	checkAppBindings(b, warn)
 	checkSocketBindings(b, warn)
-	reportAntigravityCoverage(b, ok, warn)
+	reportAntigravityCoverage(b, hosts, ok, warn)
 	// THE HUB'S CONFIGURATION IS ON THE HUB. A joining machine runs this
 	// against a remote board with its own data directory, and this read that
 	// directory's dibs.toml as the board's wake configuration: "no wake

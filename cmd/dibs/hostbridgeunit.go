@@ -47,7 +47,7 @@ func hostBridgeUnit() error {
 	}
 	// A unit for a bridge that can start nobody would run forever and cover
 	// nothing: the same refusal the command itself makes.
-	if _, err := localWakeRoutes(dir); err != nil {
+	if _, err := localWakeRoutes(dir, hostAntigravityAvailable(dir)); err != nil {
 		return err
 	}
 	addr := strings.TrimSpace(os.Getenv("DIBS_ADDR"))

@@ -934,7 +934,7 @@ func (e *Engine) remoteWakeRoute(l *core.Agent) (cool time.Duration, byCommand, 
 			"agent", l.ID, "host", host)
 		return 0, false, false, true
 	}
-	if threadIDOf(l) == "" {
+	if joinedAntigravityBinding(l) == 0 && threadIDOf(l) == "" {
 		slog.Debug("no wake by the host's bridge: no harness thread id for this agent",
 			"agent", l.ID, "host", host)
 		return 0, false, false, true
@@ -1067,14 +1067,19 @@ func (e *Engine) buildWakePlan(
 		}
 		// The bridge there substitutes these into ITS operator's command,
 		// exactly as f.apply would here: whole argv elements, never parts.
+		binding := joinedAntigravityBinding(l)
+		session := wakeSessionOf(l)
+		if binding != 0 {
+			f.Thread, session = l.CurrentSession, l.CurrentSession
+		}
 		return wakePlan{
 			host: host, cwd: cwdOf(l), cooldown: cooldown, thread: f.Thread, createdSerial: l.CreatedSerial,
 			nativeOutcome: new(wakeexec.NativeOutcome),
 			commandEpoch:  e.commandEpoch[l.ID],
-			agent:         l.ID, session: wakeSessionOf(l), kind: kind,
+			agent:         l.ID, session: session, kind: kind,
 			request: WakeRequest{
-				NoNavigation: archivedApp(l),
-				Host:         host, Agent: l.ID, Harness: wakeHarness(l), Thread: f.Thread,
+				NoNavigation: binding != 0 || archivedApp(l), AntigravityBinding: binding,
+				Host: host, Agent: l.ID, Harness: wakeHarness(l), Thread: f.Thread,
 				CWD: cwdOf(l), From: f.From, MsgType: f.MsgType, Notice: f.Message,
 				Surface: surfaceOf(l),
 			},
@@ -1452,6 +1457,9 @@ func (e *Engine) remotePullOnlyNote(l *core.Agent) (note string, remote bool) {
 	host := e.remoteHostOf(l)
 	if host == "" {
 		return "", false
+	}
+	if antigravityHarness(l) {
+		return e.joinedAntigravityWakeNote(l), true
 	}
 	named := wakeHarness(l)
 	if named == "" {

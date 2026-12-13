@@ -1082,7 +1082,7 @@ func (s *Server) callTool(
 		b, _ := json.Marshal(inviteErr)
 		return map[string]any{"isError": true, "content": []map[string]any{{"type": "text", "text": string(b)}}}, nil
 	}
-	ctx = s.prepareSessionForTool(ctx, a.Token, params)
+	ctx = s.prepareSessionForTool(ctx, call.Name, a.Token, params)
 
 	ctx, firstCheckIn := checkInReceipt(ctx, call.Name)
 	res, err := s.run(ctx, call.Name, &a, params, sessionClient)
