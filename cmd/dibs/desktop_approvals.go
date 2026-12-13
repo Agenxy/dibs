@@ -20,7 +20,7 @@ approvals. Default: off. Ordinary questions and requests are unaffected.
 
 With DIBS_TOKEN, uses settings as that agent: any authenticated agent can
 enable the check, and only the human identity can disable it. Without a token,
-uses the existing human/admin terminal and board-password authentication.
+uses CLI admin authentication.
 You can also use Settings on dibs web, which supports Touch ID unlocking.
 `
 
