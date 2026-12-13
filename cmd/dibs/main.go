@@ -145,6 +145,7 @@ human/admin (interactive terminal; the god-view needs the admin password):
   dibs web                open the board: one-time link, unlocked with Touch ID
                            where the machine has it (--password to type one instead)
   dibs admin set-password  set/replace the admin password that gates the board
+  dibs admin lock          revoke the cached CLI admin session
   dibs mcp-config         print MCP host config (contains the local secret)
   dibs invite <name>      issue one cloud agent's credential and host config
                            (--ttl 30d; invite list; invite revoke <name>)

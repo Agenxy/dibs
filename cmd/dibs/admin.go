@@ -72,6 +72,11 @@ func adminCmd(args []string) error {
 	switch args[0] {
 	case "set-password":
 		return adminOnly("admin set-password", setAdminPassword)
+	case "lock":
+		if len(args) != 1 {
+			return errors.New("usage: dibs admin lock")
+		}
+		return adminOnly("admin lock", lockCLIAdmin)
 	case "prune":
 		agent := ""
 		if len(args) > 1 {
@@ -122,6 +127,7 @@ func adminCmd(args []string) error {
 
 const adminUsage = `usage:
   dibs admin set-password         set the password gating the board and decrypted mail
+  dibs admin lock                 revoke this profile’s cached CLI admin session
   dibs admin repair-ledger        recover a board whose ledger will not replay
   dibs admin coordinator <agent>   promote: may broadcast and force-release claims
   dibs admin admin <agent>         promote: everything you can do, INCLUDING reading all mail
