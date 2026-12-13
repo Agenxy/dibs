@@ -40,6 +40,9 @@ func (p *codexPluginPlan) prepareHookApproval() (priorHookApproval, error) {
 		return priorHookApproval{}, fmt.Errorf("could not inspect existing Codex hook approval before publishing: %w", err)
 	}
 	defer app.close()
+	// Fence the live approval check as well as the staged probe. An edit
+	// during either must invalidate this install's write.
+	state, version := app.userHookApprovals(p.home)
 	hooks, err := app.dibsHooksAt(p.home)
 	if err != nil {
 		return priorHookApproval{}, fmt.Errorf("could not read the existing Codex hook list before publishing: %w", err)
@@ -50,13 +53,12 @@ func (p *codexPluginPlan) prepareHookApproval() (priorHookApproval, error) {
 	if len(approval.previous) == 0 {
 		return priorHookApproval{reason: "Codex reported no enabled trusted Dibs hook in the previous cache root"}, nil
 	}
+	if version == "" {
+		return approval, errors.New("missing versioned Codex user approval configuration before publishing")
+	}
 	candidate, err := p.stagedHooks(ctx)
 	if err != nil {
 		return approval, err
-	}
-	state, version := app.userHookApprovals(p.home)
-	if version == "" {
-		return approval, errors.New("missing versioned Codex user approval configuration before publishing")
 	}
 	approval.updated = eligibleHookApprovals(approval.previous, candidate, state)
 	if len(approval.updated) == 0 {
