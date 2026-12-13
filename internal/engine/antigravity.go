@@ -69,6 +69,14 @@ func (e *Engine) antigravityBinding(l *core.Agent) uint64 {
 	return l.AntigravityBindingSerial
 }
 
+func joinedAntigravityBinding(l *core.Agent) uint64 {
+	if l == nil || l.Retired() || !antigravityHarness(l) || hostedHeadlessly(l) || invitedAgent(l) ||
+		!core.LooksLikeThreadID(l.CurrentSession) {
+		return 0
+	}
+	return l.AntigravityBindingSerial
+}
+
 func (e *Engine) antigravityPullOnlyNote(l *core.Agent, harness string) (string, bool) {
 	if !antigravityHarness(l) {
 		return "", false

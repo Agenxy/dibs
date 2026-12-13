@@ -46,6 +46,9 @@ import (
 // handed to that machine's bridge to run: exactly the substitutions a
 // [wake.exec] entry there may take, and nothing an agent wrote.
 type WakeRequest struct {
+	// AntigravityBinding fences a native desktop wake to the verified
+	// conversation on this host. Only an explicitly capable bridge sees it.
+	AntigravityBinding uint64 `json:"antigravity_binding,omitempty"`
 	// NoNavigation permits native app input only. The hub hands this to a
 	// bridge only after it explicitly advertises that it understands it.
 	NoNavigation bool   `json:"no_navigation,omitempty"`
@@ -77,6 +80,7 @@ type WakeResult struct {
 
 // HostBridgeInfo describes one attached bridge, for doctor.
 type HostBridgeInfo struct {
+	Antigravity    bool      `json:"antigravity_app,omitempty"`
 	BackgroundOnly bool      `json:"background_only_wake"`
 	Host           string    `json:"host"`
 	Harnesses      []string  `json:"harnesses"`
@@ -86,6 +90,7 @@ type HostBridgeInfo struct {
 }
 
 type hostBridge struct {
+	antigravity    bool
 	nativeOnly     bool
 	backgroundOnly bool
 	nativeApp      bool // additive delivery support, never inferred for a dormant old bridge
@@ -156,8 +161,8 @@ func (e *Engine) AttachHostBridgeWith(
 }
 
 // AttachHostBridgeCapabilities records additive opening and native-input support.
-// The optional flags are native input, native-only refusal, and background-only
-// cold delivery. An omitted flag never grants that capability to an old bridge.
+// The optional flags are native input, native-only refusal, background-only
+// cold delivery, and Antigravity desktop input. An absent flag grants nothing.
 func (e *Engine) AttachHostBridgeCapabilities(
 	host string, harnesses []string, cooldowns map[string]time.Duration, awayOpen int,
 	nativeApp ...bool,
@@ -190,6 +195,7 @@ func (e *Engine) AttachHostBridgeCapabilities(
 	b.nativeApp = len(nativeApp) >= 1 && nativeApp[0]
 	b.nativeOnly = len(nativeApp) >= 2 && nativeApp[1] && b.nativeApp
 	b.backgroundOnly = len(nativeApp) >= 3 && nativeApp[2]
+	b.antigravity = len(nativeApp) >= 4 && nativeApp[3]
 	for _, h := range harnesses {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
 			b.harnesses[h] = true
@@ -272,7 +278,7 @@ func (e *Engine) HostBridges() []HostBridgeInfo {
 		}
 		out = append(out, HostBridgeInfo{
 			Host: host, Harnesses: hs, Since: b.since, AwayOpen: b.awayOpen, OpenPolicy: policy,
-			BackgroundOnly: b.backgroundOnly,
+			BackgroundOnly: b.backgroundOnly, Antigravity: b.antigravity,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
@@ -366,10 +372,13 @@ func (e *Engine) hostRouteFor(l *core.Agent) (host string, ok bool) {
 	hw.mu.Lock()
 	defer hw.mu.Unlock()
 	b := hw.bridges[host]
-	if b == nil || !b.harnesses[wakeHarness(l)] {
+	if b == nil {
 		return host, false
 	}
-	return host, true
+	if antigravityHarness(l) {
+		return host, b.antigravity && joinedAntigravityBinding(l) != 0
+	}
+	return host, b.harnesses[wakeHarness(l)]
 }
 
 // hostCooldownFor is the cooldown the agent's host bridge stated for its
@@ -493,6 +502,9 @@ func (e *Engine) awaitRemoteWake(
 }
 
 func hostCanReceivePlan(plan wakePlan, bridge *hostBridge) bool {
+	if plan.request.AntigravityBinding != 0 {
+		return bridge.antigravity
+	}
 	return !plan.request.NoNavigation || bridge.nativeOnly
 }
 

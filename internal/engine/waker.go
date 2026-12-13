@@ -1067,14 +1067,19 @@ func (e *Engine) buildWakePlan(
 		}
 		// The bridge there substitutes these into ITS operator's command,
 		// exactly as f.apply would here: whole argv elements, never parts.
+		binding := joinedAntigravityBinding(l)
+		session := wakeSessionOf(l)
+		if binding != 0 {
+			f.Thread, session = l.CurrentSession, l.CurrentSession
+		}
 		return wakePlan{
 			host: host, cwd: cwdOf(l), cooldown: cooldown, thread: f.Thread, createdSerial: l.CreatedSerial,
 			nativeOutcome: new(wakeexec.NativeOutcome),
 			commandEpoch:  e.commandEpoch[l.ID],
-			agent:         l.ID, session: wakeSessionOf(l), kind: kind,
+			agent:         l.ID, session: session, kind: kind,
 			request: WakeRequest{
-				NoNavigation: archivedApp(l),
-				Host:         host, Agent: l.ID, Harness: wakeHarness(l), Thread: f.Thread,
+				NoNavigation: binding != 0 || archivedApp(l), AntigravityBinding: binding,
+				Host: host, Agent: l.ID, Harness: wakeHarness(l), Thread: f.Thread,
 				CWD: cwdOf(l), From: f.From, MsgType: f.MsgType, Notice: f.Message,
 				Surface: surfaceOf(l),
 			},

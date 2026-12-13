@@ -83,26 +83,51 @@ func readDescriptor(path string) (descriptor, bool) {
 // conversation still answers. The returned delivery rechecks that the hub
 // and its credentials still match before handing off the notice.
 func Prepare(ctx context.Context, conversation, cwd string) (func(context.Context, string) error, error) {
-	if !core.LooksLikeThreadID(conversation) {
-		return nil, errors.New("invalid Antigravity conversation")
-	}
-	hub, d, err := currentDesktopDescriptor()
+	hub, d, err := inspectConversation(ctx, conversation, cwd)
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyWorkspace(ctx, binary, d, conversation, cwd); err != nil {
-		return nil, err
-	}
 	return func(ctx context.Context, notice string) error {
-		current, err := liveDescriptor(hub)
-		if err != nil {
+		if err := recheckDescriptor(hub, d); err != nil {
 			return err
-		}
-		if current != d {
-			return errors.New("the Antigravity desktop hub changed before delivery")
 		}
 		return deliver(ctx, binary, d, conversation, notice)
 	}, nil
+}
+
+// VerifyConversation is the joined bridge's read-only attestation. An
+// absent workspace cannot establish a cross-host binding.
+func VerifyConversation(ctx context.Context, conversation, cwd string) error {
+	if !filepath.IsAbs(cwd) {
+		return errors.New("the recorded Antigravity workspace is not an absolute local directory")
+	}
+	hub, d, err := inspectConversation(ctx, conversation, cwd)
+	if err != nil {
+		return err
+	}
+	return recheckDescriptor(hub, d)
+}
+
+func inspectConversation(ctx context.Context, conversation, cwd string) (Hub, descriptor, error) {
+	if !core.LooksLikeThreadID(conversation) {
+		return Hub{}, descriptor{}, errors.New("invalid Antigravity conversation")
+	}
+	hub, d, err := currentDesktopDescriptor()
+	if err == nil {
+		err = verifyWorkspace(ctx, binary, d, conversation, cwd)
+	}
+	return hub, d, err
+}
+
+func recheckDescriptor(hub Hub, expected descriptor) error {
+	current, err := liveDescriptor(hub)
+	if err != nil {
+		return err
+	}
+	if current != expected {
+		return errors.New("the Antigravity desktop hub changed after verification")
+	}
+	return nil
 }
 
 func verifyWorkspace(ctx context.Context, exe string, d descriptor, conversation, cwd string) error {

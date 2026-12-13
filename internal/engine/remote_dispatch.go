@@ -43,8 +43,8 @@ func (e *Engine) refreshRemoteNavigationLocked(plan *wakePlan, agent string) boo
 		return false
 	}
 	if plan.host != "" {
-		plan.request.NoNavigation = archivedApp(l)
-		if plan.request.NoNavigation {
+		plan.request.NoNavigation = plan.request.AntigravityBinding != 0 || archivedApp(l)
+		if archivedApp(l) {
 			e.noteAppBinding(l, "archived")
 		}
 	}
@@ -56,10 +56,19 @@ func (e *Engine) noCurrentWakeWork(l *core.Agent) bool {
 }
 
 func (e *Engine) remotePlanCurrent(l *core.Agent, plan wakePlan) bool {
-	return l != nil && !l.Retired() && l.CreatedSerial == plan.createdSerial &&
-		threadIDOf(l) == plan.thread && e.remoteHostOf(l) == plan.host &&
-		surfaceOf(l) == plan.request.Surface && wakeHarness(l) == plan.request.Harness &&
-		cwdOf(l) == plan.cwd && l.SessionIsCurrent(plan.session)
+	if l == nil || l.Retired() || l.CreatedSerial != plan.createdSerial ||
+		e.remoteHostOf(l) != plan.host || surfaceOf(l) != plan.request.Surface ||
+		wakeHarness(l) != plan.request.Harness || cwdOf(l) != plan.cwd || !l.SessionIsCurrent(plan.session) {
+		return false
+	}
+	binding := joinedAntigravityBinding(l)
+	if binding != plan.request.AntigravityBinding {
+		return false
+	}
+	if binding != 0 {
+		return l.CurrentSession == plan.thread
+	}
+	return threadIDOf(l) == plan.thread
 }
 
 func (e *Engine) rebuildWakeRouteLocked(plan *wakePlan, l *core.Agent) bool {
@@ -139,7 +148,7 @@ func (e *Engine) enqueueRemoteWake(plan *wakePlan, agent string) (pendingWake, u
 	hw.mu.Lock()
 	defer hw.mu.Unlock()
 	b := hw.bridges[plan.host]
-	if b == nil || !b.harnesses[plan.request.Harness] {
+	if b == nil || (plan.request.AntigravityBinding == 0 && !b.harnesses[plan.request.Harness]) {
 		slog.Info("no wake: the agent's host has no bridge attached", "agent", agent, "host", plan.host)
 		return pendingWake{}, 0
 	}
@@ -163,7 +172,7 @@ func (e *Engine) enqueueRemoteWake(plan *wakePlan, agent string) (pendingWake, u
 	req.ID = hw.next
 	pending := pendingWake{
 		host: plan.host, ch: make(chan WakeResult, 1), plan: *plan,
-		native: b.nativeApp && req.Surface == harnessenv.ChatGPTApp,
+		native: req.AntigravityBinding != 0 || b.nativeApp && req.Surface == harnessenv.ChatGPTApp,
 	}
 	if hw.pending == nil {
 		hw.pending = map[uint64]pendingWake{}

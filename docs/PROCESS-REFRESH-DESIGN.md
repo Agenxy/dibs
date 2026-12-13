@@ -166,3 +166,29 @@ Before acceptance, require real-door refusals for a direct caller claiming a
 real victim chain, a nested child, a sibling session under one app, delegated
 or stale connections, PID reuse and replayed remote proof. Proposed mechanism
 and this decision remain subject to architect review.
+
+## Joined-host Antigravity enrollment
+
+For joined Antigravity desktop wakes, the trusted principal is the `HostID`
+enrollment issued by a human or administrator. The joined bridge can attest
+only current Antigravity rows already assigned to that exact host. This is
+limited to confirming the row's existing conversation and workspace. Session
+replacement, relocation and another host's rows remain outside that authority.
+
+The live bridge advertises Antigravity separately on the authenticated
+`dibs://wake` stream. It fetches its own unbound targets through the
+host-scoped `/api/antigravity-binding` route. Its local inspection identifies
+one live desktop hub, checks the recorded conversation and workspace, and
+rechecks the language-server process and descriptor on that machine. The hub
+rechecks the enrolled host, agent incarnation, current session, workspace and
+binding serial on the writer before recording the existing binding operation.
+No Antigravity stdio metadata, desktop credentials or remote process IDs enter
+this proof. A missing workspace or an unverifiable conversation leaves the
+row without a native wake route.
+
+The hub still decides whether an original wake is owed. The bridge checks
+`/api/wake-owed` before local preparation and again before delivery. The app
+receives a factual background notice in its existing conversation. An
+ambiguous submission leaves the mail in place without another delivery
+attempt or a command fallback. Joined `dibs doctor` distinguishes the
+installed app, attached capability and current conversation enrollment.
