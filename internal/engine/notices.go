@@ -189,8 +189,8 @@ func (e *Engine) noteEventFor(ev core.Event, wants func(agent string) bool) {
 }
 
 func (e *Engine) contactEventText(ev core.Event, text string) string {
-	if c := e.state.Contacts[ev.Serial]; c != nil && c.HostAgent == "" && !c.MailboxFull {
-		if hasNoSessionOrHarness(e.state.Agents[c.Recipient]) {
+	if c := e.state.Contacts[ev.Serial]; c != nil && c.HostAgent == "" {
+		if !c.MailboxFull && hasNoSessionOrHarness(e.state.Agents[c.Recipient]) {
 			return ""
 		}
 		if c.Reason != "" {
