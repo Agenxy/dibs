@@ -166,3 +166,31 @@ Before acceptance, require real-door refusals for a direct caller claiming a
 real victim chain, a nested child, a sibling session under one app, delegated
 or stale connections, PID reuse and replayed remote proof. Proposed mechanism
 and this decision remain subject to architect review.
+
+### Joined Antigravity hosts
+
+A human or hub admin enrolls a specific HostID. That enrollment authorizes its
+host bridge to inspect conversations on its own machine for agents assigned to
+that host. A check-in supplies a candidate conversation through the existing
+agent and host authentication. The MCP fields alone carry no attestation. If a capable bridge attaches after a
+successful check-in in the current activation, the hub also offers the recorded
+candidate to that bridge. An activation without a candidate can supply one
+with its next destination check-in. Each attachment holds one pending candidate
+per seat and advances after a receipt or timeout. Read-only checks use their own
+worker, so a batch of verifications leaves ordinary wake slots available.
+
+The hub hands a short-lived, random, single-use challenge to the enrolled
+host's attached bridge. The bridge verifies the installed desktop hub,
+conversation and workspace through the local Antigravity adapter and discards
+the submission function. The hub consumes the receipt on its writer after
+checking the current host credential generation, agent incarnation and
+activation, precise conversation, workspace and unbound revision. A reconnect
+discards an earlier attachment's challenges. The ledger records the resulting
+binding together with the enrolled principal.
+
+The enrolled host is trusted for its own agents. This design does not claim
+process-origin attestation from a shared bearer. The principal confers no
+authority to bind an agent assigned to a different host or a hub-local agent.
+Every wake repeats the destination-side inspection and the hub's owed-mail and
+binding fence before native submission. Missing proof leaves delivery pull-only.
+An ambiguous submission produces an unknown result and no automatic retries.
