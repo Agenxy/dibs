@@ -243,6 +243,25 @@ tasks:
     cmds:
       - go run ./tools/reviewrelease
 
+  test:codex-marketplace:
+    desc: Check that Codex leaves the installed Dibs plugin alone when opening this checkout
+    vars:
+      CODEX_VERSION: '0.177.4'
+    cmds:
+      - mise install codex@{{.CODEX_VERSION}}
+      - task: test:codex-marketplace:run
+        vars:
+          CODEX_VERSION: '{{.CODEX_VERSION}}'
+
+  test:codex-marketplace:run:
+    internal: true
+    vars:
+      CODEX_ROOT:
+        sh: mise where codex@{{.CODEX_VERSION}}
+    cmds:
+      # Resolve the binary before the test changes HOME, so it never calls a shim.
+      - DIBS_CODEX_TEST_BIN="{{.CODEX_ROOT}}/bin/codex" go test -race ./cmd/dibs -run '^TestCodexCheckoutPreservesInstalledPlugin$' -count=1 -timeout=90s
+
   test:dev:
     env:
       # No dialogs from a test run: these suites spawn real daemons,
@@ -611,6 +630,7 @@ tasks:
   ci:
     desc: The full local gate chain (mirrors CI)
     cmds:
+      - task: test:codex-marketplace
       - task: vet
       - task: lint
       - task: test

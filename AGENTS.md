@@ -514,14 +514,20 @@ row, and the rule that a capability in source is not a behaviour:
   `codex_apps` HTTP server only and explicitly not third-party HTTP or local
   stdio servers. Since 0.153 a user or local-plugin hook
   is UNTRUSTED until reviewed and dropped silently until then, which is why
-  0.153.4 "fired nothing" on 2026-09-05. Install the plugin from this checkout
-  (`codex plugin marketplace add <checkout>`, `codex plugin add dibs@dibs`),
-  run `dibs codex-hooks --trust`, then `codex exec` once and watch
+  0.153.4 "fired nothing" on 2026-09-05. For a checkout test, build
+  `./cmd/dibs` and use a scratch `CODEX_HOME` throughout. Run
+  `dibs codex-plugin install` and `dibs codex-hooks --trust` with that build,
+  then `codex exec` once and watch
   `/api/hook-health`'s poll count rise by two (SessionStart, Stop): measured
   2026-09-19 on 0.155.0-alpha.9.2. `--dangerously-bypass-hook-trust` on
   `codex exec` is the control that proves the gate is trust. Over `url`,
   `features.mcp_2026_07_28 = true` alone negotiates `server/discover`
   2026-07-28; `tools/list` only, no `resources/list` (2026-09-12).
+  Keep the root Codex catalog empty so Codex skips the Claude catalog and
+  leaves the installed `dibs@dibs` and its hook approvals alone. The binary
+  installer stages its own catalog outside the checkout. If an earlier
+  manual install explicitly registered a checkout under `dibs`, the binary
+  installer reports the source and how to remove the old registration.
 - **Claude Desktop**: the app's own clients (`claude-ai/0.1.0` for chat,
   `local-agent-mode-<server>/1.0.0` per configured server) both `initialize`
   2025-11-25 and never send `server/discover`, measured 2026-09-15 on 1.52386.6

@@ -69,6 +69,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Codex plugin installation and `dibs codex-hooks --trust` now tell operators
   to restart ChatGPT when loaded threads may still have stale hooks.
+- Opening a Dibs checkout in Codex now preserves the installed Dibs plugin
+  and its hook approvals. Use the Dibs binary to install the Codex plugin.
 
 ## [0.0.26] - 2026-12-12
 
