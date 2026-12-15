@@ -122,9 +122,9 @@ func TestReleaseAndRehearsalPinIdenticalToolchains(t *testing.T) {
 		t.Fatal(err)
 	}
 	mutations := []struct{ from, to string }{
-		{"cosign-release: v3.1.4", "cosign-release: v3.1.3"},
+		{"cosign-release: v3.1.6", "cosign-release: v3.1.3"},
 		{"syft-version: v1.57.2", "syft-version: v1.54.0"},
-		{"version: 2026.11.10", "version: 2026.10.22"},
+		{"version: 2026.12.9", "version: 2026.10.22"},
 		{"experimental: true", "experimental: true\n          install_args: goreleaser@2.16.0"},
 	}
 	// Action pins are read from the rehearsal workflow rather than written
@@ -153,7 +153,7 @@ func TestReleaseAndRehearsalPinIdenticalToolchains(t *testing.T) {
 			t.Fatalf("guard missed setup drift: %s", mutation.from)
 		}
 	}
-	if releaseRehearsalParity(release, rehearsal, strings.ReplaceAll(mise, `goreleaser = "2.20.2"`, `goreleaser = "latest"`)) == nil {
+	if releaseRehearsalParity(release, rehearsal, strings.ReplaceAll(mise, `goreleaser = "2.20.6"`, `goreleaser = "latest"`)) == nil {
 		t.Fatal("unversioned GoReleaser accepted")
 	}
 }

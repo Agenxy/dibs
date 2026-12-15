@@ -4,20 +4,20 @@ go = "1.27.5"
 # unpinned linter means the gate passes on one machine and fails on another for
 # reasons unrelated to the code. Without this line a clean checkout cannot run
 # the chain at all: mise has no version to resolve and the lint task exits 1.
-golangci-lint = "2.15.0"
+golangci-lint = "2.16.0"
 # Task runs the chain, so it needs pinning before anything the chain contains.
 # It was missing, and the effect was the worst possible one for a project people
 # are meant to clone: `task build` is the FIRST command in the README quick
 # start, and on a fresh checkout it failed with "No version is set for shim:
 # task". The whole comment above about a clean checkout not being able to run
 # the chain applied to the runner itself.
-task = "3.54.0"
+task = "3.55.0"
 # The end-to-end suites are Bun + Playwright against a real daemon and real
 # Chrome; pinning keeps them reproducible alongside the Go half. "latest" was
 # not pinning: it is the one line in this file that could change the gate
 # overnight with nobody touching the repository, which is the exact failure
 # every other line here exists to prevent.
-bun = "1.4.4"
+bun = "1.4.5"
 # The release pipeline's own tools, pinned for the same reason as the linter.
 # GoReleaser shells out to syft for the SBOM and cosign for signatures, and
 # neither was pinned, so `goreleaser release` built every platform, archived
@@ -25,14 +25,14 @@ bun = "1.4.4"
 # A release chain that has never been run is a claim, not a guarantee, and the
 # docs/INSTALL.md advertises reproducible builds + cosign + SBOM as facts.
 # Declarative cask steps support the current GoReleaser schema.
-goreleaser = "2.20.2"
+goreleaser = "2.20.6"
 syft = "1.57.2"
 # Cosign 3, matching the --bundle signing config in .goreleaser.yml.
 #
 # This was briefly pinned to 2.x, which had it backwards: the config was old, so
 # the tool was held back to suit it. Holding a security tool at a previous major
 # to avoid editing six lines of YAML is how a supply chain quietly ages.
-cosign = "3.1.4"
+cosign = "3.1.6"
 
 # Reproducible, system-isolated Go toolchain (the "uv for Go"):
 #  - mise installs+pins go 1.27.5 under ~/.local/share/mise, never the system Go

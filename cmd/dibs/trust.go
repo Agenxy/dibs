@@ -342,24 +342,23 @@ func checkPinShape(pin string) error {
 
 // servedChain is the chain target presents, leaf first, within a deadline.
 //
-// Deliberately unverified: this connection exists to LOOK at the certificate,
-// which is the thing that cannot be verified yet. Nothing is sent over it, and
-// nothing is trusted as a result of it except the bytes the caller then
-// compares or shows. Bounded, because `dibs mcp-config --board` dials on the
-// operator's behalf and a peer that accepts the connection and never finishes
-// the handshake would otherwise hold the recipe forever.
+// The operator compares this public chain with the daemon's fingerprint, or
+// verifies it against a pin before recording trust.
 func servedChain(target string) ([]*x509.Certificate, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	config := transport.BoardTLSConfig(nil)
-	// The certificate is the subject of this probe.
-	config.InsecureSkipVerify = true
-	dialer := &tls.Dialer{
-		NetDialer: &net.Dialer{Timeout: 10 * time.Second},
-		Config:    config,
-	}
-	conn, err := dialer.DialContext(ctx, "tcp", target)
+	return observeServedChain(ctx, target)
+}
+
+func observeServedChain(ctx context.Context, target string) ([]*x509.Certificate, error) {
+	conn, err := dialBoardTrust(ctx, target, "", nil)
 	if err != nil {
+		// The verifier exposes the public chain even when it rejects the
+		// handshake. Discovery sends no application data.
+		var verification *tls.CertificateVerificationError
+		if errors.As(err, &verification) && len(verification.UnverifiedCertificates) > 0 {
+			return verification.UnverifiedCertificates, nil
+		}
 		return nil, fmt.Errorf("could not reach %s: %w", target, err)
 	}
 	defer func() { _ = conn.Close() }()
@@ -368,6 +367,14 @@ func servedChain(target string) ([]*x509.Certificate, error) {
 		return nil, fmt.Errorf("%s presented no certificate", target)
 	}
 	return certs, nil
+}
+
+func dialBoardTrust(ctx context.Context, target, serverName string, roots *x509.CertPool) (net.Conn, error) {
+	config := transport.BoardTLSConfig(nil)
+	config.RootCAs = roots
+	config.ServerName = serverName
+	dialer := &tls.Dialer{Config: config}
+	return dialer.DialContext(ctx, "tcp", target)
 }
 
 // servedCA is the certificate at the top of the chain target presents.
@@ -399,17 +406,19 @@ func trustPinned(dir, target, pin string) (*x509.Certificate, error) {
 }
 
 func recordTrust(dir, target, pin string) (*x509.Certificate, string, error) {
-	certs, err := servedChain(target)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	certs, err := observeServedChain(ctx, target)
 	if err != nil {
 		return nil, "", err
 	}
 	cert := certs[len(certs)-1]
 	if certs[0].VerifyHostname(boardconfig.JoinTLSName) == nil {
-		store, err := recordForwardTrust(dir, target, pin, certs)
+		store, err := recordForwardTrust(ctx, dir, target, pin, certs)
 		return cert, store, err
 	}
 	if pin != "" {
-		if err := verifyPinnedTrust(certs, target, target, pin); err != nil {
+		if err := verifyPinnedTrust(ctx, certs, target, target, pin); err != nil {
 			return nil, "", err
 		}
 	}
@@ -428,7 +437,7 @@ func recordTrust(dir, target, pin string) (*x509.Certificate, string, error) {
 	return cert, store, nil
 }
 
-func verifyPinnedTrust(certs []*x509.Certificate, target, name, pin string) error {
+func verifyPinnedTrust(ctx context.Context, certs []*x509.Certificate, target, name, pin string) error {
 	if actual := keyPin(certs[len(certs)-1]); actual != pin {
 		command := "dibs fingerprint"
 		if name == boardconfig.JoinTLSName {
@@ -444,6 +453,19 @@ func verifyPinnedTrust(certs []*x509.Certificate, target, name, pin string) erro
 		return fmt.Errorf("refusing to trust %s: the serving certificate is not issued under that key "+
 			"for the expected service: %w. Verify the target and the hub's current pin", target, err)
 	}
+	// A certificate from a refused discovery handshake does not prove
+	// possession of the serving key. Require a completed, verified handshake.
+	serverName := name
+	if host, _, err := net.SplitHostPort(name); err == nil {
+		serverName = host
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(certs[len(certs)-1])
+	conn, err := dialBoardTrust(ctx, target, serverName, roots)
+	if err != nil {
+		return fmt.Errorf("refusing to trust %s: could not verify a TLS handshake under the pinned key: %w", target, err)
+	}
+	_ = conn.Close()
 	return nil
 }
 

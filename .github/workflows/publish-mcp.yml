@@ -71,7 +71,7 @@ jobs:
           # is the same "a moving target with our identity" shape the comment
           # below refuses for mcp-publisher, three lines further down, and it
           # went in with the step that quotes it.
-          version: 2026.11.10
+          version: 2026.12.9
 
       # PINNED and CHECKSUMMED, not piped from a redirect.
       #
