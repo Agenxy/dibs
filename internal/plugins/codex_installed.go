@@ -235,33 +235,43 @@ func CodexRootStatus(home, toolsHash string) (installed, current bool, err error
 	if err != nil || !installed {
 		return installed, false, err
 	}
+	command, err := VerifiedCodexCommand(home, toolsHash)
+	return true, command != "", err
+}
+
+// VerifiedCodexCommand returns the bridge path from an enabled Dibs plugin
+// only after the installed bundle and its install receipt match.
+func VerifiedCodexCommand(home, toolsHash string) (string, error) {
 	root := CodexCacheBase(home)
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return true, false, err
+		return "", err
 	}
 	if len(entries) != 1 || !entries[0].IsDir() {
-		return true, false, errors.New("ambiguous Codex plugin activation root")
+		return "", errors.New("ambiguous Codex plugin activation root")
 	}
 	// #nosec G304 G703 -- local installed plugin metadata, never executed
 	body, err := os.ReadFile(filepath.Join(root, entries[0].Name(), ".mcp.json"))
 	if err != nil {
-		return true, false, err
+		return "", err
 	}
 	var manifest struct {
 		Servers map[string]struct{ Command string } `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(body, &manifest); err != nil {
-		return true, false, err
+		return "", err
 	}
 	command := manifest.Servers["dibs"].Command
 	if command == "" {
-		return true, false, errors.New("missing Dibs command in Codex plugin")
+		return "", errors.New("missing Dibs command in Codex plugin")
 	}
 	files, _, err := CodexPayload(command, toolsHash)
 	if err != nil {
-		return true, false, err
+		return "", err
 	}
 	version, err := CurrentCodexRoot(home, files)
-	return true, version != "", err
+	if version == "" || err != nil {
+		return "", err
+	}
+	return command, nil
 }

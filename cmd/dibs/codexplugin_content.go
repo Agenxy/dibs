@@ -52,3 +52,24 @@ func pluginDibsCommand() (string, error) {
 	}
 	return filepath.Join(paths.Canonical(filepath.Dir(exe)), filepath.Base(exe)), nil
 }
+
+// A package can expose the new image through multiple entry points. Keep the
+// verified, already installed command when it still launches that image, so a
+// change in PATH or invocation cannot change the plugin's approval fingerprint.
+func retainCodexPluginCommand(home, command, toolsHash string) string {
+	previous, err := plugins.VerifiedCodexCommand(home, toolsHash)
+	if err != nil || previous == command || !filepath.IsAbs(previous) {
+		return command
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return command
+	}
+	// #nosec G703 -- stat only, a verified bridge command in the user's plugin.
+	installed, installedErr := os.Stat(previous)
+	current, currentErr := os.Stat(exe)
+	if installedErr == nil && currentErr == nil && os.SameFile(installed, current) {
+		return previous
+	}
+	return command
+}

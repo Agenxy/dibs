@@ -134,6 +134,7 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 	_, _ = fmt.Fprintf(out, "Codex plugin verified at %s. New chats/genuine app refreshes can load it; "+
 		"running chats retain their tool list. Hook approval is separate.\n", p.version)
 	p.reportHookApproval(out, approval)
+	_, _ = fmt.Fprintln(out, codexHookReloadNotice)
 	return nil
 }
 

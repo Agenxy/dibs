@@ -528,6 +528,12 @@ row, and the rule that a capability in source is not a behaviour:
   installer stages its own catalog outside the checkout. If an earlier
   manual install explicitly registered a checkout under `dibs`, the binary
   installer reports the source and how to remove the old registration.
+  The 2026-12-15 isolated upgrade survey measured Codex 0.177.4 and the
+  ChatGPT.app bundle's 0.178.0-alpha.5. Preserve the verified bridge path when
+  both paths resolve to the upgraded executable. This preserves the cache
+  root, bundle hash, and saved approval. A user-config reload refreshes
+  already-loaded hooks when the request reaches the app-server that owns
+  those threads. See the Codex upgrade measurements in `docs/PROTOCOL.md`.
 - **Claude Desktop**: the app's own clients (`claude-ai/0.1.0` for chat,
   `local-agent-mode-<server>/1.0.0` per configured server) both `initialize`
   2025-11-25 and never send `server/discover`, measured 2026-09-15 on 1.52386.6

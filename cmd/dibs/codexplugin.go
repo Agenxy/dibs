@@ -100,7 +100,9 @@ func planCodexPlugin(bin string) (*codexPluginPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, v, err := plugins.CodexPayload(exe, mcp.ToolsFingerprint())
+	toolsHash := mcp.ToolsFingerprint()
+	exe = retainCodexPluginCommand(home, exe, toolsHash)
+	files, v, err := plugins.CodexPayload(exe, toolsHash)
 	if err != nil {
 		return nil, err
 	}

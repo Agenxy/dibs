@@ -51,7 +51,6 @@ func reportHookApprovalState(out io.Writer, hooks []codexHook, reason string) {
 	default:
 		_, _ = fmt.Fprintf(out, "Saved Codex configuration reports all %d Dibs hooks approved and on.\n", len(hooks))
 	}
-	_, _ = fmt.Fprintln(out, codexHookReloadNotice)
 }
 
 func warnHookApproval(out io.Writer, reason string) {
