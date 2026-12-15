@@ -536,53 +536,6 @@ func getGodView(path, adminPass string, v any) error {
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
-func mcpConfig(args []string) error {
-	fs := flag.NewFlagSet("mcp-config", flag.ContinueOnError)
-	board := fs.String("board", "", "print the config for joining ANOTHER machine's board, "+
-		"given its address as seen from here (e.g. 127.0.0.1:4777 through an ssh forward)")
-	useDefault := fs.Bool("default", false, "join into the default profile after fencing its local board")
-	from := fs.String("from", "", "fenced board directory to preserve the existing HostID from")
-	pin := fs.String("pin", "", "hub board key pin for a default-profile join")
-	credentialStdin := fs.Bool("credential-stdin", false,
-		"apply the default-profile join using the issued host credential on stdin")
-	if err := parseFlags(fs, args); err != nil {
-		return err
-	}
-	// Go stops parsing at the first positional, so `mcp-config junk --board
-	// hub:4777` printed the LOCAL configuration and said nothing about the flag
-	// it never read: the ignored-argument shape again, here producing a
-	// confident answer to a question nobody asked. Same rule as configure.
-	if rest := fs.Args(); len(rest) > 0 {
-		return fmt.Errorf("dibs mcp-config takes no arguments except --board, and was "+
-			"given %q. Flags must come first: `mcp-config --board <host:port>`", rest[0])
-	}
-	// An EMPTY --board is a mistake, not a request for the local configuration.
-	//
-	// Falling through printed this daemon's local secret, and because the
-	// dispatch waives the interactive gate for --board, it did so on a headless
-	// machine: `dibs mcp-config --board=` over ssh returned the secret and
-	// exited 0. Found by the pre-release review running the binary; the gate
-	// waiver was mine, added one round earlier.
-	if boardGiven(fs) && *board == "" {
-		return fmt.Errorf("dibs mcp-config --board needs the board's address as seen " +
-			"from here, e.g. `--board 127.0.0.1:4777`. Run it with no flags for THIS " +
-			"machine's own configuration")
-	}
-	if *useDefault {
-		if *board == "" {
-			return errors.New("--default needs --board <hub>; run dibs mcp-config --help")
-		}
-		return (defaultJoin{board: *board, from: *from, pin: *pin, importCredential: *credentialStdin}).run()
-	}
-	if *from != "" || *pin != "" || *credentialStdin {
-		return errors.New("--from, --pin and --credential-stdin require --default")
-	}
-	if *board != "" {
-		return joinBoard(*board)
-	}
-	return printLocalMCPConfig()
-}
-
 func printLocalMCPConfig() error {
 	s, err := localSecret()
 	if err != nil {

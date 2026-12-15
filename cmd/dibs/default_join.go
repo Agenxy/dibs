@@ -296,8 +296,10 @@ func publishDefaultJoin(stage, dir string) error {
 func moveJoinedFiles(stage, dir, authority string) (err error) {
 	// Mark the client profile before publishing any settings, with the
 	// credential last. Daemons recheck the marker while holding this lock.
-	files := []string{joinedHostMode, "dibs.toml", "host_id", "trusted-certs.pem",
-		forwardTrustName(authority), nonceStore, scopedNonceStore, hostauth.File}
+	files := []string{
+		joinedHostMode, "dibs.toml", "host_id", "trusted-certs.pem",
+		forwardTrustName(authority), nonceStore, scopedNonceStore, hostauth.File,
+	}
 	var moved []string
 	defer func() {
 		if err != nil {
