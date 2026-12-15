@@ -351,7 +351,7 @@ func servedChain(target string) ([]*x509.Certificate, error) {
 }
 
 func observeServedChain(ctx context.Context, target string) ([]*x509.Certificate, error) {
-	conn, err := dialBoardTrust(ctx, target, nil)
+	conn, err := dialBoardTrust(ctx, target, "", nil)
 	if err != nil {
 		// The verifier exposes the public chain even when it rejects the
 		// handshake. Discovery sends no application data.
@@ -369,8 +369,11 @@ func observeServedChain(ctx context.Context, target string) ([]*x509.Certificate
 	return certs, nil
 }
 
-func dialBoardTrust(ctx context.Context, target string, config *tls.Config) (net.Conn, error) {
-	dialer := &tls.Dialer{Config: transport.BoardTLSConfig(config)}
+func dialBoardTrust(ctx context.Context, target, serverName string, roots *x509.CertPool) (net.Conn, error) {
+	config := transport.BoardTLSConfig(nil)
+	config.RootCAs = roots
+	config.ServerName = serverName
+	dialer := &tls.Dialer{Config: config}
 	return dialer.DialContext(ctx, "tcp", target)
 }
 
@@ -458,7 +461,7 @@ func verifyPinnedTrust(ctx context.Context, certs []*x509.Certificate, target, n
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(certs[len(certs)-1])
-	conn, err := dialBoardTrust(ctx, target, &tls.Config{RootCAs: roots, ServerName: serverName})
+	conn, err := dialBoardTrust(ctx, target, serverName, roots)
 	if err != nil {
 		return fmt.Errorf("refusing to trust %s: could not verify a TLS handshake under the pinned key: %w", target, err)
 	}
