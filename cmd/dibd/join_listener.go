@@ -65,6 +65,7 @@ func joinedOnlyHandler(eng *engine.Engine, taskKey string) http.Handler {
 	server.SetTaskKey(taskKey)
 	mux.Handle("/mcp", server)
 	registerWakeAPI(mux, eng, "")
+	registerHostIdentityAPI(mux)
 	gate := authGate{hostCredentials: eng}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {

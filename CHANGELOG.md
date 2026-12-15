@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Default-profile join verifies the saved HostID through a read-only HTTPS
+  endpoint on the hub, even with no pending wakes. The hub must support the
+  endpoint.
+
 ## [0.0.28] - 2026-12-15
 
 ### Added

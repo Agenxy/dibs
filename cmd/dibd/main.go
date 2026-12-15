@@ -592,6 +592,7 @@ func run() error {
 	registerMatchStatusAPI(mux, eng)
 	registerIndexAPI(mux, eng, scorer)
 	registerWakeAPI(mux, eng, secret)
+	registerHostIdentityAPI(mux)
 	registerFolderAccessAPI(mux, folders)
 	registerAdminAPI(mux, eng)
 	links, err := newLinkService(eng, cfg.Link, *dir)

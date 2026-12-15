@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -227,19 +228,12 @@ func stageDefaultJoin(stage, from, remote, host string) error {
 	return importHostCredential(stage, os.Stdin)
 }
 
-// The host wake fence is read-only and checks the enrolled HostID even when
-// the named wake is absent. Authentication alone would accept another host's
-// otherwise valid credential.
+// Verify that this credential authenticates the HostID recorded in the fenced profile.
 func verifyJoinHost(dir, remote, host string) error {
-	body, err := json.Marshal(map[string]any{"id": 1, "host": host})
+	req, err := http.NewRequest(http.MethodGet, remote+hostauth.IdentityPath, nil)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest(http.MethodPost, remote+"/api/wake-owed", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Dibs-Local", "joined-host-profile")
 	client := daemonClientIn(dir, 5*time.Second)
 	defer client.CloseIdleConnections()
@@ -248,25 +242,23 @@ func verifyJoinHost(dir, remote, host string) error {
 		return fmt.Errorf("cannot verify the hub and host credential: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	var result struct {
-		Owed     *bool
-		Accepted *bool
-		Error    string
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusForbidden, http.StatusNotFound:
+		return fmt.Errorf("hub did not expose the host identity endpoint (%s); upgrade the hub and retry", resp.Status)
+	default:
+		return fmt.Errorf("hub did not verify the host credential for %s (%s); "+
+			"ask the hub admin to check dibs host list", host, resp.Status)
 	}
-	if json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 4096)).Decode(&result) == nil {
-		if resp.StatusCode == http.StatusOK && result.Owed != nil {
-			return nil
-		}
-		// With no pending wake, the authenticated handler denies the lookup
-		// after checking the HostID. The credential gate returns a different
-		// envelope (code/message/hint) and a HostID mismatch returns 403.
-		if resp.StatusCode == http.StatusUnauthorized && result.Accepted != nil &&
-			!*result.Accepted && result.Error == "wake fence not available" {
-			return nil
-		}
+	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 4096))
+	var identity hostauth.Identity
+	if err != nil || json.Unmarshal(body, &identity) != nil || identity.HostID == "" {
+		return errors.New("hub returned an invalid host identity")
 	}
-	return fmt.Errorf("hub did not verify the host credential for %s; "+
-		"ask the hub admin to check dibs host list (%s)", host, resp.Status)
+	if identity.HostID != host {
+		return fmt.Errorf("host credential belongs to a different HostID than %q in the fenced profile", host)
+	}
+	return nil
 }
 
 func publishDefaultJoin(stage, dir string) error {
