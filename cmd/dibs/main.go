@@ -543,7 +543,8 @@ func mcpConfig(args []string) error {
 	useDefault := fs.Bool("default", false, "join into the default profile after fencing its local board")
 	from := fs.String("from", "", "fenced board directory to preserve the existing HostID from")
 	pin := fs.String("pin", "", "hub board key pin for a default-profile join")
-	credentialStdin := fs.Bool("credential-stdin", false, "apply the default-profile join using the issued host credential on stdin")
+	credentialStdin := fs.Bool("credential-stdin", false,
+		"apply the default-profile join using the issued host credential on stdin")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -579,6 +580,10 @@ func mcpConfig(args []string) error {
 	if *board != "" {
 		return joinBoard(*board)
 	}
+	return printLocalMCPConfig()
+}
+
+func printLocalMCPConfig() error {
 	s, err := localSecret()
 	if err != nil {
 		return fmt.Errorf("no local secret yet: start dibd once first: %w", err)
