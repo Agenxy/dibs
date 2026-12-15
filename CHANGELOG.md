@@ -8,6 +8,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Pinned board trust completes a verified TLS handshake before saving the board certificate.
+- Keep the verified Codex hook bundle during a Dibs upgrade when the saved
+  bridge path and the current command point to the same upgraded executable.
+  Verification of an unchanged bundle no longer advises a ChatGPT restart.
 
 ## [0.0.28] - 2026-12-15
 

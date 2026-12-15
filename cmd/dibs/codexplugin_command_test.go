@@ -16,7 +16,7 @@ import (
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
-func TestCodexPluginUsesOnlyAStableEntryForItsOwnExecutable(t *testing.T) {
+func TestCodexPluginRetainsVerifiedStableCommandAcrossPackageUpgrade(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix package-manager symlink fixture")
 	}
@@ -47,13 +47,16 @@ func TestCodexPluginUsesOnlyAStableEntryForItsOwnExecutable(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[plugins.\"dibs@dibs\"]\nenabled = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	call := func(exe, search string) string {
+	call := func(exe, search string, unchanged bool) string {
 		t.Helper()
 		cmd := procexec.Command(t.Context(), exe, "codex-plugin", "install", "--codex", codex)
 		cmd.Env = append(os.Environ(), "CODEX_HOME="+home, "DIBS_ADMIN=1", "DIBS_PLUGIN_FIXTURE=ok", "PATH="+search)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("setup install: %v %s", err, out)
+		}
+		if unchanged && strings.Contains(string(out), "Restart ChatGPT") {
+			t.Errorf("unchanged upgrade advised a ChatGPT restart: %s", out)
 		}
 		base := filepath.Join(home, "plugins", "cache", "dibs", "dibs")
 		entries, err := os.ReadDir(base)
@@ -73,7 +76,7 @@ func TestCodexPluginUsesOnlyAStableEntryForItsOwnExecutable(t *testing.T) {
 		return config.Servers["dibs"].Command
 	}
 	search := bin + string(os.PathListSeparator) + os.Getenv("PATH")
-	command := call(entry, search)
+	command := call(entry, search, false)
 	parent, err := filepath.EvalSymlinks(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -94,18 +97,31 @@ func TestCodexPluginUsesOnlyAStableEntryForItsOwnExecutable(t *testing.T) {
 	if err := os.Symlink(image2, entry); err != nil {
 		t.Fatal(err)
 	}
-	if command := call(entry, search); command != stable {
-		t.Errorf("new package target changed stable command: %q", command)
+	// A second package entry resolves to the upgraded image. Changing PATH
+	// and invocation must preserve the previously verified plugin command.
+	alternateDir := t.TempDir()
+	alternate := filepath.Join(alternateDir, "dibs")
+	if err := os.Symlink(image2, alternate); err != nil {
+		t.Fatal(err)
+	}
+	newSearch := alternateDir + string(os.PathListSeparator) + search
+	if command := call(alternate, newSearch, true); command != stable {
+		t.Errorf("different entry point republished the verified command: got %q, want %q", command, stable)
 	}
 	if _, err := os.Stat(filepath.Join(home, "installer-called")); !os.IsNotExist(err) {
-		t.Error("moving the package target reinstalled identical plugin content")
+		t.Error("changing the package entry point reinstalled the plugin")
 	}
+	// If the saved path disappears, the installer must find a valid bridge.
+	if err := os.Remove(entry); err != nil {
+		t.Fatal(err)
+	}
+
 	// A different executable named dibs on PATH is not an alias of this one.
 	wrong := t.TempDir()
 	if err := os.WriteFile(filepath.Join(wrong, "dibs"), []byte("unrelated executable"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	command = call(image2, wrong+string(os.PathListSeparator)+os.Getenv("PATH"))
+	command = call(image2, wrong+string(os.PathListSeparator)+os.Getenv("PATH"), false)
 	got, gotErr := os.Stat(command)
 	want, wantErr := os.Stat(image2)
 	if gotErr != nil || wantErr != nil || !os.SameFile(got, want) || strings.HasPrefix(command, wrong+string(os.PathSeparator)) {

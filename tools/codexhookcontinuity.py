@@ -367,9 +367,10 @@ stream_max_retries = 0
             loaded = app.new_thread()
             app.turn(loaded, "complete a turn before upgrade")
             assert hook_events(before_log, loaded) == ["SessionStart", "Stop"]
-            assert not has_current_catalog(app.tools(loaded)), (
-                "catalog fixture did not change"
-            )
+            if args.tool:
+                assert not has_current_catalog(app.tools(loaded)), (
+                    "catalog fixture did not change"
+                )
             preloaded = app.new_thread()
             assert hook_events(before_log, preloaded) == [], (
                 "preloaded thread already started a task"
@@ -385,11 +386,31 @@ stream_max_retries = 0
         original = cache_snapshot(cache)
         approved_config = config.read_bytes()
         stage_cli(args.after / "dibs", dibs)
+        upgrade_cli = dibs
+        if args.alternate_entry:
+            alternate = root / "alternate"
+            alternate.mkdir()
+            upgrade_cli = alternate / "dibs"
+            upgrade_cli.symlink_to(dibs)
+            env["PATH"] = f"{alternate}:{env['PATH']}"
 
         after_log = root / "after.log"
         with daemon(args.after / "dibd", after_log) as after:
             wait_listener(after, address)
-            install(dibs, args.codex, project, env)
+            upgrade_output = install(upgrade_cli, args.codex, project, env)
+            assert "Restart ChatGPT" not in upgrade_output, upgrade_output
+            assert "need re-trust" not in upgrade_output, upgrade_output
+            check = subprocess.run(
+                [upgrade_cli, "codex-hooks", "--install-check"],
+                cwd=project,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=25,
+            )
+            assert "approved and on" in check.stdout, check.stdout
+            assert "Restart ChatGPT" not in check.stdout, check.stdout
             app.turn(loaded, "complete a turn in the same pre-upgrade thread")
             fresh = app.new_thread()
             app.turn(fresh, "inspect a fresh thread while the old thread stays loaded")
@@ -407,9 +428,10 @@ stream_max_retries = 0
                 "a later task lost Stop or ran it more than once"
             )
             assert hook_events(after_log, fresh) == ["SessionStart", "Stop"]
-            assert has_current_catalog(app.tools(fresh)), (
-                "fresh thread retained the old schema"
-            )
+            if args.tool:
+                assert has_current_catalog(app.tools(fresh)), (
+                    "fresh thread retained the old schema"
+                )
             assert cache_snapshot(cache) == original, (
                 "installer changed the original approved plugin root"
             )
@@ -417,7 +439,7 @@ stream_max_retries = 0
                 "installer changed the saved approval"
             )
     print(
-        "Original thread kept Stop. Preloaded and fresh threads each fired SessionStart and Stop once. Fresh schema verified."
+        "Original thread kept Stop. Preloaded and fresh threads each fired SessionStart and Stop once."
     )
 
 
@@ -438,8 +460,11 @@ def main():
         help="directory containing the #728 dibs binary, to exercise a prior split and rollback",
     )
     parser.add_argument(
-        "--tool", required=True, help="tool added or changed by the after build"
+        "--alternate-entry",
+        action="store_true",
+        help="invoke the upgraded binary through a different path to the same file",
     )
+    parser.add_argument("--tool", help="tool added or changed by the after build")
     parser.add_argument(
         "--description-contains",
         default="",

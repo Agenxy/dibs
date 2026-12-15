@@ -46,6 +46,40 @@ pi-mono `cb8a92f81`, Gemini `47337ee`, Hermes `65fec565f5`, ext-tasks
 | Gemini CLI | 2025-06-18 over `httpUrl`, session measured **2026-09-12**. Isolated `mcp list` connectivity probe confirmed that revision **2026-12-08** | Installed **0.54.0-nightly.20260722.gf743ab579** connected with the `mcp-test-client/0.0.1` helper (`initialize`, `notifications/initialized`, `ping`). Fetched source still defines command/runtime hooks, `session_id` and `transcript_path` inputs, and BeforeAgent additional context. This probe exercised only the installed CLI's MCP connection check. Dibs's [Gemini plugin](../plugins/gemini-cli) remains command/SessionStart-only |
 | Hermes | **2026-12-08 adapter probe:** `initialize` 2025-11-25 over HTTP | Local launcher reported **0.20.2 (2026.8.16)**. In a disposable Python environment supplying **MCP SDK 1.28.1**, its `register_mcp_servers` sent `initialize`, `notifications/initialized` and `tools/list`. It registered 60 names (56 Dibs tools and four resource/prompt helpers). Sampling was disabled and no model session ran. Fetched source pins `mcp==2.3.0` |
 
+### Codex hook continuity during upgrades, 2026-12-15
+
+The isolation test used Dibs 0.0.27, a main build, a private `CODEX_HOME`,
+and local mock model responses. Codex 0.177.4 and the bundled
+0.178.0-alpha.5 kept the saved approval and delivered hooks to a thread that
+had already run, a preloaded thread on its first turn, and a fresh thread.
+The verified plugin root stayed byte-identical. The installer also keeps
+that root when another path points to the same upgraded Dibs executable.
+
+Changing the actual bridge path in `.mcp.json` changed the plugin bundle
+hash. The hook keys and declaration hashes stayed the same. Both builds
+reported the three hooks modified. After the operator approval was written
+through a separate app-server, newly created threads fired hooks and
+already-loaded threads remained stale. `config/mcpServer/reload` did not
+restore their hooks. A `config/batchWrite` with empty edits and
+`reloadUserConfig: true` on the owning app-server refreshed the loaded
+threads without changing the already-approved configuration. This was
+measured in the isolated app-server on 0.178.0-alpha.5. On both builds,
+writing the reviewed approval through the owning server also refreshed them.
+
+Codex main at `3c28c5550` hashes relative bundle paths and file contents.
+A directory rename alone leaves the contents fingerprint unchanged, while
+shipping a different manifest version or MCP command changes the bytes
+included in it. Ordinary Dibs releases preserve the approved bundle when its
+contents and executable entry remain valid. The operator still reviews an
+actual bridge or hook change. The restart-free migration for an already
+changed bundle depends on reaching the owning app-server's config reload.
+The isolated test covers that RPC. The ChatGPT desktop owner's RPC transport
+was outside its scope.
+
+Run [the continuity probe](../tools/codexhookcontinuity.py) with the
+`--before` and `--after` binary directories and a Codex binary. Use
+`--alternate-entry` to exercise the changed invocation and PATH.
+
 The related **ext-apps** source was checked on **2026-12-08** at package
 **2.1.0**. It declares the split client/core/server 2.x SDK peers. The
 ext-tasks entry records its fetched revision. Both are extension-source checks.
