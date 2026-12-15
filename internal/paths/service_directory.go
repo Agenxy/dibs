@@ -15,6 +15,19 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+// JoinedHostMode is present in a client profile enrolled with another board.
+const JoinedHostMode = "host.auth"
+
+// JoinedHostProfile checks the mode even if its credential is missing, so a
+// partial import stays a client profile and cannot become a fresh board.
+func JoinedHostProfile(dir string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(dir, JoinedHostMode))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // DirectorySelection records where one board and its service settings came from.
 type DirectorySelection struct {
 	Dir, Inherited, Source         string

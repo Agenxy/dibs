@@ -401,7 +401,9 @@ hub admin and a `DIBS_DIR=… dibs host import` command for the join profile.
 Transfer the credential privately and supply it on stdin. The hub stores a
 verifier and the exact HostID. The bridge uses verified HTTPS and reads its
 private credential file on each request. The same profile serves the stdio
-bridge and `dibs host-bridge`.
+bridge and `dibs host-bridge`. A former hub can reuse its existing default
+profile path and HostID after fencing its local board. See [the default-profile
+rejoin and rollback](STANDBY.md#rejoin-the-former-primary-with-its-default-profile).
 
 An agent moving to an enrolled machine cannot bring its nonce: the joined
 host may not act for an identity recorded on another host. It registers a new

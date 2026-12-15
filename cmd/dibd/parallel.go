@@ -68,6 +68,18 @@ func refusalText(others []paths.Daemon) error {
 	return errors.New(b.String())
 }
 
+func rejectJoinedDaemon(dir string) error {
+	joined, err := paths.JoinedHostProfile(dir)
+	if err != nil {
+		return fmt.Errorf("cannot check joined-host profile at %s: %w", dir, err)
+	}
+	if joined {
+		return fmt.Errorf("%s is a joined-host profile; "+
+			"run dibs doctor or restore the fenced board before starting a local daemon (docs/STANDBY.md)", dir)
+	}
+	return nil
+}
+
 // claimHostSlot establishes that this process is the daemon for this data
 // directory AND, unless told otherwise, for this machine.
 //
