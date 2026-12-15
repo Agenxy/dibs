@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -28,7 +29,7 @@ func forwardTrustName(authority string) string {
 	return fmt.Sprintf("forward-ca-%x.pem", sha256.Sum256([]byte(authority)))
 }
 
-func recordForwardTrust(dir, authority, pin string, certs []*x509.Certificate) (string, error) {
+func recordForwardTrust(ctx context.Context, dir, authority, pin string, certs []*x509.Certificate) (string, error) {
 	if pin == "" || !boardconfig.LoopbackAuthority(authority) {
 		return "", errors.New("joined-host forwards require a literal loopback host:port and --pin " +
 			"with the key from dibs fingerprint --join on the hub")
@@ -37,7 +38,7 @@ func recordForwardTrust(dir, authority, pin string, certs []*x509.Certificate) (
 	if !ca.IsCA {
 		return "", errors.New("joined-host TLS did not serve its board CA; check the hub's [join] listener")
 	}
-	if err := verifyPinnedTrust(certs, authority, boardconfig.JoinTLSName, pin); err != nil {
+	if err := verifyPinnedTrust(ctx, certs, authority, boardconfig.JoinTLSName, pin); err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {

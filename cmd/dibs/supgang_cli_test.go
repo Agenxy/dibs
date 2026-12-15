@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -363,6 +364,37 @@ func TestAPinnedJoinRequiresTheLeafToBeIssuedUnderThePinnedKey(t *testing.T) {
 	// verification refuses the impostor's leaf on the first call.
 	if _, err := trustPinned(t.TempDir(), serveChain(t, forged), ""); err != nil {
 		t.Errorf("the unpinned ceremony grew a check it never had: %v", err)
+	}
+}
+
+func TestPinnedTrustRequiresACompletedHandshakeBeforeRecording(t *testing.T) {
+	chain, ca := issuedChain(t, false)
+	var attempts atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	srv.TLS = &tls.Config{
+		Certificates: []tls.Certificate{chain},
+		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			if attempts.Add(1) == 1 {
+				return nil, nil
+			}
+			return nil, errors.New("fixture stopped before the verification handshake")
+		},
+	}
+	srv.StartTLS()
+	defer srv.Close()
+
+	dir := t.TempDir()
+	_, err := trustPinned(dir, srv.Listener.Addr().String(), keyPin(ca))
+	if err == nil || !strings.Contains(err.Error(), "could not verify a TLS handshake under the pinned key") {
+		t.Fatalf("trust result after the verification handshake failed: %v", err)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("got %d handshakes, want one observation and one verification attempt", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "trusted-certs.pem")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected no trust file after failed verification, stat returned %v", err)
 	}
 }
 
