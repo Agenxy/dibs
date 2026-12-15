@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -90,25 +89,52 @@ func TestDefaultJoinCLI(t *testing.T) {
 		}
 		f.startLocal(t)
 	})
-	t.Run("wrong hub pin and host credential", func(t *testing.T) {
+	t.Run("wrong hub pin", func(t *testing.T) {
 		f := newDefaultJoinFixture(t, bins)
-		correct := f.pin
 		f.pin = strings.Repeat("0", 64)
 		if out, err := f.join(f.key); err == nil || !strings.Contains(out, "refusing to trust") {
 			t.Fatalf("wrong pin: %v\n%s", err, out)
 		}
-		f.pin = correct
-		other, _, err := hostauth.New()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out, err := f.join(other); err == nil || !strings.Contains(out, "credential") {
-			t.Fatalf("wrong enrollment: %v\n%s", err, out)
-		}
-		if _, err := os.Stat(filepath.Join(f.dir, "host.credential")); !os.IsNotExist(err) {
-			t.Fatal("refused credential reached default profile")
-		}
 	})
+	testDefaultJoinIdentityRejections(t, bins)
+}
+
+func testDefaultJoinIdentityRejections(t *testing.T, bins string) {
+	t.Helper()
+	for _, test := range []struct {
+		name, body, hint string
+		status           int
+		invalidKey       bool
+	}{
+		{"foreign HostID", `{"host_id":"foreign-host-id"}`, "belongs to", http.StatusOK, false},
+		{"invalid credential", "", "host credential", http.StatusOK, true},
+		{"revoked credential", "", "host credential", http.StatusUnauthorized, false},
+		{"old hub scope", "", "upgrade the hub", http.StatusForbidden, false},
+		{"missing identity route", "", "upgrade the hub", http.StatusNotFound, false},
+		{"missing HostID", `{}`, "invalid host identity", http.StatusOK, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newDefaultJoinFixtureWithIdentity(t, bins, test.status, test.body)
+			key := f.key
+			if test.invalidKey {
+				var err error
+				key, _, err = hostauth.New()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := f.join(key)
+			if strings.Contains(out, key) {
+				t.Fatal("refusal leaked a credential")
+			}
+			if err == nil || !strings.Contains(out, test.hint) {
+				t.Fatalf("want %q refusal: %v\n%s", test.hint, err, out)
+			}
+			if _, err := os.Stat(f.dir); !os.IsNotExist(err) {
+				t.Fatalf("refused join created the default profile: %v", err)
+			}
+		})
+	}
 }
 
 type defaultJoinFixture struct {
@@ -116,6 +142,11 @@ type defaultJoinFixture struct {
 }
 
 func newDefaultJoinFixture(t *testing.T, bins string) defaultJoinFixture {
+	t.Helper()
+	return newDefaultJoinFixtureWithIdentity(t, bins, http.StatusOK, `{"host_id":"existing-host-id"}`)
+}
+
+func newDefaultJoinFixtureWithIdentity(t *testing.T, bins string, status int, body string) defaultJoinFixture {
 	t.Helper()
 	scratch, err := os.MkdirTemp("", "dj-")
 	if err != nil {
@@ -141,19 +172,18 @@ func newDefaultJoinFixture(t *testing.T, bins string) defaultJoinFixture {
 	}
 	hub := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(hostauth.Header) != key {
-			w.WriteHeader(http.StatusForbidden)
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/api/wake-owed":
-			var body struct{ Host string }
-			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Host != "existing-host-id" {
-				w.WriteHeader(http.StatusForbidden)
+		case "/api/host-identity":
+			if r.Method != http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"accepted":false,"error":"wake fence not available"}`))
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
 		case "/mcp":
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"contents":[{"text":"{\"node\":\"fixture-hub\"}"}]}}`))
 		case "/api/hosts":

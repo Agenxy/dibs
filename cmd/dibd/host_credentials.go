@@ -33,13 +33,28 @@ func (g *authGate) serveJoinedHost(next http.Handler, w http.ResponseWriter, r *
 	// Do not fall through to local auth, including when the sender also
 	// supplies a cookie or a local credential.
 	switch r.Method + " " + r.URL.Path {
-	case "POST /mcp", "POST /api/wake-result", "POST /api/wake-owed", "GET /api/hosts":
+	case "POST /mcp", "POST /api/wake-result", "POST /api/wake-owed", "GET /api/hosts",
+		"GET " + hostauth.IdentityPath:
 		next.ServeHTTP(w, r.WithContext(ctx))
 	default:
 		publicError(w, http.StatusForbidden, "E_HOST_SCOPE", "this route is outside joined-host authority",
 			"use agent-scoped MCP tools; ask the hub operator for local or admin actions")
 	}
 	return true
+}
+
+func registerHostIdentityAPI(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+hostauth.IdentityPath, func(w http.ResponseWriter, r *http.Request) {
+		host, ok := engine.HostPrincipalFrom(r.Context())
+		if !ok {
+			publicError(w, http.StatusUnauthorized, "E_HOST_CREDENTIAL", "host identity requires a joined-host credential",
+				"connect over verified HTTPS using a current host credential")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(hostauth.Identity{HostID: host.HostID})
+	})
 }
 
 func registerHostCredentialAPI(mux *http.ServeMux, eng *engine.Engine) {

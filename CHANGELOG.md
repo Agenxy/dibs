@@ -5,6 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Default-profile join verifies the saved HostID through a read-only HTTPS
+  endpoint on the hub, even with no pending wakes. The hub must support the
+  endpoint.
 - A fenced former hub can use `dibs mcp-config --board … --default` to join a new hub under its recorded HostID and existing default profile path.
 
 ## [0.0.27] - 2026-12-13

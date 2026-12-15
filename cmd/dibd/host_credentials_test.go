@@ -10,10 +10,74 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/hostauth"
 )
+
+func TestJoinedHostIdentity(t *testing.T) {
+	f := newCloudFixture(t)
+	join := httptest.NewTLSServer(joinedOnlyHandler(f.eng, "board-secret"))
+	defer join.Close()
+
+	admin := map[string]string{"X-Dibs-Local": "board-secret", "X-Dibs-Admin": "operator-proof"}
+	status, added := f.post(f.private, "/api/admin/host-credentials", admin,
+		map[string]string{"action": "add", "host_id": "identity-host", "label": "private label"})
+	key, _ := added["credential"].(string)
+	if status != http.StatusOK || key == "" {
+		t.Fatalf("enrollment failed: HTTP %d", status)
+	}
+	unknown, _, err := hostauth.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Enrollment is the only host action so far. No agent or wake was created.
+	for _, listener := range []*httptest.Server{f.private, join} {
+		checkJoinedHostIdentity(t, listener, http.MethodGet, key, http.StatusOK)
+		checkJoinedHostIdentity(t, listener, http.MethodGet, unknown, http.StatusUnauthorized)
+		checkJoinedHostIdentity(t, listener, http.MethodGet, "", http.StatusUnauthorized)
+		checkJoinedHostIdentity(t, listener, http.MethodPost, key, http.StatusForbidden)
+	}
+	status, _ = f.post(f.private, "/api/admin/host-credentials", admin,
+		map[string]string{"action": "revoke", "host_id": "identity-host"})
+	if status != http.StatusOK {
+		t.Fatalf("revocation failed: HTTP %d", status)
+	}
+	for _, listener := range []*httptest.Server{f.private, join} {
+		checkJoinedHostIdentity(t, listener, http.MethodGet, key, http.StatusUnauthorized)
+	}
+}
+
+func checkJoinedHostIdentity(t *testing.T, listener *httptest.Server, method, key string, want int) {
+	t.Helper()
+	req, err := http.NewRequest(method, listener.URL+"/api/host-identity?host_id=other-host", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key == "" {
+		req.Header.Set("X-Dibs-Local", "board-secret")
+	} else {
+		req.Header.Set(hostauth.Header, key)
+	}
+	resp, err := listener.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != want {
+		t.Fatalf("%s host identity: got HTTP %d, want %d", method, resp.StatusCode, want)
+	}
+	if want == http.StatusOK {
+		var body map[string]string
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || len(body) != 1 ||
+			body["host_id"] != "identity-host" || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("identity must return only the authenticated HostID without caching")
+		}
+	}
+}
 
 func TestHostCredentialHTTPSAdmissionAndLiveWakeRevocation(t *testing.T) {
 	f := newCloudFixture(t)
