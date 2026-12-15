@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.10
+          version: 2026.12.9
           experimental: true
       - name: Validate protected source before candidate checkout or build
         run: go run ./tools/releaseflow -phase validate
@@ -95,7 +95,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.10
+          version: 2026.12.9
           experimental: true
       - name: validate exact protected-main candidate before secrets or build
         run: go run ./tools/releaseflow -phase validate
@@ -103,7 +103,7 @@ jobs:
         run: task e2e:deps
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.57.2
@@ -136,7 +136,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.10
+          version: 2026.12.9
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-preflight-${{ github.run_attempt }}
@@ -162,7 +162,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.10
+          version: 2026.12.9
           experimental: true
       - name: authenticate receipt before tag checkout or signing
         run: go run ./tools/releaseflow -phase authorize-receipt
@@ -175,7 +175,7 @@ jobs:
         run: go run ./tools/releaseflow -phase authorize
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
       - name: embedded Sigstore root is current
         run: go run ./tools/sigstore-root-check
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -214,7 +214,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.10
+          version: 2026.12.9
       - name: authenticate receipt before tag checkout
         run: go run ./tools/releaseflow -phase authorize-receipt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -224,7 +224,7 @@ jobs:
           persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
       - name: push signed cask review branch or verify already done
         env:
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
@@ -248,7 +248,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.10
+          version: 2026.12.9
       - name: measure secret key format without printing key material
         env:
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
@@ -267,7 +267,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.11.10
+          version: 2026.12.9
       - name: authenticate delivered rehearsal receipt; only this run record is written
         env:
           DIBS_PREFLIGHT_RUN: ${{ inputs.preflight_run }}

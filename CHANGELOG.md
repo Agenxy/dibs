@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Pinned board trust completes a verified TLS handshake before saving the board certificate.
+
 ## [0.0.28] - 2026-12-15
 
 ### Added
