@@ -197,6 +197,10 @@ func run() error {
 		}
 	}
 
+	if err := rejectJoinedDaemon(*dir); err != nil {
+		return err
+	}
+
 	if !*check {
 		if err := os.MkdirAll(*dir, 0o700); err != nil {
 			return err
@@ -277,6 +281,9 @@ func run() error {
 		return err
 	}
 	defer release()
+	if err := rejectJoinedDaemon(*dir); err != nil {
+		return err
+	}
 
 	nodeID, err := loadOrCreateNodeID(filepath.Join(*dir, "node_id"))
 	if err != nil {

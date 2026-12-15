@@ -17,18 +17,14 @@ import (
 	"github.com/agenxy/dibs/internal/paths"
 )
 
-const joinedHostMode = "host.auth"
+const joinedHostMode = paths.JoinedHostMode
 
 func joinedHostProfile(dir string) (bool, error) {
-	_, err := os.Lstat(filepath.Join(dir, joinedHostMode))
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, os.ErrNotExist):
-		return false, nil
-	default:
+	joined, err := paths.JoinedHostProfile(dir)
+	if err != nil {
 		return false, fmt.Errorf("cannot read joined-host profile mode: %w", err)
 	}
+	return joined, nil
 }
 
 func readHostCredential(dir string) (string, error) {

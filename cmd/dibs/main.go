@@ -540,6 +540,10 @@ func mcpConfig(args []string) error {
 	fs := flag.NewFlagSet("mcp-config", flag.ContinueOnError)
 	board := fs.String("board", "", "print the config for joining ANOTHER machine's board, "+
 		"given its address as seen from here (e.g. 127.0.0.1:4777 through an ssh forward)")
+	useDefault := fs.Bool("default", false, "join into the default profile after fencing its local board")
+	from := fs.String("from", "", "fenced board directory to preserve the existing HostID from")
+	pin := fs.String("pin", "", "hub board key pin for a default-profile join")
+	credentialStdin := fs.Bool("credential-stdin", false, "apply the default-profile join using the issued host credential on stdin")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -562,6 +566,15 @@ func mcpConfig(args []string) error {
 		return fmt.Errorf("dibs mcp-config --board needs the board's address as seen " +
 			"from here, e.g. `--board 127.0.0.1:4777`. Run it with no flags for THIS " +
 			"machine's own configuration")
+	}
+	if *useDefault {
+		if *board == "" {
+			return errors.New("--default needs --board <hub>; run dibs mcp-config --help")
+		}
+		return (defaultJoin{board: *board, from: *from, pin: *pin, importCredential: *credentialStdin}).run()
+	}
+	if *from != "" || *pin != "" || *credentialStdin {
+		return errors.New("--from, --pin and --credential-stdin require --default")
 	}
 	if *board != "" {
 		return joinBoard(*board)

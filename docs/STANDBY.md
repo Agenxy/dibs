@@ -129,6 +129,52 @@ another machine, and take and release a claim. Then read the board and
 confirm the agents and open requests you expected, as of the last copy, are
 there.
 
+## Rejoin the former primary with its default profile
+
+After promotion, the former hub can join as a client while keeping the
+profile path its plugins and hooks already use. Stop its old daemon, disable
+its service, record the selected directory (`dibs doctor`), and move that
+whole directory to a fenced sibling path. On macOS, keep the bundled service's
+`data_dir` pin pointing at the original path. Disable the daemon background
+item before moving the directory. The pin still selects the client profile.
+
+On the former hub, run the following with the address visible on that machine
+and the board key pin from the promoted hub. For a forwarded `[join]` listener,
+use the local HTTPS address and the pin from `dibs fingerprint --join`.
+
+```console
+dibs mcp-config --board https://127.0.0.1:5779 --default --from <fenced-dir> --pin <hub-key-pin>
+```
+
+Run the printed `dibs host add … --host-id …` on the hub with its admin
+credential. The command reads the former hub's recorded HostID, so the hub's
+existing rows continue to belong to that machine. Transfer just the issued
+host credential privately. Repeat the printed command with
+`--credential-stdin` and pass the credential on stdin. The command checks the
+pinned HTTPS service and verifies that the credential belongs to that HostID
+before publishing the client profile. It copies the saved harness nonces and
+local wake commands from the fenced directory. It refuses any live daemon on
+the selected path and any directory that still contains a board. A bundled
+daemon restarted against the joined path refuses to serve there.
+
+Run `dibs doctor` from the normal environment and restart the harnesses so
+long-lived bridges reconnect to the hub. Use `dibs host-bridge` on the former
+hub if it should receive joined-host wakes. The hub's daemon and host bridge
+need no client-side change.
+
+### Roll back to a local board
+
+Stop the joined host bridge and close or restart the harness bridges. Move
+the joined directory aside as a unit. Before serving the relocated ledger
+locally again, fence the promoted hub using the procedure above. Restore a
+consistent stopped copy of the current board if its post-promotion writes
+must be retained. If deliberately returning to the older cut, restore the
+original fenced directory and account for the writes made after promotion.
+Restore the directory to the original path selected by the service pin, start
+its local daemon through its service, and run `dibs doctor`. If abandoning the
+joined profile permanently, revoke its enrollment on the hub before removing
+its saved credential.
+
 ## Rehearse it on a copy
 
 Run the whole procedure against a copy before relying on it:
