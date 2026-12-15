@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.28] - 2026-12-15
+
+### Added
+
 - A fenced former hub can use `dibs mcp-config --board … --default` to join a new hub under its recorded HostID and existing default profile path.
 
 ## [0.0.27] - 2026-12-13
