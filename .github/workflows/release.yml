@@ -125,7 +125,11 @@ jobs:
   commit-tag:
     needs: preflight
     if: inputs.mode == 'preflight' && github.ref == 'refs/heads/main' && !inputs.delivery_rehearsal
-    runs-on: macos-latest
+    # Pushing a proven tag needs no macOS. On 2026-12-15 two passed v0.0.28
+    # preflights lost this job to macOS arm64 capacity (never acquired, then
+    # cancelled), and a rerun cannot recover because the receipt is keyed to
+    # the attempt that proved it. Linux capacity is the plentiful pool.
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read

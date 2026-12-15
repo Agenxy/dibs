@@ -7,9 +7,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Default-profile join verifies the saved HostID through a read-only HTTPS
-  endpoint on the hub, even with no pending wakes. The hub must support the
-  endpoint.
 - Pinned board trust completes a verified TLS handshake before saving the board certificate.
 
 ## [0.0.28] - 2026-12-15
@@ -17,6 +14,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - A fenced former hub can use `dibs mcp-config --board … --default` to join a new hub under its recorded HostID and existing default profile path.
+- The join verifies the saved HostID through a read-only HTTPS endpoint on the
+  hub (`/api/host-identity`), even with no pending wakes. The hub must run
+  0.0.28 or later.
 
 ## [0.0.27] - 2026-12-13
 
