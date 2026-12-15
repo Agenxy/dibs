@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/hostauth"
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestDefaultJoinCLI(t *testing.T) {
@@ -233,7 +234,7 @@ func (f defaultJoinFixture) startLocal(t *testing.T) {
 func runFixtureDaemonRefusal(cmd *exec.Cmd) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	probe := exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
+	probe := procexec.Command(ctx, cmd.Path, cmd.Args[1:]...)
 	probe.Env = cmd.Env
 	out, err := probe.CombinedOutput()
 	return string(out), err
