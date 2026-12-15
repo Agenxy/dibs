@@ -138,7 +138,7 @@ func newDefaultJoinFixture(t *testing.T, bins string) defaultJoinFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	hub := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(hostauth.Header) != key {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -161,6 +161,8 @@ func newDefaultJoinFixture(t *testing.T, bins string) defaultJoinFixture {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
+	hub.EnableHTTP2 = true
+	hub.StartTLS()
 	t.Cleanup(hub.Close)
 	return defaultJoinFixture{bins, home, dir, backup, hub.URL, keyPin(hub.Certificate()), key}
 }

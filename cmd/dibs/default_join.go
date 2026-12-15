@@ -241,9 +241,8 @@ func verifyJoinHost(dir, remote, host string) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Dibs-Local", "joined-host-profile")
-	transport := &guardedTransport{dir: dir, next: &http.Transport{}}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: localtransport.RefuseRedirect}
+	client := daemonClientIn(dir, 5*time.Second)
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot verify the hub and host credential: %w", err)
