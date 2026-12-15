@@ -7,6 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Default-profile join verifies the saved HostID through a read-only HTTPS
+  endpoint on the hub, even with no pending wakes. The hub must support the
+  endpoint.
 - Pinned board trust completes a verified TLS handshake before saving the board certificate.
 
 ## [0.0.28] - 2026-12-15

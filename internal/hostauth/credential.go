@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Agenxy
 
-// Package hostauth defines the joined-machine credential format.
+// Package hostauth defines the joined-machine credential and identity formats.
 package hostauth
 
 import (
@@ -18,7 +18,14 @@ const (
 	Prefix = "dibs_host_v1_"
 	// File is the name of the private credential in the join profile.
 	File = "host.credential"
+	// IdentityPath returns the joined host authenticated by Header over HTTPS.
+	IdentityPath = "/api/host-identity"
 )
+
+// Identity is the authenticated joined host's response to GET IdentityPath.
+type Identity struct {
+	HostID string `json:"host_id"`
+}
 
 // New mints a credential. The caller persists only its verifier.
 func New() (credential, verifier string, err error) {

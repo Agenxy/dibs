@@ -151,8 +151,9 @@ credential. The command reads the former hub's recorded HostID, so the hub's
 existing rows continue to belong to that machine. Transfer just the issued
 host credential privately. Repeat the printed command with
 `--credential-stdin` and pass the credential on stdin. The command checks the
-pinned HTTPS service and verifies that the credential belongs to that HostID
-before publishing the client profile. It copies the saved harness nonces and
+pinned HTTPS service and reads the credential’s HostID before publishing the
+client profile. Upgrade the hub first if it runs 0.0.28 or earlier, which lack
+the host identity endpoint. The command copies the saved harness nonces and
 local wake commands from the fenced directory. It refuses any live daemon on
 the selected path and any directory that still contains a board. A bundled
 daemon restarted against the joined path refuses to serve there.
