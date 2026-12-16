@@ -73,8 +73,10 @@ included in it. Ordinary Dibs releases preserve the approved bundle when its
 contents and executable entry remain valid. The operator still reviews an
 actual bridge or hook change. The restart-free migration for an already
 changed bundle depends on reaching the owning app-server's config reload.
-The isolated test covers that RPC. The ChatGPT desktop owner's RPC transport
-was outside its scope.
+The isolated test covers that RPC. A follow-up inspected the bundled desktop
+transport and tested both launch modes in scratch profiles. The desktop
+defaults to a private stdio child. Its opt-in Unix control socket can carry
+the reload when it belongs to the thread owner. [Codex owner reload transports](NATIVE-APP-DELIVERY.md#codex-owner-reload-transports-2026-12-15)
 
 Run [the continuity probe](../tools/codexhookcontinuity.py) with the
 `--before` and `--after` binary directories and a Codex binary. Use

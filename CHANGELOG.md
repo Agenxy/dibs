@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Keep the verified Codex hook bundle during a Dibs upgrade when the saved
   bridge path and the current command point to the same upgraded executable.
   Verification of an unchanged bundle no longer advises a ChatGPT restart.
+- Document the Codex owner reload boundary for changed hooks on current
+  ChatGPT builds, including the isolated Unix control-socket verification.
 
 ## [0.0.28] - 2026-12-15
 
