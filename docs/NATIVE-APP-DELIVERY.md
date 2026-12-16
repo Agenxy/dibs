@@ -512,3 +512,50 @@ receipt from a thread loaded before the trust repair is the execution
 check. The passive Dibs log check found one unmatched SessionStart and no
 Stop receipts after the 12:24 UTC repair, as of this measurement. No app,
 window, existing thread or approval state was changed in this check.
+
+## Codex owner reload transports (2026-12-15)
+
+ChatGPT 26.1212.32238 (bundle 41890) ships Codex 0.178.0-alpha.5.
+Its `app.asar` SHA-256 is
+`2039e630e0478e900e0a8ae00306ef03118d775a2092292279ca840ebbe6f8ca`.
+The archive search returned zero occurrences of
+`thread-owner-discovery`, `thread-follower-start-turn`, and
+`thread-follower-steer-turn` across the bundled JS, MJS, CJS, and JSON entries.
+`app-server-host.js` at byte 890983 selects between a stdio child and the
+separate `app-server-control/app-server-control.sock` endpoint. Its control
+socket branch requires `CODEX_APP_SERVER_USE_LOCAL_DAEMON=1`, a compatible
+daemon version, and the absence of the force-CLI, runtime override, or
+per-launch config conditions checked there. The default branch connects to the
+stdio child. The older Dibs native IPC client uses a different socket, framing,
+and request names.
+
+The negative test used the bundled executable in a fresh `CODEX_HOME`.
+A default stdio owner had live fixture threads. The legacy socket connection
+returned `ENOENT`, and `codex app-server proxy` to the control socket exited
+1 with a connection error. After the fixture bridge moved, a separate
+app-server saved the reviewed approval. Fresh threads emitted
+`SessionStart` and `Stop`, while the previously loaded thread had zero
+`Stop` receipts. `config/mcpServer/reload` still produced zero.
+A separate Unix listener started with the same scratch home returned
+`status: ok` to a reload, but its loaded-thread list lacked both fixture
+threads and the original thread still produced zero `Stop` receipts.
+A reload on the owning stdio connection returned `status: ok` and restored
+delivery. The shared home and successful RPC status alone cannot establish
+thread ownership.
+
+The positive control explicitly launched the same bundled executable with
+`app-server --listen unix://`. A second WebSocket client connected over that
+owner's private control socket and found both exact fixture thread IDs in
+`thread/loaded/list`. It sent a single `config/batchWrite` with empty
+`edits` and `reloadUserConfig: true`. The owner returned `status: ok`, and
+`config.toml` stayed byte-identical. The thread that had previously run
+emitted `Stop`. The thread loaded before its first task emitted
+`SessionStart` and `Stop`. Both trials used disposable threads and local
+model responses. [Codex app-server transports](https://developers.openai.com/codex/app-server/#protocol)
+
+A restart-free reload after a real bundle change needs a request path to the
+app-server that owns the loaded threads. On the default stdio path, the
+desktop holds that connection. The separate control socket is usable when
+the app already uses the opted-in daemon and the recipient can verify thread
+ownership. An installer-side reload would need a desktop-supported owner
+handoff for the default path.

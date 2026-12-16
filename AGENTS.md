@@ -533,7 +533,10 @@ row, and the rule that a capability in source is not a behaviour:
   both paths resolve to the upgraded executable. This preserves the cache
   root, bundle hash, and saved approval. A user-config reload refreshes
   already-loaded hooks when the request reaches the app-server that owns
-  those threads. See the Codex upgrade measurements in `docs/PROTOCOL.md`.
+  those threads. ChatGPT 26.1212.32238 defaults to a private stdio
+  app-server and omits the legacy thread-owner IPC router. A second client
+  reached the owner in the isolated Unix control-socket trial. See the
+  transport measurements in `docs/NATIVE-APP-DELIVERY.md`.
 - **Claude Desktop**: the app's own clients (`claude-ai/0.1.0` for chat,
   `local-agent-mode-<server>/1.0.0` per configured server) both `initialize`
   2025-11-25 and never send `server/discover`, measured 2026-09-15 on 1.52386.6
