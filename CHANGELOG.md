@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.29] - 2026-12-17
+
 ### Fixed
 
 - Dibs groups Claude Desktop seats that have lost their process and wake socket
