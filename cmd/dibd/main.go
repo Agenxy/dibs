@@ -111,6 +111,7 @@ type daemonOpts struct {
 	publicAddr    *string
 	acceptACME    *bool
 	relocate      *bool
+	unfence       *bool
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
@@ -150,6 +151,8 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	o.relocate = fs.Bool("relocate", false,
 		"this data directory was copied here from another computer, which is fenced: serve it "+
 			"here, and keep the agents of the computer it left as that computer's (docs/STANDBY.md)")
+	o.unfence = fs.Bool("unfence", false,
+		"clear the stopped directory's hub fence and exit; first fence the promoted hub (docs/STANDBY.md)")
 	o.acceptACME = fs.Bool("acme-accept-terms", false,
 		"operator accepts the ACME CA terms for public-host; no automatic acceptance")
 	return o, registerScorerFlagsOn(fs)
@@ -197,21 +200,11 @@ func run() error {
 		}
 	}
 
-	if err := rejectJoinedDaemon(*dir); err != nil {
+	if *opts.unfence {
+		return unfenceBoard(opts)
+	}
+	if err := prepareBoardDirectory(*dir, *check); err != nil {
 		return err
-	}
-
-	if !*check {
-		if err := os.MkdirAll(*dir, 0o700); err != nil {
-			return err
-		}
-	}
-	if localtransport.Supported() {
-		// Validate the directory and config authority before reading config.
-		// Upgrade's replay preflight never performs the subsequent tightening.
-		if _, err := localtransport.InspectDirectory(*dir); err != nil {
-			return err
-		}
 	}
 	cfg, err := loadConfigWithPublicFlags(*dir, opts, flag.CommandLine)
 	if err != nil {
@@ -281,7 +274,7 @@ func run() error {
 		return err
 	}
 	defer release()
-	if err := rejectJoinedDaemon(*dir); err != nil {
+	if err := checkBoardServingMode(*dir); err != nil {
 		return err
 	}
 
@@ -592,7 +585,7 @@ func run() error {
 	registerMatchStatusAPI(mux, eng)
 	registerIndexAPI(mux, eng, scorer)
 	registerWakeAPI(mux, eng, secret)
-	registerHostIdentityAPI(mux)
+	registerHostIdentityAPI(mux, eng.NodeID())
 	registerFolderAccessAPI(mux, folders)
 	registerAdminAPI(mux, eng)
 	links, err := newLinkService(eng, cfg.Link, *dir)

@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/hostauth"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/supgang"
@@ -171,6 +173,18 @@ func fencedHostID(dir string) (string, error) {
 }
 
 func installDefaultJoin(dir, from, remote, pin, host string) error {
+	unlock, err := paths.LockBoardDirectory(from)
+	if err != nil {
+		return fmt.Errorf("cannot lock the fenced board at %s; stop its daemon and retry: %w", from, err)
+	}
+	defer unlock()
+	if identityOnDisk(from) != host {
+		return errors.New("the fenced board's HostID changed before joining; rerun the join to confirm its identity")
+	}
+	serial, err := ledger.VerifiedSerial(filepath.Join(from, "ledger.jsonl"))
+	if err != nil {
+		return fmt.Errorf("cannot verify the fenced board's serial; run dibs verify on its ledger: %w", err)
+	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err
 	}
@@ -185,10 +199,12 @@ func installDefaultJoin(dir, from, remote, pin, host string) error {
 	if err := stageDefaultJoin(stage, from, remote, host); err != nil {
 		return err
 	}
-	if err := verifyJoinHost(stage, remote, host); err != nil {
+	node, err := verifyJoinHost(stage, remote, host)
+	if err != nil {
 		return err
 	}
-	if err := publishDefaultJoin(stage, dir); err != nil {
+	fence := paths.BoardFence{BoardURL: remote, KeyPin: pin, NodeID: node, Serial: serial}
+	if err := publishDefaultJoin(stage, dir, from, fence); err != nil {
 		return err
 	}
 	fmt.Printf("Default profile at %s joined %s as %s. Run dibs doctor.\n", dir, remote, host)
@@ -228,58 +244,61 @@ func stageDefaultJoin(stage, from, remote, host string) error {
 	return importHostCredential(stage, os.Stdin)
 }
 
-// Verify that this credential authenticates the HostID recorded in the fenced profile.
-func verifyJoinHost(dir, remote, host string) error {
+// Verify the fenced profile's HostID and read the hub's node ID over pinned HTTPS.
+func verifyJoinHost(dir, remote, host string) (string, error) {
 	req, err := http.NewRequest(http.MethodGet, remote+hostauth.IdentityPath, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("X-Dibs-Local", "joined-host-profile")
 	client := daemonClientIn(dir, 5*time.Second)
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("cannot verify the hub and host credential: %w", err)
+		return "", fmt.Errorf("cannot verify the hub and host credential: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusForbidden, http.StatusNotFound:
-		return fmt.Errorf("hub did not expose the host identity endpoint (%s); upgrade the hub and retry", resp.Status)
+		return "", fmt.Errorf("hub did not expose the host identity endpoint (%s); upgrade the hub and retry", resp.Status)
 	default:
-		return fmt.Errorf("hub did not verify the host credential for %s (%s); "+
+		return "", fmt.Errorf("hub did not verify the host credential for %s (%s); "+
 			"ask the hub admin to check dibs host list", host, resp.Status)
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 4096))
 	var identity hostauth.Identity
 	if err != nil || json.Unmarshal(body, &identity) != nil || identity.HostID == "" {
-		return errors.New("hub returned an invalid host identity")
+		return "", errors.New("hub returned an invalid host identity")
 	}
 	if identity.HostID != host {
-		return fmt.Errorf("host credential belongs to a different HostID than %q in the fenced profile", host)
+		return "", fmt.Errorf("host credential belongs to a different HostID than %q in the fenced profile", host)
 	}
-	return nil
+	if strings.TrimSpace(identity.NodeID) == "" {
+		return "", errors.New("hub did not report its node ID for the fence; upgrade the hub and retry")
+	}
+	return identity.NodeID, nil
 }
 
-func publishDefaultJoin(stage, dir string) error {
+func publishDefaultJoin(stage, dir, from string, fence paths.BoardFence) error {
 	if err := checkJoinDirectory(dir); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// #nosec G304 -- selected user's private profile.
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := paths.LockBoardDirectory(dir)
 	if err != nil {
-		return err
-	}
-	if err := paths.LockExclusive(lock, false); err != nil {
-		_ = lock.Close()
 		return fmt.Errorf("cannot lock %s for joining; stop the local dibd with dibs stop and retry: %w", dir, err)
 	}
-	defer func() { _ = paths.UnlockAndClose(lock) }()
+	defer unlock()
 	if err := checkEmptyJoinDirectory(dir); err != nil {
 		return err
+	}
+	// The hub and credential are verified. Fence the source before publishing
+	// the client profile so an interrupted join can only fail closed.
+	if err := paths.WriteBoardFence(from, fence); err != nil {
+		return fmt.Errorf("cannot fence the stopped board at %s; repair the directory and retry: %w", from, err)
 	}
 	return moveJoinedFiles(stage, dir, hostPort(configuredAddr(stage)))
 }

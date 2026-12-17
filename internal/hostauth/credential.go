@@ -25,6 +25,7 @@ const (
 // Identity is the authenticated joined host's response to GET IdentityPath.
 type Identity struct {
 	HostID string `json:"host_id"`
+	NodeID string `json:"node_id"`
 }
 
 // New mints a credential. The caller persists only its verifier.

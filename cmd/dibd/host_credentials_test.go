@@ -36,10 +36,10 @@ func TestJoinedHostIdentity(t *testing.T) {
 	}
 	// Enrollment is the only host action so far. No agent or wake was created.
 	for _, listener := range []*httptest.Server{f.private, join} {
-		checkJoinedHostIdentity(t, listener, http.MethodGet, key, http.StatusOK)
-		checkJoinedHostIdentity(t, listener, http.MethodGet, unknown, http.StatusUnauthorized)
-		checkJoinedHostIdentity(t, listener, http.MethodGet, "", http.StatusUnauthorized)
-		checkJoinedHostIdentity(t, listener, http.MethodPost, key, http.StatusForbidden)
+		checkJoinedHostIdentity(t, listener, http.MethodGet, key, http.StatusOK, f.eng.NodeID())
+		checkJoinedHostIdentity(t, listener, http.MethodGet, unknown, http.StatusUnauthorized, "")
+		checkJoinedHostIdentity(t, listener, http.MethodGet, "", http.StatusUnauthorized, "")
+		checkJoinedHostIdentity(t, listener, http.MethodPost, key, http.StatusForbidden, "")
 	}
 	status, _ = f.post(f.private, "/api/admin/host-credentials", admin,
 		map[string]string{"action": "revoke", "host_id": "identity-host"})
@@ -47,11 +47,11 @@ func TestJoinedHostIdentity(t *testing.T) {
 		t.Fatalf("revocation failed: HTTP %d", status)
 	}
 	for _, listener := range []*httptest.Server{f.private, join} {
-		checkJoinedHostIdentity(t, listener, http.MethodGet, key, http.StatusUnauthorized)
+		checkJoinedHostIdentity(t, listener, http.MethodGet, key, http.StatusUnauthorized, "")
 	}
 }
 
-func checkJoinedHostIdentity(t *testing.T, listener *httptest.Server, method, key string, want int) {
+func checkJoinedHostIdentity(t *testing.T, listener *httptest.Server, method, key string, want int, nodeID string) {
 	t.Helper()
 	req, err := http.NewRequest(method, listener.URL+"/api/host-identity?host_id=other-host", nil)
 	if err != nil {
@@ -72,9 +72,10 @@ func checkJoinedHostIdentity(t *testing.T, listener *httptest.Server, method, ke
 	}
 	if want == http.StatusOK {
 		var body map[string]string
-		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || len(body) != 1 ||
-			body["host_id"] != "identity-host" || resp.Header.Get("Cache-Control") != "no-store" {
-			t.Fatal("identity must return only the authenticated HostID without caching")
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || len(body) != 2 ||
+			body["host_id"] != "identity-host" || body["node_id"] != nodeID ||
+			resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("identity must return only the authenticated HostID and hub node ID without caching")
 		}
 	}
 }
