@@ -83,6 +83,28 @@ func (p *Project) member(a *Agent) bool {
 	return present && m.CreatedSerial == a.CreatedSerial
 }
 
+// ProjectLead returns a current manager when membership identifies one
+// unambiguous lead for the worker.
+func (s *State) ProjectLead(worker *Agent) string {
+	var lead string
+	for _, project := range s.Projects {
+		if !project.member(worker) {
+			continue
+		}
+		for id := range project.Managers {
+			manager := s.Agents[id]
+			if id == worker.ID || manager.Gone() || !project.manager(manager) {
+				continue
+			}
+			if lead != "" && lead != id {
+				return ""
+			}
+			lead = id
+		}
+	}
+	return lead
+}
+
 func (s *State) admitProject(op *Op) error {
 	if err := s.admitScopedProjectOp(op); err != nil {
 		return err

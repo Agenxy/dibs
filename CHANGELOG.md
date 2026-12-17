@@ -13,6 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Verification of an unchanged bundle no longer advises a ChatGPT restart.
 - Document the Codex owner reload boundary for changed hooks on current
   ChatGPT builds, including the isolated Unix control-socket verification.
+- Alert the sender and the seat's lead on a Codex policy refusal, with at most
+  one alert per recipient per failure streak. The board and wake diagnosis show
+  the refusal and point to a review of the task scope.
 
 ## [0.0.28] - 2026-12-15
 
