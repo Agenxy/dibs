@@ -45,6 +45,9 @@ func (e *Engine) startCodexTurnRecovery(ctx context.Context) {
 				Session: binding.session, Thread: binding.thread, CompletedAt: completed.CompletedAt,
 				Outcome: completed.Outcome, Failures: consecutiveCodexFailures(turn.Completed[:]),
 			}
+			if completed.Outcome == core.CodexTurnModelRefusal {
+				report.RefusalCause = string(completed.Cause)
+			}
 			if _, err := e.query(ctx, func() core.Result {
 				e.recoverCodexTurn(binding, report, time.Now())
 				return nil

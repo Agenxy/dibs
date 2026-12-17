@@ -101,6 +101,9 @@ func v24Requirements(op *core.Op) []string {
 	if op.UsesProjectManagerRules() {
 		features = append(features, core.FeatureProjectManagers)
 	}
+	if report := op.CodexTurnReport; op.Kind == core.OpCodexTurnObserved && report != nil && report.RefusalCause != "" {
+		features = append(features, core.FeatureCodexRefusalNotices)
+	}
 	if op.Kind == core.OpProjectPublish && op.PublicMembers != nil {
 		features = append(features, core.FeatureProjectPublicDirectory)
 	}

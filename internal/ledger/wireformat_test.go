@@ -1035,7 +1035,8 @@ func TestMergeDecisionFieldsAreFrozen(t *testing.T) {
 		{"inherited declaration", reflect.TypeOf(core.InheritedDeclaration{}), map[string]bool{"source": true, "source_created_serial": true, "host": true, "recovered_serial": true, "updated_at": true, "declaration": true}, "sha256:3973358160c7aa37"},
 		{"Codex turn report", reflect.TypeOf(core.CodexTurnReport{}), map[string]bool{
 			"session": true, "thread": true, "completed_at": true, "outcome": true, "failures": true,
-		}, "sha256:aac5ca6dea472d57"},
+			"refusal_cause": true, "refusal_notified": true,
+		}, "sha256:3e1f358e1c68f152"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
