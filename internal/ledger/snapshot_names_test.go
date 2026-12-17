@@ -86,7 +86,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Linked mail, receipts, and public directory selection extend those records.
 	// Removing the added fields restores a0e22f875972fadb.
 	// Hive enrollment adds BoardLink.Hive and its three record types.
-	const want = "sha256:f147a3b180368ed0"
+	// First-refusal notices add only CodexTurnReport.RefusalCause and RefusalNotified.
+	// Removing those two names restores f147a3b180368ed0.
+	const want = "sha256:08a9ef7b87d887dd"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
