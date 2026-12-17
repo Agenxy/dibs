@@ -292,6 +292,12 @@ func specialSituationalNotice(ev core.Event) (who, text string, blocking, handle
 		kind, _ := ev.Data["msg_type"].(string)
 		return ev.To, expiryReceiptText(kind, serial), true, true
 	}
+	if ev.Type == "wake.turn_refused" {
+		cause, _ := ev.Data["cause"].(string)
+		text := fmt.Sprintf("Dibs observed a Codex model refusal (%s) for agent %q. %s",
+			cause, ev.Agent, core.CodexRefusalHint)
+		return ev.To, text, true, true
+	}
 	if ev.Type == "wake.turn_stuck" {
 		text := fmt.Sprintf("Dibs observed consecutive Codex turn failures for agent %q. "+
 			"Use diagnose_wake for the latest outcome.", ev.Agent)

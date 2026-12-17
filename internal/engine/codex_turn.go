@@ -5,6 +5,7 @@ package engine
 
 import (
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -43,6 +44,10 @@ func (e *Engine) recordCodexTurn(l *core.Agent, watch *senderWakeWatch, now time
 			Session: watch.fence.session, Thread: watch.fence.thread, CompletedAt: turn.CompletedAt,
 			Outcome: turn.Outcome, Failures: consecutiveCodexFailures(completed[i:]),
 		}
+		if turn.Outcome == core.CodexTurnModelRefusal {
+			report.RefusalCause = string(turn.Cause)
+			report.RefusalNotified = e.codexRefusalTargets(l, watch, turn)
+		}
 		if !e.applyCodexTurnReport(l, prior, report, now) {
 			return
 		}
@@ -63,6 +68,55 @@ func (e *Engine) applyCodexTurnReport(l *core.Agent, prior, report *core.CodexTu
 		return false
 	}
 	return true
+}
+
+// The watcher holds the actual messages covered by an accepted wake. A
+// receipt must also identify the failed turn before attributing it to a sender.
+func (e *Engine) codexRefusalTargets(
+	l *core.Agent, watch *senderWakeWatch, turn harnessenv.WakeTurnCompletion,
+) []string {
+	var targets []string
+	for id, receipt := range watch.items {
+		if receipt.turnID == turn.ID && !turn.StartedAt.Before(receipt.offered) {
+			if sender := e.codexRefusalSender(l, e.state.Messages[id], turn); sender != "" {
+				targets = append(targets, sender)
+			}
+		}
+	}
+	if parent := e.state.OpenVouchedParent(l); parent != nil && parent.ID != l.ID {
+		targets = append(targets, parent.ID)
+	} else if lead := e.state.ProjectLead(l); lead != "" {
+		targets = append(targets, lead)
+	}
+	slices.Sort(targets)
+	return slices.Compact(targets)
+}
+
+func (e *Engine) codexRefusalSender(l *core.Agent, m *core.Message, turn harnessenv.WakeTurnCompletion) string {
+	if m == nil || m.From == l.ID || turn.StartedAt.Before(m.SentAt) || !e.mailBelongsTo(m, l) ||
+		e.state.Agents[m.From].Retired() || e.isTheHuman(m.From) {
+		return ""
+	}
+	return m.From
+}
+
+// The queue adapter can confirm mail attribution after the terminal report
+// was recorded. Enrich that exact report once, without opening a new episode.
+func (e *Engine) recordLateCodexRefusalSender(
+	l *core.Agent, m *core.Message, failure harnessenv.WakeTurnCompletion, now time.Time,
+) {
+	prior := e.codexTurnReport(l)
+	if prior == nil || prior.Outcome != core.CodexTurnModelRefusal || prior.RefusalCause == "" ||
+		!prior.CompletedAt.Equal(failure.CompletedAt) {
+		return
+	}
+	sender := e.codexRefusalSender(l, m, failure)
+	if sender == "" || slices.Contains(prior.RefusalNotified, sender) {
+		return
+	}
+	report := *prior
+	report.RefusalNotified = []string{sender}
+	e.applyCodexTurnReport(l, prior, &report, now)
 }
 
 func newCodexCompletion(turn harnessenv.WakeTurnCompletion, prior *core.CodexTurnReport, offer time.Time) bool {
@@ -95,6 +149,12 @@ func (e *Engine) decorateCodexTurnFailure(view core.Result, l *core.Agent) {
 	view["turn_failed_at"] = r.CompletedAt
 	view["consecutive_failures"] = r.Failures
 	view["stuck"] = r.Stuck()
+	if r.Outcome == core.CodexTurnModelRefusal {
+		view["hint"] = core.CodexRefusalHint
+		if r.RefusalCause != "" {
+			view["cause"] = r.RefusalCause
+		}
+	}
 	if c, ok := e.codexTurnCauses[l.ID]; ok && !r.CompletedAt.Before(c.completedAt) {
 		view["cause"] = string(c.cause)
 		if !c.retryAt.IsZero() {
@@ -146,15 +206,16 @@ func (e *Engine) noteCodexTurnCause(agent string, turn harnessenv.WakeTurnComple
 // coordinator does not go looking for stale hooks or a broken thread.
 func (e *Engine) codexTurnCauseHint(agent string) string {
 	c, ok := e.codexTurnCauses[agent]
-	if ok && c.cause == harnessenv.CodexCauseCyberPolicy {
-		return " Cause: ChatGPT refused the thread's turns under its cybersecurity policy (cyber_policy). " +
-			"The refusal follows the thread's content, so another wake repeats it; " +
-			"the person decides whether to move the agent to a fresh thread on a model cleared for security work."
-	}
-	if ok && c.cause == harnessenv.CodexCauseMisalignmentPolicy {
-		return " Cause: ChatGPT's safety system blocked the thread's turns as potentially unintended activity " +
-			"(misalignment_policy_violation). The block follows the thread's content, so another wake repeats it; " +
-			"the person decides whether to move the agent to a fresh thread on a model cleared for security work."
+	if r := e.state.Agents[agent]; r != nil && r.CodexTurnReport != nil &&
+		r.CodexTurnReport.Outcome == core.CodexTurnModelRefusal {
+		cause := r.CodexTurnReport.RefusalCause
+		if cause == "" && ok {
+			cause = string(c.cause)
+		}
+		if cause != "" {
+			return " ChatGPT reported a model refusal (" + cause + "). " + core.CodexRefusalHint
+		}
+		return " " + core.CodexRefusalHint
 	}
 	if !ok || c.cause != harnessenv.CodexCauseUsageLimit {
 		return ""

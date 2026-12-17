@@ -73,3 +73,58 @@ func TestCodexTurnEvidenceFoldsOneContactPerBindingEpisode(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexRefusalAlertsDeduplicateLateAttribution(t *testing.T) {
+	const session = "01a10520-0000-7000-8000-000000000026"
+	s := NewState("codex-refusal", DefaultLimits())
+	mustApply(t, s, &Op{Kind: OpRegister, Name: "worker", SessionID: session}, t0)
+	mustApply(t, s, &Op{Kind: OpRegister, Name: "lead"}, t0)
+	mustApply(t, s, &Op{Kind: OpRegister, Name: "sender"}, t0)
+	mustApply(t, s, &Op{Kind: OpGrantRole, To: "lead", Mode: RoleCoordinator}, t0)
+	report := CodexTurnReport{
+		Session: session, Thread: session, CompletedAt: t0, Outcome: CodexTurnModelRefusal,
+		Failures: 1, RefusalCause: "cyber_policy", RefusalNotified: []string{"lead", "lead"},
+	}
+	op := Op{Kind: OpCodexTurnObserved, AgentID: "worker", CodexTurnReport: &report}
+	observe := func(want string) {
+		t.Helper()
+		if err := s.Admit(&op); err != nil {
+			t.Fatal(err)
+		}
+		_, events, err := s.Apply(&op, report.CompletedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var recipients []string
+		for _, event := range events {
+			if event.Type == "wake.turn_refused" || event.Type == "wake.turn_stuck" {
+				recipients = append(recipients, event.To)
+			}
+		}
+		if want == "" && len(recipients) != 0 || want != "" && (len(recipients) != 1 || recipients[0] != want) {
+			t.Fatalf("refusal recipients %v, want %q", recipients, want)
+		}
+	}
+	observe("lead")
+	report.RefusalNotified = []string{"sender"}
+	observe("sender")
+	before := s.Serial
+	observe("")
+	if s.Serial != before {
+		t.Fatal("replayed attribution advanced the ledger")
+	}
+	report.CompletedAt = t0.Add(time.Second)
+	report.Failures = 3
+	op.To = "lead"
+	observe("")
+	report.CompletedAt = t0.Add(2 * time.Second)
+	report.Outcome, report.Failures, report.RefusalCause, report.RefusalNotified = CodexTurnSucceeded, 0, "", nil
+	observe("")
+	// Delayed attribution from the previous streak cannot reopen it.
+	report.CompletedAt = t0.Add(time.Second)
+	report.Outcome, report.Failures, report.RefusalCause = CodexTurnModelRefusal, 1, "cyber_policy"
+	report.RefusalNotified = []string{"sender"}
+	observe("")
+	report.CompletedAt = t0.Add(3 * time.Second)
+	observe("sender")
+}

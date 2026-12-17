@@ -141,8 +141,8 @@ func (e *Engine) observeSenderWake(
 		}
 		now := time.Now()
 		watch.turn = turn
-		probe := e.updateSenderWakeWatch(l, watch, now)
 		e.recordCodexTurn(l, watch, now)
+		probe := e.updateSenderWakeWatch(l, watch, now)
 		e.considerAcceptedContact(agent, now)
 		return core.Result{"probe": probe}
 	})
@@ -220,6 +220,7 @@ func (e *Engine) reportSenderQueueWake(
 				// command route does not say who submitted that turn.
 				r.started, r.delayed, r.turnID = turn.StartedAt, false, turn.ID
 				r.captureFailure(latest, m.SentAt)
+				e.recordLateCodexRefusalSender(l, m, r.failure, now)
 				e.projectSenderWake(watch, m, r, now)
 			}
 			if state == wakeexec.SenderQueuePending && latest.State == harnessenv.TurnBetween {
@@ -244,6 +245,12 @@ func (e *Engine) alertSenderWakeDelay(m *core.Message, watch *senderWakeWatch, r
 
 func (e *Engine) projectSenderWake(watch *senderWakeWatch, m *core.Message, r *senderWakeReceipt, now time.Time) {
 	r.updateTurn(watch.turn, m.SentAt, now)
+	if r.failure.Outcome == core.CodexTurnModelRefusal {
+		// Keep the receipt available in read_mail. The ledgered refusal alert
+		// covers the sender once per streak, even when several messages woke it.
+		e.settleSenderWakeQueue(m)
+		return
+	}
 	text := r.description(e.senderWakeDelay())
 	kind := senderWakeQueued
 	switch {

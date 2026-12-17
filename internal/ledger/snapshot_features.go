@@ -93,6 +93,21 @@ var snapshotFeatures = []snapshotFeature{
 		},
 	},
 	{
+		name:   core.FeatureCodexRefusalNotices,
+		fields: []string{"core.CodexTurnReport.RefusalCause", "core.CodexTurnReport.RefusalNotified"},
+		present: func(st *core.State) bool {
+			for _, agent := range st.Agents {
+				if agent == nil || agent.CodexTurnReport == nil {
+					continue
+				}
+				if r := agent.CodexTurnReport; r.RefusalCause != "" || len(r.RefusalNotified) != 0 {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name:   "headless-hosting-contact/v1",
 		fields: []string{"core.AgentInfo.HostedBy", "core.AgentInfo.HostedByCreated", "core.ContactEscalation.HostAgent"},
 		present: func(st *core.State) bool {

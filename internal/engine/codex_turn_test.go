@@ -6,7 +6,6 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +22,15 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	if _, err := f.e.GrantRole(f.ctx, "lead", core.RoleCoordinator); err != nil {
 		t.Fatal(err)
 	}
+	manager := f.senderWakeOp(t, &core.Op{Kind: core.OpRegister, Name: "manager"})["token"].(string)
+	project := f.senderWakeOp(t, &core.Op{
+		Kind: core.OpProjectCreate, Token: manager, Name: "audit",
+		ProjectManagers: []string{"manager"},
+	})
+	f.senderWakeOp(t, &core.Op{
+		Kind: core.OpProjectJoin, Token: f.worker,
+		ProjectID: project["project_id"].(string), ProjectVersion: 1,
+	})
 	dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -91,8 +99,41 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	if !first.After(accepted) {
 		t.Fatal("setup: failed task should follow the accepted wake")
 	}
-	waitSenderWakeUpdate(t, f, fmt.Sprintf("Message #%d: turn failed (model refusal)", id))
 	waitStatus(first, 1, 0)
+	requireRefusalNoticeCount(t, f, 1, 1)
+	notices, err := f.e.query(f.ctx, func() core.Result {
+		return core.Result{
+			"sender":  strings.Join(f.e.pendingNotices("sender"), "\n"),
+			"manager": strings.Join(f.e.pendingNotices("manager"), "\n"),
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{"sender", "manager"} {
+		notice := notices[to].(string)
+		if !strings.Contains(notice, "model refusal (cyber_policy)") || !strings.Contains(notice, core.CodexRefusalHint) {
+			t.Fatalf("%s did not receive the refusal and review hint: %s", to, notice)
+		}
+	}
+	diagnosis, err := f.e.DiagnoseWake(f.ctx, coordinator, "worker")
+	view, _ := diagnosis["last_queue_observation"].(core.Result)
+	hint, _ := view["hint"].(string)
+	if err != nil || !strings.Contains(hint, "Review the refusal and the task scope") {
+		t.Fatalf("first refusal lost its scope-review hint: %v / %v", diagnosis, err)
+	}
+	firstBoard, err := f.e.Board(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range firstBoard["agents"].([]map[string]any) {
+		if row["id"] == "worker" {
+			q, _ := row["queue_wake"].(core.Result)
+			if q["hint"] != core.CodexRefusalHint {
+				t.Fatalf("board lost the first refusal hint: %v", row)
+			}
+		}
+	}
 	read, err := f.e.ReadMail(f.ctx, f.sender, id, true)
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +143,8 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	}
 	waitStatus(complete("second", "other"), 2, 0)
 	waitStatus(complete("third", "cyber_policy"), 3, 1)
+	waitStatus(complete("fourth", "misalignment_policy_violation"), 3, 1)
+	requireRefusalNoticeCount(t, f, 1, 1)
 	// The stuck notice has no message number. inbox shows it and consumes
 	// nothing, so the hint must name the call that clears it, or every Stop
 	// repeats it to an agent that did exactly what the hint said.
@@ -128,8 +171,7 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	if line := leadWaiting(); strings.Contains(line, "check_in") {
 		t.Fatalf("check_in did not clear the stuck notice the hint pointed it at: %q", line)
 	}
-	waitStatus(complete("fourth", "other"), 3, 1)
-	diagnosis, err := f.e.DiagnoseWake(f.ctx, coordinator, "worker")
+	diagnosis, err = f.e.DiagnoseWake(f.ctx, coordinator, "worker")
 	if err != nil || diagnosis["turn"] != "stuck" {
 		t.Fatalf("coordinator diagnosis lost the stuck state: %v / %v", diagnosis, err)
 	}
@@ -150,7 +192,8 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	}
 	waitStatus(complete("recovery", ""), 0, 1)
 	waitStatus(complete("new-failure-1", "other"), 1, 1)
-	waitStatus(complete("new-failure-2", "other"), 2, 1)
+	waitStatus(complete("new-failure-2", "cyber_policy"), 2, 1)
+	requireRefusalNoticeCount(t, f, 1, 2)
 	waitStatus(complete("new-failure-3", "other"), 3, 2)
 	var batch bytes.Buffer
 	enc = json.NewEncoder(&batch)
@@ -169,4 +212,34 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	if notification, _ := newMail["queue_wake"].(core.Result); notification["outcome"] != "turn_failed:error" || notification["scope"] != "previous" {
 		t.Fatalf("send misattributed a previous turn to new mail: %v", newMail)
 	}
+}
+
+func requireRefusalNoticeCount(t *testing.T, f *acceptedContactFixture, sender, lead int) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	var counts core.Result
+	for time.Now().Before(deadline) {
+		var err error
+		counts, err = f.e.query(f.ctx, func() core.Result {
+			counts := core.Result{"sender": 0, "manager": 0, "worker": 0}
+			for _, ev := range f.e.ring {
+				if ev.Type == "wake.turn_refused" && ev.Agent == "worker" {
+					n, _ := counts[ev.To].(int)
+					counts[ev.To] = n + 1
+				}
+			}
+			return counts
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if counts["sender"] == sender && counts["manager"] == lead && counts["worker"] == 0 {
+			return
+		}
+		if counts["worker"] != 0 || counts["sender"].(int) > sender || counts["manager"].(int) > lead {
+			t.Fatalf("unexpected refusal alerts: %v", counts)
+		}
+		<-time.After(15 * time.Millisecond)
+	}
+	t.Fatalf("wanted %d sender and %d lead refusal alerts, got %v", sender, lead, counts)
 }

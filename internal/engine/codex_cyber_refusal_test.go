@@ -96,7 +96,7 @@ func stuckNoticeNamesRefusal(t *testing.T, code, message, notice string) {
 	if text == "" {
 		t.Fatal("setup: three refused turns did not produce the stuck notice")
 	}
-	if !strings.Contains(text, notice) || !strings.Contains(text, "another wake repeats it") {
+	if !strings.Contains(text, notice) || !strings.Contains(text, "Review the refusal and the task scope") {
 		t.Fatalf("stuck notice does not name the %s refusal: %q", code, text)
 	}
 	diagnosis, err := f.e.DiagnoseWake(f.ctx, coordinator, "worker")
