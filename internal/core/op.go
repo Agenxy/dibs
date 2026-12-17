@@ -89,10 +89,12 @@ type Op struct {
 
 	// App-restart inputs are observed outside the pure fold. One op records the
 	// process epoch and the exact eligible roster and declarations at that time.
-	RestartEpoch      string          `json:"restart_epoch,omitempty"`
-	RestartBaseline   bool            `json:"restart_baseline,omitempty"`
-	RestartObservedAt time.Time       `json:"restart_observed_at,omitzero"`
-	RestartNotices    []RestartNotice `json:"restart_notices,omitempty"`
+	RestartEpoch      string           `json:"restart_epoch,omitempty"`
+	RestartBaseline   bool             `json:"restart_baseline,omitempty"`
+	RestartObservedAt time.Time        `json:"restart_observed_at,omitzero"`
+	RestartNotices    []RestartNotice  `json:"restart_notices,omitempty"`
+	ColdClaudeSince   time.Time        `json:"cold_claude_since,omitzero"`
+	ColdClaudeSeats   []ClaudeColdSeat `json:"cold_claude_seats,omitempty"`
 	// The two restart controls alone are mutable by a coordinator. The actor is
 	// authenticated through Token live and frozen as AgentID in the ledger.
 	SettingKey   string `json:"setting_key,omitempty"`

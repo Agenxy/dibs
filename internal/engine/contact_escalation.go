@@ -23,6 +23,7 @@ const (
 func daemonContactIngressError(kind string) error {
 	switch kind {
 	case core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin, core.OpMailboxFullEpisode,
+		core.OpClaudeColdObserved, core.OpClaudeColdNotified,
 		core.OpAntigravityQuotaContact, core.OpAntigravityApprovalContact, core.OpAntigravityApprovalCleared,
 		core.OpCodexTurnObserved:
 		return &core.Error{
@@ -243,6 +244,7 @@ func (e *Engine) contactStillOutstanding(serial uint64) bool {
 func (e *Engine) outstandingHumanContact(c *core.ContactEscalation) bool {
 	return c != nil && c.HostAgent == "" && c.NotifiedAt.IsZero() && c.ResolvedAt.IsZero() &&
 		(c.Quota == nil || time.Now().Before(c.Quota.ResetAt)) &&
+		(c.Reason != core.ContactClaudeUnavailable || !e.coveredByColdClaude(c.Recipient)) &&
 		!c.MailboxFull && !hostedHeadlessly(e.state.Agents[c.Recipient]) &&
 		!hasNoSessionOrHarness(e.state.Agents[c.Recipient])
 }
@@ -250,6 +252,7 @@ func (e *Engine) outstandingHumanContact(c *core.ContactEscalation) bool {
 func (e *Engine) deliverContactNotice(n HumanNotice) {
 	e.setContactIssued(n.Serial, true)
 	if e.enqueueHumanNotice(n) > 0 {
+		e.remindColdClaudeOnContact()
 		return
 	}
 	available, ask := e.localHumanNotifier()
@@ -259,7 +262,19 @@ func (e *Engine) deliverContactNotice(n HumanNotice) {
 		slog.Warn("contact alert remains outstanding: no human notification route", "contact", n.Serial)
 		return
 	}
+	e.remindColdClaudeOnContact()
 	e.askHumanDesktop(n, ask)
+}
+
+// Ordinary contacts can also be the person's next delivery. They run off the
+// writer, while recording the grouped reminder must run on it.
+func (e *Engine) remindColdClaudeOnContact() {
+	if e.wakeContext != nil {
+		_, _ = e.query(e.deliveryContext(), func() core.Result {
+			e.postColdClaudeContact(true)
+			return nil
+		})
+	}
 }
 
 // A recipient's actual read/answer supersedes the need for a person to open
@@ -441,6 +456,9 @@ func (e *Engine) escalateContact(agent string) {
 
 func (e *Engine) escalateUnreadContact(l *core.Agent) {
 	alert, closedClaude := e.closedClaudeBinding(l)
+	if closedClaude && e.coveredByColdClaude(l.ID) {
+		return
+	}
 	var episode uint64
 	if closedClaude {
 		episode = e.closedClaudeContactEpisode(l)

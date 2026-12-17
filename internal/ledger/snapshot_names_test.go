@@ -86,7 +86,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Linked mail, receipts, and public directory selection extend those records.
 	// Removing the added fields restores a0e22f875972fadb.
 	// Hive enrollment adds BoardLink.Hive and its three record types.
-	const want = "sha256:f147a3b180368ed0"
+	// Cold Claude Desktop contacts add State.ColdClaudeContact, its roster
+	// fields, and Message.ClaudeColdContactSerial. Older snapshots have no group.
+	const want = "sha256:46bb6d21eb2097fa"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

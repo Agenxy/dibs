@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -15,7 +16,28 @@ type contactAlertDiagnostic struct {
 	RetryExhausted  bool   `json:"retry_exhausted"`
 }
 
+type claudeColdDiagnostic struct {
+	Serial uint64    `json:"serial"`
+	Since  time.Time `json:"since"`
+	Seats  []struct {
+		Agent   string `json:"agent"`
+		Name    string `json:"name"`
+		OpenURL string `json:"open_url"`
+	} `json:"seats"`
+}
+
+func (c *claudeColdDiagnostic) summary() string {
+	noun := "seats"
+	if len(c.Seats) == 1 {
+		noun = "seat"
+	}
+	return fmt.Sprintf("%d Claude Desktop %s cold since %s", len(c.Seats), noun, c.Since.Format(time.RFC3339))
+}
+
 func checkContactDeliveryFailures(b *boardView, warn fixFn) {
+	if cold := b.ClaudeColdContact; cold != nil && len(cold.Seats) != 0 {
+		warn(cold.summary(), "open the affected sessions from the Dibs board or use the links printed by dibs board")
+	}
 	for _, c := range b.ContactAlerts {
 		if c.RetryExhausted {
 			warn(fmt.Sprintf("human notification for %s failed twice: %s", c.Recipient, c.DeliveryFailure),

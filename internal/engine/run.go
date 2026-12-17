@@ -45,6 +45,7 @@ func (e *Engine) Run(ctx context.Context) {
 	//
 	// Every startup probe is bounded.
 	e.primePeerSessions()
+	e.bootClaudeColdContact(time.Now())
 	if n := e.rearmDeferredWakes(); n > 0 {
 		slog.Info("wake: reconsidered blocking mail at the daemon reconnect event", "agents", n)
 	}
@@ -59,8 +60,11 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-reconcileTick.C:
-			e.reconcileBlobs()       // delete evicted/orphan blob files off-thread
-			go e.primePeerSessions() // sessions come and go; keep the cache warm
+			e.reconcileBlobs() // delete evicted/orphan blob files off-thread
+			if e.claudeColdBoot.IsZero() {
+				go e.primePeerSessions() // sessions come and go; keep the cache warm
+			}
+			e.scanColdClaude()
 		case req := <-e.ops:
 			e.serveRequest(req)
 		case now := <-tick.C:

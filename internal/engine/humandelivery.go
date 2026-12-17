@@ -114,6 +114,10 @@ func (e *Engine) localHumanNotifier() (func() bool, func(humanask.Message) (huma
 // On the writer. Nonblocking relay enqueue IS the route decision; counting
 // attachments first races detach/full queues and reports a route we did not use.
 func (e *Engine) dispatchHuman(res core.Result) {
+	e.deliverHuman(res, true)
+}
+
+func (e *Engine) deliverHuman(res core.Result, mayRemind bool) {
 	serial, ok := res["msg_serial"].(uint64)
 	if !ok {
 		return
@@ -161,6 +165,9 @@ func (e *Engine) dispatchHuman(res core.Result) {
 	}
 	if d.Route == "desktop" {
 		go e.askHumanDesktop(n, ask)
+	}
+	if mayRemind {
+		e.postColdClaudeContact(true)
 	}
 }
 

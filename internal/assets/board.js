@@ -418,10 +418,27 @@ const Board = (() => {
   // The contact record is a system summary, not the private mail that caused
   // it. Every board reader may see whom Dibs could not reach and whether a
   // person has yet been notified, without receiving the sender's body.
-  function contactAlertsHTML(alerts) {
-    if (!Array.isArray(alerts) || !alerts.length) return ""
+  function claudeColdContactHTML(contact) {
+    if (!Array.isArray(contact?.seats) || !contact.seats.length) return ""
+    const link = /^claude:\/\/code\/continue\?session=local_[A-Za-z0-9-]{1,64}$/
+    const seats = contact.seats.map((seat) => {
+      const name = esc(seat.name || seat.agent)
+      return link.test(seat.open_url)
+        ? `<li><a href="${esc(seat.open_url)}">Open ${name} in Claude Desktop</a></li>`
+        : `<li>${name}</li>`
+    })
+    const noun = seats.length === 1 ? "seat" : "seats"
+    return `<section class="contact-alerts" aria-labelledby="claude-cold-title">
+      <h2 id="claude-cold-title">${seats.length} Claude Desktop ${noun} cold since ${esc(contact.since)}</h2>
+      <ul>${seats.join("")}</ul>
+    </section>`
+  }
+
+  function contactAlertsHTML(alerts, coldClaude) {
+    const cold = claudeColdContactHTML(coldClaude)
+    if (!Array.isArray(alerts) || !alerts.length) return cold
     const title = alerts.some((c) => c.host_agent || c.mailbox_full) ? "Contact alerts" : "Needs human contact"
-    return `<section class="contact-alerts" aria-labelledby="contact-alerts-title">
+    return cold + `<section class="contact-alerts" aria-labelledby="contact-alerts-title">
       <h2 id="contact-alerts-title">${title} <span>${alerts.length}</span></h2>
       <ul>${alerts.map((c) => c.mailbox_full
         ? `<li>Mailbox capacity reached for ${esc(c.recipient)}. The recipient can read mail to free capacity.</li>`

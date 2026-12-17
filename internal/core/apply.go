@@ -173,6 +173,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyContactNotified(op, now)
 	case OpContactResolved:
 		return s.applyContactResolved(op, now)
+	case OpClaudeColdObserved:
+		return s.applyClaudeColdObserved(op, now)
 	case OpGrantRole:
 		// Admin-only: the engine admits this solely on the human's admin path,
 		// so no agent token is consulted and no agent can promote itself.
@@ -359,6 +361,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		res, evs, err = s.applyStallNotified(l, op, now)
 	case OpStalledWorkNotified:
 		res, evs, err = s.applyStalledWorkNotified(l, op, now)
+	case OpClaudeColdNotified:
+		res, evs, err = s.applyClaudeColdNotified(l, op, now)
 	case OpFinishedWakeNotified, OpFinishedWakeBatchNotified:
 		res, evs, err = s.applyFinishedWakeNotified(l, op, now)
 	case OpRespond:

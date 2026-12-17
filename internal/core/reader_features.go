@@ -38,6 +38,7 @@ const (
 	FeatureAntigravityQuotaRetry = "antigravity-quota-retry/v1"
 	FeatureCodexTurnReports      = "codex-terminal-turn/v1"
 	FeatureReattachParentVouch   = "reattach-parent-vouch/v1"
+	FeatureClaudeColdContact     = "claude-desktop-cold-contact/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -85,7 +86,8 @@ func SupportsReaderRequirement(kind, feature string) bool {
 		return feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch
 	case OpRequireV24Features:
 		return feature == FeatureProjectManagers || feature == FeatureProjectPublicDirectory ||
-			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail || feature == FeatureHiveLinks
+			feature == FeatureBoardLinks || feature == FeatureBoardLinkMail || feature == FeatureHiveLinks ||
+			feature == FeatureClaudeColdContact
 	default:
 		return false
 	}

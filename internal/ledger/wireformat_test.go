@@ -138,6 +138,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// the first restart/setting is written to the ledger.
 		"restart_epoch": true, "restart_baseline": true,
 		"restart_observed_at": true, "restart_notices": true,
+		"cold_claude_since": true, "cold_claude_seats": true,
 		"setting_key": true, "setting_value": true,
 		// Former-name release is one additive effect; no historical tag changes.
 		"release_names": true,
@@ -520,7 +521,7 @@ const (
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
 	// Adds host_credential. Removing it restores e8494ad266521b15.
-	frozenOpFingerprint       = "sha256:167e1d72c5389a4d"
+	frozenOpFingerprint       = "sha256:845743f6f7577be1"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -535,7 +536,7 @@ const (
 	// FYI receipts add an announcement serial and consumption reason only.
 	// Merge adds typed effect and sender-ownership tags; no historical tag renamed.
 	// Finished wake notices add finished_wake_notice_serial only.
-	frozenMessageFingerprint = "sha256:92a1320412f970f0"
+	frozenMessageFingerprint = "sha256:d72a06e7de8dc174"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
 	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
@@ -672,6 +673,15 @@ func TestAppRestartNoticeFieldsAreFrozen(t *testing.T) {
 	}
 }
 
+func TestClaudeColdSeatFieldsAreFrozen(t *testing.T) {
+	want := []string{"agent", "app_session", "created_serial", "session"}
+	got := declaredTagsOf(reflect.TypeFor[core.ClaudeColdSeat]())
+	sort.Strings(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("cold Claude Desktop binding fields changed: got %v, want %v", got, want)
+	}
+}
+
 // The slot reference is the compact, replayable link to declaration text.
 // A tag rename would silently erase the version fence during ledger replay.
 func TestAppRestartSlotReferenceFieldsAreFrozen(t *testing.T) {
@@ -762,6 +772,8 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpReadAppRestart":            {core.OpReadAppRestart, "read_app_restart"},
 		"OpMailboxFullEpisode":        {core.OpMailboxFullEpisode, "mailbox_full_episode"},
 		"OpContactEscalate":           {core.OpContactEscalate, "contact_escalated"},
+		"OpClaudeColdObserved":        {core.OpClaudeColdObserved, "claude_cold_observed"},
+		"OpClaudeColdNotified":        {core.OpClaudeColdNotified, "claude_cold_notified"},
 		"OpContactJoin":               {core.OpContactJoin, "contact_joined"},
 		"OpContactDiagnosed":          {core.OpContactDiagnosed, "contact_diagnosed"},
 		"OpContactHosted":             {core.OpContactHosted, "contact_hosted"},
@@ -876,6 +888,7 @@ func TestLedgerMessageFieldNamesAreFrozen(t *testing.T) {
 		// Additive durable stall-notice suppression; historical zero is unchanged.
 		"stall_notified_declaration_serial": true,
 		"finished_wake_notice_serial":       true,
+		"claude_cold_contact_serial":        true,
 		// Additive withdrawal receipt; existing response/progress remain intact.
 		"withdrawal_reason": true, "withdrawn_by": true, "superseded_by": true,
 		// Additive task queue state: no historical field renamed.

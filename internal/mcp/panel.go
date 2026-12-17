@@ -148,6 +148,9 @@ func trimBoard(b map[string]any) core.Result {
 	if alerts, ok := b["contact_alerts"]; ok {
 		out["contact_alerts"] = alerts
 	}
+	if cold, ok := b["claude_cold_contact"]; ok {
+		out["claude_cold_contact"] = cold
+	}
 
 	// Spaces, trimmed the same way and for the same reason: this payload is
 	// sent to every host on every board call, so anything the template does not

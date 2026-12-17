@@ -267,6 +267,16 @@ var snapshotFeatures = []snapshotFeature{
 		present: func(st *core.State) bool { return len(st.BoardLinks) > 0 },
 	},
 	{
+		name: core.FeatureClaudeColdContact,
+		fields: []string{
+			"core.State.ColdClaudeContact", "core.ClaudeColdContact.Serial", "core.ClaudeColdContact.Since",
+			"core.ClaudeColdContact.Seats", "core.ClaudeColdContact.Notices",
+			"core.ClaudeColdSeat.Agent", "core.ClaudeColdSeat.CreatedSerial", "core.ClaudeColdSeat.Session",
+			"core.ClaudeColdSeat.AppSession", "core.Message.ClaudeColdContactSerial",
+		},
+		present: func(st *core.State) bool { return st.ColdClaudeContact != nil },
+	},
+	{
 		name: core.FeatureHiveLinks,
 		fields: []string{
 			"core.BoardLink.Hive",

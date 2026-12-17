@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Dibs groups Claude Desktop seats that have lost their process and wake socket
+  while they still have unread mail or owed work. The board keeps their open
+  links visible, and the next notification to the operator can remind them once.
+
 ### Changed
 
 - Pinned board trust completes a verified TLS handshake before saving the board certificate.

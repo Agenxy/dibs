@@ -911,6 +911,11 @@ func (e *Engine) decoratedBoard() core.Result {
 	e.decorateToolCatalogs(b)
 	e.decorateBridgeBuildDrift(b)
 	e.decorateContactAlerts(core.Result(b))
+	if contact := e.state.ColdClaudeContact; contact != nil {
+		if view := e.claudeColdView(contact, time.Now()); len(view.Seats) != 0 {
+			b["claude_cold_contact"] = view
+		}
+	}
 	if names := e.configuredNameView(); len(names) > 0 {
 		b["configured_name_addresses"] = names
 	}
