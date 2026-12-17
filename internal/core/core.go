@@ -960,7 +960,7 @@ type State struct {
 	RestartEpoch      string
 	RestartSettings   map[string]RestartSetting
 	RestartNotices    map[string]RestartNotice
-	ColdClaudeContact *ClaudeColdContact
+	ColdClaudeContact *ClaudeColdContact `json:"cold_claude_contact,omitempty"`
 	// Upgrade read cutoff, recorded once. Zero means old code, not unread old units.
 	ReviewReadCutoff  uint64
 	LegacyAckAtCutoff map[string]LegacyAckSnapshot `json:"legacy_ack_at_cutoff,omitempty"`
