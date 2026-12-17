@@ -718,9 +718,6 @@ type Message struct {
 	StallNotifiedDeclaration uint64 `json:"stall_notified_declaration_serial,omitempty"`
 	// Serial of the durable sender notice for a finished one-shot binding.
 	FinishedWakeNotice uint64 `json:"finished_wake_notice_serial,omitempty"`
-	// Grouped Claude Desktop contact mail uses the board's bounded reminder
-	// policy instead of ordinary high-priority notify replay on relay attach.
-	ClaudeColdContactSerial uint64 `json:"claude_cold_contact_serial,omitempty"`
 	// One leg of a coordinator broadcast. Such mail never raises human
 	// contact for an unreachable recipient: the coordinator gets a delivery
 	// note per seat and decides which ones matter, and one fleet-wide

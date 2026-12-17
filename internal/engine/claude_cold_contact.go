@@ -12,6 +12,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/humanask"
 )
 
 type claudeColdCandidate struct {
@@ -51,6 +52,9 @@ func (e *Engine) claudeColdCandidate(a *core.Agent, now time.Time) (claudeColdCa
 	if _, ok := peerSessionIn(e.peerSnapshot(), sessionsOf(a)); ok {
 		return claudeColdCandidate{}, false
 	}
+	if contact, ok := e.closedClaudeBinding(a); ok {
+		seat.AppSession = contact.appSession
+	}
 	return claudeColdCandidate{ClaudeColdSeat: seat, checkedAt: now}, true
 }
 
@@ -72,6 +76,9 @@ func observeColdClaude(candidates []claudeColdCandidate) []claudeColdCandidate {
 		app, current := harnessenv.ClaudeAppSessionNow("", c.Session)
 		if sidecar := harnessenv.ClaudeHostSession(c.Session); sidecar != "" && sidecar != app {
 			app, current = sidecar, ""
+		}
+		if app == "" {
+			app = c.AppSession
 		}
 		c.live = app != "" && harnessenv.ClaudeDesktopProcessPresent(app, c.Session, current)
 		if harnessenv.IsClaudeAppSession(app) {
@@ -195,11 +202,12 @@ func (e *Engine) claudeColdView(c *core.ClaudeColdContact, now time.Time) claude
 
 func (e *Engine) postColdClaudeContact(remind bool) {
 	c := e.state.ColdClaudeContact
-	if c == nil || c.Notices >= 2 || (c.Notices != 0 && !remind) {
+	if c == nil || len(c.Notices) >= 2 || (len(c.Notices) != 0 && !remind) {
 		return
 	}
-	available, _ := e.localHumanNotifier()
-	if e.HumanRelays() == 0 && !available() {
+	available, ask := e.localHumanNotifier()
+	local := available()
+	if !local && e.HumanRelays() == 0 {
 		return
 	}
 	now := time.Now().UTC()
@@ -207,32 +215,42 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 	if len(v.Seats) == 0 {
 		return
 	}
-	res, err := e.saveColdClaudeNotice(v, c.Notices != 0, now)
+	op := &core.Op{Kind: core.OpClaudeColdNotified, ContactSerial: c.Serial}
+	if err := e.state.Admit(op); err != nil {
+		slog.Warn("could not admit grouped Claude Desktop contact", "err", err)
+		return
+	}
+	res, err := e.applyAndLedger(op, now)
 	if err != nil {
 		slog.Warn("could not save grouped Claude Desktop contact", "err", err)
 		return
 	}
-	e.deliverHuman(res, false)
+	serial, ok := res["notice_serial"].(uint64)
+	if !ok {
+		return
+	}
+	body := v.noticeBody(len(c.Notices) > 1, e.state.Limits.MaxBodyBytes)
+	n := HumanNotice{
+		Serial: serial, Node: e.state.NodeID, Type: core.MsgNotify, Priority: "high",
+		From: "dibs", FromName: "Dibs", Body: body,
+	}
+	if e.enqueueHumanNotice(n) == 0 && local {
+		e.humanDelivery.mu.Lock()
+		profile := e.humanDelivery.nativeProfile
+		e.humanDelivery.mu.Unlock()
+		go func() {
+			_, err := ask(humanask.Message{
+				Serial: n.Serial, Node: n.Node, Type: n.Type, Priority: n.Priority,
+				From: n.From, FromName: n.FromName, Body: n.Body, NotificationProfile: profile,
+			})
+			if err != nil {
+				slog.Warn("could not post grouped Claude Desktop contact", "contact", v.Serial, "err", err)
+			}
+		}()
+	}
 }
 
-func (e *Engine) saveColdClaudeNotice(v claudeColdView, reminder bool, now time.Time) (core.Result, error) {
-	human := e.humanIdentityLocked()
-	if human == "" {
-		id, _, err := e.humanAgentLocked(now)
-		if err != nil {
-			return nil, err
-		}
-		human = id
-	}
-	reporter := e.state.Agents[e.dibsRowLocked()]
-	if reporter == nil || reporter.Token == "" || reporter.Status != core.StatusActive {
-		res, err := e.exec(dibsRegistration(), now)
-		_, token, err := dibsRegistrationResult(res, err)
-		if err != nil {
-			return nil, err
-		}
-		reporter = e.state.AgentByToken(token)
-	}
+func (v claudeColdView) noticeBody(reminder bool, limit int) string {
 	var body strings.Builder
 	if reminder {
 		body.WriteString("Still awaiting contact. ")
@@ -240,17 +258,13 @@ func (e *Engine) saveColdClaudeNotice(v claudeColdView, reminder bool, now time.
 	fmt.Fprintf(&body, "%d Claude Desktop seats cold since %s. Open the affected sessions from the Dibs board.",
 		len(v.Seats), v.Since.Format(time.RFC3339))
 	for _, seat := range v.Seats {
-		fmt.Fprintf(&body, "\n%s: %s", seat.Name, seat.OpenURL)
+		line := fmt.Sprintf("\n%s: %s", seat.Name, seat.OpenURL)
+		if body.Len()+len(line) > limit {
+			break
+		}
+		body.WriteString(line)
 	}
-	op := &core.Op{
-		Kind: core.OpClaudeColdNotified, MsgSerial: v.Serial, AgentID: reporter.ID, Token: reporter.Token,
-		To: human, MsgType: core.MsgNotify, Body: body.String(),
-		MailboxCapacity: true, MailboxUnreadOnly: true,
-	}
-	if err := e.state.Admit(op); err != nil {
-		return nil, err
-	}
-	return e.applyAndLedger(op, now)
+	return body.String()
 }
 
 func (e *Engine) coveredByColdClaude(agent string) bool {

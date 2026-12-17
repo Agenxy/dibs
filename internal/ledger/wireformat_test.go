@@ -536,7 +536,7 @@ const (
 	// FYI receipts add an announcement serial and consumption reason only.
 	// Merge adds typed effect and sender-ownership tags; no historical tag renamed.
 	// Finished wake notices add finished_wake_notice_serial only.
-	frozenMessageFingerprint = "sha256:d72a06e7de8dc174"
+	frozenMessageFingerprint = "sha256:92a1320412f970f0"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
 	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
@@ -888,7 +888,6 @@ func TestLedgerMessageFieldNamesAreFrozen(t *testing.T) {
 		// Additive durable stall-notice suppression; historical zero is unchanged.
 		"stall_notified_declaration_serial": true,
 		"finished_wake_notice_serial":       true,
-		"claude_cold_contact_serial":        true,
 		// Additive withdrawal receipt; existing response/progress remain intact.
 		"withdrawal_reason": true, "withdrawn_by": true, "superseded_by": true,
 		// Additive task queue state: no historical field renamed.

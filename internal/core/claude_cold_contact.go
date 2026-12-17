@@ -25,12 +25,12 @@ type ClaudeColdSeat struct {
 }
 
 // ClaudeColdContact groups one uninterrupted outage, independent of mail
-// retention. Notices counts the initial delivery and at most one reminder.
+// retention. Notices records the initial offer and at most one reminder.
 type ClaudeColdContact struct {
 	Serial  uint64
 	Since   time.Time
 	Seats   []ClaudeColdSeat
-	Notices int
+	Notices []uint64
 }
 
 func (s *State) admitClaudeCold(op *Op) error {
@@ -39,9 +39,7 @@ func (s *State) admitClaudeCold(op *Op) error {
 		return s.admitClaudeColdRoster(op)
 	case OpClaudeColdNotified:
 		c := s.ColdClaudeContact
-		reporter := s.AgentByToken(op.Token)
-		if c == nil || c.Serial != op.MsgSerial || c.Notices >= 2 || reporter == nil || reporter.Nonce != DibsNonce ||
-			op.MsgType != MsgNotify || op.Body == "" || len(op.Body) > s.Limits.MaxBodyBytes {
+		if c == nil || c.Serial != op.ContactSerial || len(c.Notices) >= 2 {
 			return errf("E_BAD_CONTACT", "inspect the current board contact", "invalid Claude Desktop contact notice")
 		}
 	}
@@ -49,7 +47,7 @@ func (s *State) admitClaudeCold(op *Op) error {
 }
 
 func (s *State) admitClaudeColdRoster(op *Op) error {
-	if op.ColdClaudeSince.IsZero() || len(op.ColdClaudeSeats) > s.Limits.MaxAgents {
+	if op.ColdClaudeSince.IsZero() || len(op.ColdClaudeSeats) > len(s.Agents) {
 		return errf("E_BAD_CONTACT", "record a time and one observation per seat", "invalid Claude Desktop observation")
 	}
 	for i, seat := range op.ColdClaudeSeats {
@@ -85,13 +83,13 @@ func (s *State) applyClaudeColdObserved(op *Op, now time.Time) (Result, []Event,
 	return Result{"changed": true}, evs, nil
 }
 
-func (s *State) applyClaudeColdNotified(actor *Agent, op *Op, now time.Time) (Result, []Event, error) {
-	send := *op
-	send.RequestPriority = "high"
-	result, events, err := s.applySend(actor, &send, now)
-	if serial, ok := result["msg_serial"].(uint64); err == nil && ok && events != nil {
-		s.Messages[serial].ClaudeColdContactSerial = s.ColdClaudeContact.Serial
-		s.ColdClaudeContact.Notices++
+func (s *State) applyClaudeColdNotified(op *Op, now time.Time) (Result, []Event, error) {
+	c := s.ColdClaudeContact
+	if c == nil || c.Serial != op.ContactSerial || len(c.Notices) >= 2 {
+		return Result{"changed": false}, nil, nil
 	}
-	return result, events, err
+	c.Notices = append(c.Notices, s.Serial+1)
+	evs := []Event{{Type: "contact.claude_desktop_offered", Data: map[string]any{"contact_serial": c.Serial}}}
+	serial := s.finish(&evs, now)
+	return Result{"notice_serial": serial}, evs, nil
 }

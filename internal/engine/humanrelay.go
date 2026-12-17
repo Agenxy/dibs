@@ -122,7 +122,7 @@ func (e *Engine) PendingForHuman(ctx context.Context) ([]HumanNotice, error) {
 	_, err := e.query(ctx, func() core.Result {
 		human := e.humanIdentityLocked()
 		for _, m := range e.state.MailTo(human) {
-			if m.To != human || m.Terminal() || m.ClaudeColdContactSerial != 0 {
+			if m.To != human || m.Terminal() {
 				continue
 			}
 			if m.Type != core.MsgQuestion && m.Type != core.MsgRequest &&

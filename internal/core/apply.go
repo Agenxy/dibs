@@ -166,7 +166,7 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	case OpMailboxFullEpisode:
 		return s.applyMailboxFullEpisode(op, now)
 	case OpContactJoin, OpContactEscalate, OpContactDiagnosed, OpContactHosted,
-		OpContactNotified, OpContactResolved, OpClaudeColdObserved:
+		OpContactNotified, OpContactResolved, OpClaudeColdObserved, OpClaudeColdNotified:
 		return s.applyContactEvidence(op, now)
 	case OpGrantRole:
 		// Admin-only: the engine admits this solely on the human's admin path,
@@ -354,8 +354,6 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		res, evs, err = s.applyStallNotified(l, op, now)
 	case OpStalledWorkNotified:
 		res, evs, err = s.applyStalledWorkNotified(l, op, now)
-	case OpClaudeColdNotified:
-		res, evs, err = s.applyClaudeColdNotified(l, op, now)
 	case OpFinishedWakeNotified, OpFinishedWakeBatchNotified:
 		res, evs, err = s.applyFinishedWakeNotified(l, op, now)
 	case OpRespond:

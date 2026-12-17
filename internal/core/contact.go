@@ -15,6 +15,8 @@ func (s *State) applyContactEvidence(op *Op, now time.Time) (Result, []Event, er
 		return s.applyContactResolved(op, now)
 	case OpClaudeColdObserved:
 		return s.applyClaudeColdObserved(op, now)
+	case OpClaudeColdNotified:
+		return s.applyClaudeColdNotified(op, now)
 	default:
 		return s.applyContactEscalate(op, now)
 	}

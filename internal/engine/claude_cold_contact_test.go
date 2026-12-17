@@ -27,6 +27,14 @@ func (p claudeColdTestProber) StartMillis(pid int) (int64, bool) {
 }
 
 func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
+	testClaudeDesktopColdAtBoot(t, false)
+}
+
+func TestClaudeDesktopColdAtBootWithFullHumanMailbox(t *testing.T) {
+	testClaudeDesktopColdAtBoot(t, true)
+}
+
+func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman bool) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -36,7 +44,11 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 	}
 	boot := time.Now().Add(-time.Minute).Truncate(time.Second)
 	beforeBoot := boot.Add(-time.Minute)
-	st := core.NewState("cold-contact", core.DefaultLimits())
+	limits := core.DefaultLimits()
+	if fullHuman {
+		limits.MaxMailboxDepth = 1
+	}
+	st := core.NewState("cold-contact", limits)
 	ledger := &memLedger{}
 	apply := func(op *core.Op) core.Result {
 		t.Helper()
@@ -52,6 +64,9 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 	apply(&core.Op{Kind: core.OpRegister, Name: "person", Nonce: humanNonce(), NewToken: "person"})
 	apply(&core.Op{Kind: core.OpRegister, Name: "sender", NewToken: "sender"})
 	apply(&core.Op{Kind: core.OpAckBoard, Token: "sender"})
+	if fullHuman {
+		apply(&core.Op{Kind: core.OpSendMessage, Token: "sender", To: "person", MsgType: core.MsgQuestion, Body: "private owner question"})
+	}
 	for _, seat := range []struct {
 		id, cli, app string
 		host         string
@@ -125,6 +140,9 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("startup produced no grouped human contact")
 	}
+	if fullHuman {
+		return
+	}
 
 	// Merely reopening the relay must not replay a posted FYI, or use up
 	// the reminder without an ordinary human delivery to accompany it.
@@ -173,7 +191,7 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 		}
 	}
 	if replayed.Serial != st.Serial || replayed.ColdClaudeContact == nil ||
-		replayed.ColdClaudeContact.Notices != 2 {
+		len(replayed.ColdClaudeContact.Notices) != 2 {
 		t.Fatal("the ledger lost the unresolved group or its reminder budget")
 	}
 	restarted := New(replayed, &memLedger{}, prober)
