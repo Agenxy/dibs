@@ -386,7 +386,7 @@ func (e *Engine) presentOutcomeGroup(
 		if omitted == 1 {
 			label = strings.TrimSuffix(label, "s")
 		}
-		lines = append(lines, fmt.Sprintf("%s on %d: read_mail(%d) has the rest",
+		lines = append(lines, fmt.Sprintf("%s on %d: read_mail(%d) has them",
 			label, group.message.Serial, group.message.Serial))
 	}
 	return lines, through, selected
@@ -443,7 +443,7 @@ func (e *Engine) quoteText(serial uint64, body string, budget *int) (string, boo
 	n := len([]rune(body))
 	*budget -= min(room, n)
 	if n > room {
-		return fmt.Sprintf("%q (trimmed; read_mail(%d) for the rest).", trimRunes(body, room), serial), false
+		return fmt.Sprintf("%q, continued in read_mail(%d).", trimRunes(body, room), serial), false
 	}
 	return fmt.Sprintf("%q.", body), true
 }
