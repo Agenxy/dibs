@@ -129,7 +129,8 @@ const Board = (() => {
     if (!q) return ""
     if (q.turn_failed_at) {
       const reason = q.outcome === "turn_failed:model_refusal" ? "Model refusal" : "Codex turn error"
-      return explained("tag why", reason, `Turn failed at ${q.turn_failed_at}.`)
+      const hint = q.hint ? ` ${q.hint}` : ""
+      return explained("tag why", reason, `Turn failed at ${q.turn_failed_at}.${hint}`)
     }
     if (q.thread_state === "gone") {
       return explained("tag", "app thread gone", "No rollout found for this thread. No automatic retry; bind this agent from an existing app thread. Mail remains in its mailbox.")
