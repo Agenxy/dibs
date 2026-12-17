@@ -34,6 +34,16 @@ func (c *claudeColdDiagnostic) summary() string {
 	return fmt.Sprintf("%d Claude Desktop %s cold since %s", len(c.Seats), noun, c.Since.Format(time.RFC3339))
 }
 
+func (c *claudeColdDiagnostic) printBoard() {
+	if c == nil || len(c.Seats) == 0 {
+		return
+	}
+	fmt.Println(c.summary())
+	for _, seat := range c.Seats {
+		fmt.Printf("  %s  %s\n", seat.Name, seat.OpenURL)
+	}
+}
+
 func checkContactDeliveryFailures(b *boardView, warn fixFn) {
 	if cold := b.ClaudeColdContact; cold != nil && len(cold.Seats) != 0 {
 		warn(cold.summary(), "open the affected sessions from the Dibs board or use the links printed by dibs board")

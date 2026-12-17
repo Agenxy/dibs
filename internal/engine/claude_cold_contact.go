@@ -124,27 +124,8 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 	now := time.Now().UTC()
 	var seats []core.ClaudeColdSeat
 	for _, c := range observed {
-		if c.live {
-			continue
-		}
-		a := e.state.Agents[c.Agent]
-		current, ok := e.claudeColdCandidate(a, now)
-		if !ok || current.CreatedSerial != c.CreatedSerial || current.Session != c.Session {
-			continue
-		}
-		if seen, _ := e.seenEvidence(a, false); seen.After(c.checkedAt) {
-			continue
-		}
-		if c.AppSession != "" {
-			seats = append(seats, c.ClaudeColdSeat)
-		} else if prior := e.state.ColdClaudeContact; prior != nil {
-			// Missing app records are not evidence that a known outage ended.
-			for _, seat := range prior.Seats {
-				if seat.Agent == c.Agent && seat.CreatedSerial == c.CreatedSerial && seat.Session == c.Session {
-					seats = append(seats, seat)
-					break
-				}
-			}
+		if seat, ok := e.confirmColdClaudeSeat(c, now); ok {
+			seats = append(seats, seat)
 		}
 	}
 	op := &core.Op{Kind: core.OpClaudeColdObserved, ColdClaudeSince: since.UTC(), ColdClaudeSeats: seats}
@@ -161,6 +142,29 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 		slog.Info("Claude Desktop cold contact updated", "seats", len(seats), "observed_at", now)
 	}
 	e.postColdClaudeContact(false)
+}
+
+func (e *Engine) confirmColdClaudeSeat(c claudeColdCandidate, now time.Time) (core.ClaudeColdSeat, bool) {
+	a := e.state.Agents[c.Agent]
+	current, ok := e.claudeColdCandidate(a, now)
+	if c.live || !ok || current.CreatedSerial != c.CreatedSerial || current.Session != c.Session {
+		return core.ClaudeColdSeat{}, false
+	}
+	if seen, _ := e.seenEvidence(a, false); seen.After(c.checkedAt) {
+		return core.ClaudeColdSeat{}, false
+	}
+	if c.AppSession != "" {
+		return c.ClaudeColdSeat, true
+	}
+	// Missing app records are not evidence that a known outage ended.
+	if prior := e.state.ColdClaudeContact; prior != nil {
+		for _, seat := range prior.Seats {
+			if seat.Agent == c.Agent && seat.CreatedSerial == c.CreatedSerial && seat.Session == c.Session {
+				return seat, true
+			}
+		}
+	}
+	return core.ClaudeColdSeat{}, false
 }
 
 type claudeColdView struct {
@@ -203,12 +207,20 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 	if len(v.Seats) == 0 {
 		return
 	}
+	res, err := e.saveColdClaudeNotice(v, c.Notices != 0, now)
+	if err != nil {
+		slog.Warn("could not save grouped Claude Desktop contact", "err", err)
+		return
+	}
+	e.deliverHuman(res, false)
+}
+
+func (e *Engine) saveColdClaudeNotice(v claudeColdView, reminder bool, now time.Time) (core.Result, error) {
 	human := e.humanIdentityLocked()
 	if human == "" {
 		id, _, err := e.humanAgentLocked(now)
 		if err != nil {
-			slog.Warn("could not prepare the human mailbox for grouped Claude Desktop contact", "err", err)
-			return
+			return nil, err
 		}
 		human = id
 	}
@@ -217,13 +229,12 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 		res, err := e.exec(dibsRegistration(), now)
 		_, token, err := dibsRegistrationResult(res, err)
 		if err != nil {
-			slog.Warn("could not prepare grouped Claude Desktop contact", "err", err)
-			return
+			return nil, err
 		}
 		reporter = e.state.AgentByToken(token)
 	}
 	var body strings.Builder
-	if c.Notices != 0 {
+	if reminder {
 		body.WriteString("Still awaiting contact. ")
 	}
 	fmt.Fprintf(&body, "%d Claude Desktop seats cold since %s. Open the affected sessions from the Dibs board.",
@@ -232,20 +243,14 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 		fmt.Fprintf(&body, "\n%s: %s", seat.Name, seat.OpenURL)
 	}
 	op := &core.Op{
-		Kind: core.OpClaudeColdNotified, MsgSerial: c.Serial, AgentID: reporter.ID, Token: reporter.Token,
+		Kind: core.OpClaudeColdNotified, MsgSerial: v.Serial, AgentID: reporter.ID, Token: reporter.Token,
 		To: human, MsgType: core.MsgNotify, Body: body.String(),
 		MailboxCapacity: true, MailboxUnreadOnly: true,
 	}
 	if err := e.state.Admit(op); err != nil {
-		slog.Warn("could not admit grouped Claude Desktop contact", "err", err)
-		return
+		return nil, err
 	}
-	res, err := e.applyAndLedger(op, now)
-	if err != nil {
-		slog.Warn("could not save grouped Claude Desktop contact", "err", err)
-		return
-	}
-	e.deliverHuman(res, false)
+	return e.applyAndLedger(op, now)
 }
 
 func (e *Engine) coveredByColdClaude(agent string) bool {

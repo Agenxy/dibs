@@ -1133,12 +1133,7 @@ func board(args []string) error {
 		return printJSON(&b)
 	}
 	fmt.Println(ui.Dim(fmt.Sprintf("node %s · serial %d", b.Node, b.Serial)))
-	if cold := b.ClaudeColdContact; cold != nil && len(cold.Seats) != 0 {
-		fmt.Println(cold.summary())
-		for _, seat := range cold.Seats {
-			fmt.Printf("  %s  %s\n", seat.Name, seat.OpenURL)
-		}
-	}
+	b.ClaudeColdContact.printBoard()
 
 	// What a person reads before anything else: how much of the fleet is
 	// working, and how much of it needs them. The browser board has carried

@@ -9,6 +9,7 @@ import (
 	"time"
 )
 
+// Cold Claude Desktop observations and grouped notices are daemon-authored.
 const (
 	OpClaudeColdObserved = "claude_cold_observed"
 	OpClaudeColdNotified = "claude_cold_notified"
@@ -35,24 +36,29 @@ type ClaudeColdContact struct {
 func (s *State) admitClaudeCold(op *Op) error {
 	switch op.Kind {
 	case OpClaudeColdObserved:
-		if op.ColdClaudeSince.IsZero() || len(op.ColdClaudeSeats) > s.Limits.MaxAgents {
-			return errf("E_BAD_CONTACT", "record a time and one observation per seat", "invalid Claude Desktop observation")
-		}
-		for i, seat := range op.ColdClaudeSeats {
-			a := s.Agents[seat.Agent]
-			if a == nil || a.Retired() || a.CreatedSerial != seat.CreatedSerial ||
-				!LooksLikeThreadID(seat.Session) || !a.SessionIsCurrent(seat.Session) ||
-				!strings.HasPrefix(seat.AppSession, "local_") || len(seat.AppSession) > s.Limits.MaxIDBytes ||
-				(i > 0 && op.ColdClaudeSeats[i-1].Agent >= seat.Agent) {
-				return errf("E_BAD_CONTACT", "record sorted current Claude Desktop bindings", "invalid cold seat %q", seat.Agent)
-			}
-		}
+		return s.admitClaudeColdRoster(op)
 	case OpClaudeColdNotified:
 		c := s.ColdClaudeContact
 		reporter := s.AgentByToken(op.Token)
 		if c == nil || c.Serial != op.MsgSerial || c.Notices >= 2 || reporter == nil || reporter.Nonce != DibsNonce ||
 			op.MsgType != MsgNotify || op.Body == "" || len(op.Body) > s.Limits.MaxBodyBytes {
 			return errf("E_BAD_CONTACT", "inspect the current board contact", "invalid Claude Desktop contact notice")
+		}
+	}
+	return nil
+}
+
+func (s *State) admitClaudeColdRoster(op *Op) error {
+	if op.ColdClaudeSince.IsZero() || len(op.ColdClaudeSeats) > s.Limits.MaxAgents {
+		return errf("E_BAD_CONTACT", "record a time and one observation per seat", "invalid Claude Desktop observation")
+	}
+	for i, seat := range op.ColdClaudeSeats {
+		a := s.Agents[seat.Agent]
+		if a == nil || a.Retired() || a.CreatedSerial != seat.CreatedSerial ||
+			!LooksLikeThreadID(seat.Session) || !a.SessionIsCurrent(seat.Session) ||
+			!strings.HasPrefix(seat.AppSession, "local_") || len(seat.AppSession) > s.Limits.MaxIDBytes ||
+			(i > 0 && op.ColdClaudeSeats[i-1].Agent >= seat.Agent) {
+			return errf("E_BAD_CONTACT", "record sorted current Claude Desktop bindings", "invalid cold seat %q", seat.Agent)
 		}
 	}
 	return nil

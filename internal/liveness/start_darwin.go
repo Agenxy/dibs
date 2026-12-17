@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// BootTime reads this Mac's last boot time from the kernel.
 func (*Poller) BootTime() time.Time {
 	boot, err := unix.SysctlTimeval("kern.boottime")
 	if err != nil || boot.Sec <= 0 {

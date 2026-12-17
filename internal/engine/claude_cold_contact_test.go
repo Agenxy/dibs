@@ -37,11 +37,15 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 	boot := time.Now().Add(-time.Minute).Truncate(time.Second)
 	beforeBoot := boot.Add(-time.Minute)
 	st := core.NewState("cold-contact", core.DefaultLimits())
+	ledger := &memLedger{}
 	apply := func(op *core.Op) core.Result {
 		t.Helper()
-		r, _, err := st.Apply(op, beforeBoot)
+		r, events, err := st.Apply(op, beforeBoot)
 		if err != nil {
 			t.Fatalf("setup %s: %v", op.Kind, err)
+		}
+		if events != nil {
+			ledger.ops = append(ledger.ops, op)
 		}
 		return r
 	}
@@ -66,9 +70,11 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, seat.app+".json"), body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		apply(&core.Op{Kind: core.OpRegister, Name: seat.id, Nonce: "reboot-fixture-" + seat.id, NewToken: seat.id, AgentKind: core.KindPersistent,
+		apply(&core.Op{
+			Kind: core.OpRegister, Name: seat.id, Nonce: "reboot-fixture-" + seat.id, NewToken: seat.id, AgentKind: core.KindPersistent,
 			SessionID: seat.cli, PID: seat.pid, ProcStart: seat.start.UnixMilli(),
-			Agent: &core.AgentInfo{Surface: harnessenv.ClaudeDesktop, Harness: "Claude Code", HostID: seat.host}})
+			Agent: &core.AgentInfo{Surface: harnessenv.ClaudeDesktop, Harness: "Claude Code", HostID: seat.host},
+		})
 		apply(&core.Op{Kind: core.OpAckBoard, Token: seat.id})
 	}
 	ask := apply(&core.Op{Kind: core.OpSendMessage, Token: "sender", To: "lead", MsgType: core.MsgRequest, Body: "private accepted work"})
@@ -81,7 +87,9 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 		t.Fatal("setup: fixture lost its obligations")
 	}
 
-	e := New(st, &memLedger{}, claudeColdTestProber{boot: boot, liveStart: boot})
+	seeded := len(ledger.ops)
+	prober := claudeColdTestProber{boot: boot, liveStart: boot}
+	e := New(st, ledger, prober)
 	e.SetHumanNotifier(noContactDesktop{})
 	feed, detach := e.AttachHumanRelay()
 	defer detach()
@@ -150,5 +158,33 @@ func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
 	raw, err = json.Marshal(board["claude_cold_contact"])
 	if err != nil || strings.Contains(string(raw), "lead") || !strings.Contains(string(raw), "worker") {
 		t.Fatalf("acted-on seat kept the contact open: %s / %v", raw, err)
+	}
+	cancel()
+	<-e.Done()
+
+	replayed := core.NewState("cold-contact", core.DefaultLimits())
+	for i, op := range ledger.ops {
+		at := beforeBoot
+		if i >= seeded {
+			at = boot.Add(time.Minute)
+		}
+		if _, _, err := replayed.Apply(op, at); err != nil {
+			t.Fatalf("replay %s: %v", op.Kind, err)
+		}
+	}
+	if replayed.Serial != st.Serial || replayed.ColdClaudeContact == nil ||
+		replayed.ColdClaudeContact.Notices != 2 {
+		t.Fatal("the ledger lost the unresolved group or its reminder budget")
+	}
+	restarted := New(replayed, &memLedger{}, prober)
+	restarted.SetHumanNotifier(noContactDesktop{})
+	restartFeed, detachRestart := restarted.AttachHumanRelay()
+	defer detachRestart()
+	restartCtx, stopRestart := context.WithTimeout(context.Background(), 5*time.Second)
+	defer func() { stopRestart(); <-restarted.Done() }()
+	go restarted.Run(restartCtx)
+	b, err := restarted.Board(restartCtx)
+	if err != nil || b["claude_cold_contact"] == nil || len(restartFeed) != 0 {
+		t.Fatalf("restart dropped or repeated the grouped contact: %v / %v", b["claude_cold_contact"], err)
 	}
 }
