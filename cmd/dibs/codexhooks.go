@@ -50,7 +50,8 @@ Reads and writes ~/.codex/config.toml through Codex's app-server protocol; the
 binary is found on PATH, in the usual install directories, or inside the
 ChatGPT app. Trusts nothing that is not a Dibs hook.
 
-` + codexHookReloadNotice + `
+Already-loaded ChatGPT threads may keep stale hooks after --trust saves new
+approval.
 `
 
 const codexHookReloadNotice = "WARNING: Already-loaded ChatGPT threads may keep stale hooks. " +
@@ -174,6 +175,7 @@ func codexHooks(out io.Writer, trust bool) error {
 	// on round forty-six's own fix, which taught every OTHER report.
 	_, _ = fmt.Fprintf(out, "trusted %d hook(s). ", len(pending))
 	reportTrusted(out, after, stillOff)
+	_, _ = fmt.Fprintln(out, codexHookReloadNotice)
 	return nil
 }
 
@@ -210,7 +212,6 @@ func sortHooks(hooks []codexHook) (pending, disabled []codexHook) {
 
 // reportTrusted describes the saved configuration read by the private app-server.
 func reportTrusted(out io.Writer, hooks, disabled []codexHook) {
-	defer func() { _, _ = fmt.Fprintln(out, codexHookReloadNotice) }()
 	if len(disabled) == 0 {
 		live := 0
 		for _, h := range hooks {

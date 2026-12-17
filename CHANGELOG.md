@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `dibs codex-hooks --trust` no longer advises restarting ChatGPT when the
+  saved approval already matches the hook bundle.
+
 ## [0.0.29] - 2026-12-17
 
 ### Fixed
