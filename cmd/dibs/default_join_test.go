@@ -18,7 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/hostauth"
+	"github.com/agenxy/dibs/internal/ledger"
+	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
@@ -55,6 +58,12 @@ func TestDefaultJoinCLI(t *testing.T) {
 	})
 	t.Run("join and rollback", func(t *testing.T) {
 		f := newDefaultJoinFixture(t, bins)
+		seedFencedJoinLedger(t, f.backup)
+		oldLedgerPath := filepath.Join(f.backup, "ledger.jsonl")
+		oldLedger, err := os.ReadFile(oldLedgerPath)
+		if err != nil {
+			t.Fatal(err)
+		}
 		out, err := f.join("")
 		if err != nil || !strings.Contains(out, "dibs host add") || !strings.Contains(out, "existing-host-id") {
 			t.Fatalf("want enrollment for existing identity: %v\n%s", err, out)
@@ -62,10 +71,12 @@ func TestDefaultJoinCLI(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(f.dir, "host.auth")); !os.IsNotExist(err) {
 			t.Fatal("planning published a profile")
 		}
+		assertNoJoinFence(t, f.backup)
 		out, err = f.join(f.key)
 		if err != nil || strings.Contains(out, f.key) {
 			t.Fatalf("join failed or leaked credential: %v", err)
 		}
+		assertNoJoinFence(t, f.dir)
 		out, err = f.cli("", "doctor")
 		for _, want := range []string{"joined host credential accepted over HTTPS", "ledger lives on the daemon"} {
 			if err != nil || !strings.Contains(out, want) {
@@ -81,11 +92,24 @@ func TestDefaultJoinCLI(t *testing.T) {
 		if err == nil || !strings.Contains(out, "joined-host profile") {
 			t.Fatalf("daemon must refuse the joined profile: %v\n%s", err, out)
 		}
+		out, err = runFixtureDaemonRefusal(f.command("dibd", "-dir", f.backup, "-addr", joinFixtureAddr(t), "-allow-parallel"))
+		for _, want := range []string{"fenced", "fixture-hub", f.board, f.pin, "serial 7", "-unfence"} {
+			if err == nil || !strings.Contains(out, want) {
+				t.Fatalf("daemon must refuse the fenced board with %q: %v\n%s", want, err, out)
+			}
+		}
+		if after, err := os.ReadFile(oldLedgerPath); err != nil || !bytes.Equal(after, oldLedger) {
+			t.Fatalf("join or refused startup changed the ledger: %v", err)
+		}
 		if err := os.Rename(f.dir, f.dir+".joined"); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Rename(f.backup, f.dir); err != nil {
 			t.Fatal(err)
+		}
+		cmd = f.command("dibd", "-dir", f.dir, "-unfence")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("deliberate rollback did not clear the fence: %v\n%s", err, out)
 		}
 		f.startLocal(t)
 	})
@@ -95,8 +119,26 @@ func TestDefaultJoinCLI(t *testing.T) {
 		if out, err := f.join(f.key); err == nil || !strings.Contains(out, "refusing to trust") {
 			t.Fatalf("wrong pin: %v\n%s", err, out)
 		}
+		assertNoJoinFence(t, f.backup)
 	})
 	testDefaultJoinIdentityRejections(t, bins)
+}
+
+func seedFencedJoinLedger(t *testing.T, dir string) {
+	t.Helper()
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	led, err := ledger.Open(filepath.Join(dir, "ledger.jsonl"), "existing-host-id", box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = led.Close() }()
+	op := &core.Op{Kind: core.OpRegister, Name: "before-move", NewToken: "fixture"}
+	if err := led.Append(7, time.Now(), op); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testDefaultJoinIdentityRejections(t *testing.T, bins string) {
@@ -112,6 +154,7 @@ func testDefaultJoinIdentityRejections(t *testing.T, bins string) {
 		{"old hub scope", "", "upgrade the hub", http.StatusForbidden, false},
 		{"missing identity route", "", "upgrade the hub", http.StatusNotFound, false},
 		{"missing HostID", `{}`, "invalid host identity", http.StatusOK, false},
+		{"missing hub node ID", `{"host_id":"existing-host-id"}`, "upgrade the hub", http.StatusOK, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newDefaultJoinFixtureWithIdentity(t, bins, test.status, test.body)
@@ -133,7 +176,15 @@ func testDefaultJoinIdentityRejections(t *testing.T, bins string) {
 			if _, err := os.Stat(f.dir); !os.IsNotExist(err) {
 				t.Fatalf("refused join created the default profile: %v", err)
 			}
+			assertNoJoinFence(t, f.backup)
 		})
+	}
+}
+
+func assertNoJoinFence(t *testing.T, dir string) {
+	t.Helper()
+	if fence, err := paths.ReadBoardFence(dir); err != nil || fence != nil {
+		t.Fatalf("unverified join fenced the stopped board: %v, %v", fence, err)
 	}
 }
 
@@ -143,7 +194,7 @@ type defaultJoinFixture struct {
 
 func newDefaultJoinFixture(t *testing.T, bins string) defaultJoinFixture {
 	t.Helper()
-	return newDefaultJoinFixtureWithIdentity(t, bins, http.StatusOK, `{"host_id":"existing-host-id"}`)
+	return newDefaultJoinFixtureWithIdentity(t, bins, http.StatusOK, `{"host_id":"existing-host-id","node_id":"fixture-hub"}`)
 }
 
 func newDefaultJoinFixtureWithIdentity(t *testing.T, bins string, status int, body string) defaultJoinFixture {
@@ -236,12 +287,7 @@ func (f defaultJoinFixture) join(input string) (string, error) {
 
 func (f defaultJoinFixture) startLocal(t *testing.T) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
+	addr := joinFixtureAddr(t)
 	cmd := f.command("dibd", "-dir", f.dir, "-addr", addr, "-allow-parallel")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -259,6 +305,17 @@ func (f defaultJoinFixture) startLocal(t *testing.T) {
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	t.Fatalf("fixture daemon did not listen:\n%s", out.String())
+}
+
+func joinFixtureAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return addr
 }
 
 func runFixtureDaemonRefusal(cmd *exec.Cmd) (string, error) {

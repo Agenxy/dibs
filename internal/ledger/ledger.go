@@ -420,23 +420,35 @@ func (l *Ledger) Close() error { return l.f.Close() }
 // Verify walks a ledger file and checks the hash chain without needing the
 // daemon key (hashes cover ciphertext). Returns lines checked and head hash.
 func Verify(path string) (int, string, error) {
+	n, head, _, err := verifyLedger(path)
+	return n, head, err
+}
+
+// VerifiedSerial returns the last serial in the verified chain or snapshot anchor.
+func VerifiedSerial(path string) (uint64, error) {
+	_, _, serial, err := verifyLedger(path)
+	return serial, err
+}
+
+func verifyLedger(path string) (int, string, uint64, error) {
 	// #nosec G304 -- operator-supplied ledger path; `dibs verify` exists precisely
 	// to be pointed at a file.
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, "", err
+		return 0, "", 0, err
 	}
 	defer func() { _ = f.Close() }()
 	// A compacted ledger starts at its snapshot's anchor, which the snapshot's
 	// plaintext header states: no key is needed for that either.
 	anchor, anchored, err := readSnapshotHeader(snapshotPath(path))
 	if err != nil {
-		return 0, "", err
+		return 0, "", 0, err
 	}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 1<<20), 1<<24)
 	prev := genesis
 	n := 0
+	var serial uint64
 	for sc.Scan() {
 		line := sc.Bytes()
 		var rec struct {
@@ -444,20 +456,22 @@ func Verify(path string) (int, string, error) {
 			Prev string `json:"prev"`
 		}
 		if err := json.Unmarshal(line, &rec); err != nil {
-			return n, prev, fmt.Errorf("line %d: bad JSON: %w", n+1, err)
+			return n, prev, serial, fmt.Errorf("line %d: bad JSON: %w", n+1, err)
 		}
 		if n == 0 && anchored && rec.Prev == anchor.Head {
 			prev = anchor.Head
 		}
 		if rec.Prev != prev {
-			return n, prev, fmt.Errorf("chain broken at serial %d", rec.S)
+			return n, prev, serial, fmt.Errorf("chain broken at serial %d", rec.S)
 		}
 		sum := sha256.Sum256(line)
 		prev = hex.EncodeToString(sum[:])
+		serial = rec.S
 		n++
 	}
 	if n == 0 && anchored {
 		prev = anchor.Head // every line is folded into the snapshot
+		serial = anchor.Serial
 	}
-	return n, prev, sc.Err()
+	return n, prev, serial, sc.Err()
 }
