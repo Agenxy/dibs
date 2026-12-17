@@ -233,7 +233,7 @@ func TestWaitingHintClearsTrimmedProgressThroughMCP(t *testing.T) {
 				for _, read := range []string{"inbox", "check_in"} {
 					visible := call(read, map[string]any{"token": lead})
 					updates, ok := visible["agent_updates"].([]any)
-					if !ok || len(updates) == 0 || !strings.Contains(fmt.Sprint(updates), "trimmed") {
+					if !ok || len(updates) == 0 || !strings.Contains(fmt.Sprint(updates), "continued in read_mail") {
 						t.Fatalf("setup: %s did not show a trimmed update: %v", read, visible)
 					}
 				}
@@ -311,7 +311,7 @@ func TestWaitingHintClearsTrimmedReviewThroughMCP(t *testing.T) {
 			call("respond", map[string]any{"token": lead, "msg_serial": parent, "disposition": "accept", "milestone": 1, "body": long})
 			visible := call("inbox", map[string]any{"token": worker})
 			updates, ok := visible["agent_updates"].([]any)
-			if !ok || len(updates) != 1 || !strings.Contains(updates[0].(string), "trimmed") {
+			if !ok || len(updates) != 1 || !strings.Contains(updates[0].(string), "continued in read_mail") {
 				t.Fatalf("setup: actual review was not shortened: %v", visible)
 			}
 			written := call("update", map[string]any{"token": worker, "description": "read the whole review"})

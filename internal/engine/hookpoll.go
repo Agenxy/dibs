@@ -686,7 +686,7 @@ const mailQuoteBudget = 1600
 
 // mailQuoteEach caps any single message, so one long one cannot eat the whole
 // digest and leave nine others pointing at themselves.
-const mailQuoteEach = 700
+const mailQuoteEach = 4000
 
 // dueAnnouncements lists unacknowledged announcements that are due for another
 // showing, WITHOUT recording that they were shown. markAnnounced does that.

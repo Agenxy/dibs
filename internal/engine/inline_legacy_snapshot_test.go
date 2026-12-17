@@ -60,7 +60,7 @@ func TestLegacyUnreadPartialVerdictSurvivesCheckInAndReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			lines := fmt.Sprint(r["agent_updates"])
-			if !strings.Contains(lines, "unread-legacy-partial-") || !strings.Contains(lines, "trimmed; read_mail") {
+			if !strings.Contains(lines, "unread-legacy-partial-") || !strings.Contains(lines, "continued in read_mail") {
 				t.Errorf("restart%d/read%d dropped a partial legacy verdict", restart, read)
 			}
 		}
