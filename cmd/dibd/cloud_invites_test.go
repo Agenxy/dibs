@@ -172,7 +172,7 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 	registerInvitationAPI(mux, service)
 	registerAdminAPI(mux, eng)
 	registerWakeAPI(mux, eng, "board-secret")
-	registerHostIdentityAPI(mux)
+	registerHostIdentityAPI(mux, eng.NodeID())
 	gate := newAuthGate("board-secret", filepath.Join(dir, "admin.hash"), "127.0.0.1:4777")
 	gate.hostCredentials = eng
 	private := httptest.NewTLSServer(gate.wrap(mux))
