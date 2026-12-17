@@ -1095,6 +1095,7 @@ type (
 		DaemonBuild        string                     `json:"daemon_build,omitempty"`
 		BridgeToolCatalogs []engine.BridgeToolCatalog `json:"bridge_tool_catalogs,omitempty"`
 		ContactAlerts      []contactAlertDiagnostic   `json:"contact_alerts"`
+		ClaudeColdContact  *claudeColdDiagnostic      `json:"claude_cold_contact,omitempty"`
 		ConfiguredNames    []configuredNameAddress    `json:"configured_name_addresses,omitempty"`
 		Serial             uint64                     `json:"serial"`
 		Node               string                     `json:"node"`
@@ -1132,6 +1133,7 @@ func board(args []string) error {
 		return printJSON(&b)
 	}
 	fmt.Println(ui.Dim(fmt.Sprintf("node %s · serial %d", b.Node, b.Serial)))
+	b.ClaudeColdContact.printBoard()
 
 	// What a person reads before anything else: how much of the fleet is
 	// working, and how much of it needs them. The browser board has carried

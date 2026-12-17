@@ -151,8 +151,6 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applySweep(op, now)
 	case OpMarkDelivered:
 		return s.applyMarkDelivered(op, now)
-	case OpContactJoin:
-		return s.applyContactJoin(op, now)
 	case OpAntigravityApprovalContact:
 		return s.applyAntigravityApprovalContact(op, now)
 	case OpAntigravityQuotaContact:
@@ -167,12 +165,9 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyCodexTurnObserved(op, now)
 	case OpMailboxFullEpisode:
 		return s.applyMailboxFullEpisode(op, now)
-	case OpContactEscalate, OpContactDiagnosed, OpContactHosted:
-		return s.applyContactEscalate(op, now)
-	case OpContactNotified:
-		return s.applyContactNotified(op, now)
-	case OpContactResolved:
-		return s.applyContactResolved(op, now)
+	case OpContactJoin, OpContactEscalate, OpContactDiagnosed, OpContactHosted,
+		OpContactNotified, OpContactResolved, OpClaudeColdObserved, OpClaudeColdNotified:
+		return s.applyContactEvidence(op, now)
 	case OpGrantRole:
 		// Admin-only: the engine admits this solely on the human's admin path,
 		// so no agent token is consulted and no agent can promote itself.

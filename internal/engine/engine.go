@@ -70,7 +70,9 @@ type Engine struct {
 	ring                 []core.Event
 	humanDelivery        humanDeliveries
 	contactAttempts      map[uint64]contactAttempt // derived delivery observations, writer-owned
-	relays               humanRelays               // the person's own Macs, see humanrelay.go
+	claudeColdBoot       time.Time
+	claudeColdScanning   bool
+	relays               humanRelays // the person's own Macs, see humanrelay.go
 	ringCap              int
 	buckets              map[string]*bucket
 	resumeAt             map[string]time.Time // per-agent resume rate limit (1/10s)

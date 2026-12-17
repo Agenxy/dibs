@@ -138,6 +138,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// the first restart/setting is written to the ledger.
 		"restart_epoch": true, "restart_baseline": true,
 		"restart_observed_at": true, "restart_notices": true,
+		"cold_claude_since": true, "cold_claude_seats": true,
 		"setting_key": true, "setting_value": true,
 		// Former-name release is one additive effect; no historical tag changes.
 		"release_names": true,
@@ -520,7 +521,7 @@ const (
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
 	// Adds host_credential. Removing it restores e8494ad266521b15.
-	frozenOpFingerprint       = "sha256:167e1d72c5389a4d"
+	frozenOpFingerprint       = "sha256:845743f6f7577be1"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -672,6 +673,15 @@ func TestAppRestartNoticeFieldsAreFrozen(t *testing.T) {
 	}
 }
 
+func TestClaudeColdSeatFieldsAreFrozen(t *testing.T) {
+	want := []string{"agent", "app_session", "created_serial", "session"}
+	got := declaredTagsOf(reflect.TypeFor[core.ClaudeColdSeat]())
+	sort.Strings(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("cold Claude Desktop binding fields changed: got %v, want %v", got, want)
+	}
+}
+
 // The slot reference is the compact, replayable link to declaration text.
 // A tag rename would silently erase the version fence during ledger replay.
 func TestAppRestartSlotReferenceFieldsAreFrozen(t *testing.T) {
@@ -762,6 +772,8 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpReadAppRestart":            {core.OpReadAppRestart, "read_app_restart"},
 		"OpMailboxFullEpisode":        {core.OpMailboxFullEpisode, "mailbox_full_episode"},
 		"OpContactEscalate":           {core.OpContactEscalate, "contact_escalated"},
+		"OpClaudeColdObserved":        {core.OpClaudeColdObserved, "claude_cold_observed"},
+		"OpClaudeColdNotified":        {core.OpClaudeColdNotified, "claude_cold_notified"},
 		"OpContactJoin":               {core.OpContactJoin, "contact_joined"},
 		"OpContactDiagnosed":          {core.OpContactDiagnosed, "contact_diagnosed"},
 		"OpContactHosted":             {core.OpContactHosted, "contact_hosted"},

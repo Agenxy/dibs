@@ -6,6 +6,8 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -162,6 +164,7 @@ func (e *Engine) dispatchHuman(res core.Result) {
 	if d.Route == "desktop" {
 		go e.askHumanDesktop(n, ask)
 	}
+	e.postColdClaudeContact(true)
 }
 
 func (e *Engine) askHumanDesktop(n HumanNotice, ask func(humanask.Message) (humanask.Answer, error)) {
@@ -351,8 +354,15 @@ func (e *Engine) ReportHumanReceipt(
 		return err
 	}
 	var invalid error
-	var askPosted bool
+	var askPosted, grouped bool
 	_, err := e.query(ctx, func() core.Result {
+		if c := e.state.ColdClaudeContact; c != nil && slices.Contains(c.Notices, serial) {
+			if state == "failed" {
+				slog.Warn("could not post grouped Claude Desktop contact", "contact", c.Serial, "err", failure)
+			}
+			grouped = true
+			return core.Result{"ok": true}
+		}
 		if e.state.Contacts[serial] != nil {
 			invalid = e.recordContactReceipt(serial, source, data, failure)
 			return core.Result{"ok": true}
@@ -362,14 +372,7 @@ func (e *Engine) ReportHumanReceipt(
 			invalid = ErrNotTheHumans
 			return nil
 		}
-		if !e.recordHumanReceipt(serial, source, data, failure) {
-			invalid = fmt.Errorf("notification receipt source limit reached (64)")
-			return nil
-		}
-		askPosted = state == "posted" && humanAskType(m.Type)
-		if state == "posted" && humanDecision(m) {
-			e.requestHumanCleanup([]uint64{serial})
-		}
+		askPosted, invalid = e.recordRelayMailReceipt(m, source, data, failure)
 		return core.Result{"ok": true}
 	})
 	if err != nil {
@@ -378,10 +381,23 @@ func (e *Engine) ReportHumanReceipt(
 	if askPosted {
 		e.saveHumanPosting(serial, "relay")
 	}
-	if invalid == nil && state == "failed" {
+	if invalid == nil && !grouped && state == "failed" {
 		go e.report(fmt.Errorf("human relay notification failed: %s", failure))
 	}
 	return invalid
+}
+
+func (e *Engine) recordRelayMailReceipt(
+	m *core.Message, source string, data notify.ReceiptData, failure string,
+) (bool, error) {
+	if !e.recordHumanReceipt(m.Serial, source, data, failure) {
+		return false, fmt.Errorf("notification receipt source limit reached (64)")
+	}
+	posted := data.State == "posted"
+	if posted && humanDecision(m) {
+		e.requestHumanCleanup([]uint64{m.Serial})
+	}
+	return posted && humanAskType(m.Type), nil
 }
 
 // On the writer. A contact is not posted merely because a relay accepted it.

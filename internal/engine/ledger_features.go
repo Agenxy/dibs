@@ -114,6 +114,10 @@ func v24Requirements(op *core.Op) []string {
 		features = append(features, core.FeatureBoardLinkMail)
 	case core.OpHiveLinkOffer, core.OpHiveLinkAccept, core.OpHiveLinkConfirm:
 		features = append(features, core.FeatureHiveLinks)
+	case core.OpClaudeColdObserved:
+		if len(op.ColdClaudeSeats) != 0 {
+			features = append(features, core.FeatureClaudeColdContact)
+		}
 	}
 	return features
 }

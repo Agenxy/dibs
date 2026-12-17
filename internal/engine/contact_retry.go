@@ -68,6 +68,9 @@ func (e *Engine) decorateContactAlerts(b core.Result) {
 	alerts, _ := b["contact_alerts"].([]*core.ContactEscalation)
 	views := make([]contactAlertView, 0, len(alerts))
 	for _, c := range alerts {
+		if c.Reason == core.ContactClaudeUnavailable && e.coveredByColdClaude(c.Recipient) {
+			continue
+		}
 		rec := e.contactAttempts[c.Serial]
 		view := contactAlertView{
 			ContactEscalation: c, DeliveryAttempts: rec.count,
@@ -82,6 +85,8 @@ func (e *Engine) decorateContactAlerts(b core.Result) {
 	}
 	if len(views) > 0 {
 		b["contact_alerts"] = views
+	} else {
+		delete(b, "contact_alerts")
 	}
 	for serial := range e.contactAttempts {
 		c := e.state.Contacts[serial]

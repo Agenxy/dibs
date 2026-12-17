@@ -40,7 +40,7 @@ func scopeOf(kind string) (mailScope, bool) {
 	case core.OpActivityCheckpoint, core.OpAntigravityBinding, core.OpAntigravityApprovalCleared, core.OpCodexTurnObserved,
 		core.OpAppRestartObserved, core.OpAntigravityQuotaRetry,
 		core.OpBindSession, core.OpRefreshSessionProcess,
-		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot,
+		core.OpClaim, core.OpClaimCoordinator, core.OpClearSlot, core.OpClaudeColdObserved, core.OpClaudeColdNotified,
 		core.OpContactNotified, core.OpContactResolved, core.OpMailboxFullEpisode, core.OpForceRelease,
 		core.OpGrantPermission, core.OpGrantRole, core.OpHeartbeat,
 		core.OpHiveLinkOffer, core.OpHiveLinkAccept, core.OpHiveLinkConfirm,

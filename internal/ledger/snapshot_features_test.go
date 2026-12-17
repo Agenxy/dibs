@@ -124,6 +124,14 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"contact-with-diagnosis", func(s *core.State) {
 			s.Contacts[1] = &core.ContactEscalation{Serial: 1, Reason: core.ContactContextFull}
 		}, []string{"native-turn-contact-reason/v1"}},
+		{"grouped cold Claude Desktop contact", func(s *core.State) {
+			s.ColdClaudeContact = &core.ClaudeColdContact{
+				Serial: 1, Since: t0, Notices: []uint64{2},
+				Seats: []core.ClaudeColdSeat{{
+					Agent: "worker", CreatedSerial: 1, Session: "01a10520-0000-7000-8000-000000000001", AppSession: "local_worker",
+				}},
+			}
+		}, []string{core.FeatureClaudeColdContact}},
 		{"reattachment-parent-vouch", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{VouchedParentCreated: 2}
 		}, []string{core.FeatureReattachParentVouch}},

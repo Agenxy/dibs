@@ -40,6 +40,10 @@ func (e *Engine) closedClaudeSendNote(l *core.Agent, m *core.Message, alert appB
 	if argv := harnessenv.ClaudeOpenArgv(alert.appSession); len(argv) != 0 {
 		note += " Claude Desktop session " + alert.appSession + ": " + argv[len(argv)-1] + "."
 	}
+	if e.coveredByColdClaude(l.ID) {
+		return note + fmt.Sprintf(" The board lists this seat in grouped contact alert #%d.",
+			e.state.ColdClaudeContact.Serial)
+	}
 	if c := e.state.Contacts[m.ContactEscalatedAt]; c != nil {
 		switch e.contactPostingState(c) {
 		case "posted":

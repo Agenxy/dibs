@@ -5,7 +5,20 @@
 
 package liveness
 
-import "golang.org/x/sys/unix"
+import (
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// BootTime reads this Mac's last boot time from the kernel.
+func (*Poller) BootTime() time.Time {
+	boot, err := unix.SysctlTimeval("kern.boottime")
+	if err != nil || boot.Sec <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(boot.Sec, int64(boot.Usec)*1000)
+}
 
 // StartMillis is when pid started, in unix milliseconds, from the kernel's
 // own process table: no fork, so the sweep can ask it of every agent.

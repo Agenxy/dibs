@@ -24,7 +24,7 @@ func TestDoctorReportsExhaustedContactFailureFromBoardPayload(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/board" {
 			boardReads.Add(1)
-			_, _ = w.Write([]byte(`{"agents":[],"contact_alerts":[{"recipient":"worker","delivery_failure":"fixture: permission denied","retry_exhausted":true}]}`))
+			_, _ = w.Write([]byte(`{"agents":[],"contact_alerts":[{"recipient":"worker","delivery_failure":"fixture: permission denied","retry_exhausted":true}],"claude_cold_contact":{"serial":34,"since":"2026-12-16T04:38:00Z","seats":[{"agent":"lead","name":"Lead"},{"agent":"worker","name":"Worker"}]}}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`))
@@ -38,5 +38,8 @@ func TestDoctorReportsExhaustedContactFailureFromBoardPayload(t *testing.T) {
 	}
 	if !strings.Contains(out, "human notification for worker failed twice: fixture: permission denied") || !strings.Contains(out, "human-relay") {
 		t.Fatalf("doctor hid the failure or remedy: %s", out)
+	}
+	if !strings.Contains(out, "2 Claude Desktop seats cold since 2026-12-16T04:38:00Z") {
+		t.Fatalf("doctor hid the grouped Claude Desktop contact: %s", out)
 	}
 }

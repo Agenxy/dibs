@@ -28,6 +28,12 @@ if (!capacity.includes("read mail to free capacity") || capacity.includes("human
 }
 const escaped = Board.contactAlertsHTML([{recipient:"worker", notified_at:"<script>", open_hint:"<img src=x>"}]);
 if (escaped.includes("<script>") || !escaped.includes("&lt;script&gt;") || !escaped.includes("&lt;img src=x&gt;")) throw new Error(escaped);
+const claude = "claude://code/continue?session=local_08697f65-6786-4c61-96f8-9af1aa07b24e";
+const cold = Board.contactAlertsHTML([], {since:stamp, seats:[
+  {name:"lead<&", open_url:claude}, {name:"worker", open_url:"https://example.invalid"}
+]});
+if (!cold.includes("2 Claude Desktop seats cold since " + stamp) || !cold.includes('href="' + claude + '"') ||
+    !cold.includes("lead&lt;&amp;") || cold.includes("example.invalid")) throw new Error(cold);
 `
 	if out, err := exec.Command(bun, "-e", js).CombinedOutput(); err != nil {
 		t.Fatalf("shared contact renderer lost posting evidence: %v: %s", err, out)

@@ -5,6 +5,7 @@ package harnessenv
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,26 @@ type ClaudeDesktopSession struct {
 	App       string
 	Process   SessionProcess
 	KnownCLIs []string
+}
+
+// ClaudeDesktopProcessPresent checks both the app session and its known CLI
+// IDs. New sidecars prove the process incarnation. For an older sidecar that
+// names a live PID without a start stamp, the process may still be the app's,
+// so that uncertainty prevents a cold-session alert.
+func ClaudeDesktopProcessPresent(app string, cli ...string) bool {
+	for sidecar := range claudeSessionSidecars {
+		if sidecar.PID <= 1 || (sidecar.HostSessionID != app && !slices.Contains(cli, sidecar.SessionID)) {
+			continue
+		}
+		if sidecar.ProcStart == "" {
+			if processAlive.Alive(sidecar.PID) {
+				return true
+			}
+		} else if _, live := liveClaudeDesktopProcess(sidecar); live {
+			return true
+		}
+	}
+	return false
 }
 
 // ObserveClaudeDesktop finds one live process for an app session. A hook

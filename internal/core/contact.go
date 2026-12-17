@@ -5,6 +5,23 @@ package core
 
 import "time"
 
+func (s *State) applyContactEvidence(op *Op, now time.Time) (Result, []Event, error) {
+	switch op.Kind {
+	case OpContactJoin:
+		return s.applyContactJoin(op, now)
+	case OpContactNotified:
+		return s.applyContactNotified(op, now)
+	case OpContactResolved:
+		return s.applyContactResolved(op, now)
+	case OpClaudeColdObserved:
+		return s.applyClaudeColdObserved(op, now)
+	case OpClaudeColdNotified:
+		return s.applyClaudeColdNotified(op, now)
+	default:
+		return s.applyContactEscalate(op, now)
+	}
+}
+
 // ContactWindow is the minimum spacing between human contact escalations for
 // one recipient. The fold keeps every eligible source within the window in one
 // bounded summary, without copying a participant's body into a system notice.

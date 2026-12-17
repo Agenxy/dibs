@@ -88,7 +88,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Hive enrollment adds BoardLink.Hive and its three record types.
 	// First-refusal notices add only CodexTurnReport.RefusalCause and RefusalNotified.
 	// Removing those two names restores f147a3b180368ed0.
-	const want = "sha256:08a9ef7b87d887dd"
+	// Cold Claude Desktop contacts add State.ColdClaudeContact and its roster
+	// fields. Removing those additions restores 08a9ef7b87d887dd.
+	const want = "sha256:fd07630ccad3e2ed"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
