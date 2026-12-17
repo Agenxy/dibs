@@ -43,7 +43,7 @@ func (g *authGate) serveJoinedHost(next http.Handler, w http.ResponseWriter, r *
 	return true
 }
 
-func registerHostIdentityAPI(mux *http.ServeMux) {
+func registerHostIdentityAPI(mux *http.ServeMux, nodeID string) {
 	mux.HandleFunc("GET "+hostauth.IdentityPath, func(w http.ResponseWriter, r *http.Request) {
 		host, ok := engine.HostPrincipalFrom(r.Context())
 		if !ok {
@@ -53,7 +53,7 @@ func registerHostIdentityAPI(mux *http.ServeMux) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(hostauth.Identity{HostID: host.HostID})
+		_ = json.NewEncoder(w).Encode(hostauth.Identity{HostID: host.HostID, NodeID: nodeID})
 	})
 }
 

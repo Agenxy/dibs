@@ -212,6 +212,30 @@ func TestHashChainDetectsTampering(t *testing.T) {
 	}
 }
 
+func TestVerifiedSerialAcrossLedgerCompaction(t *testing.T) {
+	led, path := newLedger(t)
+	defer func() { _ = led.Close() }()
+	st := core.NewState("test", core.DefaultLimits())
+	op := &core.Op{Kind: core.OpRegister, Name: "before-move", NewToken: "token"}
+	apply(t, st, led, op, t0)
+	led.clock = func() time.Time { return t0.Add(2 * time.Hour) }
+	led.KeepHistory(time.Hour)
+	st = core.NewState("test", core.DefaultLimits())
+	if _, err := led.Replay(st); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() != 0 {
+		t.Fatalf("expected a snapshot-only board: %v, %v", info, err)
+	}
+	if serial, err := VerifiedSerial(path); err != nil || serial != st.Serial || serial == 0 {
+		t.Fatalf("snapshot-only serial = %d, want %d: %v", serial, st.Serial, err)
+	}
+	apply(t, st, led, &core.Op{Kind: core.OpAckBoard, Token: "token"}, t0.Add(2*time.Hour))
+	if serial, err := VerifiedSerial(path); err != nil || serial != st.Serial {
+		t.Fatalf("serial after append = %d, want %d: %v", serial, st.Serial, err)
+	}
+}
+
 // TestRandomizedReplayEquivalence: seeded random op/time sequences through
 // live state + ledger, then replay and compare: the load-bearing gate
 // (SPEC §17), now covering the full v1.0 op surface.

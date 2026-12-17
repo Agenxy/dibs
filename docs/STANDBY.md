@@ -151,17 +151,20 @@ credential. The command reads the former hub's recorded HostID, so the hub's
 existing rows continue to belong to that machine. Transfer just the issued
 host credential privately. Repeat the printed command with
 `--credential-stdin` and pass the credential on stdin. The command checks the
-pinned HTTPS service and reads the credential’s HostID before publishing the
-client profile. Upgrade the hub first if it runs 0.0.28 or earlier, which lack
-the host identity endpoint. The command copies the saved harness nonces and
-local wake commands from the fenced directory. It refuses any live daemon on
-the selected path and any directory that still contains a board. A bundled
+pinned HTTPS service and reads the credential’s HostID and hub node ID. Upgrade
+the hub first if the command reports that either identity is unavailable.
+Before publishing the client profile, the command records the verified hub URL,
+key pin, node ID and stopped ledger serial in `relocated-hub.json` inside the
+fenced directory. A daemon refuses to serve that directory while the marker
+exists. If profile publication is interrupted after the marker is saved, retry
+the join with the same fenced directory. The command copies the saved harness
+nonces and local wake commands from the fenced directory. It refuses any live
+daemon on the selected path and any directory that still contains a board. A bundled
 daemon restarted against the joined path refuses to serve there.
 
 Run `dibs doctor` from the normal environment and restart the harnesses so
 long-lived bridges reconnect to the hub. Use `dibs host-bridge` on the former
-hub if it should receive joined-host wakes. The hub's daemon and host bridge
-need no client-side change.
+hub if it should receive joined-host wakes.
 
 ### Roll back to a local board
 
@@ -171,8 +174,16 @@ locally again, fence the promoted hub using the procedure above. Restore a
 consistent stopped copy of the current board if its post-promotion writes
 must be retained. If deliberately returning to the older cut, restore the
 original fenced directory and account for the writes made after promotion.
-Restore the directory to the original path selected by the service pin, start
-its local daemon through its service, and run `dibs doctor`. If abandoning the
+Restore the directory to the original path selected by the service pin. If it
+carries `relocated-hub.json`, clear its fence explicitly after confirming the
+promoted hub is fenced:
+
+```console
+dibd -unfence -dir <restored-dir>
+```
+
+This command clears only the local marker and exits. Start the local daemon
+through its service and run `dibs doctor`. If abandoning the
 joined profile permanently, revoke its enrollment on the hub before removing
 its saved credential.
 
@@ -195,5 +206,6 @@ Run the whole procedure against a copy before relying on it:
   the primary must renew to keep writing, and a fence the standby can apply
   without the primary's cooperation. Dibs has neither yet.
 - **Zero data loss.** Everything written after the last copy is gone.
-- **Detecting a fork.** If the procedure is skipped and both run, Dibs will
-  not notice. The guard is the order of the steps.
+- **Detecting a fork.** Follow the order above. The local marker protects the
+  directory named by the completed join. Copies made before the marker was
+  written still need to be fenced by the operator.

@@ -13,7 +13,9 @@ import (
 	"strings"
 
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
+	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/supgang"
 )
 
@@ -48,6 +50,78 @@ const (
 // errMovedWithoutRelocate is the refusal a moved directory gets.
 var errMovedWithoutRelocate = errors.New("this data directory was last served on another computer")
 
+func boardForkRefusal(reason error, hint string) error {
+	return fmt.Errorf("%w. Two daemons serving copies of one board fork it, and "+
+		"nothing can merge a fork (docs/STANDBY.md). %s", reason, hint)
+}
+
+func prepareBoardDirectory(dir string, check bool) error {
+	if err := rejectJoinedDaemon(dir); err != nil {
+		return err
+	}
+	if !check {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	if localtransport.Supported() {
+		// Validate the directory and config authority before reading config.
+		// Upgrade's replay preflight never performs the subsequent tightening.
+		if _, err := localtransport.InspectDirectory(dir); err != nil {
+			return err
+		}
+	}
+	return checkFencedBoard(dir)
+}
+
+// Repeat both checks under the lock shared with the client-profile publisher.
+func checkBoardServingMode(dir string) error {
+	if err := rejectJoinedDaemon(dir); err != nil {
+		return err
+	}
+	return checkFencedBoard(dir)
+}
+
+func checkFencedBoard(dir string) error {
+	const hint = "For deliberate rollback, fence the promoted hub first, then run " +
+		"dibd -unfence -dir <restored-dir> before starting the local service"
+	fence, err := paths.ReadBoardFence(dir)
+	if err != nil {
+		return boardForkRefusal(fmt.Errorf("cannot read this data directory's hub fence: %w", err), hint)
+	}
+	if fence == nil {
+		return nil
+	}
+	reason := fmt.Errorf("this data directory was fenced at serial %d after moving to hub %q at %q (key pin %q)",
+		fence.Serial, fence.NodeID, fence.BoardURL, fence.KeyPin)
+	return boardForkRefusal(reason, hint)
+}
+
+func unfenceBoard(opts *daemonOpts) error {
+	if *opts.check || *opts.relocate || *opts.appService {
+		return errors.New("-unfence is an offline rollback action; use dibd -unfence -dir <restored-dir> on its own")
+	}
+	dir := *opts.dir
+	if err := rejectJoinedDaemon(dir); err != nil {
+		return err
+	}
+	if localtransport.Supported() {
+		if err := localtransport.CheckDir(dir, false); err != nil {
+			return err
+		}
+	}
+	unlock, err := paths.LockBoardDirectory(dir)
+	if err != nil {
+		return fmt.Errorf("cannot lock %s for rollback; stop its local daemon and retry: %w", dir, err)
+	}
+	defer unlock()
+	if err := paths.RemoveBoardFence(dir); err != nil {
+		return fmt.Errorf("cannot clear the hub fence at %s; check the restored directory in docs/STANDBY.md: %w", dir, err)
+	}
+	fmt.Printf("Cleared the hub fence at %s. Start the local service, then run dibs doctor.\n", dir)
+	return nil
+}
+
 // checkRelocation compares this computer with the one recorded in dir, and
 // on -relocate records the ids the directory remembered as departed. It
 // returns whether this start is a relocation.
@@ -57,11 +131,10 @@ func checkRelocation(dir string, relocate bool, ledgerNode string) (bool, error)
 	moved := here != "" && recorded != "" && recorded != here
 	switch {
 	case !relocate && moved:
-		return false, fmt.Errorf("%w. Two daemons serving copies of one board fork it, and "+
-			"nothing can merge a fork (docs/STANDBY.md). If the old computer is fenced (its "+
+		return false, boardForkRefusal(errMovedWithoutRelocate, "If the old computer is fenced (its "+
 			"daemon stopped, its service disabled, its directory moved aside) and the hub is "+
 			"moving here on purpose, start once with -relocate. Otherwise start the daemon on "+
-			"the computer this directory belongs to", errMovedWithoutRelocate)
+			"the computer this directory belongs to")
 	case !relocate:
 		if here != "" && recorded == "" {
 			writeMachine(dir, here)
