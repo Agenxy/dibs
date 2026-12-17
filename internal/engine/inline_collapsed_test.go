@@ -54,7 +54,7 @@ func TestOverBudgetProgressCollapsesWithoutReadingTheSuffix(t *testing.T) {
 		})
 	}
 	lines := do(&core.Op{Kind: core.OpAckBoard, Token: tokens["lead"]})["agent_updates"].([]string)
-	want := fmt.Sprintf("+2 more updates on %d: read_mail(%d) has the rest", parent, parent)
+	want := fmt.Sprintf("+2 more updates on %d: read_mail(%d) has them", parent, parent)
 	if len(lines) != 2 || !strings.Contains(lines[0], "report-1-") || lines[1] != want {
 		t.Fatalf("want one quoted unit and one collapsed line, got %v", lines)
 	}
@@ -89,7 +89,7 @@ func TestCollapsedSummaryPreservesTheSelectedUnitLimit(t *testing.T) {
 		agent: "other", message: &core.Message{Serial: 0},
 		units: []outcomeUnit{{serial: 1, text: "older", body: "words"}},
 	}}, &budget, nil)
-	want := fmt.Sprintf("%d unquoted updates on 1: read_mail(1) has the rest", maxInlineOutcomes)
+	want := fmt.Sprintf("%d unquoted updates on 1: read_mail(1) has them", maxInlineOutcomes)
 	if len(lines["lead"]) != 1 || lines["lead"][0] != want || len(lines["other"]) != 0 || len(through) != 0 {
 		t.Fatalf("summary enlarged the unit allowance or read an omitted unit: %v %v", lines, through)
 	}

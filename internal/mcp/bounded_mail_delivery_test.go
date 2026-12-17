@@ -203,7 +203,7 @@ func TestAnnouncedFYIHasOneFurtherReminderThenStops(t *testing.T) {
 				var first map[string]any
 				if route == "Stop" {
 					first = waitingCall(t, srv, version, "hook_poll", map[string]any{"session_id": "reader-session", "event": "Stop"})
-					if !strings.Contains(fmt.Sprint(first), "trimmed; read_mail") {
+					if !strings.Contains(fmt.Sprint(first), "continued in read_mail") {
 						t.Fatalf("setup: hook did not shorten the FYI: %v", first)
 					}
 				} else {
@@ -325,7 +325,7 @@ func TestAnAnnouncedButUnshownFYILeadsOwedWork(t *testing.T) {
 	})
 	id := uint64(r["msg_serial"].(float64))
 	stop := waitingCall(t, srv, version, "hook_poll", map[string]any{"session_id": "reader-session", "event": "Stop"})
-	if !strings.Contains(fmt.Sprint(stop), "trimmed; read_mail") {
+	if !strings.Contains(fmt.Sprint(stop), "continued in read_mail") {
 		t.Fatalf("setup: the hook did not announce a trimmed FYI: %v", stop)
 	}
 	if m := mailboxReceipt(t, eng, id); m.NotifyAnnouncedAt == 0 || m.State != core.MsgStatePending {

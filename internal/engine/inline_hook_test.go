@@ -184,7 +184,7 @@ func TestConfirmedSocketReadsOnlyTheFullyQuotedPrefix(t *testing.T) {
 	}
 	offer, err := e.SocketOfferFor(ctx, lead, "lead-session", "", false)
 	if err != nil || !strings.Contains(fmt.Sprint(offer["digest"]), "complete-socket-report") ||
-		!strings.Contains(fmt.Sprint(offer["digest"]), "trimmed; read_mail") {
+		!strings.Contains(fmt.Sprint(offer["digest"]), "continued in read_mail") {
 		t.Fatalf("setup: prefix offer %v %v", offer, err)
 	}
 	if _, err := e.SocketOfferFor(ctx, lead, "lead-session", offer["offer"].(string), true); err != nil {

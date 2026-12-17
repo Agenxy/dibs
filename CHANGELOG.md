@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- In-turn mail notices carry messages of up to 4,000 characters whole (8,000 per
+  notice), so a typical agent message arrives complete. A longer one now reads
+  "continued in read_mail(N)" instead of "trimmed": a voice relay was reading
+  the old marker to the person as "the message was cut off".
 - Pinned board trust completes a verified TLS handshake before saving the board certificate.
 - Keep the verified Codex hook bundle during a Dibs upgrade when the saved
   bridge path and the current command point to the same upgraded executable.

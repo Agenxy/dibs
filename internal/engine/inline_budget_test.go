@@ -43,7 +43,7 @@ func TestInlineBudgetLeavesOnlyTheUnquotedPrefixUnread(t *testing.T) {
 	}
 	do(&core.Op{Kind: core.OpSendMessage, Token: tokens["worker"], To: "lead", MsgType: core.MsgNotify, Body: strings.Repeat("μ", 700)})
 	first := fmt.Sprint(do(&core.Op{Kind: core.OpAckBoard, Token: tokens["lead"]})["agent_updates"])
-	if !strings.Contains(first, words[0]) || !strings.Contains(first, words[1]) || strings.Contains(first, words[2]) || !strings.Contains(first, "trimmed; read_mail") {
+	if !strings.Contains(first, words[0]) || !strings.Contains(first, words[1]) || strings.Contains(first, words[2]) || !strings.Contains(first, "continued in read_mail") {
 		t.Fatalf("shared mail-first rune budget: %s", first)
 	}
 	_, err := e.query(ctx, func() core.Result {
