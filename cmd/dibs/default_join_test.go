@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +22,7 @@ import (
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/testport"
 )
 
 func TestDefaultJoinCLI(t *testing.T) {
@@ -92,7 +92,10 @@ func TestDefaultJoinCLI(t *testing.T) {
 		if err == nil || !strings.Contains(out, "joined-host profile") {
 			t.Fatalf("daemon must refuse the joined profile: %v\n%s", err, out)
 		}
-		out, err = runFixtureDaemonRefusal(f.command("dibd", "-dir", f.backup, "-addr", joinFixtureAddr(t), "-allow-parallel"))
+		port := testport.Reserve(t, "tcp", "127.0.0.1:0")
+		cmd = f.command("dibd", "-dir", f.backup, "-addr", port.Addr, "-allow-parallel")
+		port.Release(t)
+		out, err = runFixtureDaemonRefusal(cmd)
 		for _, want := range []string{"fenced", "fixture-hub", f.board, f.pin, "serial 7", "-unfence"} {
 			if err == nil || !strings.Contains(out, want) {
 				t.Fatalf("daemon must refuse the fenced board with %q: %v\n%s", want, err, out)
@@ -287,16 +290,17 @@ func (f defaultJoinFixture) join(input string) (string, error) {
 
 func (f defaultJoinFixture) startLocal(t *testing.T) {
 	t.Helper()
-	addr := joinFixtureAddr(t)
-	cmd := f.command("dibd", "-dir", f.dir, "-addr", addr, "-allow-parallel")
+	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
+	cmd := f.command("dibd", "-dir", f.dir, "-addr", port.Addr, "-allow-parallel")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	port.Release(t)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
-		resp, err := http.Get("http://" + addr + "/health")
+		resp, err := http.Get("http://" + port.Addr + "/health")
 		if err == nil {
 			_ = resp.Body.Close()
 			return
@@ -305,17 +309,6 @@ func (f defaultJoinFixture) startLocal(t *testing.T) {
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	t.Fatalf("fixture daemon did not listen:\n%s", out.String())
-}
-
-func joinFixtureAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
 }
 
 func runFixtureDaemonRefusal(cmd *exec.Cmd) (string, error) {
