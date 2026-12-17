@@ -146,14 +146,26 @@ func TestCodexHooksTrustUsesOnlyCodex(t *testing.T) {
 	oldBinary := codexBinary
 	codexBinary = func() string { return binary }
 	t.Cleanup(func() { codexBinary = oldBinary })
-	out, err := captureStdout(t, func() error { return codexHooksCmd([]string{"--trust"}) })
-	if err != nil {
-		t.Fatal(err)
+	runTrust := func() string {
+		t.Helper()
+		out, err := captureStdout(t, func() error { return codexHooksCmd([]string{"--trust"}) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
-	if !strings.Contains(out, "Restart ChatGPT to reload Dibs hooks.") {
+	const restart = "Restart ChatGPT to reload Dibs hooks."
+	if out := runTrust(); !strings.Contains(out, restart) {
 		t.Fatalf("the trust command omitted the recovery action: %q", out)
 	}
 	if _, err := os.Stat(filepath.Join(home, "fixture-hook-approval.json")); err != nil {
 		t.Fatalf("hook approval did not reach the Codex app-server: %v", err)
+	}
+	out := runTrust()
+	if !strings.Contains(out, "all 1 approved and on in the saved Codex configuration") || strings.Contains(out, "trusted 1 hook(s)") {
+		t.Fatalf("rechecking the unchanged bundle should report existing approval: %q", out)
+	}
+	if strings.Contains(out, restart) {
+		t.Fatalf("rechecking the unchanged bundle advised a restart: %q", out)
 	}
 }
