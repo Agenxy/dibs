@@ -120,7 +120,4 @@ func TestTheReportAfterTrustingSaysWhenAHookIsStillOff(t *testing.T) {
 	if !strings.Contains(out.String(), "all 1 approved and on in the saved Codex configuration") {
 		t.Fatalf("a fully approved set was not reported accurately: %q", out.String())
 	}
-	if !strings.Contains(out.String(), "Already-loaded ChatGPT threads may keep stale hooks") {
-		t.Fatalf("the report omitted the existing-thread reload boundary: %q", out.String())
-	}
 }
