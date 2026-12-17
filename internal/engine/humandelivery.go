@@ -387,7 +387,9 @@ func (e *Engine) ReportHumanReceipt(
 	return invalid
 }
 
-func (e *Engine) recordRelayMailReceipt(m *core.Message, source string, data notify.ReceiptData, failure string) (bool, error) {
+func (e *Engine) recordRelayMailReceipt(
+	m *core.Message, source string, data notify.ReceiptData, failure string,
+) (bool, error) {
 	if !e.recordHumanReceipt(m.Serial, source, data, failure) {
 		return false, fmt.Errorf("notification receipt source limit reached (64)")
 	}
