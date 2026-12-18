@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.32] - 2026-12-18
+
 ### Added
 
 - Local Claude Desktop seats can opt in to relay factual wake notices for
