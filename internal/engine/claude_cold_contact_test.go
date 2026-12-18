@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,14 +28,18 @@ func (p claudeColdTestProber) StartMillis(pid int) (int64, bool) {
 }
 
 func TestClaudeDesktopColdAtBootWithAcceptedWorkAndUnreadMail(t *testing.T) {
-	testClaudeDesktopColdAtBoot(t, false)
+	testClaudeDesktopColdAtBoot(t, false, false)
 }
 
 func TestClaudeDesktopColdAtBootWithFullHumanMailbox(t *testing.T) {
-	testClaudeDesktopColdAtBoot(t, true)
+	testClaudeDesktopColdAtBoot(t, true, false)
 }
 
-func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman bool) {
+func TestClaudeDesktopColdSendRenewsContactAfterReminder(t *testing.T) {
+	testClaudeDesktopColdAtBoot(t, false, true)
+}
+
+func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -62,7 +67,11 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman bool) {
 		return r
 	}
 	apply(&core.Op{Kind: core.OpRegister, Name: "person", Nonce: humanNonce(), NewToken: "person"})
-	apply(&core.Op{Kind: core.OpRegister, Name: "sender", NewToken: "sender"})
+	sender := &core.Op{Kind: core.OpRegister, Name: "sender", NewToken: "sender"}
+	if newAsks {
+		sender.Agent = &core.AgentInfo{Surface: harnessenv.ClaudeDesktop}
+	}
+	apply(sender)
 	apply(&core.Op{Kind: core.OpAckBoard, Token: "sender"})
 	if fullHuman {
 		apply(&core.Op{Kind: core.OpSendMessage, Token: "sender", To: "person", MsgType: core.MsgQuestion, Body: "private owner question"})
@@ -85,10 +94,14 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman bool) {
 		if err := os.WriteFile(filepath.Join(dir, seat.app+".json"), body, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		info := &core.AgentInfo{Surface: harnessenv.ClaudeDesktop, Harness: "Claude Code", HostID: seat.host}
+		if seat.id == "lead" || seat.id == "worker" {
+			info.Project, info.RepoRemote = "Fixture project", "example.invalid/fixture-project"
+		}
 		apply(&core.Op{
 			Kind: core.OpRegister, Name: seat.id, Nonce: "reboot-fixture-" + seat.id, NewToken: seat.id, AgentKind: core.KindPersistent,
 			SessionID: seat.cli, PID: seat.pid, ProcStart: seat.start.UnixMilli(),
-			Agent: &core.AgentInfo{Surface: harnessenv.ClaudeDesktop, Harness: "Claude Code", HostID: seat.host},
+			Agent: info,
 		})
 		apply(&core.Op{Kind: core.OpAckBoard, Token: seat.id})
 	}
@@ -165,6 +178,10 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman bool) {
 	if len(feed) != 1 || (<-feed).Body != "second ordinary human delivery" {
 		t.Fatal("the unresolved contact sent a second reminder")
 	}
+	if newAsks {
+		assertColdAskNotices(t, e, ctx, feed)
+		return
+	}
 
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpRespond, Token: "lead", MsgSerial: serial, Disposition: "done", Body: "fixture delivered"}); err != nil {
 		t.Fatal(err)
@@ -204,5 +221,80 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman bool) {
 	b, err := restarted.Board(restartCtx)
 	if err != nil || b["claude_cold_contact"] == nil || len(restartFeed) != 0 {
 		t.Fatalf("restart dropped or repeated the grouped contact: %v / %v", b["claude_cold_contact"], err)
+	}
+}
+
+func assertColdAskNotices(t *testing.T, e *Engine, ctx context.Context, feed <-chan HumanNotice) {
+	t.Helper()
+	send := func(kind, id string) core.Result {
+		t.Helper()
+		r, err := e.Do(ctx, &core.Op{
+			Kind: core.OpSendMessage, Token: "sender", To: "worker", MsgType: kind,
+			OpID: id, Body: "PRIVATE-COLD-ASK",
+		})
+		if err != nil || r["ok"] != true {
+			t.Fatalf("send %s: %v / %v", kind, r, err)
+		}
+		return r
+	}
+	for _, kind := range []string{core.MsgQuestion, core.MsgRequest} {
+		r := send(kind, kind)
+		raw, err := json.Marshal(r["delivery"])
+		if err != nil || !strings.Contains(string(raw), `"woken":false`) ||
+			!strings.Contains(string(raw), "claude_desktop_no_background_route") ||
+			!strings.Contains(string(raw), "Fixture project") {
+			t.Errorf("%s omitted the structured failure and project: %s / %v", kind, raw, err)
+		}
+		if note, _ := r["note"].(string); !strings.Contains(note, "Fixture project") {
+			t.Errorf("%s omitted the project from the delivery note: %q", kind, note)
+		}
+		delivery, _ := r["delivery"].(core.Result)
+		relay, _ := delivery["relay"].(core.Result)
+		serial, _ := r["msg_serial"].(uint64)
+		want := fmt.Sprintf("Dibs: new %s from sender, message #%d.", kind, serial)
+		if relay["session"] != "local_08697f65-6786-4c61-96f8-9af1aa07b24f" || relay["notice"] != want || len(relay) != 2 {
+			t.Errorf("%s relay should contain only the app session and factual notice: %v", kind, relay)
+		}
+		select {
+		case notice := <-feed:
+			if !strings.Contains(notice.Body, "Fixture project") || !strings.Contains(notice.Body, "2 Claude Desktop seats cold") ||
+				strings.Contains(notice.Body, "PRIVATE-COLD-ASK") {
+				t.Errorf("grouped notice omitted the project or leaked mail: %q", notice.Body)
+			}
+		default:
+			t.Errorf("%s did not re-post the grouped alert after its reminder", kind)
+		}
+		retry := send(kind, kind)
+		retryDelivery, _ := retry["delivery"].(core.Result)
+		if retry["deduplicated"] != true || retryDelivery["relay"] != nil {
+			t.Fatalf("same op ID must not offer a second relay: %v", retry)
+		}
+		if len(feed) != 0 {
+			t.Fatal("a retry posted another grouped alert")
+		}
+	}
+	send(core.MsgNotify, "fyi")
+	if len(feed) != 0 {
+		t.Fatal("an FYI re-posted the grouped alert")
+	}
+	joined, err := e.Do(ctx, &core.Op{
+		Kind: core.OpUpdate, Token: "running-seat",
+		Agent: &core.AgentInfo{CWD: t.TempDir(), Project: "Fixture project", RepoRemote: "example.invalid/fixture-project"},
+	})
+	if err != nil || joined["ok"] != true {
+		t.Fatalf("setup: running seat could not join the checkout: %v / %v", joined, err)
+	}
+	r := send(core.MsgQuestion, "ask-with-running-seat")
+	delivery, _ := r["delivery"].(core.Result)
+	if delivery["unreachable_projects"] != nil {
+		t.Errorf("project reported unreachable with a running seat: %v", delivery)
+	}
+	select {
+	case notice := <-feed:
+		if strings.Contains(notice.Body, "Fixture project") {
+			t.Errorf("notice reported a project with a running seat as unreachable: %q", notice.Body)
+		}
+	default:
+		t.Error("a reachable project member suppressed the individual grouped alert")
 	}
 }

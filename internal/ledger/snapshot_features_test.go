@@ -132,6 +132,11 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 				}},
 			}
 		}, []string{core.FeatureClaudeColdContact}},
+		{"grouped cold Claude Desktop ask receipt", func(s *core.State) {
+			s.ColdClaudeContact = &core.ClaudeColdContact{
+				Serial: 1, Since: t0, Notices: []uint64{2}, LastAskSerial: 3, AskNotices: []uint64{4},
+			}
+		}, []string{core.FeatureClaudeColdContact, core.FeatureClaudeColdAskNotices}},
 		{"reattachment-parent-vouch", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{VouchedParentCreated: 2}
 		}, []string{core.FeatureReattachParentVouch}},
