@@ -202,7 +202,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Update identity and session details. Renaming keeps your id and mailbox. Aliases persist until released.",
+			"name": "update", "description": "Update identity and session details. " +
+				"Renaming keeps your id and mailbox. Aliases persist until released.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"name": b.str("new current name and human-facing address. Refused if another " +
