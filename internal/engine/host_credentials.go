@@ -56,6 +56,9 @@ func (e *Engine) ReportJoinedHostWakeResult(ctx context.Context, wake WakeResult
 	}
 	res, err := e.query(ctx, func() core.Result {
 		defer e.drainJoinedAntigravity(p.HostID)
+		if wake.ClaudeObservation != "" {
+			return core.Result{"accepted": e.completeClaudeHostProbe(p, wake)}
+		}
 		if wake.Attestation != "" {
 			return core.Result{"accepted": e.completeJoinedAntigravityCheck(p, wake)}
 		}

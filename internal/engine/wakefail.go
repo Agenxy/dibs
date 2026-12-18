@@ -114,6 +114,7 @@ func (e *Engine) forgetWakeFailures(agent string) {
 }
 
 func (e *Engine) decorateWakeStatus(row map[string]any, l *core.Agent) {
+	e.decorateJoinedWake(row, l)
 	if w := e.wakeStatusOf(l.ID); w != "" {
 		row["wake"] = w
 	}

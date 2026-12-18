@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A relocated hub can use its joined machine's Claude Desktop observations to
+  reach an opted-in same-host relay or offer grouped human contact. The joined
+  Claude Code stdio bridge still owns its session's socket. Accepted native
+  ChatGPT input through the host bridge is tracked separately from a mail read.
+- Promotion keeps departed physical host IDs out of the hub's local wake
+  routes, including a former hub whose physical ID was the ledger node ID.
+
 ## [0.0.32] - 2026-12-18
 
 ### Added

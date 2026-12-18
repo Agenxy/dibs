@@ -893,10 +893,23 @@ func (e *Engine) SetHostAliases(ids ...string) {
 	}
 }
 
+// SetDepartedHosts records physical host identities left behind by a hub
+// relocation. Configure it before serving, together with SetHostAliases.
+func (e *Engine) SetDepartedHosts(ids ...string) {
+	e.departedHosts = nil
+	if len(ids) == 0 {
+		return
+	}
+	e.departedHosts = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		e.departedHosts[id] = true
+	}
+}
+
 // canonicalHost maps an id this machine used to answer to onto the one it
 // answers to now; anything else is returned unchanged.
 func (e *Engine) canonicalHost(id string) string {
-	if id == "" || !e.hostAliases[id] {
+	if id == "" || e.departedHosts[id] || !e.hostAliases[id] {
 		return id
 	}
 	return e.HostID()
@@ -1073,8 +1086,17 @@ func (s *Subscription) MarkLost() { s.lost.Store(true) }
 func (e *Engine) SubscribeTracked(since uint64) (*Subscription, func()) {
 	ch := make(chan core.Event, 256)
 	lost := new(atomic.Bool)
-	e.subs <- subReq{ch: ch, since: since, lost: lost}
-	return &Subscription{C: ch, lost: lost}, func() { e.unsubs <- ch }
+	select {
+	case e.subs <- subReq{ch: ch, since: since, lost: lost}:
+	case <-e.stopping:
+		close(ch)
+	}
+	return &Subscription{C: ch, lost: lost}, func() {
+		select {
+		case e.unsubs <- ch:
+		case <-e.stopping:
+		}
+	}
 }
 
 func maxSerial(evs []core.Event, fallback uint64) uint64 {

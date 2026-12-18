@@ -12,9 +12,10 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
-// Only two distinct accepted turns per local agent are retained. An actual
+// Only two distinct accepted turns per agent are retained. An actual
 // authenticated model call clears the evidence, as does a new wake binding.
 type nativeTurnWatch struct {
+	host            string
 	fence           nativeContactFence
 	turns           [2]harnessenv.CodexTurnReceipt
 	checkAt         time.Time
@@ -30,16 +31,16 @@ type nativeTurnWatch struct {
 func (e *Engine) noteNativeTurn(p wakePlan, id string, offeredAt, now time.Time) {
 	l := e.state.Agents[p.agent]
 	fence := p.nativeContactFence()
-	if id == "" || offeredAt.IsZero() || !e.acceptedContactMatches(fence, l) {
+	if id == "" || offeredAt.IsZero() || !e.acceptedContactBinding(fence, l, p.host) {
 		return
 	}
 	if contact := e.contact[p.agent]; contact.created == l.CreatedSerial && !contact.at.Before(offeredAt) {
 		return
 	}
 	w, exists := e.nativeTurnWatches[p.agent]
-	if !exists || !e.acceptedContactMatches(w.fence, l) ||
+	if !exists || w.host != p.host || !e.acceptedContactBinding(w.fence, l, w.host) ||
 		now.Sub(w.turns[1].OfferedAt) > acceptedContactAfter {
-		w = nativeTurnWatch{fence: fence}
+		w = nativeTurnWatch{host: p.host, fence: fence}
 	}
 	if id == w.turns[0].ID || id == w.turns[1].ID {
 		return // steering can return the same running turn
@@ -94,11 +95,12 @@ func (p wakePlan) nativeProbeKey() string {
 func (e *Engine) noteNativeProbe(p wakePlan, heldAt uint64, id string, offeredAt time.Time) {
 	w, ok := e.nativeTurnWatches[p.agent]
 	if !ok || w.heldAt != heldAt || w.fence != p.nativeContactFence() ||
-		!e.acceptedContactMatches(w.fence, e.state.Agents[p.agent]) ||
+		w.host != p.host || !e.acceptedContactBinding(w.fence, e.state.Agents[p.agent], w.host) ||
 		id == "" || id == w.probe.ID || !offeredAt.After(w.probe.OfferedAt) {
 		return
 	}
 	w.probe = harnessenv.CodexTurnReceipt{ID: id, OfferedAt: offeredAt}
+	w.checkAt, w.checked = time.Now().Add(2*time.Second), false
 	e.nativeTurnWatches[p.agent] = w
 }
 
@@ -106,7 +108,12 @@ func (e *Engine) observeNativeProbe(agent string, w nativeTurnWatch) bool {
 	if w.probe.ID == "" {
 		return false
 	}
-	out := harnessenv.ObserveCodexTurns(w.fence.thread, [2]harnessenv.CodexTurnReceipt{w.probe})[0]
+	results, available := e.observeNativeReceipts(agent, w, [2]harnessenv.CodexTurnReceipt{w.probe})
+	if !available {
+		e.rearmNativeObservation(agent, w)
+		return false
+	}
+	out := results[0]
 	if out.Failure == "" && !out.Normal {
 		return false
 	}
@@ -114,7 +121,7 @@ func (e *Engine) observeNativeProbe(agent string, w nativeTurnWatch) bool {
 		current, ok := e.nativeTurnWatches[agent]
 		l := e.state.Agents[agent]
 		if !ok || current.heldAt != w.heldAt || current.fence != w.fence || current.probe != w.probe ||
-			!e.acceptedContactMatches(w.fence, l) {
+			!e.acceptedContactBinding(w.fence, l, w.host) {
 			return nil
 		}
 		if out.Normal {
@@ -139,7 +146,7 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 	var ready []string
 	for agent, w := range e.nativeTurnWatches {
 		l := e.state.Agents[agent]
-		if !e.acceptedContactMatches(w.fence, l) ||
+		if !e.acceptedContactBinding(w.fence, l, w.host) ||
 			(w.reason == "" && now.Sub(w.turns[1].OfferedAt) > acceptedContactAfter) {
 			delete(e.nativeTurnWatches, agent)
 			continue
@@ -148,7 +155,7 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 			e.considerHeldTurnContact(l, &w, w.contactDeferred, now)
 			e.nativeTurnWatches[agent] = w
 		}
-		if w.reason == "" && w.turns[0].ID != "" && !w.checked && !now.Before(w.checkAt) {
+		if w.checkDue(now) {
 			ready = append(ready, agent)
 		}
 	}
@@ -157,15 +164,29 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 		w := e.nativeTurnWatches[agent]
 		w.checked = true
 		e.nativeTurnWatches[agent] = w
-		go e.observeNativeTurnFailures(agent, w)
+		if w.probe.ID != "" && w.host != "" {
+			go e.observeNativeProbe(agent, w)
+		} else {
+			go e.observeNativeTurnFailures(agent, w)
+		}
 	}
+}
+
+func (w nativeTurnWatch) checkDue(now time.Time) bool {
+	pairReady := w.reason == "" && w.turns[0].ID != ""
+	probeReady := w.host != "" && w.probe.ID != "" && now.Sub(w.probe.OfferedAt) < acceptedContactAfter
+	return (pairReady || probeReady) && !w.checked && !now.Before(w.checkAt)
 }
 
 func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool {
 	if e.wakeContext.Err() != nil {
 		return false
 	}
-	turns := harnessenv.ObserveCodexTurns(w.fence.thread, w.turns)
+	turns, available := e.observeNativeReceipts(agent, w, w.turns)
+	if !available {
+		e.rearmNativeObservation(agent, w)
+		return false
+	}
 	if turns[0].Failure == "" || turns[1].Failure == "" {
 		return false
 	}
@@ -176,7 +197,8 @@ func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool
 	r, err := e.query(e.wakeContext, func() core.Result {
 		l := e.state.Agents[agent]
 		current, ok := e.nativeTurnWatches[agent]
-		if !ok || current.turns != w.turns || current.fence != w.fence || !e.acceptedContactMatches(w.fence, l) {
+		if !ok || current.turns != w.turns || current.fence != w.fence ||
+			!e.acceptedContactBinding(w.fence, l, w.host) {
 			return nil
 		}
 		if current.reason == "" {
@@ -282,4 +304,24 @@ func contactReasonText(reason core.ContactReason) string {
 		return "The recipient's mail waits for its parent to resume it."
 	}
 	return ""
+}
+
+func (e *Engine) observeNativeReceipts(
+	agent string, w nativeTurnWatch, turns [2]harnessenv.CodexTurnReceipt,
+) ([2]harnessenv.CodexTurnObservation, bool) {
+	if w.host != "" {
+		return e.observeJoinedCodex(agent, w, turns)
+	}
+	return harnessenv.ObserveCodexTurns(w.fence.thread, turns), true
+}
+
+func (e *Engine) rearmNativeObservation(agent string, watched nativeTurnWatch) {
+	_, _ = e.query(e.deliveryContext(), func() core.Result {
+		w, ok := e.nativeTurnWatches[agent]
+		if ok && w == watched {
+			w.checkAt, w.checked = time.Now().Add(20*time.Second), false
+			e.nativeTurnWatches[agent] = w
+		}
+		return nil
+	})
 }

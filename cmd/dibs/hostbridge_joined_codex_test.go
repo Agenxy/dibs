@@ -9,7 +9,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -182,4 +184,105 @@ func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *h
 		defer release()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}))
+}
+
+func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
+	const host = "joined-workstation"
+	app := testcodexipc.Start(t, "sequence", nil)
+	t.Setenv("DIBS_DIR", cliIPCProfile(t))
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	eng := archivedCodexWakeEngine(t, host)
+	credential, err := eng.HostCredentialByHuman(ctx, "add", host, "Joined Codex fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender, err := eng.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "sender"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports := make(chan engine.WakeResult, 8)
+	hub := joinedCodexWakeHub(eng, reports)
+	defer func() {
+		cancel()
+		hub.Close()
+	}()
+	human, detach := eng.AttachHumanRelay()
+	defer detach()
+	b := newWakeBridge(hub.URL, credential["credential"].(string), host, map[string]boardconfig.WakeExec{
+		"codex": {Argv: []string{"codex", "queue", "--thread", "{thread}", "--message", "{message}"}},
+	})
+	b.client, b.streams = hub.Client(), hub.Client()
+	startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng)
+
+	record := joinedCodexRollout(t)
+	send := func(body string) {
+		t.Helper()
+		if _, err := eng.Do(ctx, &core.Op{
+			Kind: core.OpSendMessage, Token: sender["token"].(string), To: "joined-worker",
+			MsgType: core.MsgRequest, RequestPriority: "high", Body: body,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, body := range []string{"private first ask", "private second ask"} {
+		send(body)
+		select {
+		case r := <-reports:
+			if !r.OK || r.CodexTurn == nil || r.CodexTurn.OfferedAt.IsZero() {
+				t.Fatalf("native delivery did not report its exact receipt: %+v", r)
+			}
+			id := r.CodexTurn.ID
+			at := time.Now()
+			record("event_msg", at, map[string]any{"type": "task_started", "turn_id": id})
+			record("event_msg", at.Add(time.Millisecond), map[string]any{
+				"type": "task_complete", "turn_id": id, "duration_ms": 1,
+				"error": map[string]string{"message": "private failed turn details", "codex_error_info": "context_window_exceeded"},
+			})
+		case <-ctx.Done():
+			t.Fatal("joined host did not report native input")
+		}
+	}
+	select {
+	case r := <-reports:
+		if r.CodexObservation == nil ||
+			r.CodexObservation.Turns[0].Failure != core.ContactContextFull ||
+			r.CodexObservation.Turns[1].Failure != core.ContactContextFull {
+			t.Fatalf("joined host did not diagnose both exact receipts: %+v", r)
+		}
+	case <-ctx.Done():
+		t.Fatal("the pair was never inspected on the joined host")
+	}
+	select {
+	case n := <-human:
+		if n.Contact == nil || !strings.Contains(n.Contact.OpenHint, "context is full") ||
+			strings.Contains(n.Contact.OpenHint, "private failed turn details") || len(app.Inputs()) != 2 {
+			t.Fatalf("wrong joined Codex contact or wake count: %+v (%d inputs)", n, len(app.Inputs()))
+		}
+	case <-ctx.Done():
+		t.Fatal("diagnosed joined Codex failures did not reach human contact")
+	}
+}
+
+func joinedCodexRollout(t *testing.T) func(string, time.Time, map[string]any) {
+	t.Helper()
+	dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "rollout-fixture-"+testcodexipc.Thread+".jsonl")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	write := func(kind string, at time.Time, payload map[string]any) {
+		t.Helper()
+		if err := json.NewEncoder(f).Encode(map[string]any{"type": kind, "timestamp": at.UTC(), "payload": payload}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("session_meta", time.Now(), map[string]any{"id": testcodexipc.Thread})
+	return write
 }

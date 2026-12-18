@@ -1341,6 +1341,7 @@ func absent(path string) (bool, error) {
 // defect this replaces, and a daemon that fell back without saying so would
 // bring it back the first time somebody reinstalled.
 func identifyHost(eng *engine.Engine, dir string) (settled bool, adopted hostAdoption) {
+	eng.SetDepartedHosts(departedIDs(dir)...)
 	// A FLEET IDENTITY A BRIDGE WAS TOLD ABOUT MID-BOOT IS ADOPTED HERE.
 	// It was recorded in the pending file rather than taken up on the
 	// spot, because changing what a running machine answers to splits it

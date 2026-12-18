@@ -42,6 +42,7 @@ const (
 	FeatureClaudeColdContact     = "claude-desktop-cold-contact/v1"
 	FeatureClaudeColdAskNotices  = "claude-desktop-cold-ask-notices/v1"
 	FeatureClaudeRelaySeats      = "claude-desktop-relay-seats/v1"
+	FeatureClaudeHostContact     = "claude-desktop-host-contact/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -91,7 +92,7 @@ func SupportsReaderRequirement(kind, feature string) bool {
 		switch feature {
 		case FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
 			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices,
-			FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats:
+			FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact:
 			return true
 		}
 		return false

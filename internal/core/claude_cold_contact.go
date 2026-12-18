@@ -17,10 +17,11 @@ const (
 
 const claudeColdReceiptLimit = 64
 
-// ClaudeColdSeat is the recorded binding the daemon observed on its own host.
+// ClaudeColdSeat is the recorded binding observed on the session's host.
 // An incarnation or session change invalidates the observation.
 type ClaudeColdSeat struct {
 	Agent         string `json:"agent"`
+	HostID        string `json:"host_id,omitempty"`
 	CreatedSerial uint64 `json:"created_serial"`
 	Session       string `json:"session"`
 	AppSession    string `json:"app_session"`
@@ -47,12 +48,16 @@ func (c *ClaudeColdContact) IncludesNotice(serial uint64) bool {
 func (c *ClaudeColdContact) Seat(a *Agent, session string) (ClaudeColdSeat, bool) {
 	if c != nil && !a.Retired() {
 		for _, seat := range c.Seats {
-			if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial && seat.Session == session {
+			if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial && seat.Session == session && seat.matchesHost(a) {
 				return seat, true
 			}
 		}
 	}
 	return ClaudeColdSeat{}, false
+}
+
+func (seat ClaudeColdSeat) matchesHost(a *Agent) bool {
+	return seat.HostID == "" || a.Agent != nil && a.Agent.HostID == seat.HostID
 }
 
 func (s *State) admitClaudeCold(op *Op) error {
@@ -86,7 +91,8 @@ func (s *State) claudeColdAsk(c *ClaudeColdContact, serial uint64) bool {
 		return false
 	}
 	for _, seat := range c.Seats {
-		if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial && a.SessionIsCurrent(seat.Session) {
+		if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial &&
+			a.SessionIsCurrent(seat.Session) && seat.matchesHost(a) {
 			return true
 		}
 	}
@@ -100,7 +106,7 @@ func (s *State) admitClaudeColdRoster(op *Op) error {
 	for i, seat := range op.ColdClaudeSeats {
 		a := s.Agents[seat.Agent]
 		if a == nil || a.Retired() || a.CreatedSerial != seat.CreatedSerial ||
-			!LooksLikeThreadID(seat.Session) || !a.SessionIsCurrent(seat.Session) ||
+			!seat.matchesHost(a) || !LooksLikeThreadID(seat.Session) || !a.SessionIsCurrent(seat.Session) ||
 			!strings.HasPrefix(seat.AppSession, "local_") || len(seat.AppSession) > s.Limits.MaxIDBytes ||
 			(i > 0 && op.ColdClaudeSeats[i-1].Agent >= seat.Agent) {
 			return errf("E_BAD_CONTACT", "record sorted current Claude Desktop bindings", "invalid cold seat %q", seat.Agent)

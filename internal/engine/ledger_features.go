@@ -121,6 +121,11 @@ func v24Requirements(op *core.Op) []string {
 func claudeContactRequirements(op *core.Op) []string {
 	switch op.Kind {
 	case core.OpClaudeColdObserved:
+		for _, seat := range op.ColdClaudeSeats {
+			if seat.HostID != "" {
+				return []string{core.FeatureClaudeColdContact, core.FeatureClaudeHostContact}
+			}
+		}
 		if len(op.ColdClaudeSeats) != 0 {
 			return []string{core.FeatureClaudeColdContact}
 		}
@@ -128,7 +133,12 @@ func claudeContactRequirements(op *core.Op) []string {
 		if op.MsgSerial != 0 {
 			return []string{core.FeatureClaudeColdAskNotices}
 		}
-	case core.OpClaudeRelayNotified, core.OpClaudeRelayResolved:
+	case core.OpClaudeRelayNotified:
+		if op.Agent != nil && op.Agent.HostID != "" {
+			return []string{core.FeatureClaudeHostContact, core.FeatureClaudeRelaySeats}
+		}
+		return []string{core.FeatureClaudeRelaySeats}
+	case core.OpClaudeRelayResolved:
 		return []string{core.FeatureClaudeRelaySeats}
 	}
 	if op.Agent != nil && op.Agent.ClaudeRelay != "" {

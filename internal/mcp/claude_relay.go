@@ -26,9 +26,10 @@ func (s *Server) prepareClaudeRelay(ctx context.Context, params json.RawMessage,
 		op.Agent.ClaudeRelay = core.ClaudeRelayDisabled
 		return nil
 	}
-	if !s.localClaudeRelayBridge(ctx, params, op) {
+	joinedUpdate := op.Kind == core.OpUpdate && s.eng.VerifyJoinedClaudeRelay(ctx, op.Token)
+	if !joinedUpdate && !s.localClaudeRelayBridge(ctx, params, op) {
 		return &core.Error{
-			Code: "E_BAD_ARG", Msg: "Claude relay requires a local interactive Claude Desktop bridge",
+			Code: "E_BAD_ARG", Msg: "Claude relay requires a verified interactive Claude Desktop session",
 			Hint: "call register or update with claude_relay:true from the Claude Desktop session " +
 				"that has the app session-message tool",
 		}

@@ -302,6 +302,25 @@ var snapshotFeatures = []snapshotFeature{
 		},
 	},
 	{
+		name:   core.FeatureClaudeHostContact,
+		fields: []string{"core.ClaudeColdSeat.HostID", "core.ClaudeRelayEpisode.HostID"},
+		present: func(st *core.State) bool {
+			if c := st.ColdClaudeContact; c != nil {
+				for _, seat := range c.Seats {
+					if seat.HostID != "" {
+						return true
+					}
+				}
+			}
+			for _, seat := range st.Agents {
+				if seat != nil && seat.ClaudeRelay != nil && seat.ClaudeRelay.HostID != "" {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: core.FeatureClaudeRelaySeats,
 		fields: []string{
 			"core.Agent.ClaudeRelay", "core.AgentInfo.ClaudeRelay", "core.Message.ClaudeRelaySession",

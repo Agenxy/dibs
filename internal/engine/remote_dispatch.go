@@ -47,6 +47,7 @@ func (e *Engine) refreshRemoteNavigationLocked(plan *wakePlan, agent string) boo
 		if archivedApp(l) {
 			e.noteAppBinding(l, "archived")
 		}
+		return e.gateJoinedCodexContact(plan, l)
 	}
 	return true
 }
@@ -90,6 +91,7 @@ func (e *Engine) rebuildWakeRouteLocked(plan *wakePlan, l *core.Agent) bool {
 	}
 	fresh.routeRefreshed = true
 	fresh.trackOffer, fresh.socketWritten = plan.trackOffer, plan.socketWritten
+	fresh.mailArrival = plan.mailArrival
 	// Preserve the outcome observed by value-taking decision callers too.
 	if plan.nativeOutcome != nil {
 		fresh.nativeOutcome = plan.nativeOutcome
@@ -164,7 +166,7 @@ func (e *Engine) enqueueRemoteWake(plan *wakePlan, agent string) (pendingWake, u
 		}
 		return pendingWake{}, 0
 	}
-	if b.antigravity && len(b.ch) >= wakeRequestBuffer {
+	if len(b.ch) >= wakeRequestBuffer {
 		slog.Info("no wake: the host's bridge is not reading its requests", "agent", agent, "host", plan.host)
 		return pendingWake{}, 0 // keep the additional native check slot free
 	}

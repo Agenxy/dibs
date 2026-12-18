@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/agenxy/dibs/internal/codexipc"
 	"github.com/agenxy/dibs/internal/core"
@@ -19,6 +20,7 @@ type NativeOutcome struct {
 	OK, Settled, NoRetry bool
 	Disposition          string
 	TurnID               string
+	TurnOfferedAt        time.Time
 	Detail               string
 	// NoSocket keeps the unloaded route's app-return policy with no evidence of ownership.
 	NoSocket bool

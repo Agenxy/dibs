@@ -82,6 +82,9 @@ func (e *Engine) contactHost(l *core.Agent) string {
 	if l.Agent.HostID != "" && l.Agent.Host != "" && l.Agent.Host != l.Agent.HostID {
 		return l.Agent.Host
 	}
+	if credential := e.state.HostCredentials[l.Agent.HostID]; credential.Label != "" {
+		return credential.Label
+	}
 	return "an unidentified machine"
 }
 
