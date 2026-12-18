@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.33] - 2026-12-18
+
 ### Added
 
 - `dibs doctor` on a joined machine reports wake coverage per harness, names
