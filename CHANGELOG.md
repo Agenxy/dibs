@@ -13,6 +13,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the caller with no-store headers, never in events or persisted operations.
   Members, coordinators and joined-host transport cannot use this authority.
 
+### Fixed
+
+- Sends to known unreachable Claude Desktop seats report the missing route and
+  can offer a factual relay to a local Claude Desktop sender. New questions
+  and requests renew the grouped contact alert and name unreachable projects.
+
 ## [0.0.30] - 2026-12-17
 
 ### Fixed

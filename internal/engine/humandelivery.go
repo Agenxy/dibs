@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -356,7 +355,7 @@ func (e *Engine) ReportHumanReceipt(
 	var invalid error
 	var askPosted, grouped bool
 	_, err := e.query(ctx, func() core.Result {
-		if c := e.state.ColdClaudeContact; c != nil && slices.Contains(c.Notices, serial) {
+		if c := e.state.ColdClaudeContact; c.IncludesNotice(serial) {
 			if state == "failed" {
 				slog.Warn("could not post grouped Claude Desktop contact", "contact", c.Serial, "err", failure)
 			}

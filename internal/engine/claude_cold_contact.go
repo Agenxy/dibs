@@ -6,7 +6,6 @@ package engine
 import (
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"time"
 
@@ -205,6 +204,20 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 	if c == nil || len(c.Notices) >= 2 || (len(c.Notices) != 0 && !remind) {
 		return
 	}
+	e.offerColdClaudeNotice(c, 0, nil)
+}
+
+func (e *Engine) postColdClaudeAsk(agent string, m *core.Message, projects []string) {
+	c := e.state.ColdClaudeContact
+	if !e.coveredByColdClaude(agent) || m.Serial <= max(c.Serial, c.LastAskSerial) ||
+		m.State != core.MsgStatePending || m.Consumed || !m.ContactEligible() ||
+		(m.Type != core.MsgQuestion && m.Type != core.MsgRequest) {
+		return
+	}
+	e.offerColdClaudeNotice(c, m.Serial, projects)
+}
+
+func (e *Engine) offerColdClaudeNotice(c *core.ClaudeColdContact, msg uint64, projects []string) {
 	available, ask := e.localHumanNotifier()
 	local := available()
 	if !local && e.HumanRelays() == 0 {
@@ -215,7 +228,7 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 	if len(v.Seats) == 0 {
 		return
 	}
-	op := &core.Op{Kind: core.OpClaudeColdNotified, ContactSerial: c.Serial}
+	op := &core.Op{Kind: core.OpClaudeColdNotified, ContactSerial: c.Serial, MsgSerial: msg}
 	if err := e.state.Admit(op); err != nil {
 		slog.Warn("could not admit grouped Claude Desktop contact", "err", err)
 		return
@@ -229,7 +242,7 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 	if !ok {
 		return
 	}
-	body := v.noticeBody(len(c.Notices) > 1, e.state.Limits.MaxBodyBytes)
+	body := v.noticeBody(msg != 0 || len(c.Notices) > 1, projects, e.state.Limits.MaxBodyBytes)
 	n := HumanNotice{
 		Serial: serial, Node: e.state.NodeID, Type: core.MsgNotify, Priority: "high",
 		From: "dibs", FromName: "Dibs", Body: body,
@@ -250,13 +263,20 @@ func (e *Engine) postColdClaudeContact(remind bool) {
 	}
 }
 
-func (v claudeColdView) noticeBody(reminder bool, limit int) string {
+func (v claudeColdView) noticeBody(reminder bool, projects []string, limit int) string {
 	var body strings.Builder
 	if reminder {
 		body.WriteString("Still awaiting contact. ")
 	}
 	fmt.Fprintf(&body, "%d Claude Desktop seats cold since %s. Open the affected sessions from the Dibs board.",
 		len(v.Seats), v.Since.Format(time.RFC3339))
+	for _, project := range projects {
+		line := fmt.Sprintf("\nNo reachable seat in %q.", project)
+		if body.Len()+len(line) > limit {
+			break
+		}
+		body.WriteString(line)
+	}
 	for _, seat := range v.Seats {
 		line := fmt.Sprintf("\n%s: %s", seat.Name, seat.OpenURL)
 		if body.Len()+len(line) > limit {
@@ -268,12 +288,10 @@ func (v claudeColdView) noticeBody(reminder bool, limit int) string {
 }
 
 func (e *Engine) coveredByColdClaude(agent string) bool {
-	c := e.state.ColdClaudeContact
-	if c == nil {
+	a := e.state.Agents[agent]
+	if a == nil {
 		return false
 	}
-	a := e.state.Agents[agent]
-	return a != nil && slices.ContainsFunc(c.Seats, func(seat core.ClaudeColdSeat) bool {
-		return seat.Agent == agent && seat.CreatedSerial == a.CreatedSerial && seat.Session == threadIDOf(a)
-	})
+	_, ok := e.state.ColdClaudeContact.Seat(a, threadIDOf(a))
+	return ok
 }

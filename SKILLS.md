@@ -388,6 +388,10 @@ the delivery the session already has. A socket write alone proves nothing;
 `dibs doctor` explains a held route and the operator-owned setting that enables
 it. Hooks retain the fallback when socket mail is held.
 
+In Claude Desktop, if `send` returns `delivery.relay`, use the app's own
+session-message tool once with that `session` and the exact factual `notice`.
+The app reports acceptance. Leave an unconfirmed result pending in Dibs.
+
 For a harness without an accepting native route, two fallback options:
 
 - `await_events(since_serial, timeout_s)`: a long poll, when you have nothing

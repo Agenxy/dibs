@@ -5,10 +5,74 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
 )
+
+// A startup observation can establish the route failure before a per-message
+// wake probe has run. Confirm that the recorded seat still has no route.
+func (e *Engine) closedClaudeDelivery(l *core.Agent) (appBindingAlert, bool) {
+	if l.Retired() || surfaceOf(l) != harnessenv.ClaudeDesktop || !e.ownsHost(l) ||
+		e.hasWakeRoute(l) || e.socketOwnsDelivery(l) {
+		return appBindingAlert{}, false
+	}
+	if seen, _ := e.seenEvidence(l, false); e.contactLooksLiveAt(l, seen) {
+		return appBindingAlert{}, false
+	}
+	if alert, ok := e.closedClaudeBinding(l); ok {
+		return alert, true
+	}
+	if l.PID > 1 && e.sameProcess(l) {
+		return appBindingAlert{}, false
+	}
+	if seat, ok := e.state.ColdClaudeContact.Seat(l, threadIDOf(l)); ok {
+		return appBindingAlert{appSession: seat.AppSession}, true
+	}
+	return appBindingAlert{}, false
+}
+
+func (e *Engine) addClosedClaudeSendResult(l *core.Agent, m *core.Message, res core.Result) bool {
+	if m == nil || l == nil || m.To != l.ID {
+		return false
+	}
+	alert, ok := e.closedClaudeDelivery(l)
+	if !ok {
+		return false
+	}
+	delivery := core.Result{"woken": false, "reason": "claude_desktop_no_background_route"}
+	if harnessenv.IsClaudeAppSession(alert.appSession) {
+		delivery["session"] = alert.appSession
+	}
+	projects := e.unreachableClaudeProjects(l)
+	note := e.closedClaudeSendNote(l, m, alert)
+	if len(projects) != 0 {
+		delivery["unreachable_projects"] = projects
+		note += " No reachable seat in " + strings.Join(projects, ", ") + "."
+	}
+	res["delivery"], res["note"] = delivery, note
+	if res["deduplicated"] != true {
+		e.addClaudeSenderRelay(delivery, m, alert.appSession)
+		e.postColdClaudeAsk(l.ID, m, projects)
+	}
+	return true
+}
+
+// The app owns the input call. The board offers only a factual notice for a
+// sender in that same local app environment, under the ordinary wake policy.
+func (e *Engine) addClaudeSenderRelay(delivery core.Result, m *core.Message, session string) {
+	sender := e.state.Agents[m.From]
+	if sender.Retired() || surfaceOf(sender) != harnessenv.ClaudeDesktop || !e.ownsHost(sender) ||
+		m.From == m.To || !harnessenv.IsClaudeAppSession(session) || !e.socketActionableMessage(m) ||
+		m.Consumed || e.notifyPresented(m.To, m) {
+		return
+	}
+	delivery["relay"] = core.Result{
+		"session": session,
+		"notice":  fmt.Sprintf("Dibs: new %s from %s, message #%d.", m.Type, m.From, m.Serial),
+	}
+}
 
 func (e *Engine) closedClaudeBinding(l *core.Agent) (appBindingAlert, bool) {
 	alert := e.appBindings[l.ID]

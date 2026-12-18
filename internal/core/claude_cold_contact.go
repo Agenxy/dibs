@@ -15,6 +15,8 @@ const (
 	OpClaudeColdNotified = "claude_cold_notified"
 )
 
+const claudeColdReceiptLimit = 64
+
 // ClaudeColdSeat is the recorded binding the daemon observed on its own host.
 // An incarnation or session change invalidates the observation.
 type ClaudeColdSeat struct {
@@ -31,6 +33,26 @@ type ClaudeColdContact struct {
 	Since   time.Time
 	Seats   []ClaudeColdSeat
 	Notices []uint64
+	// Keep the source watermark after older posting receipts age out.
+	LastAskSerial uint64   `json:",omitempty"`
+	AskNotices    []uint64 `json:",omitempty"`
+}
+
+// IncludesNotice recognizes a posting receipt without claiming human visibility.
+func (c *ClaudeColdContact) IncludesNotice(serial uint64) bool {
+	return c != nil && (slices.Contains(c.Notices, serial) || slices.Contains(c.AskNotices, serial))
+}
+
+// Seat returns the observed app binding for this exact current seat.
+func (c *ClaudeColdContact) Seat(a *Agent, session string) (ClaudeColdSeat, bool) {
+	if c != nil && !a.Retired() {
+		for _, seat := range c.Seats {
+			if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial && seat.Session == session {
+				return seat, true
+			}
+		}
+	}
+	return ClaudeColdSeat{}, false
 }
 
 func (s *State) admitClaudeCold(op *Op) error {
@@ -38,12 +60,37 @@ func (s *State) admitClaudeCold(op *Op) error {
 	case OpClaudeColdObserved:
 		return s.admitClaudeColdRoster(op)
 	case OpClaudeColdNotified:
-		c := s.ColdClaudeContact
-		if c == nil || c.Serial != op.ContactSerial || len(c.Notices) >= 2 {
-			return errf("E_BAD_CONTACT", "inspect the current board contact", "invalid Claude Desktop contact notice")
-		}
+		return s.admitClaudeColdNotice(op)
 	}
 	return nil
+}
+
+func (s *State) admitClaudeColdNotice(op *Op) error {
+	c := s.ColdClaudeContact
+	if c != nil && c.Serial == op.ContactSerial {
+		if op.MsgSerial == 0 && len(c.Notices) < 2 || s.claudeColdAsk(c, op.MsgSerial) {
+			return nil
+		}
+	}
+	return errf("E_BAD_CONTACT", "inspect the current board contact", "invalid Claude Desktop contact notice")
+}
+
+func (s *State) claudeColdAsk(c *ClaudeColdContact, serial uint64) bool {
+	m := s.Messages[serial]
+	if m == nil || serial <= max(c.Serial, c.LastAskSerial) || m.State != MsgStatePending ||
+		m.Consumed || !m.ContactEligible() || (m.Type != MsgQuestion && m.Type != MsgRequest) {
+		return false
+	}
+	a := s.Agents[m.To]
+	if a.Retired() {
+		return false
+	}
+	for _, seat := range c.Seats {
+		if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial && a.SessionIsCurrent(seat.Session) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *State) admitClaudeColdRoster(op *Op) error {
@@ -85,10 +132,18 @@ func (s *State) applyClaudeColdObserved(op *Op, now time.Time) (Result, []Event,
 
 func (s *State) applyClaudeColdNotified(op *Op, now time.Time) (Result, []Event, error) {
 	c := s.ColdClaudeContact
-	if c == nil || c.Serial != op.ContactSerial || len(c.Notices) >= 2 {
+	if c == nil || c.Serial != op.ContactSerial || (op.MsgSerial == 0 && len(c.Notices) >= 2) {
 		return Result{"changed": false}, nil, nil
 	}
-	c.Notices = append(c.Notices, s.Serial+1)
+	if op.MsgSerial == 0 {
+		c.Notices = append(c.Notices, s.Serial+1)
+	} else {
+		c.LastAskSerial = op.MsgSerial
+		if len(c.AskNotices) >= claudeColdReceiptLimit {
+			c.AskNotices = c.AskNotices[1:]
+		}
+		c.AskNotices = append(c.AskNotices, s.Serial+1)
+	}
 	evs := []Event{{Type: "contact.claude_desktop_offered", Data: map[string]any{"contact_serial": c.Serial}}}
 	serial := s.finish(&evs, now)
 	return Result{"notice_serial": serial}, evs, nil

@@ -118,6 +118,10 @@ func v24Requirements(op *core.Op) []string {
 		if len(op.ColdClaudeSeats) != 0 {
 			features = append(features, core.FeatureClaudeColdContact)
 		}
+	case core.OpClaudeColdNotified:
+		if op.MsgSerial != 0 {
+			features = append(features, core.FeatureClaudeColdAskNotices)
+		}
 	}
 	return features
 }
