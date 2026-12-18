@@ -439,9 +439,7 @@ func (e *Engine) retryWakeDecision(agent string) {
 		Data: map[string]any{"msg_type": kind, "from": from},
 	})
 	if !ok {
-		if !e.hasWakeRoute(l) {
-			e.handleMissingWakeRoute(l)
-		}
+		e.reconsiderMissingWakeRoute(l)
 		return
 	}
 	cause := e.failedDeliveryKeys(agent)
@@ -463,6 +461,18 @@ func (e *Engine) retryWakeDecision(agent string) {
 			e.armFailedWake(agent, cause, cmd.cooldown)
 		}
 	}()
+}
+
+// A wake retried after a refresh has already reconsidered a possible stale
+// socket snapshot. Do not apply the initial snapshot-miss deferral again.
+func (e *Engine) reconsiderMissingWakeRoute(l *core.Agent) {
+	if surfaceOf(l) == harnessenv.ClaudeDesktop && e.remoteHostOf(l) == "" {
+		e.openClosedSession(l)
+		return
+	}
+	if !e.hasWakeRoute(l) && !e.handleJoinedClaudeMissingRoute(l) {
+		e.escalateContact(l.ID)
+	}
 }
 
 // spawnFailureCap is how many times in a row a wake command may fail before
