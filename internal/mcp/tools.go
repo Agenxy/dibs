@@ -82,6 +82,20 @@ func newToolSchemas() toolSchemas {
 func buildToolDefs() []map[string]any {
 	b := newToolSchemas()
 	tools := append(b.agentAndMailTools(), b.boardAndSpaceTools()...)
+	tools = append(tools, map[string]any{
+		"name": "host_credentials",
+		"description": "Admin only: add, list or revoke joined-host credentials. " +
+			"Add returns the secret once to this caller; never copy it into mail, events or logs. " +
+			"Store it directly in the joining host's protected join profile. " +
+			"Members/coordinators need the person to run dibs admin admin <agent>. " +
+			"Joined-host transport cannot administer the hub.",
+		"inputSchema": b.obj(map[string]any{
+			"token":   b.tok,
+			"action":  map[string]any{"type": "string", "enum": []string{"add", "list", "revoke"}},
+			"host_id": b.str("Joining machine's HostID; required for add and revoke."),
+			"label":   b.str("Nonempty host label; required for add."),
+		}, "token", "action"),
+	})
 	return append(tools, b.projectTools()...)
 }
 

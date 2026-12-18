@@ -77,8 +77,13 @@ func (s *State) admitHostCredential(op *Op) error {
 		return nil
 	}
 	if !op.HostAdmin {
-		return errf("E_NOT_PERMITTED", "run dibs host add or revoke with hub admin authorization",
-			"host credential operations require an admin")
+		if op.Token == "" {
+			return errf("E_NOT_PERMITTED", "run dibs host add or revoke with hub admin authorization",
+				"host credential operations require an admin")
+		}
+		if _, err := s.HostCredentialAdmin(op.Token); err != nil {
+			return err
+		}
 	}
 	c := op.HostCredential
 	if c == nil || !validEnrollmentID(c.HostID) {
@@ -92,6 +97,15 @@ func (s *State) admitHostCredential(op *Op) error {
 		return nil
 	}
 	return s.admitHostEnrollment(c, current)
+}
+
+// HostCredentialAdmin authenticates the current admin, including for list queries.
+func (s *State) HostCredentialAdmin(token string) (*Agent, error) {
+	a := s.AgentByToken(token)
+	if a == nil || !a.IsAdmin() {
+		return nil, ErrNotAdmin
+	}
+	return a, nil
 }
 
 func validEnrollmentID(id string) bool {

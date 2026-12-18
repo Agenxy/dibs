@@ -203,6 +203,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logRequest(r, &req)
+	credentialCachePolicy(w, &req)
 	// Carry transport evidence on the context for tool dispatch. A joined
 	// host arrives with its own principal, including over a loopback forward.
 	r = stampLocalConnection(r, req.Params, s.eng.HostID())
@@ -504,6 +505,12 @@ func bearer(r *http.Request) string {
 		return ""
 	}
 	return token
+}
+
+func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
+	if req.Method == "tools/call" && toolName(req.Params) == "host_credentials" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 }
 
 func writeRPC(w http.ResponseWriter, status int, id json.RawMessage, result any, rpcErr *rpcError) {
@@ -835,6 +842,8 @@ func (s *Server) adoptSession(ctx context.Context, token string, params json.Raw
 }
 
 type toolArgs struct {
+	CredentialHostID    string    `json:"host_id"`
+	CredentialLabel     string    `json:"label"`
 	PublicMembers       *[]string `json:"public_members"`
 	NotifyThroughSerial uint64    `json:"notify_through_serial"`
 
@@ -1236,6 +1245,8 @@ func (s *Server) run(
 	}
 	op := toolOp(ctx, params, a)
 	switch name {
+	case "host_credentials":
+		return s.eng.HostCredentialByAgent(ctx, a.Token, a.InviteAction, a.CredentialHostID, a.CredentialLabel)
 	case "invite":
 		return s.issueInvite(ctx, a)
 	case "register":

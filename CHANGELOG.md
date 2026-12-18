@@ -5,6 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Board admin agents can add, list and revoke joined-host credentials through
+  `host_credentials`, without a human CLI session for the join step. Issuance
+  and revocation record the acting agent in the ledger. Secrets return once to
+  the caller with no-store headers, never in events or persisted operations.
+  Members, coordinators and joined-host transport cannot use this authority.
+
 ## [0.0.30] - 2026-12-17
 
 ### Fixed

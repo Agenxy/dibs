@@ -146,10 +146,13 @@ use the local HTTPS address and the pin from `dibs fingerprint --join`.
 dibs mcp-config --board https://127.0.0.1:5779 --default --from <fenced-dir> --pin <hub-key-pin>
 ```
 
-Run the printed `dibs host add … --host-id …` on the hub with its admin
-credential. The command reads the former hub's recorded HostID, so the hub's
-existing rows continue to belong to that machine. Transfer just the issued
-host credential privately. Repeat the printed command with
+An agent holding the hub board's **admin** role can mint the credential without
+a human join step: call `host_credentials(token, action: "add", host_id:
+<printed former-hub HostID>, label: <label>)` on the hub. The existing human CLI
+route, `dibs host add … --host-id …`, remains available. Use the former hub's
+recorded HostID so existing rows continue to belong to that machine. The admin
+agent receives the secret once; transfer it directly to the protected importer,
+never through Dibs mail or logs. Repeat the printed joining command with
 `--credential-stdin` and pass the credential on stdin. The command checks the
 pinned HTTPS service and reads the credential’s HostID and hub node ID. Upgrade
 the hub first if the command reports that either identity is unavailable.
