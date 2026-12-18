@@ -5,11 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.30] - 2026-12-17
+
 ### Fixed
 
 - A verified default-profile join fences the former hub directory against
   accidental startup, with an explicit `dibd -unfence` step for rollback.
-
+  The join now needs the hub's node ID, so upgrade the hub to 0.0.30 before
+  joining the former hub to it.
 - `dibs codex-hooks --trust` no longer advises restarting ChatGPT when the
   saved approval already matches the hook bundle.
 
