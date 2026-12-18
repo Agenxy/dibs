@@ -28,7 +28,7 @@ func (e *Engine) HostWakeOwed(ctx context.Context, id uint64, host string) (bool
 	e.hostWakes.mu.Lock()
 	p, found := e.hostWakes.pending[id]
 	e.hostWakes.mu.Unlock()
-	if !found || p.host != host {
+	if !found || p.host != host || p.codexCheck != "" {
 		return false, ErrWakeFenceDenied
 	}
 	if p.plan.request.AntigravityBinding != 0 {

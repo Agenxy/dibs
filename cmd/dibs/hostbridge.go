@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -88,7 +89,12 @@ func hostBridge(args []string) error {
 			paths.DataDir(), err)
 	}
 	app := hostAntigravityAvailable(paths.DataDir())
-	routes, err := localWakeRoutes(paths.DataDir(), app)
+	joined, err := joinedHostProfile(paths.DataDir())
+	if err != nil {
+		return err
+	}
+	claude := joined && runtime.GOOS == "darwin"
+	routes, err := localWakeRoutes(paths.DataDir(), app || claude)
 	if err != nil {
 		return err
 	}
@@ -96,7 +102,7 @@ func hostBridge(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	b := newWakeBridge(boardOrigin(), secret, host, routes)
-	b.antigravity = app
+	b.antigravity, b.claudeObservation = app, claude
 	slog.Info("host bridge attaching", "board", b.origin, "host", host, "harnesses", b.harnesses(), "antigravity", app)
 	return b.follow(ctx)
 }
@@ -104,7 +110,7 @@ func hostBridge(args []string) error {
 // localWakeRoutes is this machine's [wake.exec] table, keyed by lowercased
 // harness. Empty is refused: a bridge that can start nobody would attach,
 // be handed nothing, and read as coverage in the hub's doctor.
-func localWakeRoutes(dir string, nativeAntigravity ...bool) (map[string]boardconfig.WakeExec, error) {
+func localWakeRoutes(dir string, nativeOnly ...bool) (map[string]boardconfig.WakeExec, error) {
 	cfg, err := boardconfig.Load(dir)
 	if err != nil {
 		return nil, err
@@ -124,7 +130,7 @@ func localWakeRoutes(dir string, nativeAntigravity ...bool) (map[string]boardcon
 	for h, x := range delivering {
 		routes[strings.ToLower(strings.TrimSpace(h))] = x
 	}
-	if len(routes) == 0 && (len(nativeAntigravity) == 0 || !nativeAntigravity[0]) {
+	if len(routes) == 0 && (len(nativeOnly) == 0 || !nativeOnly[0]) {
 		return nil, fmt.Errorf("nothing to deliver with: %s has no [wake.exec] entry that delivers into a "+
 			"running harness, so this bridge could reach no agent here. Add one (docs/CONFIGURATION.md) and "+
 			"run this again", filepath.Join(dir, "dibs.toml"))
@@ -135,6 +141,8 @@ func localWakeRoutes(dir string, nativeAntigravity ...bool) (map[string]boardcon
 // wakeBridge is one attachment: where the hub is, who we are, what we can
 // start, and how a command is run (replaceable by a test).
 type wakeBridge struct {
+	claudeObservation  bool
+	observeClaude      func(string) engine.ClaudeHostObservation
 	antigravity        bool
 	verifyAntigravity  func(context.Context, string, string) error
 	prepareAntigravity func(context.Context, string, string) (func(context.Context, string) error, error)
@@ -188,6 +196,7 @@ const rememberedWakes = 256
 
 func newWakeBridge(origin, secret, host string, routes map[string]boardconfig.WakeExec) *wakeBridge {
 	return &wakeBridge{
+		observeClaude:      observeHostClaude,
 		verifyAntigravity:  antigravity.VerifyConversation,
 		prepareAntigravity: antigravity.Prepare,
 		origin:             origin,
@@ -301,13 +310,15 @@ func (b *wakeBridge) listenBody() []byte {
 		"params": map[string]any{
 			"notifications": map[string]any{"resourceSubscriptions": []string{mcp.WakeURI}},
 			"_meta": map[string]any{
-				mcp.HostMetaKey:            b.host,
-				mcp.WakeHarnessesMetaKey:   b.harnesses(),
-				mcp.AwayOpenMetaKey:        3,
-				mcp.NativeAppMetaKey:       true,
-				mcp.NativeOnlyMetaKey:      true,
-				mcp.BackgroundOnlyMetaKey:  true,
-				mcp.AntigravityWakeMetaKey: b.antigravity,
+				mcp.HostMetaKey:              b.host,
+				mcp.WakeHarnessesMetaKey:     b.harnesses(),
+				mcp.AwayOpenMetaKey:          3,
+				mcp.NativeAppMetaKey:         true,
+				mcp.NativeOnlyMetaKey:        true,
+				mcp.BackgroundOnlyMetaKey:    true,
+				mcp.AntigravityWakeMetaKey:   b.antigravity,
+				mcp.ClaudeObservationMetaKey: b.claudeObservation,
+				mcp.CodexObservationMetaKey:  true,
 			},
 		},
 	})
@@ -381,7 +392,7 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 		}
 		return &listenRefused{msg: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, excerptOf(body))}
 	}
-	probes, stopProbes := b.readOnlyAntigravityChecks(ctx)
+	probes, stopProbes := b.readOnlyHostChecks(ctx)
 	defer stopProbes()
 	attached := false
 	eachSSEData(resp.Body, func(data []byte) {
@@ -470,6 +481,9 @@ func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 	var outcome wakeexec.NativeOutcome
 	res.OK, res.Detail, outcome = b.executeWake(ctx, wr)
 	res.NativeDelivery, res.NoRetry = outcome.Disposition, outcome.NoRetry
+	if outcome.OK && outcome.TurnID != "" && !outcome.TurnOfferedAt.IsZero() {
+		res.CodexTurn = &harnessenv.CodexTurnReceipt{ID: outcome.TurnID, OfferedAt: outcome.TurnOfferedAt}
+	}
 	// The agent is free BEFORE the hub hears the outcome: a retry the hub
 	// sends on reading the report must not find the agent still engaged.
 	b.finish(wr.ID, wr.Agent)
@@ -498,6 +512,9 @@ func (b *wakeBridge) executeOutcome(wr engine.WakeRequest) (bool, string, wakeex
 }
 
 func (b *wakeBridge) executeWake(ctx context.Context, wr engine.WakeRequest) (bool, string, wakeexec.NativeOutcome) {
+	if wr.CodexCheck != nil || wr.ClaudeObservation != "" {
+		return false, "a host observation is read-only", wakeexec.NativeOutcome{NoRetry: true}
+	}
 	if wr.Attestation != "" {
 		return false, "an Antigravity check is read-only", wakeexec.NativeOutcome{NoRetry: true}
 	}
@@ -580,8 +597,16 @@ func commandWakeOutcome(
 func (b *wakeBridge) tryNativeRequest(
 	wr engine.WakeRequest, f wakeexec.Fields, argv []string,
 ) (wakeexec.NativeOutcome, bool) {
-	fresh := func() (string, error) { return b.nativeNotice(wr, f) }
+	var offered time.Time
+	fresh := func() (string, error) {
+		notice, err := b.nativeNotice(wr, f)
+		if notice != "" && err == nil {
+			offered = time.Now().UTC()
+		}
+		return notice, err
+	}
 	out, handled := wakeexec.TryNative(nativeRequestSurface(wr), f, argv, fresh)
+	out.TurnOfferedAt = offered
 	if !handled && wr.NoNavigation {
 		out.NoRetry = true
 		out.Detail = "native delivery unconfirmed; archived binding cannot navigate, mail remains stored"

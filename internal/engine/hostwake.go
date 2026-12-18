@@ -47,6 +47,8 @@ import (
 // handed to that machine's bridge to run: exactly the substitutions a
 // [wake.exec] entry there may take, and nothing an agent wrote.
 type WakeRequest struct {
+	CodexCheck        *CodexHostCheck `json:"codex_check,omitempty"`
+	ClaudeObservation string          `json:"claude_observation,omitempty"`
 	// Attestation requests a read-only Antigravity check. Its nonce never
 	// identifies mail and a bridge must not submit anything for this frame.
 	Attestation string `json:"antigravity_attestation,omitempty"`
@@ -74,27 +76,38 @@ type WakeRequest struct {
 // WakeResult is the bridge's report on one request: the exit status the hub
 // would have seen had the command run here.
 type WakeResult struct {
-	Attestation    string `json:"antigravity_attestation,omitempty"`
-	NativeDelivery string `json:"native_delivery,omitempty"`
-	NoRetry        bool   `json:"no_retry,omitempty"`
-	ID             uint64 `json:"id"`
-	Host           string `json:"host"`
-	OK             bool   `json:"ok"`
-	Detail         string `json:"detail,omitempty"`
+	CodexObservation  *CodexHostObservation        `json:"codex_observation,omitempty"`
+	CodexTurn         *harnessenv.CodexTurnReceipt `json:"codex_turn,omitempty"`
+	ClaudeObservation string                       `json:"claude_observation,omitempty"`
+	ClaudeHost        *ClaudeHostObservation       `json:"claude_host,omitempty"`
+	Attestation       string                       `json:"antigravity_attestation,omitempty"`
+	NativeDelivery    string                       `json:"native_delivery,omitempty"`
+	NoRetry           bool                         `json:"no_retry,omitempty"`
+	ID                uint64                       `json:"id"`
+	Host              string                       `json:"host"`
+	OK                bool                         `json:"ok"`
+	Detail            string                       `json:"detail,omitempty"`
 }
 
 // HostBridgeInfo describes one attached bridge, for doctor.
 type HostBridgeInfo struct {
-	Antigravity    bool      `json:"antigravity_app,omitempty"`
-	BackgroundOnly bool      `json:"background_only_wake"`
-	Host           string    `json:"host"`
-	Harnesses      []string  `json:"harnesses"`
-	Since          time.Time `json:"since"`
-	AwayOpen       int       `json:"away_open"`
-	OpenPolicy     string    `json:"open_policy"`
+	NativeApp         bool      `json:"native_app"`
+	NativeOnly        bool      `json:"native_only"`
+	CodexObservation  bool      `json:"codex_observation"`
+	ClaudeObservation bool      `json:"claude_observation"`
+	Antigravity       bool      `json:"antigravity_app,omitempty"`
+	BackgroundOnly    bool      `json:"background_only_wake"`
+	Host              string    `json:"host"`
+	Harnesses         []string  `json:"harnesses"`
+	Since             time.Time `json:"since"`
+	AwayOpen          int       `json:"away_open"`
+	OpenPolicy        string    `json:"open_policy"`
 }
 
 type hostBridge struct {
+	codexObservation  bool
+	claudeObservation bool
+	claudeProbe       claudeHostProbe
 	antigravityActive *joinedAntigravityCheck
 	antigravityExpiry *time.Timer
 	antigravityQueue  []joinedAntigravityCheck
@@ -132,11 +145,12 @@ type hostWakes struct {
 // only that host's bridge may report it, and only that host's detaching
 // fails it.
 type pendingWake struct {
-	bridge *hostBridge
-	native bool
-	plan   wakePlan
-	host   string
-	ch     chan WakeResult
+	codexCheck string
+	bridge     *hostBridge
+	native     bool
+	plan       wakePlan
+	host       string
+	ch         chan WakeResult
 }
 
 // wakeRequestBuffer bounds what a bridge that has stopped reading can hold
@@ -171,7 +185,7 @@ func (e *Engine) AttachHostBridgeWith(
 
 // AttachHostBridgeCapabilities records additive opening and native-input support.
 // The optional flags are native input, native-only refusal, background-only
-// cold delivery, and Antigravity desktop input. An absent flag grants nothing.
+// cold delivery, Antigravity desktop input, and Claude observation. An absent flag grants nothing.
 func (e *Engine) AttachHostBridgeCapabilities(
 	host string, harnesses []string, cooldowns map[string]time.Duration, awayOpen int,
 	nativeApp ...bool,
@@ -235,8 +249,20 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 	b.nativeOnly = len(nativeApp) >= 2 && nativeApp[1] && b.nativeApp
 	b.backgroundOnly = len(nativeApp) >= 3 && nativeApp[2]
 	b.antigravity = len(nativeApp) >= 4 && nativeApp[3]
+	b.claudeObservation = len(nativeApp) >= 5 && nativeApp[4]
+	extra := 0
 	if b.antigravity {
-		b.ch = make(chan WakeRequest, wakeRequestBuffer+1) // reserve room for one read-only check
+		extra++
+	}
+	if b.claudeObservation {
+		extra++
+	}
+	b.codexObservation = len(nativeApp) >= 6 && nativeApp[5]
+	if b.codexObservation {
+		extra++
+	}
+	if extra != 0 {
+		b.ch = make(chan WakeRequest, wakeRequestBuffer+extra)
 	}
 	for _, h := range harnesses {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
@@ -255,6 +281,7 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 // mail, the way rearmDeferredWakes does for the whole board at boot.
 func (e *Engine) rearmHostWakes(host string) {
 	_, _ = e.query(context.Background(), func() core.Result {
+		e.scanJoinedClaude(time.Now())
 		for id, l := range e.state.Agents {
 			if l.Retired() || e.remoteHostOf(l) != host {
 				continue
@@ -301,6 +328,8 @@ func (e *Engine) HostBridges() []HostBridgeInfo {
 		out = append(out, HostBridgeInfo{
 			Host: host, Harnesses: hs, Since: b.since, AwayOpen: b.awayOpen, OpenPolicy: policy,
 			BackgroundOnly: b.backgroundOnly, Antigravity: b.antigravity,
+			NativeApp: b.nativeApp, NativeOnly: b.nativeOnly,
+			ClaudeObservation: b.claudeObservation, CodexObservation: b.codexObservation,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
@@ -324,7 +353,7 @@ func (e *Engine) SelfHostIDs() []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(id string) {
-		if id == "" || seen[id] {
+		if id == "" || seen[id] || !e.localBoardHost(id) {
 			return
 		}
 		seen[id] = true
@@ -360,7 +389,12 @@ func (e *Engine) reportHostWakeResult(res WakeResult, joined bool) bool {
 	hw := &e.hostWakes
 	hw.mu.Lock()
 	p, ok := hw.pending[res.ID]
+	current := hw.bridges[p.host] == p.bridge
 	hw.mu.Unlock()
+	if p.codexCheck != "" && (!joined || !current || res.CodexObservation == nil ||
+		res.CodexObservation.Nonce != p.codexCheck) {
+		return false
+	}
 	if !ok || p.host != strings.TrimSpace(res.Host) || p.plan.request.AntigravityBinding != 0 && !joined {
 		return false // nothing waiting, or a host reporting a wake it did not run
 	}
@@ -387,7 +421,7 @@ func (e *Engine) remoteHostOf(l *core.Agent) string {
 	// is still local, and WorkingDirectories draws the line the same way.
 	// AND an id this machine used to answer to, for a row registered before
 	// it adopted its Supgang identity: see SetHostAliases.
-	if l.Agent.HostID == e.HostID() || l.Agent.HostID == e.state.NodeID || e.hostAliases[l.Agent.HostID] {
+	if e.localBoardHost(l.Agent.HostID) {
 		return ""
 	}
 	return l.Agent.HostID
@@ -496,7 +530,24 @@ func (e *Engine) requestRemoteWakePlan(plan *wakePlan, agent string, within time
 		delete(hw.pending, id)
 		hw.mu.Unlock()
 	}()
-	return e.awaitRemoteWake(plan, pending, id, agent, within)
+	started := time.Now()
+	ok := e.awaitRemoteWake(plan, pending, id, agent, within)
+	if ok && e.wakeContext != nil && plan.request.Surface == harnessenv.ChatGPTApp &&
+		plan.nativeOutcome != nil && plan.nativeOutcome.OK {
+		accepted := *plan
+		_, _ = e.query(e.wakeContext, func() core.Result {
+			now := time.Now()
+			out := accepted.nativeOutcome
+			if accepted.remoteContactProbe != 0 {
+				e.noteNativeProbe(accepted, accepted.remoteContactProbe, out.TurnID, out.TurnOfferedAt)
+				return nil
+			}
+			e.noteNativeTurn(accepted, out.TurnID, out.TurnOfferedAt, now)
+			e.noteAcceptedContact(accepted, started, now)
+			return nil
+		})
+	}
+	return ok
 }
 
 // Waiting remains off the writer, after binding validation and handoff.
@@ -514,6 +565,9 @@ func (e *Engine) awaitRemoteWake(
 			plan.nativeOutcome.Disposition = res.NativeDelivery
 			plan.nativeOutcome.OK = nativeDeliveryAccepted(res.NativeDelivery)
 			plan.nativeOutcome.Settled = res.NativeDelivery == "settled"
+			if turn := res.CodexTurn; plan.nativeOutcome.OK && turn != nil && len(turn.ID) <= 128 {
+				plan.nativeOutcome.TurnID, plan.nativeOutcome.TurnOfferedAt = turn.ID, turn.OfferedAt
+			}
 		}
 		if res.NativeDelivery == wakeexec.QueueDeferred {
 			plan.commandOutcome.Deferred = true

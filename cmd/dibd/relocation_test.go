@@ -95,7 +95,10 @@ func TestARelocatedBoardNeedsAnIdentityOfItsOwn(t *testing.T) {
 	// Once Supgang names this computer, the ledger id is still the OLD
 	// computer's, not a former name of this one: aliasing it would rename
 	// every row the old computer's agents hold to here.
-	if got := adoptIdentity(engineNamed(t), dir, "fresh-supgang-id"); slices.Contains(got.previous, boardNode) {
+	supgang.RememberNodeID(dir, "fresh-supgang-id")
+	eng = engineNamed(t)
+	_, got := identifyHost(eng, dir)
+	if slices.Contains(got.previous, boardNode) || slices.Contains(eng.SelfHostIDs(), boardNode) {
 		t.Fatal("the old computer's ledger id is aliased to the computer the board moved to")
 	}
 }

@@ -267,6 +267,12 @@ const BackgroundOnlyMetaKey = "com.dibs/background_only_wake"
 // AntigravityWakeMetaKey opts a joined bridge into native Antigravity input.
 const AntigravityWakeMetaKey = "com.dibs/antigravity_app_wake"
 
+// ClaudeObservationMetaKey opts a joined bridge into read-only Desktop checks.
+const ClaudeObservationMetaKey = "com.dibs/claude_desktop_observation"
+
+// CodexObservationMetaKey opts a joined bridge into exact-turn observations.
+const CodexObservationMetaKey = "com.dibs/codex_turn_observation"
+
 // serveWakeSubscription holds one stream open for one host's bridge and
 // pushes each wake request the hub decides on for that host as a
 // resources/updated notification whose _meta is the request. The bridge runs
@@ -287,9 +293,11 @@ func (s *Server) serveWakeSubscription(w http.ResponseWriter, r *http.Request, r
 	nativeOnly, _ := p.Meta[NativeOnlyMetaKey].(bool)
 	backgroundOnly, _ := p.Meta[BackgroundOnlyMetaKey].(bool)
 	antigravity, _ := p.Meta[AntigravityWakeMetaKey].(bool)
+	claude, _ := p.Meta[ClaudeObservationMetaKey].(bool)
+	codex, _ := p.Meta[CodexObservationMetaKey].(bool)
 	reqs, release, err := s.eng.AttachHostBridgeCapabilities(
 		host, harnesses, wakeCooldownsIn(p.Meta), awayOpenIn(p.Meta),
-		native, nativeOnly, backgroundOnly, scoped && antigravity)
+		native, nativeOnly, backgroundOnly, scoped && antigravity, scoped && claude, scoped && codex)
 	if err != nil {
 		writeRPC(w, http.StatusBadRequest, req.ID, nil, &rpcError{
 			Code: -32602, Message: WakeURI + " subscription requires the bridge's host in _meta['" + HostMetaKey + "']",
@@ -373,6 +381,12 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 			if wr.Attestation != "" || wr.AntigravityBinding != 0 {
 				meta["antigravity_attestation"] = wr.Attestation
 				meta["antigravity_binding"] = wr.AntigravityBinding
+			}
+			if wr.CodexCheck != nil {
+				meta["codex_check"] = wr.CodexCheck
+			}
+			if wr.ClaudeObservation != "" {
+				meta["claude_observation"] = wr.ClaudeObservation
 			}
 			params := map[string]any{"uri": WakeURI, "_meta": meta}
 			if !stream.send(notification("notifications/resources/updated", params, subID)) {

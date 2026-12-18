@@ -132,6 +132,12 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 				}},
 			}
 		}, []string{core.FeatureClaudeColdContact}},
+		{"joined cold Claude Desktop contact", func(s *core.State) {
+			s.ColdClaudeContact = &core.ClaudeColdContact{Seats: []core.ClaudeColdSeat{{HostID: "joined"}}}
+		}, []string{core.FeatureClaudeColdContact, core.FeatureClaudeHostContact}},
+		{"joined Claude Desktop relay", func(s *core.State) {
+			s.Agents["target"] = &core.Agent{ClaudeRelay: &core.ClaudeRelayEpisode{HostID: "joined"}}
+		}, []string{core.FeatureClaudeHostContact, core.FeatureClaudeRelaySeats}},
 		{"grouped cold Claude Desktop ask receipt", func(s *core.State) {
 			s.ColdClaudeContact = &core.ClaudeColdContact{
 				Serial: 1, Since: t0, Notices: []uint64{2}, LastAskSerial: 3, AskNotices: []uint64{4},

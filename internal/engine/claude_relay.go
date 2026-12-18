@@ -15,16 +15,23 @@ import (
 // Claude Desktop session. PID birth evidence prevents treating a recycled PID
 // as the opted-in session.
 func (e *Engine) liveClaudeRelay(l *core.Agent) bool {
-	return l != nil && l.Status == core.StatusActive && surfaceOf(l) == harnessenv.ClaudeDesktop &&
-		l.Agent.ClaudeRelay == core.ClaudeRelayEnabled && e.ownsHost(l) && e.sameProcess(l) &&
-		(e.contactLooksLive(l) || e.socketOwnsDelivery(l) || e.hasWakeRoute(l))
+	if l.Retired() || surfaceOf(l) != harnessenv.ClaudeDesktop ||
+		l.Agent.ClaudeRelay != core.ClaudeRelayEnabled {
+		return false
+	}
+	if e.ownsHost(l) {
+		return l.Status == core.StatusActive && e.sameProcess(l) &&
+			(e.contactLooksLive(l) || e.socketOwnsDelivery(l) || e.hasWakeRoute(l))
+	}
+	obs, ok := e.joinedClaudeEvidence(l)
+	return ok && obs.Process.PID > 1 && (e.currentJoinedSelfWake(l) || e.hasWakeRoute(l))
 }
 
 func (e *Engine) activeClaudeRelay(l *core.Agent) *core.ClaudeRelayEpisode {
 	episode := e.state.ActiveClaudeRelay(l)
 	if episode != nil {
 		relay := e.state.Agents[episode.RelayAgent]
-		if e.liveClaudeRelay(relay) && relay.CreatedSerial == episode.RelayCreated {
+		if e.sameContactHost(l, relay) && e.liveClaudeRelay(relay) && relay.CreatedSerial == episode.RelayCreated {
 			return episode
 		}
 	}
@@ -42,7 +49,8 @@ func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *c
 		return e.activeClaudeRelay(l)
 	}
 	for _, id := range sortedAgentIDs(e.state) {
-		if id == l.ID || id == m.From || !e.liveClaudeRelay(e.state.Agents[id]) {
+		relay := e.state.Agents[id]
+		if id == l.ID || id == m.From || !e.sameContactHost(l, relay) || !e.liveClaudeRelay(relay) {
 			continue
 		}
 		if e.sendClaudeRelayNotice(m, id, app) {
@@ -50,6 +58,11 @@ func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *c
 		}
 	}
 	return nil
+}
+
+func (e *Engine) sameContactHost(target, relay *core.Agent) bool {
+	return !target.Retired() && !relay.Retired() &&
+		e.ownsHost(target) == e.ownsHost(relay) && e.remoteHostOf(target) == e.remoteHostOf(relay)
 }
 
 func (e *Engine) sendClaudeRelayNotice(m *core.Message, relay, app string) bool {
@@ -68,6 +81,9 @@ func (e *Engine) sendClaudeRelayNotice(m *core.Message, relay, app string) bool 
 		MsgSerial: m.Serial, To: relay, SessionID: app, MsgType: core.MsgNotify,
 		SessionAlias: threadIDOf(e.state.Agents[m.To]),
 		Body:         core.ClaudeRelayNotice(m), MailboxCapacity: true, MailboxUnreadOnly: true,
+	}
+	if host := e.remoteHostOf(e.state.Agents[m.To]); host != "" {
+		op.Agent = &core.AgentInfo{HostID: host}
 	}
 	if err := e.state.Admit(op); err != nil {
 		return false
@@ -115,14 +131,40 @@ func (e *Engine) visibleClaudeRelaySession(m *core.Message) string {
 	}
 	relay := e.state.Agents[m.To]
 	if surfaceOf(relay) != harnessenv.ClaudeDesktop ||
-		relay.Agent.ClaudeRelay != core.ClaudeRelayEnabled || !e.ownsHost(relay) {
+		relay.Agent.ClaudeRelay != core.ClaudeRelayEnabled {
 		return ""
 	}
 	for _, target := range e.state.Agents {
 		if episode := e.state.ActiveClaudeRelay(target); episode != nil &&
-			episode.NoticeSerial == m.Serial && episode.RelayAgent == m.To && episode.RelayCreated == relay.CreatedSerial {
+			episode.NoticeSerial == m.Serial && episode.RelayAgent == m.To && episode.RelayCreated == relay.CreatedSerial &&
+			e.sameContactHost(target, relay) && e.coldClaudeAppCurrent(target, m.ClaudeRelaySession) {
 			return m.ClaudeRelaySession
 		}
 	}
 	return ""
+}
+
+// A cold seat can be observed before its relay has been checked. Hold the
+// grouped alert while a same-host opted-in candidate with an actual route
+// awaits its first observation. An unknown result or timeout ends the wait.
+func (e *Engine) waitingForJoinedClaudeRelay(target *core.Agent) bool {
+	if e.remoteHostOf(target) == "" || e.state.ActiveClaudeRelay(target) != nil {
+		return false
+	}
+	for _, l := range e.state.Agents {
+		if l == target || !e.sameContactHost(target, l) || !e.joinedClaudeCandidate(l) ||
+			l.Agent.ClaudeRelay != core.ClaudeRelayEnabled {
+			continue
+		}
+		// During rebind an attached claim can name the next CLI id. This
+		// defers human contact until the observation, but cannot route a wake.
+		self, _ := e.SelfWaking(l.ID)
+		if !self && !e.hasWakeRoute(l) {
+			continue
+		}
+		if _, known := e.joinedClaudeEvidence(l); !known {
+			return true
+		}
+	}
+	return false
 }

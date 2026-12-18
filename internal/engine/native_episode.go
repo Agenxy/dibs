@@ -17,7 +17,7 @@ func (e *Engine) restoreNativeTurnHolds() {
 		l := e.state.Agents[c.Recipient]
 		if c.Reason == "" || queuedContactDiagnosis(c.Reason) || !c.ResolvedAt.IsZero() ||
 			l.Retired() || l.CreatedSerial > c.Serial ||
-			!e.ownsHost(l) || surfaceOf(l) != harnessenv.ChatGPTApp {
+			surfaceOf(l) != harnessenv.ChatGPTApp {
 			continue
 		}
 		// Pre-fix diagnoses do not retain a binding. A same-incarnation rebind
@@ -29,10 +29,15 @@ func (e *Engine) restoreNativeTurnHolds() {
 		e.wakers.mu.Lock()
 		epoch := e.wakers.queueEpoch.Load()
 		e.wakers.mu.Unlock()
+		host := e.remoteHostOf(l)
+		if host != "" {
+			epoch = 0 // the destination's attached bridge owns its config
+		}
 		if e.nativeTurnWatches == nil {
 			e.nativeTurnWatches = map[string]nativeTurnWatch{}
 		}
 		e.nativeTurnWatches[l.ID] = nativeTurnWatch{
+			host:   host,
 			fence:  nativeContactFence{l.CreatedSerial, wakeSessionOf(l), threadIDOf(l), epoch, e.commandEpoch[l.ID]},
 			reason: c.Reason, heldAt: c.Serial, contact: c.Serial, alerted: true,
 		}

@@ -13,7 +13,7 @@ import (
 )
 
 func (e *Engine) observeClaudeStart(session, host, event string) harnessenv.ClaudeDesktopSession {
-	if event != "SessionStart" || (host != "" && host != e.HostID() && host != e.NodeID()) {
+	if event != "SessionStart" || (host != "" && !e.localBoardHost(host)) {
 		return harnessenv.ClaudeDesktopSession{}
 	}
 	return harnessenv.ObserveClaudeDesktop("", session)
@@ -63,16 +63,33 @@ func (e *Engine) rebindClaudeDesktop(obs harnessenv.ClaudeDesktopSession, expect
 	if target == nil || (expected != nil && target != expected) {
 		return
 	}
+	e.saveClaudeBinding(target, obs.Process)
+}
+
+func (e *Engine) rebindJoinedClaude(target *core.Agent, process harnessenv.SessionProcess, host string) bool {
+	for _, row := range e.state.Agents {
+		if row != target && !row.Retired() && e.remoteHostOf(row) == host && row.HoldsSession(process.Session) {
+			return false
+		}
+	}
+	if threadIDOf(target) == process.Session {
+		return true
+	}
+	return e.saveClaudeBinding(target, process)
+}
+
+func (e *Engine) saveClaudeBinding(target *core.Agent, process harnessenv.SessionProcess) bool {
 	op := &core.Op{
 		Kind: core.OpRefreshSessionProcess, AgentID: target.ID, V7Semantics: true,
-		SessionID: obs.Process.Session, PID: obs.Process.PID, ProcStart: obs.Process.Start,
+		SessionID: process.Session, PID: process.PID, ProcStart: process.Start,
 	}
 	if err := e.state.Admit(op); err != nil {
-		return
+		return false
 	}
 	if _, err := e.applyAndLedger(op, time.Now()); err != nil {
 		slog.Error("could not rebind the running Claude Desktop session", "agent", target.ID, "err", err)
-		return
+		return false
 	}
 	delete(e.appBindings, target.ID)
+	return true
 }

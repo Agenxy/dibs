@@ -69,12 +69,9 @@ func (b *wakeBridge) fenceAntigravityWake(ctx context.Context, wr engine.WakeReq
 
 // The control lane is bounded and tied to the connection. A slow
 // conversation lookup leaves the four ordinary delivery workers available.
-func (b *wakeBridge) readOnlyAntigravityChecks(parent context.Context) (chan<- engine.WakeRequest, func()) {
-	if !b.antigravity {
-		return nil, func() {}
-	}
+func (b *wakeBridge) readOnlyHostChecks(parent context.Context) (chan<- engine.WakeRequest, func()) {
 	ctx, cancel := context.WithCancel(parent)
-	probes := make(chan engine.WakeRequest, 1)
+	probes := make(chan engine.WakeRequest, 3)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -84,7 +81,14 @@ func (b *wakeBridge) readOnlyAntigravityChecks(parent context.Context) (chan<- e
 				return
 			case wr := <-probes:
 				if ctx.Err() == nil {
-					b.attestAntigravity(ctx, wr)
+					switch {
+					case wr.CodexCheck != nil:
+						b.observeCodex(ctx, wr)
+					case wr.ClaudeObservation != "":
+						b.attestClaude(ctx, wr)
+					default:
+						b.attestAntigravity(ctx, wr)
+					}
 				}
 			}
 		}
@@ -96,14 +100,14 @@ func (b *wakeBridge) readOnlyAntigravityChecks(parent context.Context) (chan<- e
 }
 
 func (b *wakeBridge) dispatchStreamFrame(ctx context.Context, wr engine.WakeRequest, probes chan<- engine.WakeRequest) {
-	if wr.Attestation == "" {
+	if wr.Attestation == "" && wr.ClaudeObservation == "" && wr.CodexCheck == nil {
 		b.dispatch(ctx, wr)
 		return
 	}
 	select {
 	case probes <- wr:
 	default:
-		slog.Warn("joined Antigravity control lane over capacity; the challenge will expire", "request", wr.ID)
+		slog.Warn("joined host control lane over capacity; the challenge will expire", "request", wr.ID)
 	}
 }
 

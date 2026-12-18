@@ -22,7 +22,7 @@ type claudeColdCandidate struct {
 }
 
 func (e *Engine) claudeColdWorkSeat(a *core.Agent, now time.Time) (core.ClaudeColdSeat, bool) {
-	if a == nil || a.Retired() || surfaceOf(a) != harnessenv.ClaudeDesktop || !e.ownsHost(a) {
+	if a == nil || a.Retired() || surfaceOf(a) != harnessenv.ClaudeDesktop {
 		return core.ClaudeColdSeat{}, false
 	}
 	thread := threadIDOf(a)
@@ -43,7 +43,7 @@ func (e *Engine) claudeColdWorkSeat(a *core.Agent, now time.Time) (core.ClaudeCo
 
 func (e *Engine) claudeColdCandidate(a *core.Agent, now time.Time) (claudeColdCandidate, bool) {
 	seat, ok := e.claudeColdWorkSeat(a, now)
-	if !ok {
+	if !ok || !e.ownsHost(a) {
 		return claudeColdCandidate{}, false
 	}
 	if a.PID > 0 && e.prober.Alive(a.PID) && (a.ProcStart == 0 || e.sameProcess(a)) {
@@ -109,10 +109,14 @@ func (e *Engine) bootClaudeColdContact(now time.Time) {
 }
 
 func (e *Engine) scanColdClaude() {
-	if e.claudeColdBoot.IsZero() || e.claudeColdScanning {
+	hasObservations := !e.claudeColdBoot.IsZero() || len(e.claudeHostEvidence) != 0 || e.state.ColdClaudeContact != nil
+	if e.claudeColdScanning || !hasObservations {
 		return
 	}
-	candidates := e.claudeColdCandidates(time.Now())
+	var candidates []claudeColdCandidate
+	if !e.claudeColdBoot.IsZero() {
+		candidates = e.claudeColdCandidates(time.Now())
+	}
 	e.claudeColdScanning = true
 	finish := e.startWakeWorker("", "claude-cold-contact")
 	go func() {
@@ -135,6 +139,8 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 			seats = append(seats, seat)
 		}
 	}
+	seats = append(seats, e.joinedColdClaudeSeats(now)...)
+	slices.SortFunc(seats, func(a, b core.ClaudeColdSeat) int { return strings.Compare(a.Agent, b.Agent) })
 	op := &core.Op{Kind: core.OpClaudeColdObserved, ColdClaudeSince: since.UTC(), ColdClaudeSeats: seats}
 	var res core.Result
 	err := e.state.Admit(op)
@@ -157,6 +163,32 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 	e.postColdClaudeContact(false)
 }
 
+// Retain a recorded outage across a bridge reconnect or an unknown probe.
+// The board and alert renderer still require fresh evidence for its link.
+func (e *Engine) joinedColdClaudeSeats(now time.Time) []core.ClaudeColdSeat {
+	var seats []core.ClaudeColdSeat
+	for _, a := range e.state.Agents {
+		if !e.joinedClaudeCandidate(a) {
+			continue
+		}
+		seat, work := e.claudeColdWorkSeat(a, now)
+		if !work {
+			continue
+		}
+		obs, known := e.joinedClaudeEvidence(a)
+		if known && obs.Cold && !e.lastEvidenceOf(a).After(obs.started) &&
+			!e.hasWakeRoute(a) && !e.socketOwnsDelivery(a) {
+			seat.AppSession, seat.HostID = obs.App, obs.principal.HostID
+			seats = append(seats, seat)
+		} else if !known || obs.Process.PID == 0 && !obs.Cold {
+			if prior, ok := e.state.ColdClaudeContact.Seat(a, seat.Session); ok && prior.HostID != "" {
+				seats = append(seats, prior)
+			}
+		}
+	}
+	return seats
+}
+
 func (e *Engine) confirmColdClaudeSeat(c claudeColdCandidate, now time.Time) (core.ClaudeColdSeat, bool) {
 	a := e.state.Agents[c.Agent]
 	current, ok := e.claudeColdCandidate(a, now)
@@ -172,7 +204,8 @@ func (e *Engine) confirmColdClaudeSeat(c claudeColdCandidate, now time.Time) (co
 	// Missing app records are not evidence that a known outage ended.
 	if prior := e.state.ColdClaudeContact; prior != nil {
 		for _, seat := range prior.Seats {
-			if seat.Agent == c.Agent && seat.CreatedSerial == c.CreatedSerial && seat.Session == c.Session {
+			if seat.Agent == c.Agent && seat.HostID == "" &&
+				seat.CreatedSerial == c.CreatedSerial && seat.Session == c.Session {
 				return seat, true
 			}
 		}
@@ -189,6 +222,7 @@ type claudeColdView struct {
 type claudeColdRow struct {
 	Agent   string `json:"agent"`
 	Name    string `json:"name"`
+	Host    string `json:"host,omitempty"`
 	OpenURL string `json:"open_url"`
 }
 
@@ -196,10 +230,16 @@ func (e *Engine) claudeColdView(c *core.ClaudeColdContact, now time.Time) claude
 	v := claudeColdView{Serial: c.Serial, Since: c.Since}
 	for _, seat := range c.Seats {
 		if current, ok := e.claudeColdWorkSeat(e.state.Agents[seat.Agent], now); ok &&
-			seat.CreatedSerial == current.CreatedSerial && seat.Session == current.Session {
+			seat.CreatedSerial == current.CreatedSerial && seat.Session == current.Session &&
+			(seat.HostID == "" || e.state.Agents[seat.Agent].Agent.HostID == seat.HostID) &&
+			e.coldClaudeAppCurrent(e.state.Agents[seat.Agent], seat.AppSession) {
 			argv := harnessenv.ClaudeOpenArgv(seat.AppSession)
 			if len(argv) == 2 {
-				v.Seats = append(v.Seats, claudeColdRow{Agent: seat.Agent, Name: e.agentName(seat.Agent), OpenURL: argv[1]})
+				row := claudeColdRow{Agent: seat.Agent, Name: e.agentName(seat.Agent), OpenURL: argv[1]}
+				if a := e.state.Agents[seat.Agent]; e.remoteHostOf(a) != "" {
+					row.Host = e.contactHost(a)
+				}
+				v.Seats = append(v.Seats, row)
 			}
 		}
 	}
@@ -233,7 +273,8 @@ func (e *Engine) offerColdClaudeNotice(c *core.ClaudeColdContact, msg uint64, pr
 	now := time.Now().UTC()
 	v := e.claudeColdView(c, now)
 	v.Seats = slices.DeleteFunc(v.Seats, func(row claudeColdRow) bool {
-		return e.activeClaudeRelay(e.state.Agents[row.Agent]) != nil
+		target := e.state.Agents[row.Agent]
+		return e.activeClaudeRelay(target) != nil || e.waitingForJoinedClaudeRelay(target)
 	})
 	if len(v.Seats) == 0 {
 		return
@@ -289,6 +330,9 @@ func (v claudeColdView) noticeBody(reminder bool, projects []string, limit int) 
 	}
 	for _, seat := range v.Seats {
 		line := fmt.Sprintf("\n%s: %s", seat.Name, seat.OpenURL)
+		if seat.Host != "" {
+			line = fmt.Sprintf("\n%s on %s: %s", seat.Name, seat.Host, seat.OpenURL)
+		}
 		if body.Len()+len(line) > limit {
 			break
 		}
@@ -302,6 +346,14 @@ func (e *Engine) coveredByColdClaude(agent string) bool {
 	if a == nil {
 		return false
 	}
-	_, ok := e.state.ColdClaudeContact.Seat(a, threadIDOf(a))
-	return ok
+	seat, ok := e.state.ColdClaudeContact.Seat(a, threadIDOf(a))
+	return ok && e.coldClaudeAppCurrent(a, seat.AppSession)
+}
+
+func (e *Engine) coldClaudeAppCurrent(a *core.Agent, app string) bool {
+	if e.ownsHost(a) {
+		return true
+	}
+	obs, ok := e.joinedClaudeEvidence(a)
+	return ok && obs.Cold && obs.App == app && !e.lastEvidenceOf(a).After(obs.started)
 }

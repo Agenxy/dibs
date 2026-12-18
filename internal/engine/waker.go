@@ -343,7 +343,7 @@ func (e *Engine) handleMissingWakeRoute(l *core.Agent) {
 		e.openClosedSession(l)
 		return
 	}
-	if e.contactRouteMissingNow(l) {
+	if !e.handleJoinedClaudeMissingRoute(l) && e.contactRouteMissingNow(l) {
 		e.escalateContact(l.ID)
 	}
 }
@@ -439,10 +439,8 @@ func (e *Engine) retryWakeDecision(agent string) {
 		Data: map[string]any{"msg_type": kind, "from": from},
 	})
 	if !ok {
-		if surfaceOf(l) == harnessenv.ClaudeDesktop && e.remoteHostOf(l) == "" {
-			e.openClosedSession(l)
-		} else if !e.hasWakeRoute(l) {
-			e.escalateContact(agent)
+		if !e.hasWakeRoute(l) {
+			e.handleMissingWakeRoute(l)
 		}
 		return
 	}
@@ -1054,6 +1052,10 @@ func (e *Engine) buildWakePlan(
 		// weeks what "check the board" was for, and the answer was nothing.
 		Message: wakeexec.Compose(kind),
 	}
+	var mailArrival uint64
+	if ev.Type == "message.sent" {
+		mailArrival = ev.Serial
+	}
 	if host, remote := e.hostRouteFor(l); host != "" {
 		// ANOTHER MACHINE'S AGENT NEVER FALLS THROUGH TO A LOCAL COMMAND.
 		// wakeRoute saw a bridge for this host moments ago under a different
@@ -1076,7 +1078,7 @@ func (e *Engine) buildWakePlan(
 			host: host, cwd: cwdOf(l), cooldown: cooldown, thread: f.Thread, createdSerial: l.CreatedSerial,
 			nativeOutcome: new(wakeexec.NativeOutcome),
 			commandEpoch:  e.commandEpoch[l.ID],
-			agent:         l.ID, session: session, kind: kind,
+			agent:         l.ID, session: session, kind: kind, mailArrival: mailArrival,
 			request: WakeRequest{
 				NoNavigation: binding != 0 || archivedApp(l), AntigravityBinding: binding,
 				Host: host, Agent: l.ID, Harness: wakeHarness(l), Thread: f.Thread,
@@ -1084,10 +1086,6 @@ func (e *Engine) buildWakePlan(
 				Surface: surfaceOf(l),
 			},
 		}, true
-	}
-	var mailArrival uint64
-	if ev.Type == "message.sent" {
-		mailArrival = ev.Serial
 	}
 	if binding := e.antigravityBinding(l); binding != 0 {
 		return wakePlan{
@@ -1175,13 +1173,14 @@ func wakeSessionOf(l *core.Agent) string {
 // rules were each paid for by a bug, and a second delivery path that skipped
 // them would re-buy every one.
 type wakePlan struct {
-	antigravity    uint64
-	quotaRetry     uint64                     // this plan's one reserved retry of a known quota failure
-	fields         wakeexec.Fields            // private native notice facts, never a message body
-	nativeOutcome  *wakeexec.NativeOutcome    // shared with attempt's retry decision
-	queueOutcome   *wakeexec.QueueObservation // shared with the command attempt's retry decision
-	commandOutcome wakeexec.CommandOutcome    // derived command acceptance and retry safety
-	argv           []string                   // the operator's command
+	remoteContactProbe uint64
+	antigravity        uint64
+	quotaRetry         uint64                     // this plan's one reserved retry of a known quota failure
+	fields             wakeexec.Fields            // private native notice facts, never a message body
+	nativeOutcome      *wakeexec.NativeOutcome    // shared with attempt's retry decision
+	queueOutcome       *wakeexec.QueueObservation // shared with the command attempt's retry decision
+	commandOutcome     wakeexec.CommandOutcome    // derived command acceptance and retry safety
+	argv               []string                   // the operator's command
 	// host is the OTHER machine this wake runs on, or "": a plan for a remote
 	// agent carries no argv, because the hub never learns one; request is
 	// what its bridge is handed instead. See hostwake.go.

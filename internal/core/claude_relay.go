@@ -25,6 +25,7 @@ type ClaudeRelayEpisode struct {
 	RelayAgent    string
 	RelayCreated  uint64
 	TargetSession string
+	HostID        string
 	Resolved      bool
 }
 
@@ -42,6 +43,13 @@ func (s *State) ActiveClaudeRelay(target *Agent) *ClaudeRelayEpisode {
 	episode := target.ClaudeRelay
 	if episode == nil || episode.Resolved || !target.SessionIsCurrent(episode.TargetSession) {
 		return nil
+	}
+	if episode.HostID != "" {
+		relay := s.Agents[episode.RelayAgent]
+		if target.Agent.HostID != episode.HostID || relay.Retired() ||
+			relay.Agent == nil || relay.Agent.HostID != episode.HostID {
+			return nil
+		}
 	}
 	source := s.Messages[episode.SourceSerial]
 	if !source.RelayableClaudeAsk() || source.To != target.ID {
@@ -92,7 +100,7 @@ func (s *State) admitClaudeRelaySetting(op *Op) error {
 			return nil
 		}
 	}
-	return errf("E_BAD_ARG", "register or update claude_relay from a local Claude Desktop session",
+	return errf("E_BAD_ARG", "register or update claude_relay from a verified Claude Desktop session",
 		"invalid Claude relay opt-in")
 }
 
@@ -119,8 +127,10 @@ func (s *State) claudeRelayBindingsMatch(op *Op, m *Message) bool {
 	target, relay := s.Agents[m.To], s.Agents[op.To]
 	return !target.Retired() && target.Agent != nil && target.Agent.Surface == "claude-desktop" &&
 		LooksLikeThreadID(op.SessionAlias) && target.SessionIsCurrent(op.SessionAlias) &&
-		s.ActiveClaudeRelay(target) == nil && relay != nil && relay.Status == StatusActive && relay.Agent != nil &&
-		relay.Agent.Surface == "claude-desktop" && relay.Agent.ClaudeRelay == ClaudeRelayEnabled
+		s.ActiveClaudeRelay(target) == nil && !relay.Retired() && relay.Agent != nil &&
+		relay.Agent.Surface == "claude-desktop" && relay.Agent.ClaudeRelay == ClaudeRelayEnabled &&
+		(op.Agent == nil || op.Agent.HostID != "" &&
+			target.Agent.HostID == op.Agent.HostID && relay.Agent.HostID == op.Agent.HostID)
 }
 
 func (s *State) applyClaudeRelayNotified(actor *Agent, op *Op, now time.Time) (Result, []Event, error) {
@@ -141,6 +151,9 @@ func (s *State) applyClaudeRelayNotified(actor *Agent, op *Op, now time.Time) (R
 	target.ClaudeRelay = &ClaudeRelayEpisode{
 		SourceSerial: source.Serial, NoticeSerial: serial, RelayAgent: op.To,
 		RelayCreated: s.Agents[op.To].CreatedSerial, TargetSession: op.SessionAlias,
+	}
+	if op.Agent != nil {
+		target.ClaudeRelay.HostID = op.Agent.HostID
 	}
 	return res, events, nil
 }

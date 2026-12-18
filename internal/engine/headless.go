@@ -93,11 +93,11 @@ func prepareSurfaceUpdate(op *core.Op, actor *core.Agent) bool {
 }
 
 func (e *Engine) headlessHost(a *core.Agent) *core.Agent {
-	if !hostedHeadlessly(a) || !e.ownsHost(a) {
+	if !hostedHeadlessly(a) {
 		return nil
 	}
 	host := e.state.Agents[a.Agent.HostedBy]
-	if host.Retired() || host.ID == a.ID || host.CreatedSerial != a.Agent.HostedByCreated || !e.ownsHost(host) {
+	if host.Retired() || host.ID == a.ID || host.CreatedSerial != a.Agent.HostedByCreated || !e.sameContactHost(a, host) {
 		return nil
 	}
 	return host

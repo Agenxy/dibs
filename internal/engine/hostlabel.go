@@ -81,5 +81,6 @@ func (e *Engine) boardHostLabel(info *core.AgentInfo, latest map[string]*core.Ag
 // Equal friendly labels do not identify equal machines.
 func (e *Engine) localBoardHost(id string) bool {
 	id = e.canonicalHost(id)
-	return id != "" && (id == e.HostID() || id == e.state.NodeID || e.hostAliases[id])
+	return id != "" && !e.departedHosts[id] &&
+		(id == e.HostID() || e.hostAliases[id] || e.state != nil && id == e.state.NodeID)
 }

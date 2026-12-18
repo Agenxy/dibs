@@ -93,7 +93,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Cold Claude Desktop asks add their source watermark and recent receipt serials.
 	// Relay seats add AgentInfo.ClaudeRelay, Agent.ClaudeRelay,
 	// Message.ClaudeRelaySession and the fields of ClaudeRelayEpisode.
-	const want = "sha256:1bcd0877aec34b2f"
+	// Joined Claude contact adds a host fence to cold seats and relay episodes.
+	// Removing those two names restores 1bcd0877aec34b2f.
+	const want = "sha256:e7d01893e10ca61d"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
