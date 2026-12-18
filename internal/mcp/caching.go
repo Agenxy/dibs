@@ -17,7 +17,7 @@ import (
 // result from server/discover, tools/list, resources/list and resources/read.
 // It matters much more under the stateless core than it looks: with the
 // initialize handshake retired there is no session, so a client re-establishes
-// nothing and simply issues requests, and Dibs publishes 43 tools whose
+// nothing and simply issues requests, and Dibs publishes 63 tools whose
 // descriptions are deliberately long, because a tool description is the only
 // documentation an agent ever reads. Without a freshness hint that payload goes
 // back over the wire on every cold path, forever.

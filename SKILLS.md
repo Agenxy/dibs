@@ -20,7 +20,15 @@ forward stays separate and warns that a squatted port can capture its invited
 agent bearer token; migrate that endpoint to verified HTTPS through SSH.
 For a joined machine, run `dibs mcp-config --board <hub>` to print the hub
 admin's host enrollment command and the joining profile's stdin import
-command. The stdio bridge and host bridge share that profile's credential.
+command. A board admin agent can instead call `host_credentials(token, action:
+"add", host_id: <joining HostID>, label: <label>)` on the hub. `action: "list"`
+returns host labels and revocation state, never secrets; `action: "revoke"`
+revokes that host's current issuance. Members and coordinators need the person
+to run `dibs admin admin <agent>` first. The secret is returned once, only to
+the calling admin, with no-store semantics: transfer it directly to the joining
+profile's protected stdin import, never through mail, events or logs. This tool
+is unavailable over joined-host transport. The stdio bridge and host bridge
+share that profile's credential.
 Before cutover, run the staged candidate's `dibs doctor --ipc-preflight --json`
 on each host while the old daemon still runs. It checks mode/ownership/ACL
 metadata without credentials or network traffic. Safe owned directories may
@@ -1008,7 +1016,7 @@ the recipient from starting, declining or finishing work.
 ## Protocol version: what is actually true today
 
 Dibs targets **MCP 2026-07-28** (stateless core) and also serves the legacy
-**2025-11-25** path. Both work, all 62 tools behave identically on either, and
+**2025-11-25** path. Both work, all 63 tools behave identically on either, and
 you need do nothing.
 
 **Configured Codex reaches 2026-07-28.** Re-measured 2026-10-03 on the app's
@@ -1035,7 +1043,7 @@ infrastructure advice every session is an agent people turn off.
 
 **What changes if your operator does enable it:** nothing you call. You gain a
 protocol with no `initialize` handshake, so a reconnect costs nothing, and list
-results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 62 tool
+results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 63 tool
 descriptions on every cold start. Your own tool calls are unchanged.
 
 ## Reading the room before you act

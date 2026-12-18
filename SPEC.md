@@ -1936,9 +1936,16 @@ an unfinished request and maps its tracked task to `cancelled`, with a factual
 result and optional replacement reference. Task listeners publish this terminal
 snapshot and stop following it. Neither operation stops an agent process.
 
-**Tools (62).** All take `token` except `register`, `resume`,
+**Tools (63).** All take `token` except `register`, `resume`,
 `hook_poll` and `guard_path` (the last two are lifecycle-hook surfaces and have
 no token to give: see SECURITY.md).
+
+`host_credentials(token, action, host_id?, label?)` lets a board admin add,
+list and revoke joined-host credentials on the hub. Add requires both host ID
+and label; revoke requires the host ID. The existing host credential ops record
+the admin agent as actor. Only add returns the raw secret, once, with no-store
+HTTP responses; no operation, event or list result contains it. Joined-host
+transport remains outside hub administration, even for an admin identity.
 
 `create_project`, `list_projects`, `join_project`, `leave_project`,
 `decline_project` and `publish_project_charter` manage chartered project
@@ -2637,7 +2644,7 @@ binaries (`dibd` and `dibs`) both CGO_ENABLED=0 and byte-reproducible.
 ledgered wake transitions; ephemeral + persistent agents; resume; awareness gate
 per activation; mailbox (full state machine, read_mail, op_id dedup,
 dormant-recipient semantics); claims (§9 matrix); bounded liveness with bounded
-restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (62 tools);
+restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (63 tools);
 local access secret + Origin validation; CLI (board/messages/log/verify/mcp-config);
 SSE web board; static binaries (`dibd` + `dibs`, no cgo, no runtime deps).
 

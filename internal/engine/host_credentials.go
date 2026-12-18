@@ -111,6 +111,20 @@ func (e *Engine) AuthenticateHost(ctx context.Context, credential string) (conte
 // HostCredentialByHuman is used only behind the private admin gate. Minting
 // happens off the writer; the raw credential never becomes an op or event.
 func (e *Engine) HostCredentialByHuman(ctx context.Context, action, host, label string) (core.Result, error) {
+	return e.hostCredential(ctx, action, host, label, "", true)
+}
+
+// HostCredentialByAgent checks current authority on the writer, never at mint time.
+func (e *Engine) HostCredentialByAgent(ctx context.Context, token, action, host, label string) (core.Result, error) {
+	if _, scoped := HostPrincipalFrom(ctx); scoped {
+		return nil, core.HostScopeError()
+	}
+	return e.hostCredential(ctx, action, host, label, token, false)
+}
+
+func (e *Engine) hostCredential(
+	ctx context.Context, action, host, label, token string, human bool,
+) (core.Result, error) {
 	var credential string
 	var op *core.Op
 	switch action {
@@ -122,16 +136,21 @@ func (e *Engine) HostCredentialByHuman(ctx context.Context, action, host, label 
 			return nil, err
 		}
 		op = &core.Op{
-			Kind: core.OpHostCredentialAdd, HostAdmin: true,
+			Kind: core.OpHostCredentialAdd, HostAdmin: human, Token: token,
 			HostCredential: &core.HostCredential{HostID: host, Label: label, Verifier: verifier},
 		}
 	case "revoke":
 		op = &core.Op{
-			Kind: core.OpHostCredentialRevoke, HostAdmin: true,
+			Kind: core.OpHostCredentialRevoke, HostAdmin: human, Token: token,
 			HostCredential: &core.HostCredential{HostID: host},
 		}
 	case "list":
 		return e.query(ctx, func() core.Result {
+			if !human {
+				if _, err := e.state.HostCredentialAdmin(token); err != nil {
+					return core.Result{"error": err}
+				}
+			}
 			ids := make([]string, 0, len(e.state.HostCredentials))
 			for id := range e.state.HostCredentials {
 				ids = append(ids, id)
@@ -156,6 +175,16 @@ func (e *Engine) HostCredentialByHuman(ctx context.Context, action, host, label 
 func (e *Engine) commitHostCredential(ctx context.Context, op *core.Op, credential string) (core.Result, error) {
 	host := op.HostCredential.HostID
 	return e.query(ctx, func() core.Result {
+		if !op.HostAdmin {
+			actor, err := e.state.HostCredentialAdmin(op.Token)
+			if err != nil {
+				return core.Result{"error": err}
+			}
+			op.AgentID = actor.ID
+		}
+		if p, ok := HostPrincipalFrom(ctx); ok {
+			op.HostPrincipal = p
+		}
 		if op.Kind == core.OpHostCredentialAdd && e.canonicalHost(host) == e.HostID() {
 			return core.Result{"error": &core.Error{
 				Code: "E_HOST_ID", Msg: "the hub cannot be enrolled as a joined host",

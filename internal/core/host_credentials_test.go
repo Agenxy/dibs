@@ -11,6 +11,20 @@ import (
 	"time"
 )
 
+func TestHostCredentialAgentAdmission(t *testing.T) {
+	s := NewState("hub", DefaultLimits())
+	s.Agents["caller"] = &Agent{ID: "caller", Token: "fixture-token", Role: RoleMember}
+	for _, role := range []string{RoleMember, RoleCoordinator, RoleAdmin} {
+		s.Agents["caller"].Role = role
+		op := Op{Kind: OpHostCredentialAdd, Token: "fixture-token", HostCredential: &HostCredential{HostID: "remote", Label: "Desk", Verifier: strings.Repeat("a", 64)}}
+		want := "E_NOT_ADMIN"
+		if role == RoleAdmin {
+			want = ""
+		}
+		requireHostAdmission(t, s, &op, want)
+	}
+}
+
 func TestHostCredentialAdmissionAndReissue(t *testing.T) {
 	s := NewState("hub", DefaultLimits())
 	now := time.Unix(2, 0)
