@@ -424,7 +424,7 @@ var mcpTools = []string{
 	"await_events", "broadcast", "check_in", "claim", "claim_coordinator", "diagnose_wake",
 	"close_space", "create_project", "declare", "decline_project", "events_since", "evict", "force_release",
 	"join_project", "leave_project", "list_projects", "publish_project_charter",
-	"get_blob", "heartbeat", "human_unlock", "inbox", "join_space",
+	"get_blob", "heartbeat", "host_credentials", "human_unlock", "inbox", "join_space",
 	"leave_space", "lock_space", "mail_history", "merge_agents", "merge_spaces", "open_space",
 	"post", "prune",
 	"put_blob", "queue_lock", "queue_update", "read_mail", "read_space", "recover_agent",
