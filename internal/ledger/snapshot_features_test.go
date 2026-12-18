@@ -137,6 +137,13 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 				Serial: 1, Since: t0, Notices: []uint64{2}, LastAskSerial: 3, AskNotices: []uint64{4},
 			}
 		}, []string{core.FeatureClaudeColdContact, core.FeatureClaudeColdAskNotices}},
+		{"Claude relay opt-in", func(s *core.State) {
+			s.Agents["relay"] = &core.Agent{Agent: &core.AgentInfo{ClaudeRelay: core.ClaudeRelayEnabled}}
+		}, []string{core.FeatureClaudeRelaySeats}},
+		{"Claude relay episode and notice", func(s *core.State) {
+			s.Agents["target"] = &core.Agent{ClaudeRelay: &core.ClaudeRelayEpisode{NoticeSerial: 2}}
+			s.Messages[2] = &core.Message{Serial: 2, ClaudeRelaySession: "local_fixture"}
+		}, []string{core.FeatureClaudeRelaySeats}},
 		{"reattachment-parent-vouch", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{VouchedParentCreated: 2}
 		}, []string{core.FeatureReattachParentVouch}},

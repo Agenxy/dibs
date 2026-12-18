@@ -181,6 +181,7 @@ func (e *Engine) recordClosedClaudeRoute(agent string, attempt wakeDiagnostic, a
 	e.appBindings[agent] = alert
 	attempt.ObservedAt = time.Now().UTC()
 	e.storeWakeDiagnostic(agent, attempt)
+	e.relayPendingClaudeAsks(l, appSession)
 	if !e.claudeColdBoot.IsZero() && harnessenv.IsClaudeAppSession(appSession) {
 		if _, ok := e.claudeColdCandidate(l, attempt.ObservedAt); ok {
 			e.scanColdClaude()

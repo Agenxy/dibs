@@ -259,6 +259,9 @@ func (e *Engine) compactMailEnvelope(m *core.Message, now time.Time, fullFYI boo
 	if age := UndeliveredForSeconds(m, now, e.humanIdentityLocked()); age != nil {
 		out["undelivered_for_seconds"] = *age
 	}
+	if session := e.visibleClaudeRelaySession(m); session != "" {
+		out["claude_relay_session"] = session
+	}
 	if out["body"] != m.Body {
 		out["body_truncated"] = true
 	}

@@ -938,6 +938,7 @@ type toolArgs struct {
 	Model        string `json:"model"`
 	Provider     string `json:"provider"`
 	Surface      string `json:"surface"`
+	ClaudeRelay  *bool  `json:"claude_relay"`
 	Effort       string `json:"effort"`
 	Title        string `json:"title"`
 	CWD          string `json:"cwd"`
@@ -1496,6 +1497,9 @@ func (s *Server) run(
 		return s.eng.AwaitEvents(ctx, a.Token, a.Since, time.Duration(a.TimeoutSec)*time.Second, false)
 	default:
 		return nil, fmt.Errorf("unknown tool %q", name)
+	}
+	if err := s.prepareClaudeRelay(ctx, params, op, a.ClaudeRelay); err != nil {
+		return nil, err
 	}
 	res, err := s.eng.Do(ctx, op)
 	if err != nil {

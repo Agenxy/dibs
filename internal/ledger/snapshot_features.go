@@ -302,6 +302,28 @@ var snapshotFeatures = []snapshotFeature{
 		},
 	},
 	{
+		name: core.FeatureClaudeRelaySeats,
+		fields: []string{
+			"core.Agent.ClaudeRelay", "core.AgentInfo.ClaudeRelay", "core.Message.ClaudeRelaySession",
+			"core.ClaudeRelayEpisode.SourceSerial", "core.ClaudeRelayEpisode.NoticeSerial",
+			"core.ClaudeRelayEpisode.RelayAgent", "core.ClaudeRelayEpisode.RelayCreated",
+			"core.ClaudeRelayEpisode.TargetSession", "core.ClaudeRelayEpisode.Resolved",
+		},
+		present: func(st *core.State) bool {
+			for _, a := range st.Agents {
+				if a != nil && (a.ClaudeRelay != nil || a.Agent != nil && a.Agent.ClaudeRelay != "") {
+					return true
+				}
+			}
+			for _, m := range st.Messages {
+				if m != nil && m.ClaudeRelaySession != "" {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name: core.FeatureHiveLinks,
 		fields: []string{
 			"core.BoardLink.Hive",

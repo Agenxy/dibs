@@ -352,12 +352,13 @@ func ReviewerAndAuthor(aActivity, aWaiting, bActivity, bWaiting string) bool {
 // descriptive: none of it grants anything, so a wrong value misleads a reader
 // and cannot escalate.
 type AgentInfo struct {
-	Harness  string `json:"harness,omitempty"`  // "Claude Code", "Codex": from clientInfo
-	Version  string `json:"version,omitempty"`  // harness version, from clientInfo
-	Surface  string `json:"surface,omitempty"`  // "claude-desktop", "cli": entrypoint, when known
-	Model    string `json:"model,omitempty"`    // self-reported; no harness sends this
-	Provider string `json:"provider,omitempty"` // self-reported or PI_PROVIDER
-	Effort   string `json:"effort,omitempty"`   // reasoning effort, when the harness exposes it
+	ClaudeRelay string `json:"claude_relay,omitempty"` // explicit enabled or disabled; empty leaves registration unchanged
+	Harness     string `json:"harness,omitempty"`      // "Claude Code", "Codex": from clientInfo
+	Version     string `json:"version,omitempty"`      // harness version, from clientInfo
+	Surface     string `json:"surface,omitempty"`      // "claude-desktop", "cli": entrypoint, when known
+	Model       string `json:"model,omitempty"`        // self-reported; no harness sends this
+	Provider    string `json:"provider,omitempty"`     // self-reported or PI_PROVIDER
+	Effort      string `json:"effort,omitempty"`       // reasoning effort, when the harness exposes it
 	// Verified local hosting agent and incarnation. The binding routes only
 	// metadata about pending mail. It cannot grant mailbox access.
 	HostedBy        string `json:"hosted_by,omitempty"`
@@ -436,6 +437,7 @@ type AgentInfo struct {
 // Agent is a participant on the board: an identity, a mailbox and a heartbeat.
 // (SPEC-CHANNELS.md §1 renames this to `agent`; the rename is a separate pass.)
 type Agent struct {
+	ClaudeRelay           *ClaudeRelayEpisode             `json:"claude_relay,omitempty"`
 	InheritedDeclarations map[string]InheritedDeclaration `json:"inherited_declarations,omitempty"`
 
 	ID          string    `json:"id"`
@@ -707,6 +709,7 @@ func (l *Agent) CanHoldExclusive() bool {
 // Message is one mailbox item. Body/Response plaintext in memory; ciphertext
 // at rest.
 type Message struct {
+	ClaudeRelaySession  string           `json:"claude_relay_session,omitempty"`
 	LinkMail            *LinkedMail      `json:"link_mail,omitempty"`
 	ProjectAssignment   string           `json:"project_assignment,omitempty"`
 	ProjectAssignmentTo string           `json:"project_assignment_to,omitempty"`

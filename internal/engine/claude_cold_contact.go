@@ -6,6 +6,7 @@ package engine
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -147,6 +148,12 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 	if res["changed"] == true {
 		slog.Info("Claude Desktop cold contact updated", "seats", len(seats), "observed_at", now)
 	}
+	for _, seat := range seats {
+		l := e.state.Agents[seat.Agent]
+		if alert, ok := e.closedClaudeDelivery(l); ok {
+			e.relayPendingClaudeAsks(l, alert.appSession)
+		}
+	}
 	e.postColdClaudeContact(false)
 }
 
@@ -225,6 +232,9 @@ func (e *Engine) offerColdClaudeNotice(c *core.ClaudeColdContact, msg uint64, pr
 	}
 	now := time.Now().UTC()
 	v := e.claudeColdView(c, now)
+	v.Seats = slices.DeleteFunc(v.Seats, func(row claudeColdRow) bool {
+		return e.activeClaudeRelay(e.state.Agents[row.Agent]) != nil
+	})
 	if len(v.Seats) == 0 {
 		return
 	}

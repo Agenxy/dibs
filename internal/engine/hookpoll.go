@@ -228,6 +228,7 @@ func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) bool {
 		delete(e.turnEnded, l.ID)
 		e.seen[l.ID] = time.Now()
 		e.noteSocketBusy(l, e.seen[l.ID])
+		e.closeClaudeRelayOnTurn(l, e.seen[l.ID])
 		if event == "SessionStart" || event == "UserPromptSubmit" {
 			// Key by the same resolved thread the queue plan substitutes into
 			// argv. A current hook may instead name a non-UUID session alias.

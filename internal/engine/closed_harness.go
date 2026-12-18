@@ -52,10 +52,19 @@ func (e *Engine) addClosedClaudeSendResult(l *core.Agent, m *core.Message, res c
 		note += " No reachable seat in " + strings.Join(projects, ", ") + "."
 	}
 	res["delivery"], res["note"] = delivery, note
-	if res["deduplicated"] != true {
-		e.addClaudeSenderRelay(delivery, m, alert.appSession)
-		e.postColdClaudeAsk(l.ID, m, projects)
+	if res["deduplicated"] == true {
+		if episode := e.activeClaudeRelay(l); episode != nil {
+			addClaudeRelayAssignment(delivery, episode)
+		}
+		return true
 	}
+	if episode := e.offerClaudeRelay(l, m, alert.appSession); episode != nil {
+		addClaudeRelayAssignment(delivery, episode)
+		res["note"] = note + " Relay notice stored for " + episode.RelayAgent + "."
+		return true
+	}
+	e.addClaudeSenderRelay(delivery, m, alert.appSession)
+	e.postColdClaudeAsk(l.ID, m, projects)
 	return true
 }
 
@@ -70,7 +79,7 @@ func (e *Engine) addClaudeSenderRelay(delivery core.Result, m *core.Message, ses
 	}
 	delivery["relay"] = core.Result{
 		"session": session,
-		"notice":  fmt.Sprintf("Dibs: new %s from %s, message #%d.", m.Type, m.From, m.Serial),
+		"notice":  core.ClaudeRelayNotice(m),
 	}
 }
 

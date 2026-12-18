@@ -100,18 +100,17 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 	return []map[string]any{
 		{
 			"name": "register",
-			"description": "Register a public identity and get its token and compact board (detail:true for all fields). " +
-				"Keep a random nonce (>=128 bits) to recover the same agent, mail and claims across restarts. " +
-				"Omit name to keep it. `resumed:true` = still active, same token on an identical retry; " +
-				"`token_rotated:true` = active registration changed, token ROTATED; `reattached:true` = " +
-				"nonce recovered a stopped row, token ROTATED. Use the returned token. " +
-				"Without a nonce, reattach only within the same session. kind 'persistent' keeps a standing role.",
+			"description": "Register an identity, token and board (detail:true for all fields). " +
+				"Keep a random nonce (>=128 bits) to recover your identity, mail and claims. " +
+				"`resumed:true` keeps the same token on an identical retry; " +
+				"`token_rotated:true` means active registration changed and the token ROTATED; " +
+				"`reattached:true` means nonce recovered a stopped row and the token ROTATED. " +
+				"Use the returned token. Without a nonce, reattach within the same session.",
 			"inputSchema": b.obj(map[string]any{
 				"detail": map[string]any{"type": "boolean", "description": "every board field " +
 					"(default: one row per agent, like check_in)"},
-				"name": b.str("required for a new identity; optional with your existing nonce. " +
-					"Your current name is your human-facing address; choose one peers can recognize. " +
-					"Work goes in declare, and update(name) changes this address later"),
+				"name": b.str("Address peers can recognize. Required for a new identity; optional with your nonce. " +
+					"Use declare for work and update to rename."),
 				"description": b.str("one line on your standing purpose, e.g. 'reviewing PRs for the release'"),
 				"pid":         b.num("your process id, for crash detection (optional)"),
 				"kind": map[string]any{"type": "string", "enum": []string{"persistent", "ephemeral"}, "description": "persistent " +
@@ -141,8 +140,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				// so no agent could discover it and no schema check could see
 				// it. Found when unknown arguments started being refused
 				// instead of ignored, which is the point of refusing them.
-				"surface": b.str("entrypoint you came through: 'claude-code', 'cli' (bridge fills in)"),
-				"harness": b.str("the tool you run inside: 'claude-code', 'codex' (bridge fills in)"),
+				"surface":      b.str("entrypoint you came through: 'claude-code', 'cli' (bridge fills in)"),
+				"claude_relay": claudeRelayProperty(),
+				"harness":      b.str("the tool you run inside: 'claude-code', 'codex' (bridge fills in)"),
 				"host": b.str("the machine's name, a label for humans (bridge fills in); which " +
 					"machine you are on is derived by the daemon, not read from this"),
 			}),
@@ -204,8 +204,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Update your identity and session details. Renaming keeps your id and mailbox. " +
-				"Aliases persist until release_names. The client reports harness and version.",
+			"name": "update", "description": "Update identity and session details. " +
+				"Renaming keeps your id and mailbox. Aliases persist until released.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"name": b.str("new current name and human-facing address. Refused if another " +
@@ -213,12 +213,13 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"description": b.str("what you are for. Sent empty, it clears"),
 				"release_names": b.stringArray("former names of YOUR identity to release. Current names and " +
 					"immutable ids cannot be released. Already absent names change nothing; maximum 64 entries"),
-				"title":    b.str("what this session is called, for a human scanning the fleet"),
-				"branch":   b.str("the branch you are on now"),
-				"model":    b.str("the model behind you, if it changed"),
-				"provider": b.str("who serves that model"),
-				"effort":   b.str("reasoning effort, if your harness exposes it"),
-				"surface":  b.str("where you run: cli, claude-desktop, ide"),
+				"title":        b.str("what this session is called, for a human scanning the fleet"),
+				"branch":       b.str("the branch you are on now"),
+				"model":        b.str("the model behind you, if it changed"),
+				"provider":     b.str("who serves that model"),
+				"effort":       b.str("reasoning effort, if your harness exposes it"),
+				"surface":      b.str("where you run: cli, claude-desktop, ide"),
+				"claude_relay": claudeRelayProperty(),
 				"cwd": b.str("the directory you work in, if it was wrong at register or you " +
 					"have moved: your project and repository are re-derived from it"),
 				"release_session": map[string]any{"type": "boolean", "description": "give up " +

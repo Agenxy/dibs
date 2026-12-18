@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Local Claude Desktop seats can opt in to relay factual wake notices for
+  unreachable sessions. Dibs names the relay seat it asked and keeps the
+  original mail in its recipient's inbox.
+
 ## [0.0.31] - 2026-12-18
 
 ### Added

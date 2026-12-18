@@ -161,6 +161,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		return s.applyAntigravityApprovalCleared(op, now)
 	case OpStalledWorkObserved:
 		return s.applyStalledWorkObserved(op, now)
+	case OpClaudeRelayResolved:
+		return s.applyClaudeRelayResolved(op, now)
 	case OpCodexTurnObserved:
 		return s.applyCodexTurnObserved(op, now)
 	case OpMailboxFullEpisode:
@@ -354,6 +356,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 		res, evs, err = s.applyStallNotified(l, op, now)
 	case OpStalledWorkNotified:
 		res, evs, err = s.applyStalledWorkNotified(l, op, now)
+	case OpClaudeRelayNotified:
+		res, evs, err = s.applyClaudeRelayNotified(l, op, now)
 	case OpFinishedWakeNotified, OpFinishedWakeBatchNotified:
 		res, evs, err = s.applyFinishedWakeNotified(l, op, now)
 	case OpRespond:
@@ -1020,6 +1024,7 @@ func (a *Agent) mergeIdentity(in *AgentInfo) []string {
 		{"provider", &a.Agent.Provider, in.Provider},
 		{"effort", &a.Agent.Effort, in.Effort},
 		{"surface", &a.Agent.Surface, in.Surface},
+		{"claude_relay", &a.Agent.ClaudeRelay, in.ClaudeRelay},
 		{"title", &a.Agent.Title, in.Title},
 		{"branch", &a.Agent.Branch, in.Branch},
 	} {
