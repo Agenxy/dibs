@@ -174,10 +174,11 @@ func joinedFixtureBridge() map[string]any {
 
 func joinedFixtureSeat() map[string]any {
 	return map[string]any{
-		"self_wake":          true,
-		"claude_observation": "cold",
-		"claude_relay_ready": true,
-		"claude_contact":     true,
+		"self_wake":              true,
+		"claude_observation":     "cold",
+		"claude_relay_ready":     false,
+		"claude_relay_available": true,
+		"claude_contact":         true,
 	}
 }
 
@@ -229,9 +230,11 @@ func TestJoinedDoctorNamesTheMissingHalfNotJustTheHarness(t *testing.T) {
 		{name: "desktop detached", harness: "Claude Code", surface: "claude-desktop", want: "missing its host bridge", noBridge: true},
 		{name: "legacy observer", harness: "Claude Code", surface: "claude-desktop", want: "observer capability is UNKNOWN", mutate: func(_ *boardAgent, _, b map[string]any) { delete(b, "claude_observation") }},
 		{name: "stale observation", harness: "Claude Code", surface: "claude-desktop", want: "no fresh joined-host Claude observation", mutate: func(_ *boardAgent, e, _ map[string]any) { e["claude_observation"] = "unknown" }},
-		{name: "contact is not wake", harness: "Claude Code", surface: "claude-desktop", want: "contact-only", mutate: func(_ *boardAgent, e, _ map[string]any) { e["claude_relay_ready"] = false }},
+		{name: "legacy relay availability", harness: "Claude Code", surface: "claude-desktop", want: "relay availability is UNKNOWN", mutate: func(_ *boardAgent, e, _ map[string]any) { delete(e, "claude_relay_available") }},
+		{name: "malformed relay availability", harness: "Claude Code", surface: "claude-desktop", want: "UNKNOWN", mutate: func(_ *boardAgent, e, _ map[string]any) { e["claude_relay_available"] = "invalid" }},
+		{name: "contact is not wake", harness: "Claude Code", surface: "claude-desktop", want: "contact-only", mutate: func(_ *boardAgent, e, _ map[string]any) { e["claude_relay_available"] = false }},
 		{name: "live without route", harness: "Claude Code", surface: "claude-desktop", want: "no self-wake or eligible relay", mutate: func(_ *boardAgent, e, _ map[string]any) {
-			e["claude_observation"], e["claude_relay_ready"], e["claude_contact"] = "live", false, false
+			e["claude_observation"], e["claude_relay_available"], e["claude_contact"] = "live", false, false
 		}},
 		{name: "ChatGPT detached", harness: "codex", surface: "chatgpt-app", want: "no host bridge", noBridge: true},
 		{name: "legacy native", harness: "codex", surface: "chatgpt-app", want: "capability are UNKNOWN", mutate: func(_ *boardAgent, _, b map[string]any) { delete(b, "native_app") }},

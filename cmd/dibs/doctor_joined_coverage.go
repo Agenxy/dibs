@@ -26,10 +26,11 @@ type joinedBridgeCapabilities struct {
 // The engine owns freshness, binding and relay eligibility. Doctor renders
 // that current evidence, never inferring a live route from a harness name.
 type joinedSeatWake struct {
-	SelfWake          *bool  `json:"self_wake"`
-	ClaudeObservation string `json:"claude_observation"`
-	ClaudeRelayReady  *bool  `json:"claude_relay_ready"`
-	ClaudeContact     *bool  `json:"claude_contact"`
+	SelfWake             *bool  `json:"self_wake"`
+	ClaudeObservation    string `json:"claude_observation"`
+	ClaudeRelayReady     *bool  `json:"claude_relay_ready"`
+	ClaudeRelayAvailable *bool  `json:"claude_relay_available"`
+	ClaudeContact        *bool  `json:"claude_contact"`
 }
 
 func joinedSeatEvidence(raw []byte) (map[string]*joinedSeatWake, error) {
@@ -204,7 +205,8 @@ func (c joinedCoverageCheck) selfWake(a boardAgent) (string, string) {
 	}
 	if !*e.SelfWake {
 		return "no self-wake bridge attached for the current binding",
-			"reattach through the Dibs plugin in that existing session; keep its stdio bridge connected"
+			"update or restart that existing session's Dibs plugin bridge, then reattach; " +
+				"a socket alone is not coverage, and a host peer writer must not replace the session's own bridge"
 	}
 	return "self-wake bridge attached for the current binding (socket input is best effort)", ""
 }
@@ -232,8 +234,15 @@ func joinedClaudeSeat(e *joinedSeatWake) (string, string) {
 		return "relay/contact coverage is UNKNOWN: no fresh joined-host Claude observation",
 			"keep the observing host bridge connected and check in through the actual Claude Desktop session"
 	}
-	if e.ClaudeRelayReady != nil && *e.ClaudeRelayReady {
+	if e.ClaudeRelayAvailable != nil && *e.ClaudeRelayAvailable {
 		return "eligible live opt-in Claude Desktop relay route recorded", ""
+	}
+	if e.ClaudeObservation == "live" && e.ClaudeRelayReady != nil && *e.ClaudeRelayReady {
+		return "live opted-in Claude Desktop relay with its own wake route recorded", ""
+	}
+	if e.ClaudeObservation == "cold" && e.ClaudeRelayAvailable == nil {
+		return "cold Claude Desktop target identified; relay availability is UNKNOWN",
+			"upgrade the hub for per-target relay availability; a different seat's readiness does not prove this route"
 	}
 	if e.ClaudeObservation == "cold" && e.ClaudeContact != nil && *e.ClaudeContact {
 		return "contact-only: cold Claude Desktop target identified, but no eligible live opt-in relay",

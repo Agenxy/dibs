@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `dibs doctor` on a joined machine reports wake coverage per harness, names
+  the missing half, and says unknown when evidence is absent.
+
 ### Fixed
 
 - A relocated hub can use its joined machine's Claude Desktop observations to
