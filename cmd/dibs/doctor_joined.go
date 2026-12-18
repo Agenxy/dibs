@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/antigravity"
-	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/engine"
 )
 
@@ -62,7 +61,12 @@ func (d *diagnosis) checkJoinedHostCredential(dir string) error {
 	}
 	d.ok("joined host credential accepted over HTTPS")
 	d.ok("joined board: the ledger lives on the daemon serving it")
-	checkJoinedWakeRoutes(dir, &board, attachedHosts(), d.ok, d.warn)
+	evidence, err := joinedSeatEvidence([]byte(rpc.Result.Contents[0].Text))
+	if err != nil {
+		d.warn("joined wake evidence is unreadable; coverage is UNKNOWN",
+			"upgrade the hub and repeat dibs doctor: "+err.Error())
+	}
+	checkJoinedCoverage(dir, &board, attachedHosts(), antigravity.Installed(), evidence, d.ok, d.warn)
 	return earlyDoctorResult(d.probs, d.warns)
 }
 
@@ -79,69 +83,7 @@ func checkJoinedWakeRoutes(dir string, b *boardView, hosts hubHosts, ok reportFn
 func checkJoinedWakeRoutesWithDesktop(
 	dir string, b *boardView, hosts hubHosts, installed bool, ok reportFn, warn fixFn,
 ) {
-	var j joinedWake
-	machine := hostID()
-	nativeAntigravity := false
-	if cfg, err := boardconfig.Load(dir); err == nil {
-		reportRemovedWakeCooldowns(dir, cfg, warn)
-		for h := range cfg.Wake.Exec {
-			if h = strings.ToLower(h); !isAntigravityHarness(h) {
-				j.configured = append(j.configured, h)
-			}
-		}
-	}
-	for _, h := range hosts.bridges {
-		if h.Host == machine {
-			j.attached = true
-			nativeAntigravity = h.Antigravity
-			for _, name := range h.Harnesses {
-				j.advertised = append(j.advertised, strings.ToLower(name))
-			}
-		}
-	}
-	// The agents this machine's bridge is FOR: persistent, wakeable, and
-	// recorded as being here. One with no resumable thread is counted
-	// SEPARATELY rather than skipped: the wake is refused for it whatever
-	// the table says (wakeRoute), and skipping it let this report "covers
-	// every wakeable agent recorded here" about a machine whose only agent
-	// could not be woken at all. Round twenty-seven of the pre-release
-	// review; it was round twenty-five's own filter.
-	antigravityAgents := j.classifyAgents(b.Agents, machine)
-	reportJoinedAntigravity(antigravityAgents, installed, j.attached, nativeAntigravity, ok, warn)
-	if len(antigravityAgents) > 0 && len(j.agents) == 0 && j.threadless == 0 && len(j.configured) == 0 {
-		return
-	}
-	okMsg, warnMsg, fix := joinedWakeAdvice(j, b.Node, dir)
-	if okMsg != "" {
-		ok(okMsg)
-	}
-	if warnMsg != "" {
-		warn(warnMsg, fix)
-	}
-}
-
-func (j *joinedWake) classifyAgents(agents []boardAgent, machine string) []boardAgent {
-	j.agents = map[string]int{}
-	var antigravityAgents []boardAgent
-	for _, a := range agents {
-		if a.Kind != "persistent" || !wakeable(a) || a.Agent == nil || a.Agent.HostID != machine {
-			continue
-		}
-		if isAntigravityHarness(strings.ToLower(a.Agent.Harness)) {
-			antigravityAgents = append(antigravityAgents, a)
-			continue
-		}
-		if !a.Resumable {
-			j.threadless++
-			continue
-		}
-		h := strings.ToLower(a.Agent.Harness)
-		if h == "" {
-			h = "(no harness recorded)"
-		}
-		j.agents[h]++
-	}
-	return antigravityAgents
+	checkJoinedCoverage(dir, b, hosts, installed, nil, ok, warn)
 }
 
 // joinedWake is what doctor knows about this machine's wake route on a
@@ -242,7 +184,9 @@ func joinedWakeAdvice(j joinedWake, node, dir string) (okMsg, warnMsg, fix strin
 // remote, so a local agent was reported covered by a bridge the engine
 // refuses to use for it. The hub knows the set; it states it.
 type hubHosts struct {
-	bridges []engine.HostBridgeInfo
+	bridges      []engine.HostBridgeInfo
+	capabilities map[string]joinedBridgeCapabilities
+	readError    string
 	// self is empty against a daemon too old to say, and every caller
 	// falls back to the board's host id then rather than calling
 	// everything remote.
@@ -253,13 +197,26 @@ type hubHosts struct {
 // doctor itself and passed down, never from inside a check.
 func attachedHosts() hubHosts {
 	var out struct {
-		Hosts []engine.HostBridgeInfo `json:"hosts"`
-		Self  []string                `json:"self"`
+		Hosts []struct {
+			engine.HostBridgeInfo
+			// Explicit outer fields shadow future fields in HostBridgeInfo,
+			// preserving omission even after the engine adds these booleans.
+			NativeApp         *bool `json:"native_app"`
+			NativeOnly        *bool `json:"native_only"`
+			ClaudeObservation *bool `json:"claude_observation"`
+		} `json:"hosts"`
+		Self []string `json:"self"`
 	}
 	if err := get("/api/hosts", &out); err != nil {
-		return hubHosts{}
+		return hubHosts{readError: err.Error()}
 	}
-	h := hubHosts{bridges: out.Hosts}
+	h := hubHosts{capabilities: map[string]joinedBridgeCapabilities{}}
+	for _, bridge := range out.Hosts {
+		h.bridges = append(h.bridges, bridge.HostBridgeInfo)
+		h.capabilities[bridge.Host] = joinedBridgeCapabilities{
+			NativeApp: bridge.NativeApp, NativeOnly: bridge.NativeOnly, ClaudeObservation: bridge.ClaudeObservation,
+		}
+	}
 	for _, id := range out.Self {
 		if id == "" {
 			continue
