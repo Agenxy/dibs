@@ -100,18 +100,15 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 	return []map[string]any{
 		{
 			"name": "register",
-			"description": "Register a public identity and get its token and compact board (detail:true for all fields). " +
-				"Keep a random nonce (>=128 bits) to recover the same agent, mail and claims across restarts. " +
-				"Omit name to keep it. `resumed:true` = still active, same token on an identical retry; " +
-				"`token_rotated:true` = active registration changed, token ROTATED; `reattached:true` = " +
-				"nonce recovered a stopped row, token ROTATED. Use the returned token. " +
-				"Without a nonce, reattach only within the same session. kind 'persistent' keeps a standing role.",
+			"description": "Register an identity and get its token and board. Keep a random nonce (>=128 bits) " +
+				"to recover your identity, mail and claims, and omit name on recovery. Identical retries keep the token; " +
+				"reattached or token_rotated means save the new one. Without a nonce, reattach within the same session. " +
+				"Persistent is the default.",
 			"inputSchema": b.obj(map[string]any{
 				"detail": map[string]any{"type": "boolean", "description": "every board field " +
 					"(default: one row per agent, like check_in)"},
-				"name": b.str("required for a new identity; optional with your existing nonce. " +
-					"Your current name is your human-facing address; choose one peers can recognize. " +
-					"Work goes in declare, and update(name) changes this address later"),
+				"name": b.str("Address peers can recognize. Required for a new identity; optional with your nonce. " +
+					"Use declare for work and update to rename."),
 				"description": b.str("one line on your standing purpose, e.g. 'reviewing PRs for the release'"),
 				"pid":         b.num("your process id, for crash detection (optional)"),
 				"kind": map[string]any{"type": "string", "enum": []string{"persistent", "ephemeral"}, "description": "persistent " +
@@ -205,8 +202,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Update your identity and session details. Renaming keeps your id and mailbox. " +
-				"Aliases persist until release_names. The client reports harness and version.",
+			"name": "update", "description": "Update identity and session details. Renaming keeps your id and mailbox. Aliases persist until released.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"name": b.str("new current name and human-facing address. Refused if another " +

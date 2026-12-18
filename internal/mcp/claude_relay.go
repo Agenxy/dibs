@@ -64,8 +64,7 @@ func (s *Server) localClaudeRelayBridge(ctx context.Context, params json.RawMess
 
 func claudeRelayProperty() map[string]any {
 	return map[string]any{
-		"type": "boolean",
-		"description": "Opt in to delivering factual wake notices with your local Claude Desktop session-message tool. " +
-			"False opts out.",
+		"type":        "boolean",
+		"description": "Relay local Claude Desktop wakes. False opts out.",
 	}
 }
