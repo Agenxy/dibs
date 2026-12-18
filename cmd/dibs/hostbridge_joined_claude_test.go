@@ -267,8 +267,10 @@ func TestJoinedClaudeCodeKeepsItsOwnSocketWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	worker, err := eng.Do(joined, &core.Op{Kind: core.OpRegister, Name: "worker", SessionID: joinedClaudeRelay,
-		Agent: &core.AgentInfo{HostID: joinedClaudeHost, Harness: "Claude Code"}})
+	worker, err := eng.Do(joined, &core.Op{
+		Kind: core.OpRegister, Name: "worker", SessionID: joinedClaudeRelay,
+		Agent: &core.AgentInfo{HostID: joinedClaudeHost, Harness: "Claude Code"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +284,8 @@ func TestJoinedClaudeCodeKeepsItsOwnSocketWriter(t *testing.T) {
 		hub.Close()
 	}()
 	lines := attachJoinedClaudeSelfWake(t, ctx, eng, "worker", worker["token"].(string), hub, secret)
-	if _, err := eng.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: sender["token"].(string),
+	if _, err := eng.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: sender["token"].(string),
 		To: "worker", MsgType: core.MsgQuestion, Body: "joined Claude Code's test question",
 	}); err != nil {
 		t.Fatal(err)

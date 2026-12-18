@@ -373,22 +373,7 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 			if !open || ctx.Err() != nil {
 				return
 			}
-			meta := map[string]any{
-				"id": wr.ID, "host": wr.Host, "agent": wr.Agent, "harness": wr.Harness,
-				"thread": wr.Thread, "cwd": wr.CWD, "from": wr.From, "msg_type": wr.MsgType, "notice": wr.Notice,
-				"surface": wr.Surface, "no_navigation": wr.NoNavigation,
-			}
-			if wr.Attestation != "" || wr.AntigravityBinding != 0 {
-				meta["antigravity_attestation"] = wr.Attestation
-				meta["antigravity_binding"] = wr.AntigravityBinding
-			}
-			if wr.CodexCheck != nil {
-				meta["codex_check"] = wr.CodexCheck
-			}
-			if wr.ClaudeObservation != "" {
-				meta["claude_observation"] = wr.ClaudeObservation
-			}
-			params := map[string]any{"uri": WakeURI, "_meta": meta}
+			params := map[string]any{"uri": WakeURI, "_meta": wakeResourceMeta(wr)}
 			if !stream.send(notification("notifications/resources/updated", params, subID)) {
 				return
 			}
@@ -399,7 +384,25 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 // selfWakeRoute takes the bridge's claim on its own session socket and returns
 // the digest its notifications should carry, plus the release for when the
 // stream ends.
-//
+func wakeResourceMeta(wr engine.WakeRequest) map[string]any {
+	meta := map[string]any{
+		"id": wr.ID, "host": wr.Host, "agent": wr.Agent, "harness": wr.Harness,
+		"thread": wr.Thread, "cwd": wr.CWD, "from": wr.From, "msg_type": wr.MsgType, "notice": wr.Notice,
+		"surface": wr.Surface, "no_navigation": wr.NoNavigation,
+	}
+	if wr.Attestation != "" || wr.AntigravityBinding != 0 {
+		meta["antigravity_attestation"] = wr.Attestation
+		meta["antigravity_binding"] = wr.AntigravityBinding
+	}
+	if wr.CodexCheck != nil {
+		meta["codex_check"] = wr.CodexCheck
+	}
+	if wr.ClaudeObservation != "" {
+		meta["claude_observation"] = wr.ClaudeObservation
+	}
+	return meta
+}
+
 // ONE WRITER TO THE SESSION SOCKET, chosen by the side that can prove it will
 // deliver.
 //

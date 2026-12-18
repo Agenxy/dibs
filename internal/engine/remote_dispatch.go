@@ -166,7 +166,7 @@ func (e *Engine) enqueueRemoteWake(plan *wakePlan, agent string) (pendingWake, u
 		}
 		return pendingWake{}, 0
 	}
-	if (b.antigravity || b.claudeObservation || b.codexObservation) && len(b.ch) >= wakeRequestBuffer {
+	if len(b.ch) >= wakeRequestBuffer {
 		slog.Info("no wake: the host's bridge is not reading its requests", "agent", agent, "host", plan.host)
 		return pendingWake{}, 0 // keep the additional native check slot free
 	}

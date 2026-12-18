@@ -100,7 +100,7 @@ func (b *wakeBridge) readOnlyHostChecks(parent context.Context) (chan<- engine.W
 }
 
 func (b *wakeBridge) dispatchStreamFrame(ctx context.Context, wr engine.WakeRequest, probes chan<- engine.WakeRequest) {
-	if wr.Attestation == "" && wr.ClaudeObservation == "" && wr.CodexCheck == nil {
+	if !wr.ReadOnly() {
 		b.dispatch(ctx, wr)
 		return
 	}

@@ -512,11 +512,8 @@ func (b *wakeBridge) executeOutcome(wr engine.WakeRequest) (bool, string, wakeex
 }
 
 func (b *wakeBridge) executeWake(ctx context.Context, wr engine.WakeRequest) (bool, string, wakeexec.NativeOutcome) {
-	if wr.CodexCheck != nil || wr.ClaudeObservation != "" {
+	if wr.ReadOnly() {
 		return false, "a host observation is read-only", wakeexec.NativeOutcome{NoRetry: true}
-	}
-	if wr.Attestation != "" {
-		return false, "an Antigravity check is read-only", wakeexec.NativeOutcome{NoRetry: true}
 	}
 	if wr.Host != b.host {
 		return false, "the request names host " + wr.Host + " and this bridge is " + b.host, wakeexec.NativeOutcome{}

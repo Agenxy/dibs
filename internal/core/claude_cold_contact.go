@@ -91,7 +91,8 @@ func (s *State) claudeColdAsk(c *ClaudeColdContact, serial uint64) bool {
 		return false
 	}
 	for _, seat := range c.Seats {
-		if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial && a.SessionIsCurrent(seat.Session) && seat.matchesHost(a) {
+		if seat.Agent == a.ID && seat.CreatedSerial == a.CreatedSerial &&
+			a.SessionIsCurrent(seat.Session) && seat.matchesHost(a) {
 			return true
 		}
 	}

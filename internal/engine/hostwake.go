@@ -73,6 +73,11 @@ type WakeRequest struct {
 	Surface string `json:"surface,omitempty"`
 }
 
+// ReadOnly identifies a negotiated observation frame that cannot run a wake.
+func (r WakeRequest) ReadOnly() bool {
+	return r.Attestation != "" || r.ClaudeObservation != "" || r.CodexCheck != nil
+}
+
 // WakeResult is the bridge's report on one request: the exit status the hub
 // would have seen had the command run here.
 type WakeResult struct {
@@ -245,11 +250,11 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 		harnesses: map[string]bool{}, cooldowns: map[string]time.Duration{},
 		since: time.Now(), ch: make(chan WakeRequest, wakeRequestBuffer), awayOpen: awayOpen,
 	}
-	b.nativeApp = len(nativeApp) >= 1 && nativeApp[0]
-	b.nativeOnly = len(nativeApp) >= 2 && nativeApp[1] && b.nativeApp
-	b.backgroundOnly = len(nativeApp) >= 3 && nativeApp[2]
-	b.antigravity = len(nativeApp) >= 4 && nativeApp[3]
-	b.claudeObservation = len(nativeApp) >= 5 && nativeApp[4]
+	var caps [6]bool
+	copy(caps[:], nativeApp)
+	b.nativeApp, b.nativeOnly = caps[0], caps[0] && caps[1]
+	b.backgroundOnly, b.antigravity = caps[2], caps[3]
+	b.claudeObservation, b.codexObservation = caps[4], caps[5]
 	extra := 0
 	if b.antigravity {
 		extra++
@@ -257,7 +262,6 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 	if b.claudeObservation {
 		extra++
 	}
-	b.codexObservation = len(nativeApp) >= 6 && nativeApp[5]
 	if b.codexObservation {
 		extra++
 	}
@@ -532,20 +536,8 @@ func (e *Engine) requestRemoteWakePlan(plan *wakePlan, agent string, within time
 	}()
 	started := time.Now()
 	ok := e.awaitRemoteWake(plan, pending, id, agent, within)
-	if ok && e.wakeContext != nil && plan.request.Surface == harnessenv.ChatGPTApp &&
-		plan.nativeOutcome != nil && plan.nativeOutcome.OK {
-		accepted := *plan
-		_, _ = e.query(e.wakeContext, func() core.Result {
-			now := time.Now()
-			out := accepted.nativeOutcome
-			if accepted.remoteContactProbe != 0 {
-				e.noteNativeProbe(accepted, accepted.remoteContactProbe, out.TurnID, out.TurnOfferedAt)
-				return nil
-			}
-			e.noteNativeTurn(accepted, out.TurnID, out.TurnOfferedAt, now)
-			e.noteAcceptedContact(accepted, started, now)
-			return nil
-		})
+	if ok {
+		e.noteJoinedCodexAcceptance(*plan, started)
 	}
 	return ok
 }

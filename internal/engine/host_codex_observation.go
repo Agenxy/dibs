@@ -98,6 +98,24 @@ func (e *Engine) enqueueCodexHostCheck(
 	}
 }
 
+func (e *Engine) noteJoinedCodexAcceptance(p wakePlan, started time.Time) {
+	if e.wakeContext == nil || p.request.Surface != harnessenv.ChatGPTApp ||
+		p.nativeOutcome == nil || !p.nativeOutcome.OK {
+		return
+	}
+	out := *p.nativeOutcome
+	_, _ = e.query(e.wakeContext, func() core.Result {
+		if p.remoteContactProbe != 0 {
+			e.noteNativeProbe(p, p.remoteContactProbe, out.TurnID, out.TurnOfferedAt)
+			return nil
+		}
+		now := time.Now()
+		e.noteNativeTurn(p, out.TurnID, out.TurnOfferedAt, now)
+		e.noteAcceptedContact(p, started, now)
+		return nil
+	})
+}
+
 func (e *Engine) gateJoinedCodexContact(plan *wakePlan, l *core.Agent) bool {
 	w, known := e.nativeTurnWatches[plan.agent]
 	if !known || w.reason == "" || w.host != plan.host || w.fence != plan.nativeContactFence() ||

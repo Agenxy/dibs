@@ -155,9 +155,7 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 			e.considerHeldTurnContact(l, &w, w.contactDeferred, now)
 			e.nativeTurnWatches[agent] = w
 		}
-		pairReady := w.reason == "" && w.turns[0].ID != ""
-		probeReady := w.host != "" && w.probe.ID != "" && now.Sub(w.probe.OfferedAt) < acceptedContactAfter
-		if (pairReady || probeReady) && !w.checked && !now.Before(w.checkAt) {
+		if w.checkDue(now) {
 			ready = append(ready, agent)
 		}
 	}
@@ -172,6 +170,12 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 			go e.observeNativeTurnFailures(agent, w)
 		}
 	}
+}
+
+func (w nativeTurnWatch) checkDue(now time.Time) bool {
+	pairReady := w.reason == "" && w.turns[0].ID != ""
+	probeReady := w.host != "" && w.probe.ID != "" && now.Sub(w.probe.OfferedAt) < acceptedContactAfter
+	return (pairReady || probeReady) && !w.checked && !now.Before(w.checkAt)
 }
 
 func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool {
