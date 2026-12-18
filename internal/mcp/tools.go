@@ -100,10 +100,12 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 	return []map[string]any{
 		{
 			"name": "register",
-			"description": "Register an identity and get its token and board. Keep a random nonce (>=128 bits) " +
-				"to recover your identity, mail and claims, and omit name on recovery. Identical retries keep the token; " +
-				"reattached or token_rotated means save the new one. Without a nonce, reattach within the same session. " +
-				"Persistent is the default.",
+			"description": "Register an identity, token and board (detail:true for all fields). " +
+				"Keep a random nonce (>=128 bits) to recover your identity, mail and claims. " +
+				"`resumed:true` keeps the same token on an identical retry; " +
+				"`token_rotated:true` means active registration changed and the token ROTATED; " +
+				"`reattached:true` means nonce recovered a stopped row and the token ROTATED. " +
+				"Use the returned token. Without a nonce, reattach within the same session.",
 			"inputSchema": b.obj(map[string]any{
 				"detail": map[string]any{"type": "boolean", "description": "every board field " +
 					"(default: one row per agent, like check_in)"},
