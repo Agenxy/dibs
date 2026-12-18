@@ -201,8 +201,10 @@ func TestClaudeRelayFallsBackToGroupedHumanAlert(t *testing.T) {
 	})
 	send := func() core.Result {
 		t.Helper()
-		r, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: sender, To: "target",
-			MsgType: core.MsgRequest, Body: "private queued work"})
+		r, err := e.Do(ctx, &core.Op{
+			Kind: core.OpSendMessage, Token: sender, To: "target",
+			MsgType: core.MsgRequest, Body: "private queued work",
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,8 +213,10 @@ func TestClaudeRelayFallsBackToGroupedHumanAlert(t *testing.T) {
 	if delivery := send(); delivery["relay_agent"] != "relay" || len(feed) != 0 {
 		t.Fatalf("an assigned relay also offered a human alert: %v", delivery)
 	}
-	if _, err := e.Do(ctx, &core.Op{Kind: core.OpUpdate, Token: relay,
-		Agent: &core.AgentInfo{ClaudeRelay: core.ClaudeRelayDisabled}}); err != nil {
+	if _, err := e.Do(ctx, &core.Op{
+		Kind: core.OpUpdate, Token: relay,
+		Agent: &core.AgentInfo{ClaudeRelay: core.ClaudeRelayDisabled},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if delivery := send(); delivery["relay_agent"] != nil || delivery["relay"] == nil {
