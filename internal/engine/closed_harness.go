@@ -14,9 +14,12 @@ import (
 // A startup observation can establish the route failure before a per-message
 // wake probe has run. Confirm that the recorded seat still has no route.
 func (e *Engine) closedClaudeDelivery(l *core.Agent) (appBindingAlert, bool) {
-	if l.Retired() || surfaceOf(l) != harnessenv.ClaudeDesktop || !e.ownsHost(l) ||
+	if l.Retired() || surfaceOf(l) != harnessenv.ClaudeDesktop ||
 		e.hasWakeRoute(l) || e.socketOwnsDelivery(l) {
 		return appBindingAlert{}, false
+	}
+	if !e.ownsHost(l) {
+		return e.closedClaudeBinding(l)
 	}
 	if seen, _ := e.seenEvidence(l, false); e.contactLooksLiveAt(l, seen) {
 		return appBindingAlert{}, false
@@ -65,6 +68,9 @@ func (e *Engine) addClosedClaudeSendResult(l *core.Agent, m *core.Message, res c
 	}
 	e.addClaudeSenderRelay(delivery, m, alert.appSession)
 	e.postColdClaudeAsk(l.ID, m, projects)
+	if !e.ownsHost(l) && !e.coveredByColdClaude(l.ID) {
+		e.scanColdClaude()
+	}
 	return true
 }
 
@@ -72,7 +78,8 @@ func (e *Engine) addClosedClaudeSendResult(l *core.Agent, m *core.Message, res c
 // sender in that same local app environment, under the ordinary wake policy.
 func (e *Engine) addClaudeSenderRelay(delivery core.Result, m *core.Message, session string) {
 	sender := e.state.Agents[m.From]
-	if sender.Retired() || surfaceOf(sender) != harnessenv.ClaudeDesktop || !e.ownsHost(sender) ||
+	if sender.Retired() || surfaceOf(sender) != harnessenv.ClaudeDesktop ||
+		!e.sameContactHost(e.state.Agents[m.To], sender) ||
 		m.From == m.To || !harnessenv.IsClaudeAppSession(session) || !e.socketActionableMessage(m) ||
 		m.Consumed || e.notifyPresented(m.To, m) {
 		return
@@ -84,9 +91,14 @@ func (e *Engine) addClaudeSenderRelay(delivery core.Result, m *core.Message, ses
 }
 
 func (e *Engine) closedClaudeBinding(l *core.Agent) (appBindingAlert, bool) {
+	if !e.ownsHost(l) {
+		obs, ok := e.joinedClaudeEvidence(l)
+		return appBindingAlert{appSession: obs.App, thread: threadIDOf(l)},
+			ok && obs.Cold && !e.lastEvidenceOf(l).After(obs.started)
+	}
 	alert := e.appBindings[l.ID]
 	return alert, alert.reason == "waiting-thread-open" && alert.created == l.CreatedSerial &&
-		alert.thread == threadIDOf(l) && alert.surface == surfaceOf(l) && e.ownsHost(l) &&
+		alert.thread == threadIDOf(l) && alert.surface == surfaceOf(l) &&
 		!e.lastEvidenceOf(l).After(alert.evidence)
 }
 

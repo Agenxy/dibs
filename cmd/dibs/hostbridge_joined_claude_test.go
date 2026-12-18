@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/procinfo"
+)
+
+const (
+	joinedClaudeHost   = "joined-desktop"
+	joinedClaudeTarget = "fe306693-ee03-48c6-b9bb-3cddedee5409"
+	joinedClaudeRelay  = "cd013e53-cf62-4ea0-9843-c74662df5970"
+	joinedClaudeCold   = "local_joined-cold"
+	joinedClaudeLive   = "local_joined-live"
+	joinedRelayOld     = "c3f5825a-58b1-4d84-9e59-ad4f78a7d918"
+)
+
+func TestJoinedClaudeDesktopRelayAndColdContact(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Claude session fixture requires verified Unix process starts")
+	}
+	for _, mode := range []string{"relay", "rebind", "human"} {
+		t.Run(mode, func(t *testing.T) { runJoinedClaudeDesktop(t, mode) })
+	}
+}
+
+func runJoinedClaudeDesktop(t *testing.T, mode string) {
+	optIn := mode != "human"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	eng := archivedCodexWakeEngine(t, "unrelated-host")
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	credential, err := eng.HostCredentialByHuman(ctx, "add", joinedClaudeHost, "Joined desktop fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := credential["credential"].(string)
+	joinedCtx, release, err := eng.AuthenticateHost(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	invoke := func(ctx context.Context, op *core.Op) core.Result {
+		t.Helper()
+		r, err := eng.Do(ctx, op)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	sender := invoke(ctx, &core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
+	register := func(name, thread string, relay bool) string {
+		info := &core.AgentInfo{HostID: joinedClaudeHost, Harness: "Claude Code", Surface: harnessenv.ClaudeDesktop}
+		if relay {
+			info.ClaudeRelay = core.ClaudeRelayEnabled
+		}
+		return invoke(joinedCtx, &core.Op{
+			Kind: core.OpRegister, Agent: info, Name: name, SessionID: thread,
+		})["token"].(string)
+	}
+	register("a-target", joinedClaudeTarget, false)
+	relayThread := joinedClaudeRelay
+	if mode == "rebind" {
+		relayThread = joinedRelayOld
+	}
+	relay := register("relay", relayThread, optIn)
+	feed, unrelay := eng.AttachHumanRelay()
+	defer unrelay()
+	hub := joinedCodexWakeHub(eng, make(chan engine.WakeResult, 32))
+	defer func() {
+		cancel()
+		hub.Close()
+	}()
+
+	var lines <-chan string
+	if optIn {
+		lines = attachJoinedClaudeSelfWake(t, ctx, eng, "relay", relay, hub, secret)
+	}
+	writeJoinedClaudeEvidence(t, optIn)
+	if observation := observeHostClaude(joinedClaudeTarget); !observation.Cold {
+		t.Fatalf("setup: target not cold: %+v", observation)
+	}
+	if optIn {
+		if observation := observeHostClaude(relayThread); observation.Process.PID != os.Getpid() {
+			t.Fatalf("setup: no live fixture lineage: %+v", observation)
+		}
+	}
+	b := newWakeBridge(hub.URL, secret, joinedClaudeHost, nil)
+	b.streams, b.client = hub.Client(), hub.Client()
+	b.claudeObservation = true
+	ready := make(chan struct{})
+	b.observeClaude = func(thread string) engine.ClaudeHostObservation {
+		select {
+		case <-ready:
+			return observeHostClaude(thread)
+		case <-ctx.Done():
+			return engine.ClaudeHostObservation{}
+		}
+	}
+	startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng)
+	invoke(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: sender, To: "a-target", MsgType: core.MsgQuestion,
+		Body: "private ask only for the intended target",
+	})
+	close(ready)
+	if !optIn {
+		select {
+		case n := <-feed:
+			if !strings.Contains(n.Body, "Claude Desktop seats cold") ||
+				!strings.Contains(n.Body, "claude://code/continue?session="+joinedClaudeCold) ||
+				strings.Contains(n.Body, "private ask") {
+				t.Fatalf("wanted grouped cold contact with the destination app link, got %+v", n)
+			}
+		case <-ctx.Done():
+			t.Fatal("joined Claude Desktop cold contact never reached the human relay")
+		}
+		assertJoinedClaudeRelayCoverage(t, ctx, eng, false)
+		return
+	}
+	got := collect(lines, 2, 4*time.Second)
+	if len(got) != 2 || !strings.Contains(got[0], "joined-fixture-token") ||
+		!strings.Contains(got[1], "new question from sender") ||
+		strings.Contains(got[1], "private ask") {
+		board, _ := eng.Board(ctx)
+		t.Fatalf("joined Claude session did not receive its own factual relay wake: %v board=%v", got, board["agents"])
+	}
+	assertJoinedClaudeRelayCoverage(t, ctx, eng, true)
+	mail, err := eng.Inbox(engine.WithHostAgentToken(joinedCtx, relay), relay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(mail["inbox"])
+	if err != nil || !strings.Contains(string(raw), `"claude_relay_session":"`+joinedClaudeCold+`"`) ||
+		strings.Contains(string(raw), "private ask") {
+		t.Fatalf("wanted the current Claude relay action, got %s / %v", raw, err)
+	}
+	select {
+	case n := <-feed:
+		t.Fatalf("the grouped fallback paged the person while a live relay was available: %+v", n)
+	case extra := <-lines:
+		t.Fatalf("the joined socket was written twice: %s", extra)
+	case <-time.After(250 * time.Millisecond):
+	}
+}
+
+func assertJoinedClaudeRelayCoverage(t *testing.T, ctx context.Context, eng *engine.Engine, available bool) {
+	t.Helper()
+	board, err := eng.Board(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := board["agents"].([]map[string]any)
+	for _, row := range rows {
+		if row["id"] != "a-target" {
+			continue
+		}
+		view, _ := row["joined_wake"].(core.Result)
+		if view["claude_observation"] != "cold" || view["claude_relay_ready"] != false ||
+			view["claude_relay_available"] != available {
+			t.Fatalf("cold target's own readiness and relay availability are different: %v", view)
+		}
+		return
+	}
+	t.Fatal("joined cold target is absent from the board")
+}
+
+func writeJoinedClaudeEvidence(t *testing.T, live bool) {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "account", "workspace")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path string, value map[string]any) {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, joinedClaudeCold+".json"), map[string]any{
+		"sessionId": joinedClaudeCold, "cliSessionId": joinedClaudeTarget,
+	})
+	if live {
+		write(filepath.Join(dir, joinedClaudeLive+".json"), map[string]any{
+			"sessionId": joinedClaudeLive, "cliSessionId": joinedClaudeRelay,
+			"priorCliSessionIds": []string{joinedRelayOld},
+		})
+		pid := os.Getpid()
+		start, err := procinfo.Start(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(home, ".claude", "sessions", strconv.Itoa(pid)+".json"), map[string]any{
+			"sessionId": joinedClaudeRelay, "hostSessionId": joinedClaudeLive,
+			"entrypoint": "claude-desktop", "procStart": procinfo.Stamp(start), "pid": pid,
+		})
+	}
+}
+
+func attachJoinedClaudeSelfWake(t *testing.T, ctx context.Context, eng *engine.Engine,
+	agent, relay string, hub *httptest.Server, secret string,
+) <-chan string {
+	t.Helper()
+	sock := sockPath(t)
+	lines := listenLines(t, sock)
+	prev := threadServed()
+	noteThread(joinedClaudeRelay)
+	t.Cleanup(func() { noteThread(prev) })
+	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", sock)
+	t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "joined-fixture-token")
+	fixtureSelfWakeIdentity(t, sock)
+	var watcher inboxWatcher
+	watcher.start(ctx, hub.Client(), hub.URL+"/mcp", secret, relay)
+	for {
+		if own, session := eng.SelfWaking(agent); own && session == joinedClaudeRelay {
+			return lines
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("joined Claude stdio bridge never attached with its real socket claim")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func startJoinedWakeBridge(t *testing.T, ctx context.Context, b *wakeBridge) {
+	t.Helper()
+	stream, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- b.attachOnce(stream) }()
+	t.Cleanup(func() {
+		stop()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Errorf("joined host bridge: %v", err)
+		}
+	})
+}
+
+func waitJoinedBridge(t *testing.T, ctx context.Context, eng *engine.Engine) {
+	t.Helper()
+	for len(eng.HostBridges()) == 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatal("setup: joined host bridge did not attach")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestJoinedClaudeCodeKeepsItsOwnSocketWriter(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Claude session fixture uses a Unix socket")
+	}
+	eng := archivedCodexWakeEngine(t, "unrelated-host")
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	grant, err := eng.HostCredentialByHuman(ctx, "add", joinedClaudeHost, "Joined Claude Code fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := grant["credential"].(string)
+	joined, release, err := eng.AuthenticateHost(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	worker, err := eng.Do(joined, &core.Op{
+		Kind: core.OpRegister, Name: "worker", SessionID: joinedClaudeRelay,
+		Agent: &core.AgentInfo{HostID: joinedClaudeHost, Harness: "Claude Code"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender, err := eng.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "sender"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := joinedCodexWakeHub(eng, make(chan engine.WakeResult, 1))
+	defer func() {
+		cancel()
+		hub.Close()
+	}()
+	lines := attachJoinedClaudeSelfWake(t, ctx, eng, "worker", worker["token"].(string), hub, secret)
+	if _, err := eng.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: sender["token"].(string),
+		To: "worker", MsgType: core.MsgQuestion, Body: "joined Claude Code's test question",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := collect(lines, 2, 3*time.Second)
+	if len(got) != 2 || !strings.Contains(got[1], "joined Claude Code's test question") {
+		t.Fatalf("joined Claude Code self-wake did not deliver the inbox digest: %v", got)
+	}
+	if extra := collect(lines, 1, 250*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("joined Claude Code socket had a second writer: %v", extra)
+	}
+}

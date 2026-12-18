@@ -64,6 +64,7 @@ func (e *Engine) Run(ctx context.Context) {
 			if e.claudeColdBoot.IsZero() {
 				go e.primePeerSessions() // sessions come and go; keep the cache warm
 			}
+			e.scanJoinedClaude(time.Now())
 			e.scanColdClaude()
 		case req := <-e.ops:
 			e.serveRequest(req)

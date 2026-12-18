@@ -394,7 +394,9 @@ The app reports acceptance. Leave an unconfirmed result pending in Dibs.
 
 If your local Claude Desktop session has the app's session-message tool, you
 can opt in with `register(claude_relay:true, …)` or
-`update(token, claude_relay:true)`. Set `claude_relay:false` to opt out. A relay
+`update(token, claude_relay:true)`. On a joined host, register first and use
+`update` after its host bridge verifies the live session. Set
+`claude_relay:false` to opt out. A relay
 gets a daemon-authored notify with `claude_relay_session` in its own inbox
 and the factual notice as its body. Use the app's session-message tool once
 with that session and the exact notice. Leave the original mail for its

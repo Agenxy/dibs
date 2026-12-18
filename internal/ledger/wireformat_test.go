@@ -675,7 +675,7 @@ func TestAppRestartNoticeFieldsAreFrozen(t *testing.T) {
 }
 
 func TestClaudeColdSeatFieldsAreFrozen(t *testing.T) {
-	want := []string{"agent", "app_session", "created_serial", "session"}
+	want := []string{"agent", "app_session", "created_serial", "host_id", "session"}
 	got := declaredTagsOf(reflect.TypeFor[core.ClaudeColdSeat]())
 	sort.Strings(got)
 	if !slices.Equal(got, want) {

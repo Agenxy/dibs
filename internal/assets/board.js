@@ -424,8 +424,9 @@ const Board = (() => {
     const link = /^claude:\/\/code\/continue\?session=local_[A-Za-z0-9-]{1,64}$/
     const seats = contact.seats.map((seat) => {
       const name = esc(seat.name || seat.agent)
+      const host = seat.host ? ` on ${esc(seat.host)}` : ""
       return link.test(seat.open_url)
-        ? `<li><a href="${esc(seat.open_url)}">Open ${name} in Claude Desktop</a></li>`
+        ? `<li><a href="${esc(seat.open_url)}">Open ${name} in Claude Desktop${host}</a></li>`
         : `<li>${name}</li>`
     })
     const noun = seats.length === 1 ? "seat" : "seats"

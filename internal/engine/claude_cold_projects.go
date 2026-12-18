@@ -47,6 +47,9 @@ func (e *Engine) projectHasReachableSeat(member func(*core.Agent) bool) bool {
 			(e.ownsHost(a) && a.PID > 1 && e.sameProcess(a)) {
 			return true
 		}
+		if obs, ok := e.joinedClaudeEvidence(a); ok && obs.Process.PID > 1 {
+			return true
+		}
 	}
 	return false
 }

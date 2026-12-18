@@ -36,6 +36,7 @@ func (p wakePlan) nativeContactFence() nativeContactFence {
 }
 
 type acceptedContact struct {
+	host  string
 	fence nativeContactFence
 	items map[uint64]time.Time
 }
@@ -46,14 +47,19 @@ func unreadContactAsk(m *core.Message) bool {
 }
 
 func (e *Engine) acceptedContactMatches(c nativeContactFence, l *core.Agent) bool {
+	return e.acceptedContactBinding(c, l, "")
+}
+
+func (e *Engine) acceptedContactBinding(c nativeContactFence, l *core.Agent, host string) bool {
 	if l == nil || l.Retired() || l.CreatedSerial != c.created ||
-		!e.ownsHost(l) || surfaceOf(l) != harnessenv.ChatGPTApp ||
+		surfaceOf(l) != harnessenv.ChatGPTApp ||
+		(host == "" && !e.ownsHost(l) || host != "" && e.remoteHostOf(l) != host) ||
 		!l.SessionIsCurrent(c.session) || threadIDOf(l) != c.thread ||
 		e.commandEpoch[l.ID] != c.commandEpoch {
 		return false
 	}
 	// No wakers lock: callers include wake planning, which already holds it.
-	return c.queueEpoch == e.wakers.queueEpoch.Load()
+	return host != "" || c.queueEpoch == e.wakers.queueEpoch.Load()
 }
 
 // Enter only after the real native adapter accepted input, on the writer.
@@ -62,15 +68,15 @@ func (e *Engine) acceptedContactMatches(c nativeContactFence, l *core.Agent) boo
 func (e *Engine) noteAcceptedContact(p wakePlan, started, now time.Time) {
 	l := e.state.Agents[p.agent]
 	fence := p.nativeContactFence()
-	if !e.acceptedContactMatches(fence, l) {
+	if !e.acceptedContactBinding(fence, l, p.host) {
 		return
 	}
 	if contact := e.contact[l.ID]; contact.created == l.CreatedSerial && !contact.at.Before(started) {
 		return
 	}
 	c, ok := e.acceptedContacts[l.ID]
-	if !ok || !e.acceptedContactMatches(c.fence, l) {
-		c = acceptedContact{fence, map[uint64]time.Time{}}
+	if !ok || c.host != p.host || !e.acceptedContactBinding(c.fence, l, c.host) {
+		c = acceptedContact{host: p.host, fence: fence, items: map[uint64]time.Time{}}
 	}
 	e.captureAcceptedMail(c.items, p.commandKeys, l, now)
 	if len(c.items) == 0 {
@@ -104,7 +110,7 @@ func (e *Engine) considerAcceptedContact(agent string, now time.Time) {
 		return
 	}
 	l := e.state.Agents[agent]
-	if !e.acceptedContactMatches(c.fence, l) || e.codexTurnReport(l).Stuck() {
+	if !e.acceptedContactBinding(c.fence, l, c.host) || e.codexTurnReport(l).Stuck() {
 		delete(e.acceptedContacts, agent)
 		return
 	}

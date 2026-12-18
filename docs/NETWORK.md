@@ -331,6 +331,19 @@ A hub that could push a command to another machine would be remote code
 execution with extra steps, and WAKE-MECHANISMS rule 5 already refuses far less
 than that.
 
+A joined macOS bridge can also advertise a read-only Claude Desktop check.
+The bridge resolves app lineage and process state on that machine. The hub
+uses a fresh reply for the exact seat on the enrolled host to choose a live
+opted-in relay or offer grouped human contact for a cold seat. An unanswered
+check leaves liveness unknown. Claude Code socket delivery still belongs to
+its own attached stdio bridge. On a joined host a session without its own
+self-wake claim is uncovered by that route. Update or restart that session's
+plugin bridge before relying on it for cutover. The observation request never opens a window,
+starts an agent, or carries a mail body. For ChatGPT the bridge also reports
+the exact app acceptance receipt. If the hub needs to distinguish failed
+turns, the joined machine classifies the matching rollout records and sends
+only their outcomes. The hub keeps contact and retry decisions.
+
 ## 6. Transport, trust and the wide area
 
 **What is already true.** The primary board defaults to plaintext on loopback.

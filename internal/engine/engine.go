@@ -72,6 +72,7 @@ type Engine struct {
 	contactAttempts      map[uint64]contactAttempt // derived delivery observations, writer-owned
 	claudeColdBoot       time.Time
 	claudeColdScanning   bool
+	claudeHostEvidence   map[string]claudeHostEvidence
 	relays               humanRelays // the person's own Macs, see humanrelay.go
 	ringCap              int
 	buckets              map[string]*bucket
@@ -231,7 +232,8 @@ type Engine struct {
 	// hostAliases are ids this computer used to answer to: see
 	// SetHostAliases. Written before the engine serves, read on the
 	// request path.
-	hostAliases map[string]bool
+	hostAliases   map[string]bool
+	departedHosts map[string]bool
 	// verifyClaim answers whether a presented coordinator claim is the one this
 	// daemon minted, and returns the function that spends it once the op it
 	// authorised has been ledgered. Guarded separately: it is installed once at

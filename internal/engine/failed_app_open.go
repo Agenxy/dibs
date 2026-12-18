@@ -358,7 +358,7 @@ func (e *Engine) notifyAppOpenSender(l *core.Agent, m *core.Message, reason stri
 	}
 	n, _ := e.contactNotice(c)
 	hint := n.Contact.OpenHint
-	if e.ownsHost(l) && surfaceOf(l) == harnessenv.ChatGPTApp && threadIDOf(l) != "" && !e.bindingNeedsRecovery(l) {
+	if surfaceOf(l) == harnessenv.ChatGPTApp && threadIDOf(l) != "" && !e.bindingNeedsRecovery(l) {
 		hint = "open codex://threads/" + threadIDOf(l)
 	}
 	text := fmt.Sprintf("Message %d to %s: delivery unconfirmed; %s and no started turn or read mail is confirmed. "+

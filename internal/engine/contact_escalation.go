@@ -101,6 +101,9 @@ func (e *Engine) contactNotice(c *core.ContactEscalation) (HumanNotice, contactL
 		}
 		if alert, ok := e.closedClaudeBinding(l); ok {
 			plan.appSession = alert.appSession
+			if host := e.remoteHostOf(l); host != "" && alert.appSession != "" {
+				plan.host, plan.knownHost = host, true
+			}
 		}
 	}
 	if plan.local {
@@ -128,7 +131,7 @@ func (e *Engine) contactNotice(c *core.ContactEscalation) (HumanNotice, contactL
 }
 
 func enrichContactURL(n *HumanNotice, plan contactLinkPlan) {
-	if n.Contact == nil || plan.recovery || !plan.local || !plan.knownHost || plan.thread == "" {
+	if n.Contact == nil || plan.recovery || !plan.knownHost || plan.thread == "" {
 		return
 	}
 	surface := harnessenv.AppFor(plan.surface, plan.harness, plan.thread)
@@ -138,10 +141,10 @@ func enrichContactURL(n *HumanNotice, plan contactLinkPlan) {
 		argv = harnessenv.ChatGPTOpenArgv(plan.thread)
 	case harnessenv.ClaudeDesktop:
 		local := plan.appSession
-		if local == "" {
+		if local == "" && plan.local {
 			local = harnessenv.ClaudeHostSession(plan.thread)
 		}
-		if local == "" {
+		if local == "" && plan.local {
 			local = harnessenv.ClaudeLocalSession(plan.thread)
 		}
 		argv = harnessenv.ClaudeOpenArgv(local)
