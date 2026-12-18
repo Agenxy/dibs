@@ -133,6 +133,7 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 		case <-ctx.Done():
 			t.Fatal("joined Claude Desktop cold contact never reached the human relay")
 		}
+		assertJoinedClaudeRelayCoverage(t, ctx, eng, false)
 		return
 	}
 	got := collect(lines, 2, 4*time.Second)
@@ -142,6 +143,7 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 		board, _ := eng.Board(ctx)
 		t.Fatalf("joined Claude session did not receive its own factual relay wake: %v board=%v", got, board["agents"])
 	}
+	assertJoinedClaudeRelayCoverage(t, ctx, eng, true)
 	mail, err := eng.Inbox(engine.WithHostAgentToken(joinedCtx, relay), relay)
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +160,27 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 		t.Fatalf("the joined socket was written twice: %s", extra)
 	case <-time.After(250 * time.Millisecond):
 	}
+}
+
+func assertJoinedClaudeRelayCoverage(t *testing.T, ctx context.Context, eng *engine.Engine, available bool) {
+	t.Helper()
+	board, err := eng.Board(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := board["agents"].([]map[string]any)
+	for _, row := range rows {
+		if row["id"] != "a-target" {
+			continue
+		}
+		view, _ := row["joined_wake"].(core.Result)
+		if view["claude_observation"] != "cold" || view["claude_relay_ready"] != false ||
+			view["claude_relay_available"] != available {
+			t.Fatalf("cold target's own readiness and relay availability are different: %v", view)
+		}
+		return
+	}
+	t.Fatal("joined cold target is absent from the board")
 }
 
 func writeJoinedClaudeEvidence(t *testing.T, live bool) {

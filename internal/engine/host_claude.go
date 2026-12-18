@@ -268,9 +268,11 @@ func (e *Engine) decorateJoinedWake(row map[string]any, l *core.Agent) {
 				state = "live"
 			}
 		}
-		_, contact := e.closedClaudeDelivery(l)
+		alert, contact := e.closedClaudeDelivery(l)
 		view["claude_observation"] = state
 		view["claude_relay_ready"] = e.liveClaudeRelay(l)
+		view["claude_relay_available"] = contact && harnessenv.IsClaudeAppSession(alert.appSession) &&
+			e.claudeRelayAvailable(l)
 		view["claude_contact"] = contact
 	}
 	row["joined_wake"] = view

@@ -50,7 +50,7 @@ func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *c
 	}
 	for _, id := range sortedAgentIDs(e.state) {
 		relay := e.state.Agents[id]
-		if id == l.ID || id == m.From || !e.sameContactHost(l, relay) || !e.liveClaudeRelay(relay) {
+		if id == m.From || !e.eligibleClaudeRelay(l, relay) {
 			continue
 		}
 		if e.sendClaudeRelayNotice(m, id, app) {
@@ -58,6 +58,27 @@ func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *c
 		}
 	}
 	return nil
+}
+
+func (e *Engine) eligibleClaudeRelay(target, relay *core.Agent) bool {
+	return target != relay && e.sameContactHost(target, relay) && e.liveClaudeRelay(relay)
+}
+
+// claudeRelayAvailable is a read-only route check for a cold target. The
+// sender of an actual ask is additionally excluded at assignment time.
+func (e *Engine) claudeRelayAvailable(target *core.Agent) bool {
+	if e.WakePolicy() == WakeNone {
+		return false
+	}
+	if e.state.ActiveClaudeRelay(target) != nil {
+		return e.activeClaudeRelay(target) != nil
+	}
+	for _, relay := range e.state.Agents {
+		if e.eligibleClaudeRelay(target, relay) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) sameContactHost(target, relay *core.Agent) bool {
