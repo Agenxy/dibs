@@ -400,6 +400,23 @@ to the app session used in the human's link. Dibs distinguishes recording
 an alert from the notification system accepting it. The sender receives
 the posting confirmation when that receipt arrives.
 
+On 2026-12-18, a Claude Desktop sender used the app's own session-message
+tool to deliver one factual notice to a dormant Code session. The tool
+reported a start and the same target session became running. The selected
+session and window layout were unchanged immediately and about 20 seconds
+later. In a second run with Chrome already frontmost, the target started and
+Chrome stayed frontmost through two seconds after the tool returned, about
+ten seconds after the initial observation. At the next sample Claude was
+frontmost with an unrelated session selected. That later change cannot be
+attributed from the samples.
+
+Read-only inspection of the installed Claude Desktop 19.28495.1 bundle
+found the session-message entry delegating to the peer-message sender and
+the existing session's message submission, without a direct window
+selection or show call in the inspected entry points. Dibs returns the
+validated app session ID and factual notice as an optional sender relay.
+The sender's app still decides whether that delivery can start a turn.
+
 The process budget is another observed boundary. A read of Claude
 **2.26454.2** (`app.asar` SHA-256
 `e9628d73410e4771ae5e9ac509ea20e61e8eb312f18a8fc10c222f9b094f9787`)

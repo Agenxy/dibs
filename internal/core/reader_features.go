@@ -40,6 +40,7 @@ const (
 	FeatureCodexRefusalNotices   = "codex-refusal-notices/v1"
 	FeatureReattachParentVouch   = "reattach-parent-vouch/v1"
 	FeatureClaudeColdContact     = "claude-desktop-cold-contact/v1"
+	FeatureClaudeColdAskNotices  = "claude-desktop-cold-ask-notices/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -88,7 +89,8 @@ func SupportsReaderRequirement(kind, feature string) bool {
 	case OpRequireV24Features:
 		switch feature {
 		case FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
-			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureClaudeColdContact:
+			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices,
+			FeatureClaudeColdContact, FeatureClaudeColdAskNotices:
 			return true
 		}
 		return false

@@ -50,10 +50,13 @@ func hasNoSessionOrHarness(l *core.Agent) bool {
 // has no external wake route. A finished hook overrides that recency. The
 // caller refuses without scheduling; a later event may reconsider the route.
 func (e *Engine) contactLooksLive(l *core.Agent) bool {
+	return e.contactLooksLiveAt(l, e.lastEvidenceOf(l))
+}
+
+func (e *Engine) contactLooksLiveAt(l *core.Agent, last time.Time) bool {
 	if l == nil || l.Status != core.StatusActive {
 		return false
 	}
-	last := e.lastEvidenceOf(l)
 	if last.IsZero() || time.Since(last) >= contactActivityGrace {
 		return false
 	}

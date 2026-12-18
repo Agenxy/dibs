@@ -90,7 +90,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing those two names restores f147a3b180368ed0.
 	// Cold Claude Desktop contacts add State.ColdClaudeContact and its roster
 	// fields. Removing those additions restores 08a9ef7b87d887dd.
-	const want = "sha256:fd07630ccad3e2ed"
+	// Cold Claude Desktop asks add their source watermark and recent receipt serials.
+	const want = "sha256:6603a25131df8966"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {

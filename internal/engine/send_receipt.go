@@ -204,8 +204,10 @@ func (e *Engine) sendAgentAdvisories(to string, res core.Result, now time.Time) 
 		res["note"] = note
 	} else if view["native_delivery"] == "in_progress" {
 		res["note"] = "Stored in the mailbox for " + agent.ID + ". " + queueWakeNote(view)
-	} else if note := e.sendDeliveryNote(agent, message); note != "" {
-		res["note"] = note
+	} else if !e.addClosedClaudeSendResult(agent, message, res) {
+		if note := e.sendDeliveryNote(agent, message); note != "" {
+			res["note"] = note
+		}
 	}
 	if warn := e.unwakeableRecipientWarning(agent); warn != "" {
 		res["unwakeable"] = warn
