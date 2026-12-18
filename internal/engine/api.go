@@ -28,6 +28,7 @@ type request struct {
 	finish       func()
 	receipt      chan core.Result
 	attempt      *SendAttempt
+	stage        *RequestStageTrace
 	firstCheckIn *atomic.Bool
 	process      harnessenv.SessionProcess
 	// prepaid: the op is one leg of a fan-out whose caller already paid the
@@ -97,6 +98,12 @@ func (e *Engine) send(ctx context.Context, req request) (core.Result, error) {
 		req.complete()
 		return nil, context.Canceled
 	}
+	req.stage = requestStageTraceFrom(ctx)
+	var previous string
+	if req.stage != nil {
+		previous, _ = req.stage.current()
+		req.stage.mark("writer_wait")
+	}
 	enqueued := req.attempt.StartStage("enqueue_wait")
 	select {
 	case e.ops <- req:
@@ -115,6 +122,9 @@ func (e *Engine) send(ctx context.Context, req request) (core.Result, error) {
 	// its successful reply to save its revisions while Run joins the sender.
 	select {
 	case r := <-req.reply:
+		if req.stage != nil && ctx.Err() == nil {
+			req.stage.mark(previous)
+		}
 		return r.res, r.err
 	case <-ctx.Done():
 		return nil, ctx.Err()

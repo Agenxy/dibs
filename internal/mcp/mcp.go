@@ -205,6 +205,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.logRequest(r, &req)
 	// Carry transport evidence on the context for tool dispatch. A joined
 	// host arrives with its own principal, including over a loopback forward.
+	engine.MarkRequestStage(r.Context(), "observation")
 	r = stampLocalConnection(r, req.Params, s.eng.HostID())
 	r = r.WithContext(context.WithValue(r.Context(), requestEraKey{}, requestEra(r, req.Params)))
 	authorityCtx, authorityErr := prepareRequestAuthority(r.Context(), &req)
@@ -270,6 +271,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	result, rpcErr := s.dispatchWithSendBudget(r.Context(), &req, bearer(r), identityFromTransport(r),
 		s.sessions.wantsUI(r), s.sessions.clientFor(r))
+	engine.MarkRequestStage(r.Context(), "response")
 	writeRPC(w, http.StatusOK, req.ID, tagResult(result, requestEra(r, req.Params)), rpcErr)
 }
 

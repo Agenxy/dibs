@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,16 +59,26 @@ func serveFixtureRPC(dir string) {
 		req.Header.Set("MCP-Protocol-Version", "2026-07-28")
 		resp, err := client.Do(req)
 		if err != nil {
-			panic(err)
+			reportFixtureRPCError(err)
+			return
 		}
 		body, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
-			panic(err)
+			reportFixtureRPCError(err)
+			return
 		}
 		fmt.Println(string(bytes.TrimSpace(body)))
 	}
 	if err := scanner.Err(); err != nil {
 		panic(err)
 	}
+}
+
+func reportFixtureRPCError(err error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		fmt.Println("DIBS_FIXTURE_RPC_DEADLINE")
+		return
+	}
+	panic(err)
 }

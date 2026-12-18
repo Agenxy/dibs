@@ -32,6 +32,9 @@ func (req request) complete() {
 // returned cancellation; the buffered reply must not require a waiting caller.
 func (e *Engine) serveRequest(req request) {
 	defer req.complete()
+	e.requestStage = req.stage
+	defer func() { e.requestStage = nil }()
+	req.stage.mark("writer")
 	if !req.attempt.admitToWriter() {
 		req.reply <- reply{nil, context.Canceled}
 		return
