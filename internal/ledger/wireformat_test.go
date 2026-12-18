@@ -775,6 +775,8 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpContactEscalate":           {core.OpContactEscalate, "contact_escalated"},
 		"OpClaudeColdObserved":        {core.OpClaudeColdObserved, "claude_cold_observed"},
 		"OpClaudeColdNotified":        {core.OpClaudeColdNotified, "claude_cold_notified"},
+		"OpClaudeRelayNotified":       {core.OpClaudeRelayNotified, "claude_relay_notified"},
+		"OpClaudeRelayResolved":       {core.OpClaudeRelayResolved, "claude_relay_resolved"},
 		"OpContactJoin":               {core.OpContactJoin, "contact_joined"},
 		"OpContactDiagnosed":          {core.OpContactDiagnosed, "contact_diagnosed"},
 		"OpContactHosted":             {core.OpContactHosted, "contact_hosted"},
