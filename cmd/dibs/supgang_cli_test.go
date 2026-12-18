@@ -27,6 +27,7 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/remap"
 	"github.com/agenxy/dibs/internal/supgang"
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 // The test binary doubles as a stand-in `supgang` that answers as the real
@@ -109,13 +110,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if err := os.Setenv("CODEX_HOME", dir); err != nil {
-		panic(err)
-	}
 	if err := os.Unsetenv("CODEX_THREAD_ID"); err != nil {
 		panic(err)
 	}
 	isolateCLIServiceHome(dir)
+	testexec.SetHarnessHome(os.Getenv("HOME"))
 	harnessenv.RealShower = harnessenv.Shower{
 		Holds: func(string) bool { panic("unfaked app access in dibs CLI test") },
 		Open:  func([]string) error { panic("unfaked app access in dibs CLI test") },

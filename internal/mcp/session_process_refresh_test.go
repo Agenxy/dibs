@@ -18,9 +18,11 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/procinfo"
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 type nativeSessionProber struct{}
@@ -57,7 +59,6 @@ func testClaudeProcessRepair(t *testing.T, method string) {
 		t.Fatal("setup: missing bridge or unexpectedly live old process", err)
 	}
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 	sessions := filepath.Join(home, ".claude", "sessions")
 	if err := os.MkdirAll(sessions, 0o700); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func testClaudeProcessRepair(t *testing.T, method string) {
 	}
 
 	ctx := t.Context()
-	eng, replay := sessionRefreshEngine(t)
+	eng, replay := newSessionRefreshEngine(t, home, nil)
 	reg, err := eng.Do(ctx, &core.Op{
 		Kind: core.OpRegister, Name: "worker", PID: deadPID,
 		SessionID: primary, SessionAlias: oldCurrent, Agent: &core.AgentInfo{Harness: "Claude Code"},
@@ -151,8 +152,51 @@ func testClaudeProcessRepair(t *testing.T, method string) {
 	assertBinding(current, parent, parentStart.UnixMilli())
 }
 
+func TestSessionRefreshEngineIgnoresInheritedHarnessRecords(t *testing.T) {
+	const current = "37b575e3-761f-43af-850e-ffce61781980"
+	const prior = "72fc2cf9-1b2c-43bf-8e0c-112233445566"
+	home, codex := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", codex)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "user", "org", "local_inherited.json"),
+		`{"sessionId":"local_inherited","cliSessionId":"`+current+`","priorCliSessionIds":["`+prior+`"]}`)
+	write(filepath.Join(codex, "sessions", "rollout-inherited-"+current+".jsonl"),
+		`{"type":"session_meta","payload":{"id":"`+current+`","originator":"Codex Desktop"}}`)
+	if ids := harnessenv.ClaudeLineages()[current]; len(ids) != 1 || ids[0] != prior || !harnessenv.CodexBornInApp(current) {
+		t.Fatal("setup: inherited Claude lineage or Codex rollout is unreadable")
+	}
+	eng, _ := sessionRefreshEngine(t)
+	if _, err := eng.Board(t.Context()); err != nil {
+		t.Fatal("engine did not boot:", err)
+	}
+	if len(harnessenv.ClaudeLineages()[current]) != 0 {
+		t.Error("engine fixture inherited Claude lineage")
+	}
+	if harnessenv.CodexBornInApp(current) {
+		t.Error("engine fixture inherited Codex rollout")
+	}
+}
+
 func sessionRefreshEngine(t *testing.T) (*engine.Engine, func() *core.State) {
 	t.Helper()
+	return newSessionRefreshEngine(t, t.TempDir(), nil)
+}
+
+func newSessionRefreshEngine(t *testing.T, home string, wrapLedger func(engine.Ledger) engine.Ledger) (*engine.Engine, func() *core.State) {
+	t.Helper()
+	for key, value := range testexec.HarnessHomeEnv(home) {
+		t.Setenv(key, value)
+	}
 	dir := t.TempDir()
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -167,7 +211,11 @@ func sessionRefreshEngine(t *testing.T) (*engine.Engine, func() *core.State) {
 	if _, err := led.Replay(st); err != nil {
 		t.Fatal(err)
 	}
-	eng := engine.New(st, led, nativeSessionProber{})
+	var sink engine.Ledger = led
+	if wrapLedger != nil {
+		sink = wrapLedger(sink)
+	}
+	eng := engine.New(st, sink, nativeSessionProber{})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()

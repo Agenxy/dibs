@@ -69,7 +69,11 @@ func (e *Engine) registerWithCapacity(ctx context.Context, original *core.Op) (c
 		if errors.Is(err, errRegisterRepick) {
 			continue // no Apply or append occurred
 		}
-		*original = op
+		// After cancellation the writer can still own and mutate op.
+		// Only a successful reply hands back a completed registration.
+		if err == nil {
+			*original = op
+		}
 		return result, err
 	}
 	return nil, &core.Error{

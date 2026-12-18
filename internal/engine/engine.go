@@ -257,6 +257,8 @@ type Engine struct {
 	wakers wakers
 	peers  peerCache
 	lin    lineageSnapshot // the Claude app's session id histories, refreshed off the writer
+	// Only the writer sets this while serving an opted-in request.
+	requestStage *RequestStageTrace
 
 	// matchStatus is why matching did or did not do anything, so a declaration
 	// never comes back silently ambiguous. See matchstatus.go.

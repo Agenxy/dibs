@@ -83,9 +83,11 @@ func (e *Engine) applyAndLedgerWithReceipt(
 	if e.state.Serial != before {
 		appended := beginSendStage(op, "ledger append")
 		fsyncStage := attempt.StartStage("fsync")
+		e.requestStage.mark("persistence")
 		if lerr := e.led.Append(e.state.Serial, now, op); lerr != nil {
 			panic(fmt.Sprintf("dibs: ledger persistence failure (fail-stop, SPEC §4): %v", lerr))
 		}
+		e.requestStage.mark("writer")
 		fsyncStage()
 		appended()
 		historyObserved, err = e.finishReaderBackstop(op, res, mailBefore, evs, now)

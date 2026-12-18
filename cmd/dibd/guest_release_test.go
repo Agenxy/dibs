@@ -62,7 +62,7 @@ func TestMain(m *testing.M) {
 			os.Exit(guestAdmissionCosign())
 		}
 	}
-	os.Exit(m.Run())
+	os.Exit(testexec.WithHarnessHome(m.Run))
 }
 
 func guestAdmissionChecksums() string {
