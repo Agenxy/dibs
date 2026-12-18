@@ -18,6 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Sends to known unreachable Claude Desktop seats report the missing route and
   can offer a factual relay to a local Claude Desktop sender. New questions
   and requests renew the grouped contact alert and name unreachable projects.
+- Engine tests use private Claude and Codex profiles, and headless registration
+  fixture timeouts report the request stage at the existing deadline.
+- A canceled registration no longer reads the operation while the writer
+  still owns it.
 
 ## [0.0.30] - 2026-12-17
 

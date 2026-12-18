@@ -25,6 +25,8 @@ import (
 	"github.com/agenxy/dibs/internal/testport"
 )
 
+const daemonFixtureHomeEnv = "DIBS_TEST_DAEMON_FIXTURE_HOME"
+
 // This recording executable proves process/issuer wiring, NOT cryptography.
 // The real historical signed bundle has a separate network-denied probe.
 func TestMain(m *testing.M) {
@@ -62,7 +64,18 @@ func TestMain(m *testing.M) {
 			os.Exit(guestAdmissionCosign())
 		}
 	}
-	os.Exit(m.Run())
+	// The test binary also serves as a real daemon child. Its parent has
+	// already selected a private profile, which can hold the fixture records
+	// or the registry shared with its CLI. Keep that environment across exec.
+	if os.Getenv(daemonFixtureHomeEnv) == "1" {
+		os.Exit(m.Run())
+	}
+	os.Exit(testexec.WithHarnessHome(func() int {
+		if err := os.Setenv(daemonFixtureHomeEnv, "1"); err != nil {
+			panic(err)
+		}
+		return m.Run()
+	}))
 }
 
 func guestAdmissionChecksums() string {

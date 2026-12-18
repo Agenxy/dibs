@@ -35,6 +35,7 @@ import (
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 // Opt-in measurement of INSTALLED clients, not source-tree verifier substitutes.
@@ -310,9 +311,14 @@ func nativeGuestFixture(t *testing.T, cert tls.Certificate, host string) (string
 // temporary. The process-level extra CA affects this probe alone, not macOS.
 func nativeProbeEnv(dir, client, root string) []string {
 	env := []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TMPDIR=" + os.TempDir(),
-		"CODEX_HOME=" + dir, "CLAUDE_CONFIG_DIR=" + dir, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+		"PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.TempDir(),
+		daemonFixtureHomeEnv + "=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 		"DISABLE_AUTOUPDATER=1", "DISABLE_TELEMETRY=1", "NO_PROXY=::1,localhost,127.0.0.1",
+	}
+	profile := testexec.HarnessHomeEnv(dir)
+	profile["CODEX_HOME"], profile["CLAUDE_CONFIG_DIR"] = dir, dir
+	for key, value := range profile {
+		env = append(env, key+"="+value)
 	}
 	if root != "" {
 		if client == "codex" {

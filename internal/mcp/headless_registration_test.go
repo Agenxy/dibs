@@ -10,11 +10,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,10 +30,7 @@ import (
 
 func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 	root := t.TempDir()
-	bridge := filepath.Join(root, "dibs")
-	if out, err := exec.Command("go", "build", "-o", bridge, "../harnessenv/testdata/appshell").CombinedOutput(); err != nil {
-		t.Fatalf("build process fixture: %v: %s", err, out)
-	}
+	bridge := buildHeadlessBridgeFixture(t, root)
 	image, err := os.ReadFile(bridge)
 	if err != nil {
 		t.Fatal(err)
@@ -62,20 +61,8 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			eng, replay := sessionRefreshEngine(t)
-			socketDir, err := os.MkdirTemp("", "dibs-uds-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
-			listener, err := localtransport.Listen(socketDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			srv := httptest.NewUnstartedServer(New(eng))
-			_ = srv.Listener.Close()
-			srv.Listener, srv.Config.ConnContext = listener, localtransport.ConnContext
-			srv.Start()
-			t.Cleanup(srv.Close)
+			trace := &engine.RequestStageTrace{}
+			socketDir := headlessFixtureSocket(t, eng, trace, nil)
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			args := append([]string{"--tool-child", filepath.Join(root, tc.executable)}, tc.args...)
@@ -123,12 +110,13 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 				request := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{
 					"name": name, "arguments": args, "_meta": meta,
 				}}
+				trace.Reset()
 				if err := json.NewEncoder(in).Encode(request); err != nil {
 					t.Fatal(err)
 				}
-				line, err := reader.ReadBytes('\n')
+				line, err := readHeadlessFixtureReply(reader, trace)
 				if err != nil {
-					t.Fatal(err)
+					t.Fatalf("%s RPC: %v", name, err)
 				}
 				var out struct {
 					Result struct{ Content []struct{ Text string } }
@@ -280,5 +268,115 @@ func waitForHostedContact(t *testing.T, events <-chan core.Event) {
 		case <-timer.C:
 			t.Fatal("real send did not produce a contact event for the headless worker")
 		}
+	}
+}
+
+func buildHeadlessBridgeFixture(t *testing.T, root string) string {
+	t.Helper()
+	bridge := filepath.Join(root, "dibs")
+	if out, err := exec.Command("go", "build", "-o", bridge, "../harnessenv/testdata/appshell").CombinedOutput(); err != nil {
+		t.Fatalf("build process fixture: %v: %s", err, out)
+	}
+	return bridge
+}
+
+func headlessFixtureSocket(
+	t *testing.T, eng *engine.Engine, trace *engine.RequestStageTrace, requestDone chan<- struct{},
+) string {
+	t.Helper()
+	socketDir, err := os.MkdirTemp("", "dibs-uds-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
+	listener, err := localtransport.Listen(socketDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(eng)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requestDone != nil {
+			defer close(requestDone)
+		}
+		ctx := engine.WithRequestStageTrace(r.Context(), trace)
+		handler.ServeHTTP(w, r.WithContext(ctx))
+	}))
+	_ = srv.Listener.Close()
+	srv.Listener, srv.Config.ConnContext = listener, localtransport.ConnContext
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return socketDir
+}
+
+func readHeadlessFixtureReply(reader *bufio.Reader, trace *engine.RequestStageTrace) ([]byte, error) {
+	line, err := reader.ReadBytes('\n')
+	if err != nil {
+		return nil, fmt.Errorf("fixture exited (%s): %w", trace, err)
+	}
+	if string(line) == "DIBS_FIXTURE_RPC_DEADLINE\n" {
+		return nil, fmt.Errorf("five-second fixture RPC deadline (%s)", trace)
+	}
+	return line, nil
+}
+
+type deadlineFixtureLedger struct {
+	engine.Ledger
+	entered chan<- struct{}
+	release <-chan struct{}
+}
+
+func (l deadlineFixtureLedger) Append(serial uint64, at time.Time, op *core.Op) error {
+	if op.Kind == core.OpRegister {
+		close(l.entered)
+		<-l.release
+	}
+	return l.Ledger.Append(serial, at, op)
+}
+
+func TestHeadlessRegistrationDeadlineNamesBlockedPersistence(t *testing.T) {
+	bridge := buildHeadlessBridgeFixture(t, t.TempDir())
+	entered, release := make(chan struct{}), make(chan struct{})
+	eng, replay := newSessionRefreshEngine(t, t.TempDir(), func(led engine.Ledger) engine.Ledger {
+		return deadlineFixtureLedger{Ledger: led, entered: entered, release: release}
+	})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	trace := &engine.RequestStageTrace{}
+	requestDone := make(chan struct{})
+	socketDir := headlessFixtureSocket(t, eng, trace, requestDone)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := procexec.Command(ctx, bridge, "--rpc", socketDir)
+	cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"register","arguments":{"name":"worker"}}}` + "\n")
+	trace.Reset()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("run RPC fixture: %v", err)
+	}
+	select {
+	case <-entered:
+	default:
+		t.Fatal("setup: real writer never reached the blocked ledger append")
+	}
+	reader := bufio.NewReader(strings.NewReader(string(out)))
+	if _, err := reader.ReadString('\n'); err != nil {
+		t.Fatal("setup: missing bridge readiness:", err)
+	}
+	if _, err := readHeadlessFixtureReply(reader, trace); err == nil ||
+		!strings.Contains(err.Error(), "five-second fixture RPC deadline (stage=persistence ") {
+		t.Fatalf("blocked persistence deadline: %v", err)
+	}
+	// The HTTP caller must unwind while the writer still owns the op.
+	select {
+	case <-requestDone:
+	case <-ctx.Done():
+		t.Fatal("canceled HTTP request did not unwind while persistence was blocked")
+	}
+	unblock()
+	if _, err := eng.Board(ctx); err != nil {
+		t.Fatal("writer did not finish the accepted registration:", err)
+	}
+	if replay().Agents["worker"] == nil {
+		t.Fatal("request cancellation lost an accepted registration")
 	}
 }

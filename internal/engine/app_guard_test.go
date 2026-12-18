@@ -16,42 +16,12 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 func TestMain(m *testing.M) {
-	// Keep tool caches where the caller selected them while isolating every
-	// harness/profile lookup, including os.UserCacheDir's desktop-wide lock.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		panic(err)
-	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		panic(err)
-	}
-	for key, value := range map[string]string{"GOPATH": filepath.Join(home, "go"), "GOCACHE": filepath.Join(cache, "go-build")} {
-		if os.Getenv(key) == "" {
-			if err := os.Setenv(key, value); err != nil {
-				panic(err)
-			}
-		}
-	}
 	if err := os.Setenv("DIBS_TEST_FORBID_APP_OPEN", "1"); err != nil {
 		panic(err)
-	}
-	dir, err := os.MkdirTemp("", "dibs-engine-codex-")
-	if err != nil {
-		panic(err)
-	}
-	if err := os.Setenv("CODEX_HOME", dir); err != nil {
-		panic(err)
-	}
-	for key, value := range map[string]string{
-		"HOME": dir, "USERPROFILE": dir, "XDG_CACHE_HOME": filepath.Join(dir, "cache"), "LOCALAPPDATA": filepath.Join(dir, "cache"),
-	} {
-		if err := os.Setenv(key, value); err != nil {
-			panic(err)
-		}
 	}
 	guard := harnessenv.Shower{
 		Holds: func(string) bool { panic("unfaked app access in engine test") },
@@ -63,9 +33,7 @@ func TestMain(m *testing.M) {
 	// wait for one. Tests that exercise the load replace both.
 	appThreadOwned = func(context.Context, string) (bool, error) { return false, codexipc.ErrNoSocket }
 	appReturnReady = 0
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
+	os.Exit(testexec.WithHarnessHome(m.Run))
 }
 
 // Enter a fresh package process while another producer holds its inherited
