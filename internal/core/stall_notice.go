@@ -73,7 +73,7 @@ func finishedWakeSources(op *Op) []uint64 {
 // history and human delivery must recognize the same birth as the fold does.
 func SendsMessage(kind string) bool {
 	return kind == OpLinkEnqueue || kind == OpLinkReceive || kind == OpSendMessage ||
-		kind == OpStallNotified || kind == OpStalledWorkNotified ||
+		kind == OpStallNotified || kind == OpStalledWorkNotified || kind == OpClaudeRelayNotified ||
 		kind == OpProjectNotified || kind == OpProjectLeaveRequest || finishedWakeNotice(kind)
 }
 

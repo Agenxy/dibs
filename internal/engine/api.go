@@ -506,6 +506,11 @@ func (e *Engine) Inbox(ctx context.Context, token string) (core.Result, error) {
 		}
 		e.markDelivered(l, now)
 		mail := e.state.Inbox(l.ID)
+		for i, m := range mail {
+			if m.ClaudeRelaySession != "" {
+				mail[i] = e.queueMessageView(m)
+			}
+		}
 		res := core.Result{
 			"messages": mail, "serial": e.state.Serial,
 			"truncated_before_serial": l.TruncatedBefore,

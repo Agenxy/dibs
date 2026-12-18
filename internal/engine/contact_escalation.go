@@ -23,7 +23,7 @@ const (
 func daemonContactIngressError(kind string) error {
 	switch kind {
 	case core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin, core.OpMailboxFullEpisode,
-		core.OpClaudeColdObserved, core.OpClaudeColdNotified,
+		core.OpClaudeColdObserved, core.OpClaudeColdNotified, core.OpClaudeRelayNotified, core.OpClaudeRelayResolved,
 		core.OpAntigravityQuotaContact, core.OpAntigravityApprovalContact, core.OpAntigravityApprovalCleared,
 		core.OpCodexTurnObserved:
 		return &core.Error{
@@ -468,6 +468,9 @@ func (e *Engine) escalateUnreadContact(l *core.Agent) {
 	}
 	for _, m := range e.state.Inbox(l.ID) {
 		if m.State != core.MsgStatePending || m.Consumed || m.ContactEscalatedAt != 0 || !m.ContactEligible() {
+			continue
+		}
+		if closedClaude && e.offerClaudeRelay(l, m, alert.appSession) != nil {
 			continue
 		}
 		e.recordContactEscalation(l, m, alert, closedClaude, episode)

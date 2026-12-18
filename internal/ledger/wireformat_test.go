@@ -359,7 +359,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	// "no evidence" while replay reported success.
 	wantAgent := map[string]bool{
 		"harness": true, "version": true, "surface": true, "model": true,
-		"provider": true, "effort": true,
+		"provider": true, "effort": true, "claude_relay": true,
 		"hosted_by": true, "hosted_by_created": true,
 		"title": true, "cwd": true, "project": true, "branch": true, "host": true,
 		// The repository identity, RECORDED because the fold cannot call Git.
@@ -536,10 +536,11 @@ const (
 	// FYI receipts add an announcement serial and consumption reason only.
 	// Merge adds typed effect and sender-ownership tags; no historical tag renamed.
 	// Finished wake notices add finished_wake_notice_serial only.
-	frozenMessageFingerprint = "sha256:92a1320412f970f0"
+	// Relay notices add claude_relay_session.
+	frozenMessageFingerprint = "sha256:1cf2115b899ced5e"
 	// The identity inside op.agent. Set when the fingerprint was added; one
 	// new tag at a time from here, never a rename.
-	frozenAgentFingerprint = "sha256:545728e0b353d0f7"
+	frozenAgentFingerprint = "sha256:5f26d0a5603763db" // additive claude_relay
 )
 
 func fingerprint(set map[string]bool) string {
@@ -888,6 +889,7 @@ func TestLedgerMessageFieldNamesAreFrozen(t *testing.T) {
 		// Additive durable stall-notice suppression; historical zero is unchanged.
 		"stall_notified_declaration_serial": true,
 		"finished_wake_notice_serial":       true,
+		"claude_relay_session":              true,
 		// Additive withdrawal receipt; existing response/progress remain intact.
 		"withdrawal_reason": true, "withdrawn_by": true, "superseded_by": true,
 		// Additive task queue state: no historical field renamed.

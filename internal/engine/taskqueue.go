@@ -218,6 +218,11 @@ func (e *Engine) rebuildQueueNotices() {
 // queueMessageView projects live rank and inherited locks without changing
 // replayable message fields (adoption can merge queues with equal stored ranks).
 func (e *Engine) queueMessageView(m *core.Message) *core.Message {
+	if m.ClaudeRelaySession != "" && e.visibleClaudeRelaySession(m) == "" {
+		view := *m
+		view.ClaudeRelaySession = ""
+		return &view
+	}
 	if m.State != core.MsgStateQueued {
 		return m
 	}

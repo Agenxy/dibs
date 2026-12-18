@@ -72,6 +72,9 @@ func (s *State) Admit(op *Op) error {
 	if err := s.admitClaudeCold(op); err != nil {
 		return err
 	}
+	if err := s.admitClaudeRelay(op); err != nil {
+		return err
+	}
 	if err := s.admitContactNoticeRead(op); err != nil {
 		return err
 	}

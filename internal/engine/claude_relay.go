@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package engine
+
+import (
+	"log/slog"
+	"time"
+
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
+)
+
+// A relay must be able to receive the ordinary Dibs notify in its own live
+// Claude Desktop session. PID birth evidence prevents treating a recycled PID
+// as the opted-in session.
+func (e *Engine) liveClaudeRelay(l *core.Agent) bool {
+	return l != nil && l.Status == core.StatusActive && surfaceOf(l) == harnessenv.ClaudeDesktop &&
+		l.Agent.ClaudeRelay == core.ClaudeRelayEnabled && e.ownsHost(l) && e.sameProcess(l) &&
+		(e.contactLooksLive(l) || e.socketOwnsDelivery(l) || e.hasWakeRoute(l))
+}
+
+func (e *Engine) activeClaudeRelay(l *core.Agent) *core.ClaudeRelayEpisode {
+	episode := e.state.ActiveClaudeRelay(l)
+	if episode != nil {
+		relay := e.state.Agents[episode.RelayAgent]
+		if e.liveClaudeRelay(relay) && relay.CreatedSerial == episode.RelayCreated {
+			return episode
+		}
+	}
+	return nil
+}
+
+func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *core.ClaudeRelayEpisode {
+	if !m.RelayableClaudeAsk() || !harnessenv.IsClaudeAppSession(app) ||
+		m.To != l.ID || m.From == m.To || !e.socketActionableMessage(m) {
+		return nil
+	}
+	if e.state.ActiveClaudeRelay(l) != nil {
+		// A lapsed assignment can fall back to human contact. It cannot cause
+		// a second relay notice for the same episode.
+		return e.activeClaudeRelay(l)
+	}
+	for _, id := range sortedAgentIDs(e.state) {
+		if id == l.ID || id == m.From || !e.liveClaudeRelay(e.state.Agents[id]) {
+			continue
+		}
+		if e.sendClaudeRelayNotice(m, id, app) {
+			return l.ClaudeRelay
+		}
+	}
+	return nil
+}
+
+func (e *Engine) sendClaudeRelayNotice(m *core.Message, relay, app string) bool {
+	now := time.Now()
+	reporter := e.state.Agents[e.dibsRowLocked()]
+	if reporter == nil || reporter.Token == "" || reporter.Status != core.StatusActive {
+		res, err := e.exec(dibsRegistration(), now)
+		_, token, err := dibsRegistrationResult(res, err)
+		if err != nil {
+			return false
+		}
+		reporter = e.state.AgentByToken(token)
+	}
+	op := &core.Op{
+		Kind: core.OpClaudeRelayNotified, Token: reporter.Token, AgentID: reporter.ID,
+		MsgSerial: m.Serial, To: relay, SessionID: app, MsgType: core.MsgNotify,
+		SessionAlias: threadIDOf(e.state.Agents[m.To]),
+		Body:         core.ClaudeRelayNotice(m), MailboxCapacity: true, MailboxUnreadOnly: true,
+	}
+	if err := e.state.Admit(op); err != nil {
+		return false
+	}
+	_, err := e.applyAndLedger(op, now)
+	if err != nil {
+		slog.Warn("could not save a Claude Desktop relay notice", "relay", relay, "err", err)
+	}
+	return err == nil
+}
+
+func (e *Engine) relayPendingClaudeAsks(l *core.Agent, app string) {
+	if !harnessenv.IsClaudeAppSession(app) || e.state.ActiveClaudeRelay(l) != nil {
+		return
+	}
+	for _, m := range e.state.Inbox(l.ID) {
+		if e.offerClaudeRelay(l, m, app) != nil {
+			return
+		}
+	}
+}
+
+func (e *Engine) closeClaudeRelayOnTurn(l *core.Agent, now time.Time) {
+	if episode := e.state.ActiveClaudeRelay(l); episode != nil {
+		op := &core.Op{Kind: core.OpClaudeRelayResolved, AgentID: l.ID, ContactSerial: episode.NoticeSerial}
+		if e.state.Admit(op) == nil {
+			if _, err := e.applyAndLedger(op, now); err != nil {
+				slog.Warn("could not close a Claude Desktop relay episode", "agent", l.ID, "err", err)
+			}
+		}
+	}
+}
+
+func addClaudeRelayAssignment(result core.Result, episode *core.ClaudeRelayEpisode) {
+	result["relay_agent"] = episode.RelayAgent
+	result["relay_notice_serial"] = episode.NoticeSerial
+	result["relay_source_serial"] = episode.SourceSerial
+}
+
+// Present an actionable session only while the notice still belongs to the
+// same opt-in seat and the target has not resumed or read the original ask.
+func (e *Engine) visibleClaudeRelaySession(m *core.Message) string {
+	if m.ClaudeRelaySession == "" {
+		return ""
+	}
+	relay := e.state.Agents[m.To]
+	if surfaceOf(relay) != harnessenv.ClaudeDesktop ||
+		relay.Agent.ClaudeRelay != core.ClaudeRelayEnabled || !e.ownsHost(relay) {
+		return ""
+	}
+	for _, target := range e.state.Agents {
+		if episode := e.state.ActiveClaudeRelay(target); episode != nil &&
+			episode.NoticeSerial == m.Serial && episode.RelayAgent == m.To && episode.RelayCreated == relay.CreatedSerial {
+			return m.ClaudeRelaySession
+		}
+	}
+	return ""
+}

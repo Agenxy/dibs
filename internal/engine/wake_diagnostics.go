@@ -156,6 +156,10 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	if alert, ok := e.closedClaudeBinding(l); ok && alert.appSession != "" {
 		out["app_session"] = alert.appSession
 	}
+	if episode := l.ClaudeRelay; episode != nil {
+		addClaudeRelayAssignment(out, episode)
+		out["relay_active"] = e.state.ActiveClaudeRelay(l) != nil
+	}
 	if contact := e.latestContactDiagnostic(l); contact != nil {
 		out["contact_escalation"] = contact
 	}

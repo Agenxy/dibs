@@ -114,16 +114,27 @@ func v24Requirements(op *core.Op) []string {
 		features = append(features, core.FeatureBoardLinkMail)
 	case core.OpHiveLinkOffer, core.OpHiveLinkAccept, core.OpHiveLinkConfirm:
 		features = append(features, core.FeatureHiveLinks)
+	}
+	return append(features, claudeContactRequirements(op)...)
+}
+
+func claudeContactRequirements(op *core.Op) []string {
+	switch op.Kind {
 	case core.OpClaudeColdObserved:
 		if len(op.ColdClaudeSeats) != 0 {
-			features = append(features, core.FeatureClaudeColdContact)
+			return []string{core.FeatureClaudeColdContact}
 		}
 	case core.OpClaudeColdNotified:
 		if op.MsgSerial != 0 {
-			features = append(features, core.FeatureClaudeColdAskNotices)
+			return []string{core.FeatureClaudeColdAskNotices}
 		}
+	case core.OpClaudeRelayNotified, core.OpClaudeRelayResolved:
+		return []string{core.FeatureClaudeRelaySeats}
 	}
-	return features
+	if op.Agent != nil && op.Agent.ClaudeRelay != "" {
+		return []string{core.FeatureClaudeRelaySeats}
+	}
+	return nil
 }
 
 func (e *Engine) requireProjectManagerReader(now time.Time) error {

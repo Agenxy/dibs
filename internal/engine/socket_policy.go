@@ -135,6 +135,9 @@ func (e *Engine) socketActionableNotices(l *core.Agent, now time.Time, fresh boo
 }
 
 func (e *Engine) socketActionableMessage(m *core.Message) bool {
+	if m != nil && m.ClaudeRelaySession != "" && e.visibleClaudeRelaySession(m) == "" {
+		return false
+	}
 	return wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("message.sent", m, false))
 }
 

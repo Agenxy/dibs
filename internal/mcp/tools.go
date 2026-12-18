@@ -141,8 +141,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				// so no agent could discover it and no schema check could see
 				// it. Found when unknown arguments started being refused
 				// instead of ignored, which is the point of refusing them.
-				"surface": b.str("entrypoint you came through: 'claude-code', 'cli' (bridge fills in)"),
-				"harness": b.str("the tool you run inside: 'claude-code', 'codex' (bridge fills in)"),
+				"surface":      b.str("entrypoint you came through: 'claude-code', 'cli' (bridge fills in)"),
+				"claude_relay": claudeRelayProperty(),
+				"harness":      b.str("the tool you run inside: 'claude-code', 'codex' (bridge fills in)"),
 				"host": b.str("the machine's name, a label for humans (bridge fills in); which " +
 					"machine you are on is derived by the daemon, not read from this"),
 			}),
@@ -213,12 +214,13 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"description": b.str("what you are for. Sent empty, it clears"),
 				"release_names": b.stringArray("former names of YOUR identity to release. Current names and " +
 					"immutable ids cannot be released. Already absent names change nothing; maximum 64 entries"),
-				"title":    b.str("what this session is called, for a human scanning the fleet"),
-				"branch":   b.str("the branch you are on now"),
-				"model":    b.str("the model behind you, if it changed"),
-				"provider": b.str("who serves that model"),
-				"effort":   b.str("reasoning effort, if your harness exposes it"),
-				"surface":  b.str("where you run: cli, claude-desktop, ide"),
+				"title":        b.str("what this session is called, for a human scanning the fleet"),
+				"branch":       b.str("the branch you are on now"),
+				"model":        b.str("the model behind you, if it changed"),
+				"provider":     b.str("who serves that model"),
+				"effort":       b.str("reasoning effort, if your harness exposes it"),
+				"surface":      b.str("where you run: cli, claude-desktop, ide"),
+				"claude_relay": claudeRelayProperty(),
 				"cwd": b.str("the directory you work in, if it was wrong at register or you " +
 					"have moved: your project and repository are re-derived from it"),
 				"release_session": map[string]any{"type": "boolean", "description": "give up " +

@@ -46,6 +46,9 @@ func authoredWakeCause(m *Message) WakeCause {
 	}
 	switch m.Type {
 	case MsgNotify:
+		if m.ClaudeRelaySession != "" {
+			return WakeActionRequired
+		}
 		if m.EffectivePriority() != "low" {
 			return WakeNormal
 		}

@@ -392,6 +392,16 @@ In Claude Desktop, if `send` returns `delivery.relay`, use the app's own
 session-message tool once with that `session` and the exact factual `notice`.
 The app reports acceptance. Leave an unconfirmed result pending in Dibs.
 
+If your local Claude Desktop session has the app's session-message tool, you
+can opt in with `register(claude_relay:true, …)` or
+`update(token, claude_relay:true)`. Set `claude_relay:false` to opt out. A relay
+gets a daemon-authored notify with `claude_relay_session` in its own inbox
+and the factual notice as its body. Use the app's session-message tool once
+with that session and the exact notice. Leave the original mail for its
+recipient to read. A `delivery.relay_agent` in a send result means Dibs asked
+that relay seat. App acceptance, a started turn, and a mail read each need
+their own evidence.
+
 For a harness without an accepting native route, two fallback options:
 
 - `await_events(since_serial, timeout_s)`: a long poll, when you have nothing
