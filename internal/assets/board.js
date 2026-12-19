@@ -784,7 +784,8 @@ const Board = (() => {
       const stale = s.stale_recipients || []
       const status = s.revoked ? "revoked" : stale.length ? "stale grant" : "until revoked"
       const hint = stale.length ? `Recipient incarnation changed: ${stale.join(", ")}. Ask an admin to revoke and re-mint.` : "Notify-only producer; no session or mailbox."
-      return `<article class="entry service" data-service="${esc(s.id)}"><p><strong>${esc(s.name)}</strong> <span class="badge">Service</span> <span class="tag">${esc(status)}</span></p><p>${esc(s.id)} · notify to ${esc((s.recipients || []).join(", "))}</p><p>${esc(hint)}</p>${s.last_send_serial ? `<p>Last notification #${esc(s.last_send_serial)} · ${esc(ago(s.last_send_at))}</p>` : ""}</article>`
+      const paging = s.may_alert_human ? "Human paging allowed (high/urgent)" : "No human paging (low/normal only)"
+      return `<article class="entry service" data-service="${esc(s.id)}"><p><strong>${esc(s.name)}</strong> <span class="badge">Service</span> <span class="tag">${esc(status)}</span></p><p>${esc(s.id)} · notify to ${esc((s.recipients || []).join(", "))}</p><p>${esc(paging)}</p><p>${esc(hint)}</p>${s.last_send_serial ? `<p>Last notification #${esc(s.last_send_serial)} · ${esc(ago(s.last_send_at))}</p>` : ""}</article>`
     }).join("")}</section>`
   }
 

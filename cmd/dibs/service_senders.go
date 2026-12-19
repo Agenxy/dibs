@@ -47,6 +47,7 @@ func serviceCmd(args []string) error {
 		fmt.Println("usage: dibs service add <name> --to <stable-id>... | remint <service> --to <stable-id>... | " +
 			"list | revoke <service> | import")
 		fmt.Println("  Admin mint/list/revoke on the hub. Import the secret on stdin into a separate DIBS_DIR HTTPS profile.")
+		fmt.Println("  Mint/remint: --may-alert-human grants high/urgent paging; omitted means low/normal only.")
 		return nil
 	}
 	action := args[0]
@@ -90,13 +91,19 @@ func serviceIssueArguments(args []string, action string, p map[string]any) error
 	}
 	p[field] = args[0]
 	var recipients []string
-	for i := 1; i < len(args); i += 2 {
-		if i+1 == len(args) {
-			return errors.New("service option needs a value; run dibs service --help")
-		}
-		switch args[i] {
+	options := args[1:]
+	for len(options) > 0 {
+		option := options[0]
+		options = options[1:]
+		switch option {
+		case "--may-alert-human":
+			p["may_alert_human"] = true
 		case "--to":
-			recipients = append(recipients, args[i+1])
+			if len(options) == 0 || strings.HasPrefix(options[0], "--") {
+				return errors.New("--to needs a stable recipient ID; run dibs service --help")
+			}
+			recipients = append(recipients, options[0])
+			options = options[1:]
 		default:
 			return errors.New("unknown service option; run dibs service --help")
 		}

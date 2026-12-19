@@ -40,6 +40,7 @@ func TestServiceAuthorityReplaySnapshotAndActualOldReader(t *testing.T) {
 	apply(t, s, l, &core.Op{Kind: core.OpRequireV24Features, RequiredFeatures: []string{core.FeatureServiceSenders}}, now)
 	apply(t, s, l, &core.Op{Kind: core.OpServiceAdd, ServiceSender: &core.ServiceSender{
 		ID: "service-job", Name: "Job", Recipients: []string{"recipient"}, RecipientCreated: map[string]uint64{"recipient": s.Agents["recipient"].CreatedSerial}, Verifier: strings.Repeat("b", 64),
+		MayAlertHuman: true,
 	}}, now)
 	apply(t, s, l, &core.Op{Kind: core.OpServiceNotify, ServiceID: "service-job", To: "recipient", MsgType: core.MsgNotify, Body: "PRIVATE-SERVICE-BODY", OpID: "event"}, now)
 	apply(t, s, l, &core.Op{Kind: core.OpServiceRevoke, ServiceID: "service-job"}, now)

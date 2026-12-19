@@ -98,6 +98,7 @@ func TestServiceSenderMintListRevokeThroughMCP(t *testing.T) {
 			}
 			added := serviceSenderCall(t, srv, version, map[string]any{
 				"token": token, "action": "add", "name": "job", "recipients": []string{"receiver"},
+				"may_alert_human": true,
 			})
 			secret, _ := added["credential"].(string)
 			id, _ := added["service_id"].(string)
@@ -131,6 +132,10 @@ func TestServiceSenderMintListRevokeThroughMCP(t *testing.T) {
 				strings.Contains(string(encoded), "verifier") {
 				t.Fatal("service inventory must name the issuance without exposing its credential/verifier")
 			}
+			rows, _ := listed["services"].([]any)
+			if len(rows) != 1 || rows[0].(map[string]any)["may_alert_human"] != true {
+				t.Fatal("MCP mint did not persist explicit human paging grant")
+			}
 			revoked := serviceSenderCall(t, srv, version, map[string]any{"token": token, "action": "revoke", "service": id})
 			if revoked["revoked"] != true {
 				t.Fatalf("revoke did not retire service authority: %v", revoked)
@@ -138,6 +143,11 @@ func TestServiceSenderMintListRevokeThroughMCP(t *testing.T) {
 			reminted := serviceSenderCall(t, srv, version, map[string]any{"token": token, "action": "remint", "service": "job", "recipients": []string{"receiver"}})
 			if reminted["service_id"] != id || reminted["credential"] == secret || reminted["credential"] == nil {
 				t.Fatal("remint by existing label must retain identity and replace the credential")
+			}
+			reset := serviceSenderCall(t, srv, version, map[string]any{"token": token, "action": "list"})
+			rows, _ = reset["services"].([]any)
+			if len(rows) != 1 || rows[0].(map[string]any)["may_alert_human"] != false {
+				t.Fatal("MCP remint inherited human paging grant")
 			}
 		})
 	}

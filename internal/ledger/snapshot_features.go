@@ -30,6 +30,7 @@ var snapshotFeatures = []snapshotFeature{
 		fields: []string{
 			"core.State.ServiceSenders", "core.ServiceSender.ID", "core.ServiceSender.Name",
 			"core.ServiceSender.Recipients", "core.ServiceSender.RecipientCreated",
+			"core.ServiceSender.MayAlertHuman",
 			"core.ServiceSender.Verifier", "core.ServiceSender.Generation",
 			"core.ServiceSender.LastSendAt", "core.ServiceSender.LastSendSerial",
 		},

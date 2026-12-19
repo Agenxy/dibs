@@ -91,3 +91,84 @@ func TestServiceSenderHTTPSBothListenersAndNoAuthorityFallback(t *testing.T) {
 		}
 	}
 }
+
+// Both grants enter through real admin mint and verified HTTPS service send.
+// A per-send flag must never be able to manufacture mint-time authority.
+func TestServiceHumanPagingRequiresExplicitMintGrant(t *testing.T) {
+	for _, granted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "default-denied", true: "explicitly-granted"}[granted], func(t *testing.T) {
+			f := newCloudFixture(t)
+			if _, err := f.eng.Do(t.Context(), &core.Op{Kind: core.OpRegister, Name: "recipient"}); err != nil {
+				t.Fatal(err)
+			}
+			admin := map[string]string{"X-Dibs-Local": "board-secret", "X-Dibs-Admin": "operator-proof"}
+			mint := map[string]any{"action": "add", "name": "job", "recipients": []string{"recipient"}}
+			if granted {
+				mint["may_alert_human"] = true
+			}
+			status, issued := f.post(f.private, "/api/admin/service-senders", admin, mint)
+			key, _ := issued["credential"].(string)
+			if status != http.StatusOK || key == "" {
+				t.Fatalf("mint setup failed HTTP%d code=%v", status, issued["code"])
+			}
+			for _, version := range []string{"2026-07-28", "2025-11-25"} {
+				for _, priority := range []string{"low", "normal", "high", "urgent"} {
+					args := map[string]any{"to": "recipient", "type": "notify", "body": "alert", "priority": priority}
+					out := servicePagingSend(t, f, key, version, args)
+					wantDenied := !granted && (priority == "high" || priority == "urgent")
+					if (out["code"] == "E_SERVICE_SCOPE") != wantDenied || (!wantDenied && out["msg_serial"] == nil) {
+						t.Fatalf("grant=%v priority=%s code=%v hint=%v serial=%v", granted, priority, out["code"], out["hint"], out["msg_serial"])
+					}
+				}
+				forged := servicePagingSend(t, f, key, version, map[string]any{
+					"to": "recipient", "type": "notify", "body": "forged", "may_alert_human": true,
+				})
+				if forged["code"] != "E_SERVICE_SCOPE" {
+					t.Fatal("send accepted caller-supplied paging authority")
+				}
+			}
+			status, listed := f.post(f.private, "/api/admin/service-senders", admin, map[string]any{"action": "list"})
+			rows, _ := listed["services"].([]any)
+			if status != http.StatusOK || len(rows) != 1 || rows[0].(map[string]any)["may_alert_human"] != granted {
+				t.Fatal("service board projection did not expose the explicit paging grant")
+			}
+			status, _ = f.post(f.private, "/api/admin/service-senders", admin, map[string]any{"action": "revoke", "service": "job"})
+			if status != http.StatusOK {
+				t.Fatal("revoke setup failed")
+			}
+			status, reminted := f.post(f.private, "/api/admin/service-senders", admin, map[string]any{
+				"action": "remint", "service": "job", "recipients": []string{"recipient"},
+			})
+			newKey, _ := reminted["credential"].(string)
+			if status != http.StatusOK || newKey == "" || newKey == key {
+				t.Fatal("remint setup failed")
+			}
+			out := servicePagingSend(t, f, newKey, "2026-07-28", map[string]any{
+				"to": "recipient", "type": "notify", "body": "reset", "priority": "urgent",
+			})
+			if out["code"] != "E_SERVICE_SCOPE" {
+				t.Fatal("remint inherited paging permission without an explicit new grant")
+			}
+		})
+	}
+}
+
+func servicePagingSend(t *testing.T, f *cloudFixture, key, version string, args map[string]any) map[string]any {
+	t.Helper()
+	status, out := f.post(f.private, "/mcp", map[string]string{
+		"X-Dibs-Service-Credential": key, "MCP-Protocol-Version": version,
+	}, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "send", "arguments": args},
+	})
+	result, _ := out["result"].(map[string]any)
+	content, _ := result["content"].([]any)
+	if status != http.StatusOK || len(content) != 1 {
+		t.Fatalf("send setup HTTP%d invalid envelope", status)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(content[0].(map[string]any)["text"].(string)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}

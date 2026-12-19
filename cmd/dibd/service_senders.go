@@ -62,10 +62,11 @@ func mixedServiceAuthority(r *http.Request) bool {
 func registerServiceSenderAPI(mux *http.ServeMux, eng *engine.Engine) {
 	mux.HandleFunc("POST /api/admin/service-senders", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			Action     string   `json:"action"`
-			Ref        string   `json:"service"`
-			Name       string   `json:"name"`
-			Recipients []string `json:"recipients"`
+			Action        string   `json:"action"`
+			Ref           string   `json:"service"`
+			Name          string   `json:"name"`
+			Recipients    []string `json:"recipients"`
+			MayAlertHuman bool     `json:"may_alert_human"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 		dec.DisallowUnknownFields()
@@ -74,7 +75,8 @@ func registerServiceSenderAPI(mux *http.ServeMux, eng *engine.Engine) {
 				"use dibs service add, remint, list or revoke")
 			return
 		}
-		res, err := eng.ServiceSendersByHuman(r.Context(), input.Action, input.Ref, input.Name, input.Recipients)
+		res, err := eng.ServiceSendersByHuman(
+			r.Context(), input.Action, input.Ref, input.Name, input.Recipients, input.MayAlertHuman)
 		var domain *core.Error
 		if errors.As(err, &domain) {
 			publicError(w, http.StatusBadRequest, domain.Code, domain.Msg, domain.Hint)

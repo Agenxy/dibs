@@ -397,7 +397,7 @@ var commands = []string{
 	"put", "get",
 	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor",
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
-	"web", "admin", "invite", "host", "link",
+	"web", "admin", "invite", "host", "service", "link",
 	"desktop-approvals", "antigravity-plugin",
 	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-spawn", "hook-poll", "hook-session",
 	"identity",
@@ -432,7 +432,7 @@ var mcpTools = []string{
 	"post", "prune",
 	"put_blob", "queue_lock", "queue_update", "read_mail", "read_space", "recover_agent",
 	"release", "relocate", "respond", "retry_antigravity_quota",
-	"resume", "retitle_space", "settings", "sign_off", "spawned_agents",
+	"resume", "retitle_space", "service_senders", "settings", "sign_off", "spawned_agents",
 	"undeclare", "unlock_space", "update", "vouch_child", "watch_space",
 }
 

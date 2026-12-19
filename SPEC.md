@@ -1940,7 +1940,7 @@ snapshot and stop following it. Neither operation stops an agent process.
 `hook_poll` and `guard_path` (the last two are lifecycle-hook surfaces and have
 no token to give: see SECURITY.md).
 
-`service_senders(token, action, service?, name?, recipients?)` is admin-only
+`service_senders(token, action, service?, name?, recipients?, may_alert_human?)` is admin-only
 add/remint/list/revoke for background producers. Add always generates a random
 service ID; the caller chooses only its label and recipient grant. Remint and
 revoke reference an existing service by ID or name, never create that ID, and
@@ -1952,6 +1952,10 @@ of `(agent ID, CreatedSerial)` pairs. Services live outside `State.Agents` and
 have no session, mailbox, liveness lease or own contact alert. IDs and display
 labels reserve the shared address namespace even after revocation; re-minting
 keeps that same service identity and replaces its grant generation.
+`may_alert_human` is a mint-time boolean, false when omitted (including on
+re-mint), never a per-send grant. Low/normal are always permitted; high/urgent
+require this grant because they may page the person and take wake precedence.
+The board row exposes this permission. CLI mint/remint use `--may-alert-human`.
 
 Service HTTPS requests use only `X-Dibs-Service-Credential` on private/join
 `POST /mcp`, never mixed authority or fallback. Both protocol eras expose a

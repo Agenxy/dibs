@@ -42,7 +42,7 @@ func serviceEngineFixture(t *testing.T) (*Engine, context.Context, *memLedger, s
 
 func mintServiceFixture(t *testing.T, e *Engine, ctx context.Context, token string) (context.Context, string) {
 	t.Helper()
-	res, err := e.ServiceSendersByAgent(ctx, token, "add", "", "job service", []string{"receiver"})
+	res, err := e.ServiceSendersByAgent(ctx, token, "add", "", "job service", []string{"receiver"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestServiceWriterRejectsQueriesForgeryEffectsAndRevokedInFlightPrincipal(t 
 	if _, err := e.ServiceNotify(service, "receiver", "allowed", "", "event1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.ServiceSendersByAgent(ctx, admin, "revoke", p.ID, "", nil); err != nil {
+	if _, err := e.ServiceSendersByAgent(ctx, admin, "revoke", p.ID, "", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	before = length()
@@ -133,7 +133,7 @@ func TestServiceNotifyPreservesRealJoinedRecipientWake(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	minted, err := e.ServiceSendersByAgent(ctx, admin, "add", "", "job service", []string{"joined-receiver"})
+	minted, err := e.ServiceSendersByAgent(ctx, admin, "add", "", "job service", []string{"joined-receiver"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestServiceMintCannotCaptureFormerAgentAlias(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"retained-label", "alias-owner"} {
-		_, err := e.ServiceSendersByAgent(ctx, admin, "add", "", name, []string{"receiver"})
+		_, err := e.ServiceSendersByAgent(ctx, admin, "add", "", name, []string{"receiver"}, false)
 		var domain *core.Error
 		if !errors.As(err, &domain) || domain.Code != "E_SERVICE_ADDRESS" {
 			t.Fatalf("mint captured a retained alias: %v", err)
@@ -191,7 +191,7 @@ func TestServiceWriterFencesActualOldLedgerReader(t *testing.T) {
 	if _, err := fixture.engine.Do(fixture.ctx, &core.Op{Kind: core.OpRegister, Name: "recipient"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.engine.ServiceSendersByHuman(fixture.ctx, "add", "", "Job", []string{"recipient"}); err != nil {
+	if _, err := fixture.engine.ServiceSendersByHuman(fixture.ctx, "add", "", "Job", []string{"recipient"}, false); err != nil {
 		t.Fatal(err)
 	}
 	fixture.close(t)
@@ -213,5 +213,96 @@ func TestServiceGrantSurvivesSameRecipientIncarnationResume(t *testing.T) {
 	}
 	if _, err := e.ServiceNotify(service, "receiver", "same incarnation after resume", "", "resume-event"); err != nil {
 		t.Fatal("same-incarnation resume invalidated an immutable grant", err)
+	}
+}
+
+func TestServicePagingGrantUsesNormalContactPath(t *testing.T) {
+	for _, granted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "denied", true: "granted"}[granted], func(t *testing.T) {
+			e, ctx, led, admin := servicePagingEngineFixture(t)
+			minted, err := e.ServiceSendersByAgent(ctx, admin, "add", "", "pager", []string{"receiver"}, granted)
+			if err != nil {
+				t.Fatal("mint setup", err)
+			}
+			service, err := e.AuthenticateService(ctx, minted["credential"].(string))
+			if err != nil {
+				t.Fatal("authentication setup", err)
+			}
+			var before int
+			onLoop(t, ctx, e, func(st *core.State) {
+				before = len(led.ops)
+			})
+			res, err := e.ServiceNotify(service, "receiver", "operational alert", "urgent", "paging-event")
+			if granted && err != nil {
+				t.Fatal("granted priority failed", err)
+			}
+			if !granted {
+				var domain *core.Error
+				if !errors.As(err, &domain) || domain.Code != "E_SERVICE_SCOPE" || !strings.Contains(domain.Hint, "may_alert_human") {
+					t.Fatalf("ungranted priority must refuse with corrective hint: %v", err)
+				}
+			}
+			if granted {
+				waitServiceContact(t, e, ctx)
+			}
+			onLoop(t, ctx, e, func(st *core.State) {
+				if !granted && (len(led.ops) != before || len(st.Messages) != 0 || len(st.Contacts) != 0) {
+					t.Error("denied paging changed replayable state or human contact")
+				}
+				if granted {
+					msg := st.Messages[res["msg_serial"].(uint64)]
+					if msg == nil || msg.RequestPriority != "urgent" || len(st.Contacts) == 0 {
+						t.Error("granted service priority did not follow ordinary high-priority contact")
+					}
+				}
+			})
+		})
+	}
+}
+
+func servicePagingEngineFixture(t *testing.T) (*Engine, context.Context, *memLedger, string) {
+	t.Helper()
+	st := core.NewState("paging-fixture", core.DefaultLimits())
+	old := time.Now().Add(-time.Hour)
+	for _, id := range []string{"admin", "receiver"} {
+		if _, _, err := st.Apply(&core.Op{
+			Kind: core.OpRegister, Name: id,
+			NewToken: id + "-token", AgentKind: core.KindPersistent, Nonce: id + "-nonce",
+			SessionID: "fixture-session-" + id,
+		}, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := st.Apply(&core.Op{Kind: core.OpGrantRole, To: "admin", Mode: core.RoleAdmin}, old); err != nil {
+		t.Fatal(err)
+	}
+	st.Agents["receiver"].Status = core.StatusDormant
+	led := &memLedger{}
+	e := New(st, led, deadProber{})
+	e.SetHumanNotifier(noContactDesktop{})
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { e.Run(ctx); close(done) }()
+	t.Cleanup(func() { stop(); <-done })
+	return e, ctx, led, "admin-token"
+}
+
+func waitServiceContact(t *testing.T, e *Engine, ctx context.Context) {
+	t.Helper()
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		found := false
+		onLoop(t, ctx, e, func(st *core.State) { found = len(st.Contacts) > 0 })
+		if found {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-deadline.C:
+			t.Fatal("granted priority never reached the ordinary contact path")
+		}
 	}
 }

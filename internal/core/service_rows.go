@@ -25,6 +25,7 @@ func (s *State) ServiceSenderRows() []Result {
 		rows = append(rows, Result{
 			"id": c.ID, "name": c.Name, "kind": KindService,
 			"recipients": append([]string(nil), c.Recipients...), "revoked": c.Verifier == "",
+			"may_alert_human":  c.MayAlertHuman,
 			"stale_recipients": stale, "last_send_at": c.LastSendAt, "last_send_serial": c.LastSendSerial,
 		})
 	}

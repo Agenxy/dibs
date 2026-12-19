@@ -84,20 +84,20 @@ func (e *Engine) execServiceNotify(
 
 // ServiceSendersByHuman is only for the existing private administrative gate.
 func (e *Engine) ServiceSendersByHuman(
-	ctx context.Context, action, id, name string, recipients []string,
+	ctx context.Context, action, id, name string, recipients []string, mayAlertHuman bool,
 ) (core.Result, error) {
-	return e.serviceSenders(ctx, "", action, id, name, recipients, true)
+	return e.serviceSenders(ctx, "", action, id, name, recipients, mayAlertHuman, true)
 }
 
 // ServiceSendersByAgent rechecks management authority on the writer.
 func (e *Engine) ServiceSendersByAgent(
-	ctx context.Context, token, action, id, name string, recipients []string,
+	ctx context.Context, token, action, id, name string, recipients []string, mayAlertHuman bool,
 ) (core.Result, error) {
-	return e.serviceSenders(ctx, token, action, id, name, recipients, false)
+	return e.serviceSenders(ctx, token, action, id, name, recipients, mayAlertHuman, false)
 }
 
 func (e *Engine) serviceSenders(
-	ctx context.Context, token, action, id, name string, recipients []string, human bool,
+	ctx context.Context, token, action, id, name string, recipients []string, mayAlertHuman, human bool,
 ) (core.Result, error) {
 	if _, ok := HostPrincipalFrom(ctx); ok {
 		return nil, core.HostScopeError()
@@ -109,7 +109,7 @@ func (e *Engine) serviceSenders(
 	var credential string
 	if action == "add" || action == "remint" {
 		var err error
-		op.ServiceSender, credential, err = newServiceIssuance(name, recipients)
+		op.ServiceSender, credential, err = newServiceIssuance(name, recipients, mayAlertHuman)
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +123,7 @@ func (e *Engine) serviceSenders(
 	})
 }
 
-func newServiceIssuance(name string, recipients []string) (*core.ServiceSender, string, error) {
+func newServiceIssuance(name string, recipients []string, mayAlertHuman bool) (*core.ServiceSender, string, error) {
 	credential, verifier, err := serviceauth.New()
 	if err != nil {
 		return nil, "", err
@@ -135,7 +135,10 @@ func newServiceIssuance(name string, recipients []string) (*core.ServiceSender, 
 	id := "service-" + identity[:32]
 	recipients = slices.Clone(recipients)
 	sort.Strings(recipients)
-	return &core.ServiceSender{ID: id, Name: name, Recipients: recipients, Verifier: verifier}, credential, nil
+	return &core.ServiceSender{
+		ID: id, Name: name, Recipients: recipients, Verifier: verifier,
+		MayAlertHuman: mayAlertHuman,
+	}, credential, nil
 }
 
 func (e *Engine) manageServiceSendersLocked(op *core.Op, action, credential string) (core.Result, error) {

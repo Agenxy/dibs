@@ -867,12 +867,13 @@ func (s *Server) adoptSession(ctx context.Context, token string, params json.Raw
 }
 
 type toolArgs struct {
-	ServiceRef          string    `json:"service"`
-	ServiceRecipients   []string  `json:"recipients"`
-	CredentialHostID    string    `json:"host_id"`
-	CredentialLabel     string    `json:"label"`
-	PublicMembers       *[]string `json:"public_members"`
-	NotifyThroughSerial uint64    `json:"notify_through_serial"`
+	ServiceRef           string    `json:"service"`
+	ServiceRecipients    []string  `json:"recipients"`
+	ServiceMayAlertHuman bool      `json:"may_alert_human"`
+	CredentialHostID     string    `json:"host_id"`
+	CredentialLabel      string    `json:"label"`
+	PublicMembers        *[]string `json:"public_members"`
+	NotifyThroughSerial  uint64    `json:"notify_through_serial"`
 
 	Merge  *core.MergeRequest `json:"merge"`
 	DryRun bool               `json:"dry_run"`
@@ -1274,7 +1275,8 @@ func (s *Server) run(
 	op := toolOp(ctx, params, a)
 	switch name {
 	case "service_senders":
-		return s.eng.ServiceSendersByAgent(ctx, a.Token, a.InviteAction, a.ServiceRef, a.Name, a.ServiceRecipients)
+		return s.eng.ServiceSendersByAgent(
+			ctx, a.Token, a.InviteAction, a.ServiceRef, a.Name, a.ServiceRecipients, a.ServiceMayAlertHuman)
 	case "host_credentials":
 		return s.eng.HostCredentialByAgent(ctx, a.Token, a.InviteAction, a.CredentialHostID, a.CredentialLabel)
 	case "invite":

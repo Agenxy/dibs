@@ -55,7 +55,7 @@ func checkRequestPriority(op *Op) error {
 	if op.RequestPriority == "" {
 		return nil
 	}
-	if op.Kind != OpSendMessage ||
+	if (op.Kind != OpSendMessage && op.Kind != OpServiceNotify) ||
 		(op.MsgType != MsgNotify && (op.MsgType != MsgRequest || op.Grant != "" || op.Adopt != "" ||
 			op.Merge != nil || op.Recovery != nil)) ||
 		priorityValue(op.RequestPriority) < 0 {

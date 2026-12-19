@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   send over verified HTTPS without an agent registration or seven-day expiry.
   Grants pin exact recipient incarnations. Services have separate board rows,
   no mailbox or idle/contact lifecycle, and visible stale-grant warnings.
+  High/urgent paging needs an explicit, board-visible `may_alert_human` mint
+  grant (`--may-alert-human`); it is off by default, including on re-mint.
   Changing a grant requires revocation and re-minting; old retry IDs cannot
   silently return receipts from another grant. Producer alert dedup stays with
   the producer. Boards with service authority require a service-aware reader;

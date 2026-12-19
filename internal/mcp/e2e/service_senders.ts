@@ -31,6 +31,15 @@ export async function checkServiceSenderBoard(
   check("service mint reaches the visible streamed board", (await row.innerText()).includes("Service"))
   check("service row has no agent mailbox or liveness controls",
     await row.locator("[data-agent], textarea, input, select").count() === 0)
+  check("service defaults to no human paging", (await row.innerText()).includes("No human paging (low/normal only)"))
+  await admin("service-senders", { action: "revoke", service: minted.service_id })
+  const reminted = await admin("service-senders", { action: "remint", service: minted.service_id,
+    recipients: [recipient.agent_id], may_alert_human: true })
+  if (reminted.service_id !== minted.service_id || typeof reminted.credential !== "string") {
+    throw new Error("service board setup: remint failed")
+  }
+  await row.getByText("Human paging allowed (high/urgent)", { exact: true }).waitFor()
+  check("explicit paging grant reaches the streamed board", true)
   await admin("prune", { agent: recipient.agent_id })
   await row.getByText("stale grant", { exact: true }).waitFor()
   check("service board reports a stale recipient before any send",

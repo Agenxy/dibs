@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -20,6 +21,28 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/serviceauth"
 )
+
+func TestServiceCLIRequiresExplicitPagingGrantAtEachMint(t *testing.T) {
+	for _, action := range []string{"add", "remint"} {
+		for _, granted := range []bool{false, true} {
+			args := []string{"job", "--to", "recipient-a", "--to", "recipient-b"}
+			if granted {
+				args = append(args, "--may-alert-human")
+			}
+			out := map[string]any{}
+			if err := serviceIssueArguments(args, action, out); err != nil {
+				t.Fatal(err)
+			}
+			actual, _ := out["may_alert_human"].(bool)
+			if actual != granted || !reflect.DeepEqual(out["recipients"], []string{"recipient-a", "recipient-b"}) {
+				t.Fatal("CLI lost the recipient or explicit paging grant")
+			}
+		}
+	}
+	if err := serviceIssueArguments([]string{"job", "--to", "--may-alert-human"}, "add", map[string]any{}); err == nil {
+		t.Fatal("CLI accepted a flag as a recipient")
+	}
+}
 
 func TestServiceProfileReloadsCredentialAndNeverFallsBack(t *testing.T) {
 	dir := cliIPCProfile(t)
@@ -72,7 +95,7 @@ func TestServiceSendCLIUsesRealMCPAndReturnsStaleGrantFailure(t *testing.T) {
 	if _, err := eng.GrantRole(ctx, "admin", core.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
-	minted, err := eng.ServiceSendersByHuman(ctx, "add", "", "job", []string{"recipient"})
+	minted, err := eng.ServiceSendersByHuman(ctx, "add", "", "job", []string{"recipient"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

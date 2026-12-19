@@ -15,6 +15,10 @@ List with `action: "list"`; revoke with `action: "revoke", service: <ID-or-name>
 Then `action: "remint", service: <existing-ID-or-name>, recipients: [...]`
 replaces its credential/grant while retaining its identity and label.
 The CLI equivalent is `dibs service remint <service> --to <stable-ID>...`.
+Low/normal priority is the default ceiling. High/urgent can alert the person and
+take wake precedence: an admin must explicitly grant `may_alert_human: true`
+(CLI `--may-alert-human`) when minting or re-minting. Omission on re-mint resets
+it to false; it is never inherited. The board row shows this permission.
 Only admins may manage services. Coordinators, invites and joined-host
 credentials cannot mint them. A service credential lasts until explicitly
 revoked; it is not an agent token or an expiring remote invitation.

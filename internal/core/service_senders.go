@@ -29,6 +29,7 @@ type ServiceSender struct {
 	Name             string            `json:"name"`
 	Recipients       []string          `json:"recipients"`
 	RecipientCreated map[string]uint64 `json:"recipient_created"`
+	MayAlertHuman    bool              `json:"may_alert_human,omitempty"`
 	Verifier         string            `json:"verifier,omitempty"`
 	Generation       uint64            `json:"generation"`
 	LastSendAt       time.Time         `json:"last_send_at,omitzero"`
@@ -160,6 +161,10 @@ func (s *State) admitServiceNotify(op *Op) error {
 		return serviceScopeError("send type notify using this service's own credential; no delegated token or sender")
 	}
 	grant := s.ServiceSenders[p.ID]
+	if !grant.MayAlertHuman && (op.RequestPriority == "high" || op.RequestPriority == "urgent") {
+		return serviceScopeError("use low/normal priority; ask an admin to revoke and re-mint " +
+			"with may_alert_human to permit paging")
+	}
 	created, pinned := grant.RecipientCreated[op.To]
 	if !slices.Contains(grant.Recipients, op.To) {
 		return serviceScopeError("send to a minted stable ID; ask an admin to revoke and re-mint to change recipients")

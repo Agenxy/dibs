@@ -666,7 +666,8 @@ func TestHostCredentialWireFieldsAreFrozen(t *testing.T) {
 func TestServiceSenderWireFieldsAreFrozen(t *testing.T) {
 	want := map[string]bool{
 		"id": true, "name": true, "recipients": true, "recipient_created": true,
-		"verifier": true, "generation": true, "last_send_at": true, "last_send_serial": true,
+		"may_alert_human": true,
+		"verifier":        true, "generation": true, "last_send_at": true, "last_send_serial": true,
 	}
 	got := declaredTagsOf(reflect.TypeFor[core.ServiceSender]())
 	if len(got) != len(want) {
