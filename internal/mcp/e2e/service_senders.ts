@@ -11,6 +11,13 @@ type Check = (label: string, passed: boolean, detail?: string) => void
 export async function checkServiceSenderBoard(
   page: Page, addr: string, keyed: Record<string, string>, tool: Tool, check: Check,
 ) {
+  // Media checks leave Mail selected. Enter the actual roster UI before
+  // asserting visibility: an attached row in an inactive pane proves nothing.
+  await page.locator("#tab-board").click()
+  await page.locator("#pane-board").waitFor({ state: "visible" })
+  if (await page.locator("#tab-board").getAttribute("aria-selected") !== "true") {
+    throw new Error("service board setup: roster tab is not selected")
+  }
   const recipient = await tool("register", { name: "service-web-recipient", nonce: "service-web-recipient-nonce" })
   if (!recipient.agent_id || !recipient.token) throw new Error("service board setup: registration failed")
   const admin = async (path: string, input: unknown) => {
@@ -26,9 +33,11 @@ export async function checkServiceSenderBoard(
   if (!/^service-[0-9a-f]{32}$/.test(minted.service_id) || typeof minted.credential !== "string") {
     throw new Error("service board setup: mint did not return a service credential")
   }
-  const row = page.locator(`[data-service="${minted.service_id}"]`)
+  const row = page.locator("#pane-board").locator(`[data-service="${minted.service_id}"]`)
   await row.waitFor()
-  check("service mint reaches the visible streamed board", (await row.innerText()).includes("Service"))
+  const badge = row.locator(".badge")
+  check("service mint reaches the visible streamed board",
+    await badge.isVisible() && (await badge.textContent())?.trim() === "Service", await row.innerText())
   check("service row has no agent mailbox or liveness controls",
     await row.locator("[data-agent], textarea, input, select").count() === 0)
   check("service defaults to no human paging", (await row.innerText()).includes("No human paging (low/normal only)"))
