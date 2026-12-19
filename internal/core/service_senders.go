@@ -121,8 +121,12 @@ func (s *State) admitServiceNotify(op *Op) error {
 	}
 	grant := s.ServiceSenders[p.ID]
 	created, pinned := grant.RecipientCreated[op.To]
-	if !slices.Contains(grant.Recipients, op.To) || !s.Answerable(op.To) || !pinned || s.Agents[op.To].CreatedSerial != created {
+	if !slices.Contains(grant.Recipients, op.To) {
 		return serviceScopeError("send to a minted stable recipient ID; ask an admin to revoke and re-mint to change recipients")
+	}
+	if !s.Answerable(op.To) || !pinned || s.Agents[op.To].CreatedSerial != created {
+		return errf("E_SERVICE_RECIPIENT_CHANGED", "the recipient's incarnation changed or is no longer available; ask an admin to revoke and re-mint this service",
+			"service recipient grant is stale")
 	}
 	// Explicitly allow only plain-notify inputs. New Op fields fail closed
 	// for services until intentionally added to this permitted shape.

@@ -111,7 +111,8 @@ func TestServiceSenderGrantDoesNotFollowPurgedRecipientID(t *testing.T) {
 		To: "allowed", MsgType: MsgNotify, Body: "must not reach replacement"}
 	before := s.Serial
 	var refused *Error
-	if err := s.Admit(op); !errors.As(err, &refused) || refused.Hint == "" || s.Serial != before {
+	if err := s.Admit(op); !errors.As(err, &refused) || refused.Code != "E_SERVICE_RECIPIENT_CHANGED" ||
+		!strings.Contains(refused.Hint, "incarnation changed") || !strings.Contains(refused.Hint, "re-mint") || s.Serial != before {
 		t.Fatalf("grant followed a purged ID to its replacement: %v", err)
 	}
 }
