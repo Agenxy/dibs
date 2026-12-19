@@ -35,7 +35,10 @@ func TestServiceAuthorityReplaySnapshotAndActualOldReader(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	s := core.NewState("service-reader", core.DefaultLimits())
-	now := time.Unix(100, 0)
+	// JSON canonicalizes a zero-offset timestamp to time.UTC. A time.Local
+	// pointer in a UTC host represents the same instant but is not DeepEqual;
+	// canonical fixture input keeps the full authority/dedup assertions exact.
+	now := time.Unix(100, 0).UTC()
 	apply(t, s, l, &core.Op{Kind: core.OpRegister, Name: "recipient", NewToken: "fixture-token"}, now)
 	apply(t, s, l, &core.Op{Kind: core.OpRequireV24Features, RequiredFeatures: []string{core.FeatureServiceSenders}}, now)
 	apply(t, s, l, &core.Op{Kind: core.OpServiceAdd, ServiceSender: &core.ServiceSender{
@@ -60,7 +63,9 @@ func TestServiceAuthorityReplaySnapshotAndActualOldReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(s.ServiceSenders, replayed.ServiceSenders) || !reflect.DeepEqual(s.Dedup, replayed.Dedup) || len(replayed.Messages) != 1 {
-		t.Fatal("service authority or retry history changed on replay")
+		t.Fatalf("service authority equal=%v; retry history equal=%v; messages=%d",
+			reflect.DeepEqual(s.ServiceSenders, replayed.ServiceSenders),
+			reflect.DeepEqual(s.Dedup, replayed.Dedup), len(replayed.Messages))
 	}
 	if err := l.Close(); err != nil {
 		t.Fatal(err)
