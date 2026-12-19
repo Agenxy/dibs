@@ -137,10 +137,21 @@ func TestJoinedDoctorAlwaysNamesServingHubForAppCoverage(t *testing.T) {
 		}
 		for _, asJSON := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/json=%t", surface, asJSON), func(t *testing.T) {
-				_, out := runJoinedDoctorFixture(t,
+				report, out := runJoinedDoctorFixture(t,
 					[]boardAgent{joinedDoctorAgent("app-only", harness, surface)}, nil, nil, "", asJSON)
 				if !strings.Contains(out, "this board is served by another daemon (node fixture-hub)") {
 					t.Fatalf("app-only doctor lost the serving hub identity: %s", out)
+				}
+				if asJSON {
+					found := false
+					for _, check := range report.Checks {
+						if strings.Contains(check.What, "this board is served by another daemon (node fixture-hub)") {
+							found = check.Level == "note"
+						}
+					}
+					if !found {
+						t.Fatalf("hub identity must be informational, not route coverage: %s", out)
+					}
 				}
 			})
 		}
