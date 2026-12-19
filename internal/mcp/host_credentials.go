@@ -12,6 +12,9 @@ import (
 )
 
 func prepareRequestAuthority(ctx context.Context, req *rpcRequest) (context.Context, *rpcError) {
+	if _, service := engine.ServicePrincipalFrom(ctx); service {
+		return prepareServiceRequest(ctx, req)
+	}
 	p, scoped := engine.HostPrincipalFrom(ctx)
 	if !scoped {
 		return prepareInvitedRequest(ctx, req)

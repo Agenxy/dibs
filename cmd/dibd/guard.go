@@ -599,7 +599,7 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy",
 			"frame-ancestors 'none'; img-src 'self' blob:; media-src 'self' blob:")
 		w.Header().Set("X-Frame-Options", "DENY")
-		if g.serveJoinedHost(next, w, r) {
+		if g.serveService(next, w, r) || g.serveJoinedHost(next, w, r) {
 			return
 		}
 

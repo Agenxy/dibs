@@ -663,6 +663,22 @@ func TestHostCredentialWireFieldsAreFrozen(t *testing.T) {
 	}
 }
 
+func TestServiceSenderWireFieldsAreFrozen(t *testing.T) {
+	want := map[string]bool{
+		"id": true, "name": true, "recipients": true, "recipient_created": true,
+		"verifier": true, "generation": true, "last_send_at": true, "last_send_serial": true,
+	}
+	got := declaredTagsOf(reflect.TypeFor[core.ServiceSender]())
+	if len(got) != len(want) {
+		t.Fatalf("service sender ledger fields changed: %v", got)
+	}
+	for _, tag := range got {
+		if !want[tag] {
+			t.Fatalf("service sender ledger field renamed: %s", tag)
+		}
+	}
+}
+
 // restart_notices is a nested payload on app_restart_observed. Freezing the
 // outer Op tag alone would not catch a rename of the incarnation or slot
 // fields within it: replay would report success and deliver the wrong notice.
@@ -751,6 +767,9 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 	// here so a kind added to the table brings its expected string with it or
 	// does not compile.
 	for name, pair := range map[string]struct{ got, want string }{
+		"OpServiceAdd":                {core.OpServiceAdd, "service_add"},
+		"OpServiceRevoke":             {core.OpServiceRevoke, "service_revoke"},
+		"OpServiceNotify":             {core.OpServiceNotify, "service_notify"},
 		"OpRequireV17Features":        {core.OpRequireV17Features, "require_dibs_v0.0.17"},
 		"OpRequireV19Features":        {core.OpRequireV19Features, "require_dibs_v0.0.19"},
 		"OpRequireV24Features":        {core.OpRequireV24Features, "require_dibs_v0.0.24"},

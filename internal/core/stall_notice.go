@@ -72,7 +72,7 @@ func finishedWakeSources(op *Op) []uint64 {
 // SendsMessage includes the daemon's atomic notice operations. Derived
 // history and human delivery must recognize the same birth as the fold does.
 func SendsMessage(kind string) bool {
-	return kind == OpLinkEnqueue || kind == OpLinkReceive || kind == OpSendMessage ||
+	return kind == OpLinkEnqueue || kind == OpLinkReceive || kind == OpSendMessage || kind == OpServiceNotify ||
 		kind == OpStallNotified || kind == OpStalledWorkNotified || kind == OpClaudeRelayNotified ||
 		kind == OpProjectNotified || kind == OpProjectLeaveRequest || finishedWakeNotice(kind)
 }

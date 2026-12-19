@@ -33,6 +33,9 @@ type sendRPCReply struct {
 // Send observation belongs inside its response budget; all other RPCs retain
 // their original observation point, including subscriptions and notifications.
 func (s *Server) observeRequest(ctx context.Context, req *rpcRequest) {
+	if _, scoped := engine.ServicePrincipalFrom(ctx); scoped {
+		return
+	}
 	if !isSendCall(req) {
 		s.observeBridge(ctx, req.Params)
 	}
@@ -81,6 +84,11 @@ func (s *Server) dispatchSend(
 	attempt.StartStage("receipt") // duration until durable acceptance, or still pending at the budget
 	done := make(chan sendRPCReply, 1)
 	go func() {
+		if _, scoped := engine.ServicePrincipalFrom(ctx); scoped {
+			result, err := s.dispatch(ctx, req, bearerToken, nonce, ui, client)
+			done <- sendRPCReply{result, err}
+			return
+		}
 		// Bridge process discovery is advisory. Its process scan or reconnect
 		// receipt must not consume the send's entire response budget.
 		observing := attempt.StartStage("bridge_observation")

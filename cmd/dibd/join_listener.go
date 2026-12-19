@@ -73,7 +73,7 @@ func joinedOnlyHandler(eng *engine.Engine, taskKey string) http.Handler {
 				"use the joined-host stdio bridge or ask the hub operator to open the board")
 			return
 		}
-		if !gate.serveJoinedHost(mux, w, r) {
+		if !gate.serveService(mux, w, r) && !gate.serveJoinedHost(mux, w, r) {
 			publicError(w, http.StatusUnauthorized, "E_HOST_CREDENTIAL", "the join listener requires a host credential",
 				"ask the hub admin to enroll this host, then run dibs host import in the join profile")
 		}

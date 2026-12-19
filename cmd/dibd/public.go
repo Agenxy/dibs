@@ -23,6 +23,7 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/invites"
 	"github.com/agenxy/dibs/internal/mcp"
+	"github.com/agenxy/dibs/internal/serviceauth"
 	"github.com/agenxy/dibs/internal/transfer"
 	xport "github.com/agenxy/dibs/internal/transport"
 	"golang.org/x/crypto/acme/autocert"
@@ -152,11 +153,23 @@ func publicError(w http.ResponseWriter, status int, code, message, hint string) 
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": message, "hint": hint})
 }
 
+func (g *publicGate) serveTransferOrServiceRefusal(w http.ResponseWriter, r *http.Request) bool {
+	if _, present := r.Header[http.CanonicalHeaderKey(serviceauth.Header)]; present {
+		publicError(w, http.StatusForbidden, "E_SERVICE_SCOPE", "service credentials are not invitation authority",
+			"use the private HTTPS or join listener with only the service credential")
+		return true
+	}
+	if g.transfers != nil && strings.HasPrefix(r.URL.Path, transfer.Prefix) {
+		g.transfers.Handler(g.origin, g.proxy).ServeHTTP(w, r)
+		return true
+	}
+	return false
+}
+
 func (g *publicGate) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if g.transfers != nil && strings.HasPrefix(r.URL.Path, transfer.Prefix) {
-			g.transfers.Handler(g.origin, g.proxy).ServeHTTP(w, r)
+		if g.serveTransferOrServiceRefusal(w, r) {
 			return
 		}
 		if r.URL.Path != "/mcp" || r.URL.RawQuery != "" || r.Method != http.MethodPost {

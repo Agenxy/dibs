@@ -510,7 +510,8 @@ func bearer(r *http.Request) string {
 }
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
-	if req.Method == "tools/call" && toolName(req.Params) == "host_credentials" {
+	credentialTool := toolName(req.Params) == "host_credentials" || toolName(req.Params) == "service_senders"
+	if req.Method == "tools/call" && credentialTool {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 }
@@ -609,6 +610,9 @@ func (s *Server) dispatch(
 	ctx context.Context, req *rpcRequest, bearerToken, agentNonce string,
 	sessionUI bool, sessionClient *clientInfoJSON,
 ) (any, *rpcError) {
+	if _, service := engine.ServicePrincipalFrom(ctx); service {
+		return s.dispatchService(ctx, req)
+	}
 	switch req.Method {
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
@@ -844,6 +848,8 @@ func (s *Server) adoptSession(ctx context.Context, token string, params json.Raw
 }
 
 type toolArgs struct {
+	ServiceRef          string    `json:"service"`
+	ServiceRecipients   []string  `json:"recipients"`
 	CredentialHostID    string    `json:"host_id"`
 	CredentialLabel     string    `json:"label"`
 	PublicMembers       *[]string `json:"public_members"`
@@ -1248,6 +1254,8 @@ func (s *Server) run(
 	}
 	op := toolOp(ctx, params, a)
 	switch name {
+	case "service_senders":
+		return s.eng.ServiceSendersByAgent(ctx, a.Token, a.InviteAction, a.ServiceRef, a.Name, a.ServiceRecipients)
 	case "host_credentials":
 		return s.eng.HostCredentialByAgent(ctx, a.Token, a.InviteAction, a.CredentialHostID, a.CredentialLabel)
 	case "invite":

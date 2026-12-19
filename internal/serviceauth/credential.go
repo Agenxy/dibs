@@ -11,6 +11,7 @@ import (
 	"strings"
 )
 
+// Header and prefix keep service credentials disjoint from other principals.
 const (
 	Header = "X-Dibs-Service-Credential"
 	Prefix = "dibs_service_v1_"
@@ -29,6 +30,7 @@ func New() (credential, verifier string, err error) {
 	return credential, verifier, nil
 }
 
+// Verifier validates the dedicated credential format and computes its verifier.
 func Verifier(credential string) (string, bool) {
 	encoded, ok := strings.CutPrefix(credential, Prefix)
 	if !ok || len(encoded) != 64 {

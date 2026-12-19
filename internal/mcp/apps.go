@@ -384,14 +384,18 @@ func slimBoard(res core.Result) core.Result {
 		"spaces": len(b.Spaces),
 		"detail": "one row per agent; pass detail true for every field",
 	}
+	if len(b.Services) > 0 {
+		out["board"].(map[string]any)["services"] = b.Services
+	}
 	return out
 }
 
 type orientationSnapshot struct {
-	Serial uint64           `json:"serial"`
-	Agents []map[string]any `json:"agents"`
-	Spaces []any            `json:"spaces"`
-	Claims []map[string]any `json:"claims"`
+	Services []map[string]any `json:"services"`
+	Serial   uint64           `json:"serial"`
+	Agents   []map[string]any `json:"agents"`
+	Spaces   []any            `json:"spaces"`
+	Claims   []map[string]any `json:"claims"`
 }
 
 func boardSnapshotForOrientation(res core.Result) (orientationSnapshot, bool) {

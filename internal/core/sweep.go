@@ -740,6 +740,9 @@ func (s *State) Board() map[string]any {
 	slices.SortFunc(claims, func(a, b *Claim) int { return strings.Compare(a.Path, b.Path) })
 	spaces := s.channelBoard()
 	out := map[string]any{"serial": s.Serial, "node": s.NodeID, "agents": agents, "claims": claims}
+	if services := s.ServiceSenderRows(); len(services) > 0 {
+		out["services"] = services
+	}
 	if !s.DesktopApproval.IsZero() {
 		out["desktop_approval"] = s.DesktopApproval
 	}

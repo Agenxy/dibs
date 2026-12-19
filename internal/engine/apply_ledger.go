@@ -98,7 +98,7 @@ func (e *Engine) applyAndLedgerWithReceipt(
 	// Include any backstop marker in the projected post-state. Replay never
 	// projects a reply, and an append failure must never expose one.
 	e.projectReplyBoard(op, res)
-	if op.Kind == core.OpSendMessage {
+	if capturesSendReceipt(op.Kind) {
 		captureSendReceipt(receipt, res)
 		attempt.StopStage("receipt")
 	}

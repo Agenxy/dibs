@@ -32,8 +32,10 @@ func serviceAdmissionFixture(t *testing.T) (*State, ServicePrincipal) {
 
 func TestServiceSenderAdmitRestrictsActualIdentityAndPlainNotify(t *testing.T) {
 	s, principal := serviceAdmissionFixture(t)
-	valid := Op{Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
-		To: "allowed", MsgType: MsgNotify, Body: "fixture body"}
+	valid := Op{
+		Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
+		To: "allowed", MsgType: MsgNotify, Body: "fixture body",
+	}
 	if err := s.Admit(&valid); err != nil {
 		t.Fatalf("allowed notify refused: %v", err)
 	}
@@ -79,8 +81,10 @@ func TestServiceSenderRevocationIsImmediateAndThereIsNoTimeExpiry(t *testing.T) 
 		t.Fatal(err)
 	}
 	mustApply(t, s, revoke, time.Unix(2, 0))
-	op := &Op{Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
-		To: "allowed", MsgType: MsgNotify, Body: "must not append"}
+	op := &Op{
+		Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
+		To: "allowed", MsgType: MsgNotify, Body: "must not append",
+	}
 	var refused *Error
 	if err := s.Admit(op); !errors.As(err, &refused) || refused.Code != "E_SERVICE_CREDENTIAL" ||
 		!strings.Contains(refused.Hint, "re-mint") {
@@ -107,13 +111,55 @@ func TestServiceSenderGrantDoesNotFollowPurgedRecipientID(t *testing.T) {
 	if registered["agent_id"] != "allowed" || s.Agents["allowed"].CreatedSerial == created {
 		t.Fatal("setup: allocator did not reuse the ID for a distinct incarnation")
 	}
-	op := &Op{Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
-		To: "allowed", MsgType: MsgNotify, Body: "must not reach replacement"}
+	op := &Op{
+		Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
+		To: "allowed", MsgType: MsgNotify, Body: "must not reach replacement",
+	}
 	before := s.Serial
 	var refused *Error
 	if err := s.Admit(op); !errors.As(err, &refused) || refused.Code != "E_SERVICE_RECIPIENT_CHANGED" ||
 		!strings.Contains(refused.Hint, "incarnation changed") || !strings.Contains(refused.Hint, "re-mint") || s.Serial != before {
 		t.Fatalf("grant followed a purged ID to its replacement: %v", err)
+	}
+}
+
+func TestServiceSenderRetryCannotCrossRemintedGrant(t *testing.T) {
+	s, principal := serviceAdmissionFixture(t)
+	op := Op{
+		Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
+		To: "allowed", MsgType: MsgNotify, Body: "same payload", OpID: "producer-event",
+	}
+	first := mustApply(t, s, &op, time.Unix(2, 0))
+	before := s.Serial
+	retry := mustApply(t, s, &op, time.Unix(3, 0))
+	if retry["deduplicated"] != true || retry["msg_serial"] != first["msg_serial"] || s.Serial != before {
+		t.Fatal("same-grant retry changed its receipt or appended")
+	}
+	mustApply(t, s, &Op{Kind: OpServiceRevoke, ServiceID: principal.ID}, time.Unix(4, 0))
+	prior := s.ServiceSenders[principal.ID]
+	prior.Generation, prior.LastSendSerial, prior.LastSendAt = 0, 0, time.Time{}
+	prior.Verifier = strings.Repeat("b", 64)
+	mint := &Op{Kind: OpServiceAdd, Token: "admin-token", ServiceID: principal.ID, ServiceSender: &prior}
+	if err := s.Admit(mint); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, s, mint, time.Unix(5, 0))
+	op.ServicePrincipal.Generation = s.ServiceSenders[principal.ID].Generation
+	op.Attachments = nil // applySend normalizes an absent list in its recorded op.
+	if err := s.Admit(&op); err != nil {
+		t.Fatal(err)
+	}
+	before = s.Serial
+	_, _, err := s.Apply(&op, time.Unix(6, 0))
+	var refused *Error
+	if !errors.As(err, &refused) || refused.Code != "E_OP_ID_CONFLICT" ||
+		!strings.Contains(refused.Hint, "fresh op_id") || s.Serial != before {
+		t.Fatalf("re-minted grant returned the previous grant's receipt: %v", err)
+	}
+	op.OpID = "fresh-event"
+	fresh := mustApply(t, s, &op, time.Unix(7, 0))
+	if fresh["msg_serial"] == first["msg_serial"] {
+		t.Fatal("fresh event did not deliver")
 	}
 }
 
@@ -146,7 +192,7 @@ func TestServiceSenderRevokedIdentityCanBeRemintedOnlyAsItself(t *testing.T) {
 	mustApply(t, s, &Op{Kind: OpServiceRevoke, ServiceID: old.ID}, time.Unix(3, 0))
 	prior := s.ServiceSenders[old.ID]
 	prior.Generation, prior.Verifier = 0, strings.Repeat("b", 64)
-	op := &Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &prior}
+	op := &Op{Kind: OpServiceAdd, Token: "admin-token", ServiceID: old.ID, ServiceSender: &prior}
 	if err := s.Admit(op); err != nil {
 		t.Fatalf("revoked service's own identity cannot be explicitly re-minted: %v", err)
 	}
@@ -191,5 +237,55 @@ func TestServiceSenderAddressRulesDoNotBanPrefixes(t *testing.T) {
 	prior.Verifier = strings.Repeat("b", 64)
 	if err := s.Admit(&Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &prior}); err != nil {
 		t.Fatalf("unreserved service identity was banned by prefix: %v", err)
+	}
+}
+
+func TestServiceSenderReservationsCoverCrossMapAndRecoveryEffects(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		op   Op
+	}{
+		{"service id versus label", Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &ServiceSender{ID: "job", Name: "other-label", Recipients: []string{"allowed"}, Verifier: strings.Repeat("c", 64)}}},
+		{"service label versus id", Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &ServiceSender{ID: "other-id", Name: "service-job", Recipients: []string{"allowed"}, Verifier: strings.Repeat("c", 64)}}},
+		{"recover registration", Op{Kind: OpRegister, Name: "fresh", RecoverFrom: "service-job", NewToken: "fresh-token"}},
+		{"adoption survivor", Op{Kind: OpAdoptAgent, Token: "admin-token", To: "allowed", Space: "service-job"}},
+		{"adoption request", Op{Kind: OpSendMessage, Token: "admin-token", To: "allowed", MsgType: MsgRequest, Body: "request", Adopt: "service-job"}},
+		{"merge request", Op{Kind: OpSendMessage, Token: "admin-token", To: "allowed", MsgType: MsgRequest, Body: "request", Merge: &MergeRequest{From: "service-job", Into: "allowed", Fence: "sha256:" + strings.Repeat("a", 64)}}},
+		{"direct merge", Op{Kind: OpMergeAgents, To: "allowed", MergeInto: "service-job"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := serviceAdmissionFixture(t)
+			op := tc.op
+			if op.ServiceSender != nil {
+				op.ServiceSender.RecipientCreated = map[string]uint64{"allowed": s.Agents["allowed"].CreatedSerial}
+			}
+			var domain *Error
+			if err := s.Admit(&op); !errors.As(err, &domain) || domain.Code != "E_SERVICE_ADDRESS" {
+				t.Fatalf("reserved identity did not refuse at admission: %v", err)
+			}
+		})
+	}
+}
+
+func TestServiceSenderReservationAlsoFencesNonceOnlyResumeAfterHistoricalCollision(t *testing.T) {
+	s, _ := serviceAdmissionFixture(t)
+	res := mustApply(t, s, &Op{Kind: OpRegister, Name: "job", Nonce: "historical-job", NewToken: "historical-token"}, time.Unix(3, 0))
+	if res["agent_id"] != "job" || s.Nonces["historical-job"] != "job" {
+		t.Fatal("setup did not fold the historical collision")
+	}
+	var domain *Error
+	if err := s.Admit(&Op{Kind: OpResume, Nonce: "historical-job", ResumeID: "historical-resume", NewToken: "new-token"}); !errors.As(err, &domain) || domain.Code != "E_SERVICE_ADDRESS" {
+		t.Fatalf("nonce-only resume captured a reserved service address: %v", err)
+	}
+}
+
+func TestServiceRemintAdmissionCannotCreateAnUnknownIdentity(t *testing.T) {
+	s, _ := serviceAdmissionFixture(t)
+	c := s.ServiceSenders["service-job"]
+	c.ID, c.Name, c.Generation, c.Verifier = "missing-service", "new-label", 0, strings.Repeat("b", 64)
+	before := s.Serial
+	var domain *Error
+	if err := s.Admit(&Op{Kind: OpServiceAdd, Token: "admin-token", ServiceID: c.ID, ServiceSender: &c}); !errors.As(err, &domain) || domain.Code != "E_SERVICE_REFERENCE" || s.Serial != before {
+		t.Fatalf("remint created or admitted an unknown identity: %v", err)
 	}
 }

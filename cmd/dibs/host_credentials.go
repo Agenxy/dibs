@@ -15,6 +15,7 @@ import (
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/serviceauth"
 )
 
 const joinedHostMode = paths.JoinedHostMode
@@ -50,6 +51,14 @@ func coordinationCredential() (string, error) {
 }
 
 func coordinationCredentialIn(dir string) (string, error) {
+	if service, err := serviceProfile(dir); err != nil {
+		return "", err
+	} else if service {
+		if _, err := readServiceCredential(dir); err != nil {
+			return "", err
+		}
+		return "service-sender-profile", nil
+	}
 	joined, err := joinedHostProfile(dir)
 	if err != nil {
 		return "", err
@@ -65,6 +74,20 @@ func coordinationCredentialIn(dir string) (string, error) {
 
 func refreshCoordinationCredential(r *http.Request, dir string) error {
 	if r.Header.Get("X-Dibs-Local") == "" {
+		return nil
+	}
+	if service, err := serviceProfile(dir); err != nil {
+		return err
+	} else if service {
+		if r.URL.Scheme != "https" {
+			return errors.New("service credentials require verified HTTPS")
+		}
+		key, err := readServiceCredential(dir)
+		if err != nil {
+			return err
+		}
+		r.Header.Del("X-Dibs-Local")
+		r.Header.Set(serviceauth.Header, key)
 		return nil
 	}
 	joined, err := joinedHostProfile(dir)
@@ -143,6 +166,11 @@ func hostImportCmd(args []string) error {
 }
 
 func importHostCredential(dir string, input io.Reader) error {
+	if service, err := serviceProfile(dir); err != nil {
+		return err
+	} else if service {
+		return errors.New("a service profile cannot hold host authority; select a separate DIBS_DIR")
+	}
 	raw, err := io.ReadAll(io.LimitReader(input, 256))
 	if err != nil {
 		return err

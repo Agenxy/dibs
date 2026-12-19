@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+import type { Page } from "playwright"
+
+type Tool = (name: string, args: unknown) => Promise<any>
+type Check = (label: string, passed: boolean, detail?: string) => void
+
+// Enter through authenticated administration and the streamed board, never
+// by injecting a service row into browser state or calling its renderer alone.
+export async function checkServiceSenderBoard(
+  page: Page, addr: string, keyed: Record<string, string>, tool: Tool, check: Check,
+) {
+  const recipient = await tool("register", { name: "service-web-recipient", nonce: "service-web-recipient-nonce" })
+  if (!recipient.agent_id || !recipient.token) throw new Error("service board setup: registration failed")
+  const admin = async (path: string, input: unknown) => {
+    const response = await fetch(`http://${addr}/api/admin/${path}`, {
+      method: "POST", headers: { ...keyed, origin: `http://${addr}`, "content-type": "application/json" },
+      body: JSON.stringify(input),
+    })
+    if (!response.ok) throw new Error(`service board setup: ${path} HTTP ${response.status}`)
+    return response.json()
+  }
+  const minted = await admin("service-senders", { action: "add", name: "Web job",
+    recipients: [recipient.agent_id] })
+  if (!/^service-[0-9a-f]{32}$/.test(minted.service_id) || typeof minted.credential !== "string") {
+    throw new Error("service board setup: mint did not return a service credential")
+  }
+  const row = page.locator(`[data-service="${minted.service_id}"]`)
+  await row.waitFor()
+  check("service mint reaches the visible streamed board", (await row.innerText()).includes("Service"))
+  check("service row has no agent mailbox or liveness controls",
+    await row.locator("[data-agent], textarea, input, select").count() === 0)
+  await admin("prune", { agent: recipient.agent_id })
+  await row.getByText("stale grant", { exact: true }).waitFor()
+  check("service board reports a stale recipient before any send",
+    (await row.innerText()).includes("revoke and re-mint"))
+  await admin("service-senders", { action: "revoke", service: minted.service_id })
+  await row.getByText("revoked", { exact: true }).waitFor()
+  check("service revocation reaches its distinct board row", (await row.innerText()).includes("revoked"))
+}

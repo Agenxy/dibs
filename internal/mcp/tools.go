@@ -83,6 +83,17 @@ func buildToolDefs() []map[string]any {
 	b := newToolSchemas()
 	tools := append(b.agentAndMailTools(), b.boardAndSpaceTools()...)
 	tools = append(tools, map[string]any{
+		"name": "service_senders",
+		"description": "Admin: add/remint/list/revoke notify-only service senders. " +
+			"Add returns an until-revoked secret once; never mail/log it. " +
+			"Recipients are immutable stable IDs bound to their current incarnations.",
+		"inputSchema": b.obj(map[string]any{
+			"token":   b.tok,
+			"action":  map[string]any{"type": "string", "enum": []string{"add", "remint", "list", "revoke"}},
+			"service": b.str("Existing service ID or name, for remint/revoke only"), "name": b.tok,
+			"recipients": b.stringArray("Existing local stable recipient IDs, not names or aliases"),
+		}, "token", "action"),
+	}, map[string]any{
 		"name": "host_credentials",
 		"description": "Admin: add/list/revoke host credentials. Add returns a secret once: never mail/log it. " +
 			"See dibs://skills.",

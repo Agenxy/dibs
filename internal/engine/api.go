@@ -25,6 +25,7 @@ type request struct {
 	reply        chan reply
 	invite       *Invitation
 	host         hostRequest
+	service      core.ServicePrincipal
 	finish       func()
 	receipt      chan core.Result
 	attempt      *SendAttempt
@@ -52,6 +53,9 @@ func WithCheckInReceipt(ctx context.Context) (context.Context, func() bool) {
 
 // Do submits one mutating op to the loop and waits.
 func (e *Engine) Do(ctx context.Context, op *core.Op) (core.Result, error) {
+	if _, scoped := ServicePrincipalFrom(ctx); scoped && (op == nil || op.Kind != core.OpServiceNotify) {
+		return nil, core.ServiceScopeError()
+	}
 	if op != nil && op.Kind == core.OpRegister {
 		res, err := e.registerWithCapacity(ctx, op)
 		if err == nil {
@@ -87,6 +91,7 @@ func (e *Engine) query(ctx context.Context, fn func() core.Result) (core.Result,
 
 func (e *Engine) send(ctx context.Context, req request) (core.Result, error) {
 	req.host = hostRequestFrom(ctx)
+	req.service, _ = ServicePrincipalFrom(ctx)
 	if i, ok := InvitationFrom(ctx); ok {
 		req.invite = &i
 	}
