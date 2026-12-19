@@ -31,7 +31,10 @@ The allowed ID must still identify the same recipient incarnation. Renames and
 same-incarnation resumes are fine; a purged/replaced recipient needs a new
 admin grant. The board reports stale grants even before another send; the CLI
 fails with a corrective hint. Revoke/re-mint to change recipients and use fresh
-retry IDs after re-minting. A service has no mailbox/session or idle alert;
+retry IDs after re-minting. If an earlier send is uncertain, ask a board admin
+to verify delivery before issuing a new ID. Timeout receipts never require
+the service to read board/mail state it cannot access. Discovery uses no shared
+ordinary-client session or bridge identity. A service has no mailbox/session or idle alert;
 normal recipient wake/contact remains. Alert-key dedup/recovery belongs in the
 producer, not in Dibs. Service IDs and labels remain reserved after revocation.
 

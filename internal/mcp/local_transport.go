@@ -12,6 +12,9 @@ import (
 )
 
 func stampLocalConnection(r *http.Request, params json.RawMessage, host string) *http.Request {
+	if _, service := engine.ServicePrincipalFrom(r.Context()); service {
+		return r
+	}
 	if _, joined := engine.HostPrincipalFrom(r.Context()); joined {
 		return r.WithContext(withTransportHost(r.Context(), false, host))
 	}

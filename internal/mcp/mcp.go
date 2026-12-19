@@ -164,6 +164,10 @@ type rpcError struct {
 // via the await_events tool, SPEC §10).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(DaemonBuildHeader, build.Version)
+	if _, service := engine.ServicePrincipalFrom(r.Context()); service && r.Method != http.MethodPost {
+		writeRPC(w, http.StatusForbidden, nil, nil, rpcErrFrom(core.ServiceScopeError()))
+		return
+	}
 	if s.transfers != nil {
 		origin := s.transferOrigin
 		if origin == "" {
@@ -260,6 +264,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	result, rpcErr, handled := s.dispatchHTTPClient(w, r, &req)
+	if handled {
+		return
+	}
+	engine.MarkRequestStage(r.Context(), "response")
+	writeRPC(w, http.StatusOK, req.ID, tagResult(result, requestEra(r, req.Params)), rpcErr)
+}
+
+// Services have no UI, harness identity or subscription session. They return
+// before both allocation and lookup of ordinary-client bookkeeping. The bool
+// records a legacy handler that already wrote the HTTP response.
+func (s *Server) dispatchHTTPClient(w http.ResponseWriter, r *http.Request, req *rpcRequest) (any, *rpcError, bool) {
+	if _, service := engine.ServicePrincipalFrom(r.Context()); service {
+		result, rpcErr := s.dispatchWithSendBudget(r.Context(), req, "", "", false, nil)
+		return result, rpcErr, false
+	}
 	// Hand the client a session on initialize and remember whether it said it
 	// can render, so later stateless calls can still be answered correctly.
 	if req.Method == "initialize" || req.Method == "server/discover" {
@@ -267,13 +287,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Mcp-Session-Id", id)
 		}
 	}
-	if s.handledLegacySubscription(w, r, &req) {
-		return
+	if s.handledLegacySubscription(w, r, req) {
+		return nil, nil, true
 	}
-	result, rpcErr := s.dispatchWithSendBudget(r.Context(), &req, bearer(r), identityFromTransport(r),
+	result, rpcErr := s.dispatchWithSendBudget(r.Context(), req, bearer(r), identityFromTransport(r),
 		s.sessions.wantsUI(r), s.sessions.clientFor(r))
-	engine.MarkRequestStage(r.Context(), "response")
-	writeRPC(w, http.StatusOK, req.ID, tagResult(result, requestEra(r, req.Params)), rpcErr)
+	return result, rpcErr, false
 }
 
 // tagResult stamps resultType on results served over the stateless core.

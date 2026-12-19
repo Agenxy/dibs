@@ -44,7 +44,7 @@ func (l *sendReceiptLedger) Append(serial uint64, now time.Time, op *core.Op) er
 		return err
 	}
 	l.appends.Add(1)
-	if op.Kind == core.OpSendMessage && l.armed.CompareAndSwap(true, false) {
+	if (op.Kind == core.OpSendMessage || op.Kind == core.OpServiceNotify) && l.armed.CompareAndSwap(true, false) {
 		l.entered <- serial
 		<-l.release
 	}

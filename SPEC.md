@@ -1962,6 +1962,11 @@ revalidates the current generation and recipient incarnation before ordinary
 address/human preparation, and publishes the normal recipient delivery event.
 Same-grant exact retries deduplicate; cross-grant retry-ID reuse conflicts and
 requires a fresh ID. Producer alert-key dedup is outside this contract.
+Service discovery neither allocates nor reads ordinary MCP session/client
+bookkeeping, and refused service metadata does not enter bridge observation.
+Bounded send receipts keep the accepted argument parser's exact retry ID;
+uncertain sends without one require admin verification, not unavailable service
+reads. A durable receipt never claims recipient visibility.
 The board exposes read-only `services` rows, including revoked state, stale
 recipients and last-send metadata without verifiers. A stale grant fails
 loudly and requires admin revoke/re-mint, including via the CLI's nonzero result.

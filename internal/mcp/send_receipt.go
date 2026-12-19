@@ -114,18 +114,39 @@ func (s *Server) dispatchSend(
 		}
 	case <-ctx.Done():
 	}
-	return boundedSendResult(req.Params, receipts, attempt), nil
+	_, service := engine.ServicePrincipalFrom(ctx)
+	return boundedSendResult(req.Params, receipts, attempt, service), nil
 }
 
 func boundedSendResult(
-	params json.RawMessage, receipts <-chan core.Result, attempt *engine.SendAttempt,
+	params json.RawMessage, receipts <-chan core.Result, attempt *engine.SendAttempt, service bool,
 ) map[string]any {
 	select {
 	case receipt := <-receipts:
-		receipt["advisories"] = "Acceptance is durable; delivery advisories were unavailable within the response budget. " +
-			"This receipt does not confirm a wake or recipient visibility. Read read_mail(msg_serial) for later receipts."
+		receipt["advisories"] = sendBudgetAdvisory(service)
 		return sendTextResult(receipt, false)
 	default:
+	}
+	opID := boundedSendID(params, service)
+	if attempt.AbandonBeforeWriter() {
+		return sendTextResult(core.Result{
+			"code": "E_SEND_NOT_SENT", "op_id": opID,
+			"message": "The send timed out before writer admission; no message was sent.",
+			"hint": "Resend the payload. Supply an op_id so any later uncertain outcome " +
+				"can be retried safely with the same id and payload.",
+		}, true)
+	}
+	return sendTextResult(core.Result{
+		"code": "E_SEND_OUTCOME_UNKNOWN", "op_id": opID,
+		"message": "The send response budget elapsed before an accepted outcome was known.",
+		"hint":    sendOutcomeUnknownHint(opID, service),
+	}, true)
+}
+
+func boundedSendID(params json.RawMessage, service bool) string {
+	if service {
+		args, _ := serviceNotifyArguments(params)
+		return args.OpID
 	}
 	var call struct {
 		Arguments struct {
@@ -133,25 +154,35 @@ func boundedSendResult(
 		} `json:"arguments"`
 	}
 	_ = json.Unmarshal(params, &call)
-	if attempt.AbandonBeforeWriter() {
-		return sendTextResult(core.Result{
-			"code": "E_SEND_NOT_SENT", "op_id": call.Arguments.OpID,
-			"message": "The send timed out before writer admission; no message was sent.",
-			"hint": "Resend the payload. Supply an op_id so any later uncertain outcome " +
-				"can be retried safely with the same id and payload.",
-		}, true)
+	return call.Arguments.OpID
+}
+
+func sendBudgetAdvisory(service bool) string {
+	advice := "Acceptance is durable; delivery advisories were unavailable within the response budget. " +
+		"This receipt does not confirm a wake or recipient visibility. "
+	if service {
+		return advice + "Ask a board admin for later delivery evidence; this service cannot read delivery state."
+	}
+	return advice + "Read read_mail(msg_serial) for later receipts."
+}
+
+func sendOutcomeUnknownHint(opID string, service bool) string {
+	if opID == "" {
+		hint := "The send may or may not have been accepted. No op_id was supplied; safe deduplicated retry is unavailable. "
+		if service {
+			return hint + "Ask a board admin to inspect the recipient's mail before resending; " +
+				"a new op_id cannot identify this earlier send."
+		}
+		return hint + "Check the board and recipient mailbox before resending; a new op_id cannot identify this earlier send."
 	}
 	hint := "The send may or may not have been accepted. Retry with the exact same op_id and the same payload " +
 		"to retrieve its original receipt without duplicating it, within the existing dedup window " +
 		"(24 hours or 256 identified ops, whichever is less)."
-	if call.Arguments.OpID == "" {
-		hint = "The send may or may not have been accepted. No op_id was supplied; safe deduplicated retry is unavailable. " +
-			"Check the board and recipient mailbox before resending; a new op_id cannot identify this earlier send."
+	if service {
+		hint += " Use the same service credential and grant. After revocation or re-minting, " +
+			"ask a board admin to verify delivery before issuing a new notification."
 	}
-	return sendTextResult(core.Result{
-		"code": "E_SEND_OUTCOME_UNKNOWN", "op_id": call.Arguments.OpID,
-		"message": "The send response budget elapsed before an accepted outcome was known.", "hint": hint,
-	}, true)
+	return hint
 }
 
 func sendTextResult(payload core.Result, isError bool) map[string]any {

@@ -68,37 +68,49 @@ func (s *Server) dispatchService(ctx context.Context, req *rpcRequest) (any, *rp
 }
 
 func (s *Server) callServiceNotify(ctx context.Context, params json.RawMessage) (any, *rpcError) {
+	args, err := serviceNotifyArguments(params)
+	if err != nil {
+		return serviceToolResult(nil, err), nil
+	}
+	res, err := s.eng.ServiceNotify(ctx, args.To, args.Body, args.Priority, args.OpID)
+	return serviceToolResult(res, err), nil
+}
+
+type serviceNotifyArgs struct {
+	To       string `json:"to"`
+	Type     string `json:"type"`
+	Body     string `json:"body"`
+	Priority string `json:"priority"`
+	OpID     string `json:"op_id"`
+}
+
+// Execution and timeout receipts consume exactly the same accepted evidence.
+// unstring repairs fields INSIDE an object, not a quoted whole arguments blob.
+func serviceNotifyArguments(params json.RawMessage) (serviceNotifyArgs, error) {
+	var args serviceNotifyArgs
 	var call toolCallParams
 	if err := json.Unmarshal(params, &call); err != nil {
-		return nil, rpcErrFrom(core.ServiceScopeError())
+		return args, core.ServiceScopeError()
 	}
 	if call.Name != "send" {
-		return serviceToolResult(nil, core.ServiceScopeError()), nil
+		return args, core.ServiceScopeError()
 	}
 	raw := unstring(call.Args)
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return serviceToolResult(nil, core.ServiceScopeError()), nil
+		return args, core.ServiceScopeError()
 	}
 	for key := range fields {
 		switch key {
 		case "to", "type", "body", "priority", "op_id":
 		default:
-			return serviceToolResult(nil, core.ServiceScopeError()), nil
+			return args, core.ServiceScopeError()
 		}
 	}
-	var args struct {
-		To       string `json:"to"`
-		Type     string `json:"type"`
-		Body     string `json:"body"`
-		Priority string `json:"priority"`
-		OpID     string `json:"op_id"`
-	}
 	if err := json.Unmarshal(raw, &args); err != nil || args.Type != core.MsgNotify {
-		return serviceToolResult(nil, core.ServiceScopeError()), nil
+		return args, core.ServiceScopeError()
 	}
-	res, err := s.eng.ServiceNotify(ctx, args.To, args.Body, args.Priority, args.OpID)
-	return serviceToolResult(res, err), nil
+	return args, nil
 }
 
 func serviceToolResult(res core.Result, err error) map[string]any {
