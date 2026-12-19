@@ -26,6 +26,15 @@ const (
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name: core.FeatureServiceSenders,
+		fields: []string{
+			"core.State.ServiceSenders", "core.ServiceSender.ID", "core.ServiceSender.Name",
+			"core.ServiceSender.Recipients", "core.ServiceSender.Verifier", "core.ServiceSender.Generation",
+			"core.ServiceSender.LastSendAt", "core.ServiceSender.LastSendSerial",
+		},
+		present: func(st *core.State) bool { return len(st.ServiceSenders) != 0 },
+	},
+	{
 		name:   mailExpiryReceiptsFeature,
 		fields: []string{"core.Message.ExpirySerial"},
 		present: func(st *core.State) bool {

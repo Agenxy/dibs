@@ -19,6 +19,11 @@ import "time"
 // sourcing); all impure inputs are recorded in the op so replay applies
 // decisions rather than recomputing them (SPEC §2, §4).
 type Op struct {
+	ServiceSender    *ServiceSender   `json:"service_sender,omitempty"`
+	ServiceID        string           `json:"service_id,omitempty"`
+	ServicePrincipal ServicePrincipal `json:"-"`
+	ServiceAdmin     bool             `json:"-"`
+
 	PublicMembers       *[]string     `json:"public_members,omitempty"`
 	LinkID              string        `json:"link_id,omitempty"`
 	LinkTransfer        *LinkTransfer `json:"link_transfer,omitempty"`

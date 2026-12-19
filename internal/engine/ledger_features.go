@@ -108,6 +108,8 @@ func v24Requirements(op *core.Op) []string {
 		features = append(features, core.FeatureProjectPublicDirectory)
 	}
 	switch op.Kind {
+	case core.OpServiceAdd, core.OpServiceRevoke, core.OpServiceNotify:
+		features = append(features, core.FeatureServiceSenders)
 	case core.OpLinkInvite, core.OpLinkPrepare, core.OpLinkRedeem, core.OpLinkConfirm, core.OpLinkRevoke:
 		features = append(features, core.FeatureBoardLinks)
 	case core.OpLinkEnqueue, core.OpLinkReceive, core.OpLinkRefuse, core.OpLinkReceipt:

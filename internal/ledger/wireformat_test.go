@@ -112,6 +112,8 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
+		// Additive notify-only service authority. Never rename these tags.
+		"service_sender": true, "service_id": true,
 		"board_link": true, "link_id": true, "link_transfer": true, "link_receipt": true, "public_members": true,
 		// Additive project state and explicit charter consent.
 		"project_id": true, "project_managers": true, "project_charter": true, "project_version": true,
@@ -476,6 +478,15 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 
 	// The fingerprint. See the doc comment: this is what a text sweep cannot
 	// keep in step with, and it is the only reason a rename has to be noticed.
+	legacyOp := map[string]bool{}
+	for key := range wantOp {
+		if key != "service_sender" && key != "service_id" {
+			legacyOp[key] = true
+		}
+	}
+	if got := fingerprint(legacyOp); got != "sha256:845743f6f7577be1" {
+		t.Fatalf("non-service op tags changed: %s", got)
+	}
 	if got := fingerprint(wantOp); got != frozenOpFingerprint {
 		t.Errorf("the frozen op-field list changed.\n"+
 			"  got  %s\n  want %s\n\n"+
@@ -521,7 +532,9 @@ const (
 	// Adds quota_failed_at. Removing it restores 386c7813cc9799ed.
 	// Adds reattach_parent_created. Removing it restores c368bb2cb888ae3e.
 	// Adds host_credential. Removing it restores e8494ad266521b15.
-	frozenOpFingerprint       = "sha256:845743f6f7577be1"
+	// Adds only service_sender and service_id; removing those restores
+	// 845743f6f7577be1, asserted independently above.
+	frozenOpFingerprint       = "sha256:168919119649d51e"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`

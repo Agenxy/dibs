@@ -95,7 +95,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Message.ClaudeRelaySession and the fields of ClaudeRelayEpisode.
 	// Joined Claude contact adds a host fence to cold seats and relay episodes.
 	// Removing those two names restores 1bcd0877aec34b2f.
-	const want = "sha256:e7d01893e10ca61d"
+	// Services add the map and seven ServiceSender fields, without renaming
+	// anything persisted by v0.0.33. The companion check removes only these.
+	const want = "sha256:5c25430ce69f598b"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -107,6 +109,24 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 			"Keep the old Go name, or make the daemon refuse old snapshots on purpose. "+
 			"An ADDED field is safe: update the fingerprint.\n%s",
 			got, want, strings.Join(sorted, "\n"))
+	}
+}
+
+func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
+	names := map[string]bool{}
+	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
+	for _, name := range []string{
+		"core.State.ServiceSenders", "core.ServiceSender.ID", "core.ServiceSender.Name",
+		"core.ServiceSender.Recipients", "core.ServiceSender.Verifier", "core.ServiceSender.Generation",
+		"core.ServiceSender.LastSendAt", "core.ServiceSender.LastSendSerial",
+	} {
+		if !names[name] {
+			t.Fatalf("new frozen service field is absent: %s", name)
+		}
+		delete(names, name)
+	}
+	if got := fingerprint(names); got != "sha256:e7d01893e10ca61d" {
+		t.Fatalf("non-service snapshot fields changed: %s", got)
 	}
 }
 

@@ -127,6 +127,10 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	// Strip before BOTH comparisons and storage, through the one mutation door.
 	now = now.Round(0)
 	switch op.Kind {
+	case OpServiceAdd, OpServiceRevoke:
+		return s.applyServiceSender(op, now)
+	case OpServiceNotify:
+		return s.applyServiceNotify(op, now)
 	case OpLinkReceive, OpLinkRefuse:
 		return s.applyLinkReceive(op, now)
 	case OpLinkReceipt:
