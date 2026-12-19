@@ -22,13 +22,14 @@ const (
 // ServiceSender is durable authority, not a session or mailbox. A revoked
 // record retains provenance and its generation, but has no verifier.
 type ServiceSender struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	Recipients     []string  `json:"recipients"`
-	Verifier       string    `json:"verifier,omitempty"`
-	Generation     uint64    `json:"generation"`
-	LastSendAt     time.Time `json:"last_send_at,omitzero"`
-	LastSendSerial uint64    `json:"last_send_serial,omitempty"`
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	Recipients       []string          `json:"recipients"`
+	RecipientCreated map[string]uint64 `json:"recipient_created"`
+	Verifier         string            `json:"verifier,omitempty"`
+	Generation       uint64            `json:"generation"`
+	LastSendAt       time.Time         `json:"last_send_at,omitzero"`
+	LastSendSerial   uint64            `json:"last_send_serial,omitempty"`
 }
 
 // ServicePrincipal is transport evidence. Never reconstruct it from a body.
@@ -77,7 +78,7 @@ func (s *State) admitServiceSender(op *Op) error {
 		return nil
 	}
 	c := op.ServiceSender
-	if c == nil || !validEnrollmentID(c.ID) || !strings.HasPrefix(c.ID, "service-") ||
+	if c == nil || !validEnrollmentID(c.ID) ||
 		c.Name == "" || strings.TrimSpace(c.Name) != c.Name || len(c.Name) > s.Limits.MaxNameBytes ||
 		c.Generation != 0 || !c.LastSendAt.IsZero() || c.LastSendSerial != 0 {
 		return errf("E_SERVICE_ARGUMENT", "use service_senders action add with a name and recipient IDs", "invalid service issuance")
@@ -89,16 +90,21 @@ func (s *State) admitServiceSender(op *Op) error {
 	if len(c.Recipients) == 0 || len(c.Recipients) > 32 {
 		return errf("E_SERVICE_RECIPIENT", "mint with 1 to 32 distinct, existing local recipient IDs", "invalid service recipient list")
 	}
+	if len(c.RecipientCreated) != len(c.Recipients) {
+		return errf("E_SERVICE_RECIPIENT", "mint through an admin so each recipient ID is bound to its current incarnation", "missing service recipient incarnations")
+	}
 	for i, id := range c.Recipients {
-		if !s.Answerable(id) || i > 0 && c.Recipients[i-1] >= id {
+		created, pinned := c.RecipientCreated[id]
+		if !s.Answerable(id) || i > 0 && c.Recipients[i-1] >= id || !pinned || s.Agents[id].CreatedSerial != created {
 			return errf("E_SERVICE_RECIPIENT", "supply sorted distinct stable recipient IDs, not aliases or role names", "invalid service recipient %q", id)
 		}
 	}
-	if _, exists := s.ServiceSenders[c.ID]; exists || s.Agents[c.ID] != nil {
+	prior, exists := s.ServiceSenders[c.ID]
+	if exists && (prior.Verifier != "" || prior.Name != c.Name) || s.Agents[c.ID] != nil {
 		return errf("E_SERVICE_EXISTS", "choose a fresh service identity; revoke the old credential instead of changing its allow-list", "service identity already exists")
 	}
-	for _, other := range s.ServiceSenders {
-		if other.Name == c.Name && other.Verifier != "" || constEq(other.Verifier, c.Verifier) {
+	for id, other := range s.ServiceSenders {
+		if other.Name == c.Name && id != c.ID || constEq(other.Verifier, c.Verifier) {
 			return errf("E_SERVICE_EXISTS", "revoke the active issuance before re-minting; use a fresh service credential", "service issuance is not distinct")
 		}
 	}
@@ -113,7 +119,9 @@ func (s *State) admitServiceNotify(op *Op) error {
 	if op.Kind != OpServiceNotify || op.ServiceID != p.ID || op.MsgType != MsgNotify {
 		return serviceScopeError("send type notify using this service's own credential; no delegated token or sender")
 	}
-	if !slices.Contains(s.ServiceSenders[p.ID].Recipients, op.To) || !s.Answerable(op.To) {
+	grant := s.ServiceSenders[p.ID]
+	created, pinned := grant.RecipientCreated[op.To]
+	if !slices.Contains(grant.Recipients, op.To) || !s.Answerable(op.To) || !pinned || s.Agents[op.To].CreatedSerial != created {
 		return serviceScopeError("send to a minted stable recipient ID; ask an admin to revoke and re-mint to change recipients")
 	}
 	// Explicitly allow only plain-notify inputs. New Op fields fail closed
@@ -152,7 +160,15 @@ func (s *State) applyServiceSender(op *Op, now time.Time) (Result, []Event, erro
 		return Result{"ok": true, "revoked": true, "service_id": op.ServiceID}, events, nil
 	}
 	c := *op.ServiceSender
+	prior := s.ServiceSenders[c.ID]
+	c.LastSendAt, c.LastSendSerial = prior.LastSendAt, prior.LastSendSerial
 	c.Recipients = slices.Clone(c.Recipients)
+	if c.RecipientCreated != nil {
+		c.RecipientCreated = make(map[string]uint64, len(op.ServiceSender.RecipientCreated))
+		for id, serial := range op.ServiceSender.RecipientCreated {
+			c.RecipientCreated[id] = serial
+		}
+	}
 	c.Generation = s.Serial + 1
 	s.ServiceSenders[c.ID] = c
 	events := []Event{{Type: "service.added", Agent: c.ID}}

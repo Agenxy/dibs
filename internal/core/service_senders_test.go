@@ -21,6 +21,7 @@ func serviceAdmissionFixture(t *testing.T) (*State, ServicePrincipal) {
 	}
 	op := &Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &ServiceSender{
 		ID: "service-job", Name: "job", Recipients: []string{"allowed"}, Verifier: strings.Repeat("a", 64),
+		RecipientCreated: map[string]uint64{"allowed": s.Agents["allowed"].CreatedSerial},
 	}}
 	if err := s.Admit(op); err != nil {
 		t.Fatalf("valid admin mint refused: %v", err)
@@ -84,5 +85,110 @@ func TestServiceSenderRevocationIsImmediateAndThereIsNoTimeExpiry(t *testing.T) 
 	if err := s.Admit(op); !errors.As(err, &refused) || refused.Code != "E_SERVICE_CREDENTIAL" ||
 		!strings.Contains(refused.Hint, "re-mint") {
 		t.Fatalf("next send after revoke needs actionable refusal: %v", err)
+	}
+}
+
+func TestServiceSenderGrantDoesNotFollowPurgedRecipientID(t *testing.T) {
+	s, principal := serviceAdmissionFixture(t)
+	created := s.Agents["allowed"].CreatedSerial
+	now := time.Unix(10, 0)
+	mustApply(t, s, &Op{Kind: OpSweep, StaleAgents: []string{"allowed"}}, now)
+	now = now.Add(s.Limits.StaleGrace + time.Second)
+	mustApply(t, s, &Op{Kind: OpSweep}, now)
+	if s.Agents["allowed"].Status != StatusArchived {
+		t.Fatal("setup: recipient was not archived through its recorded lifecycle")
+	}
+	now = now.Add(s.Limits.ArchiveRetention + time.Second)
+	mustApply(t, s, &Op{Kind: OpSweep}, now)
+	if s.Agents["allowed"] != nil {
+		t.Fatal("setup: recipient was not actually purged")
+	}
+	registered := mustApply(t, s, &Op{Kind: OpRegister, Name: "allowed", NewToken: "replacement-token"}, now)
+	if registered["agent_id"] != "allowed" || s.Agents["allowed"].CreatedSerial == created {
+		t.Fatal("setup: allocator did not reuse the ID for a distinct incarnation")
+	}
+	op := &Op{Kind: OpServiceNotify, ServiceID: principal.ID, ServicePrincipal: principal,
+		To: "allowed", MsgType: MsgNotify, Body: "must not reach replacement"}
+	before := s.Serial
+	var refused *Error
+	if err := s.Admit(op); !errors.As(err, &refused) || refused.Hint == "" || s.Serial != before {
+		t.Fatalf("grant followed a purged ID to its replacement: %v", err)
+	}
+}
+
+func TestServiceSenderAddressesCannotBeTakenByAnAgent(t *testing.T) {
+	for _, name := range []string{"job", "service-job", "service_job"} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := serviceAdmissionFixture(t)
+			op := &Op{Kind: OpRegister, Name: name, NewToken: "new-agent"}
+			var refused *Error
+			if err := s.Admit(op); !errors.As(err, &refused) || refused.Hint == "" {
+				t.Fatalf("ordinary registration can take a service name/ID: %v", err)
+			}
+		})
+	}
+}
+
+func TestServiceSenderMintCannotTakeAnAgentName(t *testing.T) {
+	s, _ := serviceAdmissionFixture(t)
+	prior := s.ServiceSenders["service-job"]
+	prior.ID, prior.Name, prior.Generation = "service-other", "allowed", 0
+	prior.Verifier = strings.Repeat("b", 64)
+	var refused *Error
+	if err := s.Admit(&Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &prior}); !errors.As(err, &refused) || refused.Hint == "" {
+		t.Fatalf("service mint can take an ordinary agent's name: %v", err)
+	}
+}
+
+func TestServiceSenderRevokedIdentityCanBeRemintedOnlyAsItself(t *testing.T) {
+	s, old := serviceAdmissionFixture(t)
+	mustApply(t, s, &Op{Kind: OpServiceRevoke, ServiceID: old.ID}, time.Unix(3, 0))
+	prior := s.ServiceSenders[old.ID]
+	prior.Generation, prior.Verifier = 0, strings.Repeat("b", 64)
+	op := &Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &prior}
+	if err := s.Admit(op); err != nil {
+		t.Fatalf("revoked service's own identity cannot be explicitly re-minted: %v", err)
+	}
+	mustApply(t, s, op, time.Unix(4, 0))
+	if s.ValidateServicePrincipal(old) == nil || s.ServiceSenders[old.ID].Generation == old.Generation {
+		t.Fatal("re-mint retained the old grant")
+	}
+	prior.ID, prior.Generation, prior.Verifier = "service-impostor", 0, strings.Repeat("c", 64)
+	if err := s.Admit(&Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &prior}); err == nil {
+		t.Fatal("a different service can take the reserved name")
+	}
+}
+
+func TestServiceSenderReservationsKeepHistoricalCollisionFolds(t *testing.T) {
+	s, principal := serviceAdmissionFixture(t)
+	// A historical accepted registration is folded without today's admission.
+	op := &Op{Kind: OpRegister, Name: "job", NewToken: "historical-token"}
+	if err := s.Admit(op); err == nil {
+		t.Fatal("new ingress must reject the display-name collision")
+	}
+	result, _, err := s.Apply(op, time.Unix(3, 0))
+	if err != nil || result["agent_id"] != "job" || s.Agents["job"] == nil ||
+		s.ServiceSenders[principal.ID].Name != "job" {
+		t.Fatalf("historical collision no longer folds: %v", err)
+	}
+	// Revocation does not release either address to a different kind.
+	mustApply(t, s, &Op{Kind: OpServiceRevoke, ServiceID: principal.ID}, time.Unix(4, 0))
+	for _, name := range []string{"job", principal.ID} {
+		if err := s.Admit(&Op{Kind: OpRegister, Name: name, NewToken: "new-token"}); err == nil {
+			t.Fatal("revocation released a service reservation")
+		}
+	}
+}
+
+func TestServiceSenderAddressRulesDoNotBanPrefixes(t *testing.T) {
+	s, _ := serviceAdmissionFixture(t)
+	if err := s.Admit(&Op{Kind: OpRegister, Name: "service-unrelated", NewToken: "new-token"}); err != nil {
+		t.Fatalf("unreserved ordinary name was banned by prefix: %v", err)
+	}
+	prior := s.ServiceSenders["service-job"]
+	prior.ID, prior.Name, prior.Generation = "different-id", "different-label", 0
+	prior.Verifier = strings.Repeat("b", 64)
+	if err := s.Admit(&Op{Kind: OpServiceAdd, Token: "admin-token", ServiceSender: &prior}); err != nil {
+		t.Fatalf("unreserved service identity was banned by prefix: %v", err)
 	}
 }

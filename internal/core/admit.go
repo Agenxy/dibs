@@ -31,6 +31,9 @@ func (s *State) Admit(op *Op) error {
 	if err := s.admitServiceSender(op); err != nil {
 		return err
 	}
+	if err := s.admitServiceAddresses(op); err != nil {
+		return err
+	}
 	if err := s.admitLinkMail(op); err != nil {
 		return err
 	}

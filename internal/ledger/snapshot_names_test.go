@@ -95,9 +95,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Message.ClaudeRelaySession and the fields of ClaudeRelayEpisode.
 	// Joined Claude contact adds a host fence to cold seats and relay episodes.
 	// Removing those two names restores 1bcd0877aec34b2f.
-	// Services add the map and seven ServiceSender fields, without renaming
+	// Services add the map and eight ServiceSender fields, without renaming
 	// anything persisted by v0.0.33. The companion check removes only these.
-	const want = "sha256:5c25430ce69f598b"
+	const want = "sha256:1ab09bcd32c1849a"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -117,7 +117,7 @@ func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
 	for _, name := range []string{
 		"core.State.ServiceSenders", "core.ServiceSender.ID", "core.ServiceSender.Name",
-		"core.ServiceSender.Recipients", "core.ServiceSender.Verifier", "core.ServiceSender.Generation",
+		"core.ServiceSender.Recipients", "core.ServiceSender.RecipientCreated", "core.ServiceSender.Verifier", "core.ServiceSender.Generation",
 		"core.ServiceSender.LastSendAt", "core.ServiceSender.LastSendSerial",
 	} {
 		if !names[name] {
