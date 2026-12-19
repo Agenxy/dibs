@@ -82,7 +82,7 @@ func serviceCmd(args []string) error {
 
 func serviceIssueArguments(args []string, action string, p map[string]any) error {
 	if len(args) < 3 {
-		return errors.New("usage: dibs service add <name> --to <stable-id>... | remint <service> --to <stable-id>...")
+		return errors.New("usage: dibs service add <name> --to <stable-id>... | remint <service> --to <stable-id>")
 	}
 	field := "name"
 	if action == "remint" {
