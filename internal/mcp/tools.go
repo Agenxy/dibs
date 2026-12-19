@@ -307,7 +307,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			// So the description now says whose record this is FOR.
 			"name": "prune", "description": "Remove a finished vouched child; " +
 				"coordinators may prune dormant peers (dibs://staff). " +
-				"Nobody else may delete peers. Not yourself: sign_off; the sweep tidies your row.",
+				"Nobody else may delete peers. NOT for yourself: sign_off; the sweep tidies your row.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
 				"agent": map[string]any{
