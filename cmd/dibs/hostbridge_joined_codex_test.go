@@ -213,8 +213,8 @@ func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
 		"codex": {Argv: []string{"codex", "queue", "--thread", "{thread}", "--message", "{message}"}},
 	})
 	b.client, b.streams = hub.Client(), hub.Client()
-	startJoinedWakeBridge(t, ctx, b)
-	waitJoinedBridge(t, ctx, eng)
+	bridgeRun := startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng, bridgeRun)
 
 	record := joinedCodexRollout(t)
 	send := func(body string) {
