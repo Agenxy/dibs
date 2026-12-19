@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -122,6 +123,28 @@ func joinedDoctorAgent(id, harness, surface string) boardAgent {
 	a := agentRow(id, "persistent", harness)
 	a.Agent.Surface = surface
 	return a
+}
+
+// The generic command verdict included the hub identity, but app-specific
+// coverage replaced that verdict and silently lost the identity with it.
+// Enter through doctor on an app-only board: another harness must not supply
+// the missing note and make this pass.
+func TestJoinedDoctorAlwaysNamesServingHubForAppCoverage(t *testing.T) {
+	for _, surface := range []string{"chatgpt-app", "claude-desktop"} {
+		harness := "codex"
+		if surface == "claude-desktop" {
+			harness = "Claude Code"
+		}
+		for _, asJSON := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/json=%t", surface, asJSON), func(t *testing.T) {
+				_, out := runJoinedDoctorFixture(t,
+					[]boardAgent{joinedDoctorAgent("app-only", harness, surface)}, nil, nil, "", asJSON)
+				if !strings.Contains(out, "this board is served by another daemon (node fixture-hub)") {
+					t.Fatalf("app-only doctor lost the serving hub identity: %s", out)
+				}
+			})
+		}
+	}
 }
 
 func TestJoinedDoctorNamesEachHarnessMissingWakeHalf(t *testing.T) {

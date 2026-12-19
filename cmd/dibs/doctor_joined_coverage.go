@@ -71,6 +71,12 @@ func checkJoinedCoverage(
 		warn("joined wake coverage is UNKNOWN: no board view", "restore the joined hub connection and repeat dibs doctor")
 		return
 	}
+	// Identity is independent of route coverage. The generic command verdict
+	// used to supply this fact incidentally; app-only fleets never took that
+	// branch and lost the serving node from both text and JSON diagnostics.
+	if b.Node != "" {
+		ok(fmt.Sprintf("this board is served by another daemon (node %s); its own wake coverage is reported on that machine", b.Node))
+	}
 	machine := hostID()
 	c := joinedCoverageCheck{dir: dir, node: b.Node, hostError: hosts.readError, evidence: evidence}
 	c.bindings = map[string]appBindingDiagnostic{}

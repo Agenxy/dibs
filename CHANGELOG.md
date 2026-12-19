@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Joined-host doctor always names the serving hub, including app-only ChatGPT
+  and Claude fleets. The remote fixture verifies explicit engine-observed
+  surfaces before coverage checks, so app ancestry cannot change its result.
+
 ### Added
 
 - Admin-minted notify-only service senders for background jobs. `dibs service`

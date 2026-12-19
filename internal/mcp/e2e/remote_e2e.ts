@@ -71,7 +71,10 @@ mkdirSync(hubDir, { mode: 0o700 }); mkdirSync(clientDir, { mode: 0o700 })
 // if a routing regression incorrectly chooses one over the fixture recorder.
 const fixtureCodexHome = join(root, "codex")
 mkdirSync(fixtureCodexHome)
-const fixtureHarnessEnv = { ...process.env, CODEX_HOME: fixtureCodexHome, DIBS_TEST_FORBID_APP_OPEN: "1" }
+const fixtureHome = join(root, "home")
+mkdirSync(fixtureHome)
+const fixtureHarnessEnv = { ...process.env, HOME: fixtureHome, USERPROFILE: fixtureHome,
+  CODEX_HOME: fixtureCodexHome, CLAUDE_CONFIG_DIR: join(fixtureHome, ".claude"), DIBS_TEST_FORBID_APP_OPEN: "1" }
 for (const key of Object.keys(fixtureHarnessEnv)) {
   if (key.startsWith("CLAUDE_CODE_MESSAGING_")) delete fixtureHarnessEnv[key]
 }
@@ -447,13 +450,74 @@ check("doctor on the hub lists the attached bridge and what it can start", hubDo
 // the Claude Code plugin record). On the machine this is developed on those
 // can legitimately be in a state doctor reports, which is doctor working and
 // not the join failing.
-const scratchHome = mkdtempSync(join(tmpdir(), "dibs-remote-e2e-home-"))
+const scratchHome = mkdtempSync(join(root, "doctor-home-"))
+
+// Identity transport above is the REAL stdio bridge's job. Doctor coverage
+// below is a fixture of specific Codex host surfaces, not a test of the
+// process tree running this suite. An app-launched runner otherwise stamps
+// chatgpt-app while CI stamps a terminal and silently takes a different branch.
+// State the fixture bridge evidence through the normal joined HTTPS update
+// path, then read the engine's row before believing ANY coverage verdict.
+// No production environment switch, direct state edit, or test-only daemon.
+async function pinDoctorSurface(surface: string) {
+  for (const agent of [remoteReg, sleeper]) {
+    const response = await fetch(`${URL}/mcp`, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      headers: {
+        "Content-Type": "application/json", "MCP-Protocol-Version": "2026-07-28",
+        "X-Dibs-Host-Credential": readFileSync(join(clientDir, "host.credential"), "utf8").trim(),
+      },
+      tls: { ca: readFileSync(join(clientDir, "trusted-certs.pem"), "utf8") },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+        name: "update", arguments: { token: agent.token, surface },
+        _meta: { "com.dibs/surface": surface, "com.dibs/host": CLIENT_HOST },
+      } }),
+    })
+    const rpc: any = await response.json()
+    const result = rpc.result?.content?.[0]?.text ? JSON.parse(rpc.result.content[0].text) : null
+    const accepted = response.ok && !rpc.error && !rpc.result?.isError && result?.ok === true
+    check(`doctor fixture ${surface} evidence update is accepted for ${agent.agent_id}`, accepted)
+    if (!accepted) await finish(1)
+  }
+  const view = await hub.call("check_in", { token: hubReg.token, detail: true })
+  for (const agent of [remoteReg, sleeper]) {
+    const row = (view.board?.agents ?? []).find((a: any) => a.id === agent.agent_id)
+    const pinned = row?.agent?.surface === surface && row?.agent?.host_id === CLIENT_HOST
+    check(`engine observes ${surface} on joined ${agent.agent_id} before doctor`, pinned,
+      JSON.stringify({ surface: row?.agent?.surface, host: row?.agent?.host_id }))
+    if (!pinned) await finish(1)
+  }
+}
+
+await pinDoctorSurface("codex")
 const doc = run([dibsBin, "doctor"], { DIBS_ADDR: URL, DIBS_DIR: clientDir, DIBS_HOST_ID: CLIENT_HOST, HOME: scratchHome }, clientDir)
 check("doctor on the joining machine reports no problems", doc.code === 0, doc.out.split("\n").filter((l) => l.includes("✗")).join(" | ").slice(0, 300))
 check("and says the board is served by the hub's daemon, and this machine's wake command reaches its agents through the bridge",
   doc.out.includes(`served by another daemon (node ${hubNode})`) && doc.out.includes("the host bridge attached for this machine can start codex"),
   doc.out.split("\n").find((l) => l.includes("another daemon")) ?? "no such line")
 check("and that the ledger is not here", doc.out.includes("joined board: the ledger lives on the daemon serving it"))
+
+// Keep the generic bridge assertion above. App coverage must be truthful too:
+// this recorder is deliberately NOT a canonical queue command. Its successful
+// execution above is not evidence of app delivery. Claude-only coverage is
+// exercised by TestJoinedDoctorAlwaysNamesServingHubForAppCoverage, not by
+// claiming that these Codex thread bindings belong to Claude.
+{
+  const surface = "chatgpt-app"
+  await pinDoctorSurface(surface)
+  const appDoc = run([dibsBin, "doctor"], { DIBS_ADDR: URL, DIBS_DIR: clientDir, DIBS_HOST_ID: CLIENT_HOST, HOME: scratchHome }, clientDir)
+  check(`${surface} doctor names the serving hub even with no generic command rows`,
+    appDoc.code === 0 && appDoc.out.includes(`this board is served by another daemon (node ${hubNode})`), appDoc.out)
+  const label = "ChatGPT"
+  for (const agent of [remoteReg, sleeper]) {
+    const expected = agent === sleeper ? "missing canonical native IPC/queue command for this harness"
+      : "host bridge cannot name a current app thread for native IPC/queue"
+    check(`${surface} doctor states ${agent.agent_id}'s missing half without inventing coverage`,
+      appDoc.out.includes(`joined wake coverage: ${label} (2 agent(s)): ${agent.agent_id}: ${expected}`), appDoc.out)
+  }
+  check(`${surface} doctor does not call the generic recorder an app route`,
+    !appDoc.out.includes("the host bridge attached for this machine can start codex"), appDoc.out)
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 await finish(failures === 0 ? 0 : 1)
