@@ -44,6 +44,7 @@ var readOnlyTools = map[string]bool{
 
 // destructiveTools remove or override another agent's state irreversibly.
 var destructiveTools = map[string]bool{
+	"service_senders":  true,
 	"host_credentials": true,
 	"evict":            true, "force_release": true, "prune": true, "merge_agents": true,
 	"merge_spaces": true, "close_space": true, "relocate": true, "adopt_agent": true,

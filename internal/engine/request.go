@@ -39,6 +39,9 @@ func (e *Engine) serveRequest(req request) {
 		req.reply <- reply{nil, context.Canceled}
 		return
 	}
+	if e.serveServiceRequest(req) {
+		return
+	}
 	if err := e.admitInvitation(req.invite, req.op); err != nil {
 		req.reply <- reply{nil, err}
 		return

@@ -38,6 +38,7 @@ func ValidToken(token string) bool {
 var commandShape = regexp.MustCompile(`^dibs (` +
 	`admin (admin|coordinator|member|may-relocate|may-not-relocate|prune|relocate)|` +
 	`host (list|revoke|add( [A-Za-z0-9][A-Za-z0-9_.-]{0,39})?)|` +
+	`service (add|remint|list|revoke)|` +
 	`link (list|discover|fingerprint|create|accept|retry|revoke|propose|accept-hive|retry-hive)|` +
 	`invite (create|list|revoke)|doctor --links|desktop-approvals (on|off|status))$`)
 

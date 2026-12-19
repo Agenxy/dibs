@@ -16,6 +16,12 @@ import (
 
 type sendReceiptKey struct{}
 
+// Only direct client sends own a bounded transport receipt; daemon notices
+// also create messages but have no pending client response to complete.
+func capturesSendReceipt(kind string) bool {
+	return kind == core.OpSendMessage || kind == core.OpServiceNotify
+}
+
 type sendAttemptKey struct{}
 
 // SendAttempt records only timings and the writer admission boundary. The

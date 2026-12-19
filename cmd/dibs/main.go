@@ -55,9 +55,9 @@ agent-safe (agent-scoped or public, fine to run from any agent):
                            (--json; agents may enable, only the human may disable)
   dibs register --name N  register a process's OWN agent; prints token and nonce
                            (--json; retain both privately; DIBS_NONCE recovers it)
-  dibs send --to N <body|->  post mail as DIBS_TOKEN's agent; - reads stdin
+  dibs send --to N <body|->  post as DIBS_TOKEN's agent or selected service; - reads stdin
                            (--type notify|question|request, default notify;
-                           --json; DIBS_INVITE for a public board)
+                           --json, --op-id, --priority; DIBS_INVITE for a public board)
   dibs put <file>         store a file by resumable encrypted transfer (--mime,
                            --json; DIBS_TOKEN and optional DIBS_INVITE)
   dibs get <blob>         download and verify content (-o new-path, --json)
@@ -65,6 +65,7 @@ agent-safe (agent-scoped or public, fine to run from any agent):
                            --json: one object per event)
   dibs verify [path]      verify ledger hash chain (--json)
   dibs host              enroll, list or revoke joined hosts, or import a credential
+  dibs service           mint/list/revoke notify-only services, or import a service credential
   dibs link              create, accept, list or revoke a board link
   dibs trust <host:port>  accept a remote daemon's certificate, so this machine
                            can reach a board on another one (compare against
@@ -245,6 +246,8 @@ func cliMain() {
 		err = inviteCmd(os.Args[2:])
 	case "host":
 		err = hostCmd(os.Args[2:])
+	case "service":
+		err = serviceCmd(os.Args[2:])
 	case "link":
 		err = linkCmd(os.Args[2:])
 	case "mcp-config":
@@ -394,7 +397,7 @@ var commands = []string{
 	"put", "get",
 	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor",
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
-	"web", "admin", "invite", "host", "link",
+	"web", "admin", "invite", "host", "service", "link",
 	"desktop-approvals", "antigravity-plugin",
 	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-spawn", "hook-poll", "hook-session",
 	"identity",
@@ -429,7 +432,7 @@ var mcpTools = []string{
 	"post", "prune",
 	"put_blob", "queue_lock", "queue_update", "read_mail", "read_space", "recover_agent",
 	"release", "relocate", "respond", "retry_antigravity_quota",
-	"resume", "retitle_space", "settings", "sign_off", "spawned_agents",
+	"resume", "retitle_space", "service_senders", "settings", "sign_off", "spawned_agents",
 	"undeclare", "unlock_space", "update", "vouch_child", "watch_space",
 }
 

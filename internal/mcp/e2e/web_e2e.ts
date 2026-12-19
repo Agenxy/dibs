@@ -29,6 +29,7 @@ import { daemonReady } from "./ready"
 import { checkCompactWeb } from "./compact_web"
 import { checkWebMedia } from "./visual_media_web"
 import { fixtureDaemonEnv } from "./daemon_env"
+import { checkServiceSenderBoard } from "./service_senders"
 
 const ADDR = `127.0.0.1:${process.env.PORT ?? 4932}`
 const PASSWORD = "e2e-scratch-password"
@@ -1550,6 +1551,7 @@ try {
 
 
   await checkWebMedia(page, check, tool, b.token, b.agent_id)
+  await checkServiceSenderBoard(page, ADDR, keyed, tool, check)
   check("no uncaught errors in the page", realErrors().length === 0, realErrors().slice(0, 2).join(" | "))
   // And the injection really did happen: otherwise the exclusion above is
   // hiding nothing and the transport test proved nothing.

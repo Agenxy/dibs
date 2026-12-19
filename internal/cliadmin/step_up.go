@@ -38,12 +38,15 @@ func StepUpCommand(route string, body []byte) (string, error) {
 		if input.Role == "admin" {
 			return "dibs admin admin", nil
 		}
-	case "/api/admin/host-credentials":
+	case "/api/admin/host-credentials", "/api/admin/service-senders":
 		var input struct{ Action string }
 		if err := json.Unmarshal(body, &input); err != nil {
 			return "", err
 		}
 		if input.Action == "revoke" {
+			if path.Clean(route) == "/api/admin/service-senders" {
+				return "dibs service revoke", nil
+			}
 			return "dibs host revoke", nil
 		}
 	}
@@ -53,7 +56,7 @@ func StepUpCommand(route string, body []byte) (string, error) {
 // HasStepUpActions reports which routes must inspect a CLI request's body.
 func HasStepUpActions(route string) bool {
 	switch path.Clean(route) {
-	case "/api/admin/desktop-approvals", "/api/admin/role", "/api/admin/host-credentials":
+	case "/api/admin/desktop-approvals", "/api/admin/role", "/api/admin/host-credentials", "/api/admin/service-senders":
 		return true
 	}
 	return false

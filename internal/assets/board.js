@@ -776,6 +776,19 @@ const Board = (() => {
    * `selfId` is the reading agent, or null on the operator view, which has no
    * "you" and must not invent one.
    */
+  // Services are not agents: no compose controls, session, cadence or liveness.
+  function servicesHTML(services, query = "") {
+    const rows = (services || []).filter(s => !query.trim() || `${s.id} ${s.name}`.toLowerCase().includes(query.trim().toLowerCase()))
+    if (!rows.length) return ""
+    return `<section class="services"><h2>Services</h2>${rows.map(s => {
+      const stale = s.stale_recipients || []
+      const status = s.revoked ? "revoked" : stale.length ? "stale grant" : "until revoked"
+      const hint = stale.length ? `Recipient incarnation changed: ${stale.join(", ")}. Ask an admin to revoke and re-mint.` : "Notify-only producer; no session or mailbox."
+      const paging = s.may_alert_human ? "Human paging allowed (high/urgent)" : "No human paging (low/normal only)"
+      return `<article class="entry service" data-service="${esc(s.id)}"><p><strong>${esc(s.name)}</strong> <span class="badge">Service</span> <span class="tag">${esc(status)}</span></p><p>${esc(s.id)} · notify to ${esc((s.recipients || []).join(", "))}</p><p>${esc(paging)}</p><p>${esc(hint)}</p>${s.last_send_serial ? `<p>Last notification #${esc(s.last_send_serial)} · ${esc(ago(s.last_send_at))}</p>` : ""}</article>`
+    }).join("")}</section>`
+  }
+
   /**
    * A badge for what an agent IS, when it is not the default.
    *
@@ -1283,7 +1296,7 @@ const Board = (() => {
   return {
     esc, ago, TERMINAL, VERDICT, fmtBytes,
     attentionHTML, matchesAgent, matchesSpace, matchesMail, matchesEvent, noMatchesHTML, identHTML, laneHTML, cadenceHTML, rosterHTML, bridgeBuildDriftHTML, contactAlertsHTML, messageHTML, eventHTML, agentBadges, explained, explainer, transition, ticker, recency,
-    channelHTML, channelsHTML, renderPreservingComposers,
+    channelHTML, channelsHTML, servicesHTML, renderPreservingComposers,
     summaryHTML, emptyHTML, firstRunHTML,
   }
 })()

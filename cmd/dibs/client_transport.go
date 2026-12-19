@@ -16,6 +16,7 @@ import (
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/serviceauth"
 	"github.com/agenxy/dibs/internal/transport"
 )
 
@@ -56,6 +57,9 @@ func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.R
 	}
 	if r.Header.Get(hostauth.Header) != "" && kind != localtransport.HTTPS {
 		return nil, errors.New("joined host credentials require the verified HTTPS transport")
+	}
+	if r.Header.Get(serviceauth.Header) != "" && kind != localtransport.HTTPS {
+		return nil, errors.New("service credentials require the verified HTTPS transport")
 	}
 	forward, err := forwardTrustFor(dir, r)
 	if err != nil {

@@ -91,7 +91,7 @@ func SupportsReaderRequirement(kind, feature string) bool {
 	case OpRequireV24Features:
 		switch feature {
 		case FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
-			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices,
+			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureServiceSenders,
 			FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact:
 			return true
 		}
@@ -122,6 +122,9 @@ func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, err
 // written before requirement markers existed. Reading it never changes history.
 func (s *State) FeatureData() []string {
 	var features []string
+	if len(s.ServiceSenders) != 0 {
+		features = append(features, FeatureServiceSenders)
+	}
 	if s.HasFullBoardData() {
 		features = append(features, FeatureFullBoardPolicy)
 	}

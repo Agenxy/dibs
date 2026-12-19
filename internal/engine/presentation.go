@@ -15,6 +15,9 @@ func (e *Engine) agentName(id string) string {
 	if a := e.state.Agents[id]; a != nil && a.Name != "" {
 		return a.Name
 	}
+	if service, ok := e.state.ServiceSenders[id]; ok {
+		return service.Name
+	}
 	return id
 }
 
@@ -32,6 +35,11 @@ func (e *Engine) AgentNamesAndHuman(ctx context.Context) (map[string]string, str
 		names := make(map[string]string, len(e.state.Agents))
 		for id := range e.state.Agents {
 			names[id] = e.agentName(id)
+		}
+		for id := range e.state.ServiceSenders {
+			if names[id] == "" {
+				names[id] = e.agentName(id)
+			}
 		}
 		return core.Result{"names": names, "human": e.humanIdentityLocked()}
 	})

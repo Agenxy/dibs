@@ -1936,9 +1936,46 @@ an unfinished request and maps its tracked task to `cancelled`, with a factual
 result and optional replacement reference. Task listeners publish this terminal
 snapshot and stop following it. Neither operation stops an agent process.
 
-**Tools (63).** All take `token` except `register`, `resume`,
+**Tools (64).** All take `token` except `register`, `resume`,
 `hook_poll` and `guard_path` (the last two are lifecycle-hook surfaces and have
 no token to give: see SECURITY.md).
+
+`service_senders(token, action, service?, name?, recipients?, may_alert_human?)` is admin-only
+add/remint/list/revoke for background producers. Add always generates a random
+service ID; the caller chooses only its label and recipient grant. Remint and
+revoke reference an existing service by ID or name, never create that ID, and
+remint retains its label. Add/remint return a dedicated opaque
+service credential once with no-store HTTP responses. It is valid until
+revoked, disjoint from agent tokens, host credentials and invitations. The
+writer records the admin actor and an immutable, sorted recipient allow-list
+of `(agent ID, CreatedSerial)` pairs. Services live outside `State.Agents` and
+have no session, mailbox, liveness lease or own contact alert. IDs and display
+labels reserve the shared address namespace even after revocation; re-minting
+keeps that same service identity and replaces its grant generation.
+`may_alert_human` is a mint-time boolean, false when omitted (including on
+re-mint), never a per-send grant. Low/normal are always permitted; high/urgent
+require this grant because they may page the person and take wake precedence.
+The board row exposes this permission. CLI mint/remint use `--may-alert-human`.
+
+Service HTTPS requests use only `X-Dibs-Service-Credential` on private/join
+`POST /mcp`, never mixed authority or fallback. Both protocol eras expose a
+service-only catalog: plain `send(type: notify, to: stable ID, body, priority?,
+op_id?)`, without `token`. No resource/task/subscription reads, other tools,
+attachments, aliases, role/link routing or delegation are permitted. The writer
+revalidates the current generation and recipient incarnation before ordinary
+address/human preparation, and publishes the normal recipient delivery event.
+Same-grant exact retries deduplicate; cross-grant retry-ID reuse conflicts and
+requires a fresh ID. Producer alert-key dedup is outside this contract.
+Service discovery neither allocates nor reads ordinary MCP session/client
+bookkeeping, and refused service metadata does not enter bridge observation.
+Bounded send receipts keep the accepted argument parser's exact retry ID;
+uncertain sends without one require admin verification, not unavailable service
+reads. A durable receipt never claims recipient visibility.
+The board exposes read-only `services` rows, including revoked state, stale
+recipients and last-send metadata without verifiers. A stale grant fails
+loudly and requires admin revoke/re-mint, including via the CLI's nonzero result.
+Ledger and snapshot feature `service-senders/v1` forces unsupported readers to
+refuse before silently dropping authority.
 
 `host_credentials(token, action, host_id?, label?)` lets a board admin add,
 list and revoke joined-host credentials on the hub. Add requires both host ID
@@ -2644,7 +2681,7 @@ binaries (`dibd` and `dibs`) both CGO_ENABLED=0 and byte-reproducible.
 ledgered wake transitions; ephemeral + persistent agents; resume; awareness gate
 per activation; mailbox (full state machine, read_mail, op_id dedup,
 dormant-recipient semantics); claims (§9 matrix); bounded liveness with bounded
-restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (63 tools);
+restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (64 tools);
 local access secret + Origin validation; CLI (board/messages/log/verify/mcp-config);
 SSE web board; static binaries (`dibd` + `dibs`, no cgo, no runtime deps).
 

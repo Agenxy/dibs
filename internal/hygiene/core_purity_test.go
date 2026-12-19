@@ -48,7 +48,10 @@ func TestCoreImportsNothingThatCouldMakeItImpure(t *testing.T) {
 		"encoding/binary": true, "encoding/hex": true,
 		"encoding/json": true, "errors": true, "fmt": true, "maps": true,
 		"math": true, "path": true, "regexp": true, "slices": true,
-		"sort": true, "strconv": true, "strings": true, "time": true,
+		// DeepEqual compares the plain service Op shape, including zero fields.
+		// It reads handed values only: no disk, clock, network or process input.
+		"reflect": true,
+		"sort":    true, "strconv": true, "strings": true, "time": true,
 		"unicode": true, "unicode/utf8": true,
 	}
 

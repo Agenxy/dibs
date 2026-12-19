@@ -164,6 +164,10 @@ type rpcError struct {
 // via the await_events tool, SPEC §10).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(DaemonBuildHeader, build.Version)
+	if _, service := engine.ServicePrincipalFrom(r.Context()); service && r.Method != http.MethodPost {
+		writeRPC(w, http.StatusForbidden, nil, nil, rpcErrFrom(core.ServiceScopeError()))
+		return
+	}
 	if s.transfers != nil {
 		origin := s.transferOrigin
 		if origin == "" {
@@ -260,6 +264,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	result, rpcErr, handled := s.dispatchHTTPClient(w, r, &req)
+	if handled {
+		return
+	}
+	engine.MarkRequestStage(r.Context(), "response")
+	writeRPC(w, http.StatusOK, req.ID, tagResult(result, requestEra(r, req.Params)), rpcErr)
+}
+
+// Services have no UI, harness identity or subscription session. They return
+// before both allocation and lookup of ordinary-client bookkeeping. The bool
+// records a legacy handler that already wrote the HTTP response.
+func (s *Server) dispatchHTTPClient(w http.ResponseWriter, r *http.Request, req *rpcRequest) (any, *rpcError, bool) {
+	if _, service := engine.ServicePrincipalFrom(r.Context()); service {
+		result, rpcErr := s.dispatchWithSendBudget(r.Context(), req, "", "", false, nil)
+		return result, rpcErr, false
+	}
 	// Hand the client a session on initialize and remember whether it said it
 	// can render, so later stateless calls can still be answered correctly.
 	if req.Method == "initialize" || req.Method == "server/discover" {
@@ -267,13 +287,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Mcp-Session-Id", id)
 		}
 	}
-	if s.handledLegacySubscription(w, r, &req) {
-		return
+	if s.handledLegacySubscription(w, r, req) {
+		return nil, nil, true
 	}
-	result, rpcErr := s.dispatchWithSendBudget(r.Context(), &req, bearer(r), identityFromTransport(r),
+	result, rpcErr := s.dispatchWithSendBudget(r.Context(), req, bearer(r), identityFromTransport(r),
 		s.sessions.wantsUI(r), s.sessions.clientFor(r))
-	engine.MarkRequestStage(r.Context(), "response")
-	writeRPC(w, http.StatusOK, req.ID, tagResult(result, requestEra(r, req.Params)), rpcErr)
+	return result, rpcErr, false
 }
 
 // tagResult stamps resultType on results served over the stateless core.
@@ -510,7 +529,8 @@ func bearer(r *http.Request) string {
 }
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
-	if req.Method == "tools/call" && toolName(req.Params) == "host_credentials" {
+	credentialTool := toolName(req.Params) == "host_credentials" || toolName(req.Params) == "service_senders"
+	if req.Method == "tools/call" && credentialTool {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 }
@@ -609,6 +629,9 @@ func (s *Server) dispatch(
 	ctx context.Context, req *rpcRequest, bearerToken, agentNonce string,
 	sessionUI bool, sessionClient *clientInfoJSON,
 ) (any, *rpcError) {
+	if _, service := engine.ServicePrincipalFrom(ctx); service {
+		return s.dispatchService(ctx, req)
+	}
 	switch req.Method {
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
@@ -844,10 +867,13 @@ func (s *Server) adoptSession(ctx context.Context, token string, params json.Raw
 }
 
 type toolArgs struct {
-	CredentialHostID    string    `json:"host_id"`
-	CredentialLabel     string    `json:"label"`
-	PublicMembers       *[]string `json:"public_members"`
-	NotifyThroughSerial uint64    `json:"notify_through_serial"`
+	ServiceRef           string    `json:"service"`
+	ServiceRecipients    []string  `json:"recipients"`
+	ServiceMayAlertHuman bool      `json:"may_alert_human"`
+	CredentialHostID     string    `json:"host_id"`
+	CredentialLabel      string    `json:"label"`
+	PublicMembers        *[]string `json:"public_members"`
+	NotifyThroughSerial  uint64    `json:"notify_through_serial"`
 
 	Merge  *core.MergeRequest `json:"merge"`
 	DryRun bool               `json:"dry_run"`
@@ -1248,6 +1274,9 @@ func (s *Server) run(
 	}
 	op := toolOp(ctx, params, a)
 	switch name {
+	case "service_senders":
+		return s.eng.ServiceSendersByAgent(
+			ctx, a.Token, a.InviteAction, a.ServiceRef, a.Name, a.ServiceRecipients, a.ServiceMayAlertHuman)
 	case "host_credentials":
 		return s.eng.HostCredentialByAgent(ctx, a.Token, a.InviteAction, a.CredentialHostID, a.CredentialLabel)
 	case "invite":

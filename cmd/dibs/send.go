@@ -14,6 +14,7 @@ import (
 	"os"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/paths"
 )
 
 func processCmd(verb string, args []string) error {
@@ -86,9 +87,12 @@ func sendCmd(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	to := fs.String("to", "", "recipient agent name or id")
 	kind := fs.String("type", "notify", "notify, question or request")
+	opID := fs.String("op-id", "", "producer retry ID; use a fresh ID after a service re-mint")
+	priority := fs.String("priority", "", "low, normal, high or urgent")
 	asJSON := fs.Bool("json", false, jsonHelp)
 	const synopsis = "usage: dibs send --to <agent> [--type notify|question|request] [--json] <body | ->\n" +
-		"Use DIBS_TOKEN for your OWN agent; - reads the exact body from stdin. A subject belongs in the body."
+		"Use DIBS_TOKEN for your OWN agent, or a DIBS_DIR service profile (notify only); - reads stdin.\n" +
+		"Optional --op-id and --priority apply to both. After a service re-mint, use a fresh --op-id."
 	if err := parseFlagsUsage(fs, args, synopsis); err != nil {
 		return err
 	}
@@ -98,9 +102,9 @@ func sendCmd(args []string) error {
 	if *kind != "notify" && *kind != "question" && *kind != "request" {
 		return agentCLIError(errors.New("send --type must be notify, question or request"), *asJSON)
 	}
-	token := os.Getenv("DIBS_TOKEN")
-	if token == "" {
-		return agentCLIError(core.ErrBadToken, *asJSON)
+	token, service, err := sendCredentials(*kind)
+	if err != nil {
+		return agentCLIError(err, *asJSON)
 	}
 	body := fs.Arg(0)
 	if body == "-" {
@@ -119,16 +123,44 @@ func sendCmd(args []string) error {
 	}
 	var result map[string]json.RawMessage
 	mail := map[string]any{"token": token, "to": *to, "type": *kind, "body": body}
+	if service {
+		delete(mail, "token")
+	}
+	if *opID != "" {
+		mail["op_id"] = *opID
+	}
+	if *priority != "" {
+		mail["priority"] = *priority
+	}
 	if err := agentToolCall("send", mail, &result); err != nil {
 		return agentCLIError(err, *asJSON)
 	}
+	return printSendResult(result, *asJSON)
+}
+
+func printSendResult(result map[string]json.RawMessage, asJSON bool) error {
 	var serial uint64
 	if json.Unmarshal(result["msg_serial"], &serial) != nil || serial == 0 {
-		return agentCLIError(errors.New("send returned no message serial; outcome unconfirmed"), *asJSON)
+		return agentCLIError(errors.New("send returned no message serial; outcome unconfirmed"), asJSON)
 	}
-	if *asJSON {
+	if asJSON {
 		return printJSON(result)
 	}
 	fmt.Printf("sent message %d\n", serial)
 	return nil
+}
+
+func sendCredentials(kind string) (string, bool, error) {
+	token := os.Getenv("DIBS_TOKEN")
+	service, err := serviceProfile(paths.DataDir())
+	if err != nil {
+		return "", false, err
+	}
+	if service && (token != "" || os.Getenv("DIBS_INVITE") != "" || kind != "notify") {
+		return "", false, core.ServiceScopeError()
+	}
+	if !service && token == "" {
+		return "", false, core.ErrBadToken
+	}
+	return token, service, nil
 }

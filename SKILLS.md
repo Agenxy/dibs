@@ -6,6 +6,42 @@ success, and the defaults that are not what you would guess.
 
 Served over MCP as `dibs://skills`, so you can read it without the repository.
 
+**Background producers are services, not idle agents.** An admin can use
+`service_senders(token, action: "add", name, recipients: [<stable agent ID>])`
+or `dibs service add <name> --to <stable-ID>...`. New IDs are always random,
+never chosen by the caller.
+The secret is returned once: keep it private, never in mail, logs or argv.
+List with `action: "list"`; revoke with `action: "revoke", service: <ID-or-name>`.
+Then `action: "remint", service: <existing-ID-or-name>, recipients: [...]`
+replaces its credential/grant while retaining its identity and label.
+The CLI equivalent is `dibs service remint <service> --to <stable-ID>...`.
+Low/normal priority is the default ceiling. High/urgent can alert the person and
+take wake precedence: an admin must explicitly grant `may_alert_human: true`
+(CLI `--may-alert-human`) when minting or re-minting. Omission on re-mint resets
+it to false; it is never inherited. The board row shows this permission.
+Only admins may manage services. Coordinators, invites and joined-host
+credentials cannot mint them. A service credential lasts until explicitly
+revoked; it is not an agent token or an expiring remote invitation.
+
+Import the secret on stdin with `DIBS_DIR=<separate-profile> dibs service import`.
+Select the board's verified HTTPS MCP endpoint using `DIBS_ADDR` and
+`DIBS_TRANSPORT=https`, with the normal board certificate trust in that profile.
+Then `dibs send --to <minted-ID> [--op-id <producer-event-ID>] <body|->` works
+without `DIBS_TOKEN` or `DIBS_INVITE`. HTTP clients use
+`X-Dibs-Service-Credential` alone on the private HTTPS or join listener's `/mcp`.
+Service discovery exposes only plain `send(type: "notify")`: no reads, tasks,
+attachments, aliases, role addresses, linked destinations or delegated effects.
+The allowed ID must still identify the same recipient incarnation. Renames and
+same-incarnation resumes are fine; a purged/replaced recipient needs a new
+admin grant. The board reports stale grants even before another send; the CLI
+fails with a corrective hint. Revoke/re-mint to change recipients and use fresh
+retry IDs after re-minting. If an earlier send is uncertain, ask a board admin
+to verify delivery before issuing a new ID. Timeout receipts never require
+the service to read board/mail state it cannot access. Discovery uses no shared
+ordinary-client session or bridge identity. A service has no mailbox/session or idle alert;
+normal recipient wake/contact remains. Alert-key dedup/recovery belongs in the
+producer, not in Dibs. Service IDs and labels remain reserved after revocation.
+
 **Local transport:** the CLI, stdio bridge and plugin helpers use the selected
 profile's owner-authenticated IPC socket on macOS/Linux. A missing or unsafe
 socket is a refusal, never permission to send the local secret to a TCP port.
@@ -1028,7 +1064,7 @@ the recipient from starting, declining or finishing work.
 ## Protocol version: what is actually true today
 
 Dibs targets **MCP 2026-07-28** (stateless core) and also serves the legacy
-**2025-11-25** path. Both work, all 63 tools behave identically on either, and
+**2025-11-25** path. Both work, all 64 tools behave identically on either, and
 you need do nothing.
 
 **Configured Codex reaches 2026-07-28.** Re-measured 2026-10-03 on the app's
@@ -1055,7 +1091,7 @@ infrastructure advice every session is an agent people turn off.
 
 **What changes if your operator does enable it:** nothing you call. You gain a
 protocol with no `initialize` handshake, so a reconnect costs nothing, and list
-results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 63 tool
+results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 64 tool
 descriptions on every cold start. Your own tool calls are unchanged.
 
 ## Reading the room before you act

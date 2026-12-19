@@ -4,7 +4,7 @@
 package core
 
 import (
-	"sort"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -127,6 +127,10 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	// Strip before BOTH comparisons and storage, through the one mutation door.
 	now = now.Round(0)
 	switch op.Kind {
+	case OpServiceAdd, OpServiceRevoke:
+		return s.applyServiceSender(op, now)
+	case OpServiceNotify:
+		return s.applyServiceNotify(op, now)
 	case OpLinkReceive, OpLinkRefuse:
 		return s.applyLinkReceive(op, now)
 	case OpLinkReceipt:
@@ -1393,40 +1397,6 @@ func (s *State) Answerable(id string) bool {
 	return id != "" && !s.Agents[id].Retired()
 }
 
-// UnanswerableSenders names the senders of this mail that can no longer be
-// replied to, with the SAME hint the send path would have given.
-//
-// Computed at read time and never stored: liveness is a fact about now, and
-// core.Message is a ledgered struct whose json tags are frozen, so a
-// `from_status` field on it would freeze a wire name for something that is
-// stale the moment it is written.
-//
-// Empty, and therefore absent from the result, on the overwhelmingly common
-// path where every sender is still there. This matters most for adopted mail:
-// inherited mail is old by definition, so its senders are the likeliest rows on
-// the board to have evaporated, and the feature that recovers stranded mail is
-// the one that most reliably hands you mail you cannot answer. Reported from a
-// live board, where the only correct reply was telling the sender the desk had
-// changed hands, and that was the one reply the board could not deliver.
-func (s *State) UnanswerableSenders(mail []*Message) []Result {
-	seen := map[string]bool{}
-	var out []Result
-	for _, m := range mail {
-		if m.From == "" || seen[m.From] || s.Answerable(m.From) {
-			continue
-		}
-		seen[m.From] = true
-		out = append(out, Result{
-			"from": m.From,
-			"hint": nearestAgentsHint(s, m.From),
-		})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i]["from"].(string) < out[j]["from"].(string)
-	})
-	return out
-}
-
 // quoteOrNone renders a session id for a result, or says there was none.
 func quoteOrNone(s string) string {
 	if s == "" {
@@ -1494,6 +1464,13 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 	// Identified-op dedup (SPEC §4): digest-bound, effectively-once within
 	// the lesser of the window and the per-agent cap.
 	digest := sendDigest(op)
+	if op.Kind == OpServiceNotify {
+		// Only this new kind has grant-bound retry identity. The recorded
+		// issuance, not transport-only principal evidence, makes replay exact.
+		grant := s.ServiceSenders[op.ServiceID]
+		digest = digestOf("service-notify/v1", digest, fmt.Sprint(grant.Generation),
+			fmt.Sprint(grant.RecipientCreated[op.To]))
+	}
 	if op.OpID != "" {
 		if rec, exists := s.Dedup[dedupKey(l.ID, op.OpID)]; exists {
 			if rec.Digest != digest {
