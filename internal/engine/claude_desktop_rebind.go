@@ -66,16 +66,31 @@ func (e *Engine) rebindClaudeDesktop(obs harnessenv.ClaudeDesktopSession, expect
 	e.saveClaudeBinding(target, obs.Process)
 }
 
-func (e *Engine) rebindJoinedClaude(target *core.Agent, process harnessenv.SessionProcess, host string) bool {
+// rebindJoinedClaude returns the reason when it preserves the existing binding.
+func (e *Engine) rebindJoinedClaude(target *core.Agent, obs ClaudeHostObservation, host string) string {
+	current := threadIDOf(target)
+	changing := current != obs.Process.Session
+	if changing && !slices.Contains(obs.Lineage, current) {
+		return "The joined host returned incomplete lineage for the current CLI session."
+	}
 	for _, row := range e.state.Agents {
-		if row != target && !row.Retired() && e.remoteHostOf(row) == host && row.HoldsSession(process.Session) {
-			return false
+		if row == target || row.Retired() || e.remoteHostOf(row) != host {
+			continue
+		}
+		if row.HoldsSession(obs.Process.Session) {
+			return "Another seat matches the app lineage or holds the destination CLI session."
+		}
+		if changing && e.joinedClaudeCandidate(row) {
+			known, observed := e.joinedClaudeEvidence(row)
+			if slices.Contains(obs.Lineage, threadIDOf(row)) || (observed && known.App == obs.App) {
+				return "Another seat matches the app lineage or holds the destination CLI session."
+			}
 		}
 	}
-	if threadIDOf(target) == process.Session {
-		return true
+	if changing && !e.saveClaudeBinding(target, obs.Process) {
+		return "The hub could not record the confirmed binding."
 	}
-	return e.saveClaudeBinding(target, process)
+	return ""
 }
 
 func (e *Engine) saveClaudeBinding(target *core.Agent, process harnessenv.SessionProcess) bool {

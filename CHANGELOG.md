@@ -7,6 +7,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Claude Desktop changes a joined seat to a new CLI session only when the
+  destination app's lineage identifies one seat. Ambiguous records keep the
+  existing session bindings. `diagnose_wake` explains why the binding stayed in place.
+
+- Cold Claude Desktop send receipts explain how to opt in a live relay when
+  no other Claude Desktop seat on the recipient's host has opted in and the
+  sender has no relay action.
+
 - A Claude Desktop seat confirmed cold by a joined host gets its own contact
   alert for a pending ask when the existing cold group already sent its notice.
 
