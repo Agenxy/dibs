@@ -45,6 +45,7 @@ func (e *Engine) showInApp(plan wakePlan, agent string) {
 	if plan.thread == "" {
 		return
 	}
+	e.markWakeStage(agent, "app navigation")
 	if !e.appNavigationAllowed(agent, plan.createdSerial, plan.thread) {
 		return
 	}
@@ -64,7 +65,9 @@ func (e *Engine) showInApp(plan wakePlan, agent string) {
 			"agent", agent, "hint", "queue retention is not delivery; an alert waits for the app-open recovery window")
 	}
 	s := e.appShower(agent, plan.createdSerial, plan.thread)
+	e.markWakeStage(agent, "app open / ownership")
 	s.ShowWhenIdle(argv, plan.thread, func(opened, deferred bool, err error) {
+		e.markWakeStage(agent, "app open result")
 		logShow(opened, deferred, err, "agent", agent)
 		if deferred || errors.Is(err, harnessenv.ErrAppOpenPairBusy) {
 			return // lock contention did not attempt an open
@@ -175,10 +178,7 @@ func (e *Engine) recordClosedClaudeRoute(agent string, attempt wakeDiagnostic, a
 		e.lastEvidenceOf(l).After(attempt.attemptedAt) {
 		return
 	}
-	e.noteAppBinding(l, "waiting-thread-open")
-	alert := e.appBindings[agent]
-	alert.appSession = appSession
-	e.appBindings[agent] = alert
+	e.noteClosedClaudeBinding(l, appSession)
 	attempt.ObservedAt = time.Now().UTC()
 	e.storeWakeDiagnostic(agent, attempt)
 	e.relayPendingClaudeAsks(l, appSession)
@@ -189,6 +189,19 @@ func (e *Engine) recordClosedClaudeRoute(agent string, attempt wakeDiagnostic, a
 		}
 	}
 	e.escalateContact(agent)
+}
+
+// Log the confirmed transition, once per binding/outage, before choosing
+// between grouped contact, an individual contact, or an opted-in relay.
+func (e *Engine) noteClosedClaudeBinding(l *core.Agent, appSession string) {
+	previous, waiting := e.closedClaudeBinding(l)
+	e.noteAppBinding(l, "waiting-thread-open")
+	alert := e.appBindings[l.ID]
+	alert.appSession = appSession
+	e.appBindings[l.ID] = alert
+	if !waiting || previous.appSession != appSession {
+		slog.Info("Claude Desktop session has no background input route; waiting for its thread to open", "agent", l.ID)
+	}
 }
 
 var claudeRunning = harnessenv.ClaudeSessionRunning
