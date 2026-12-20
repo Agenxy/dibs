@@ -29,6 +29,17 @@ import (
 )
 
 func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
+	testHeadlessBridgeRegistration(t, false)
+}
+
+// A reconnect scan is advisory; even a real local connection's first call
+// must classify its foreground identity while that scan is still pending.
+func TestHeadlessIdentitySurvivesHeldReconnect(t *testing.T) {
+	testHeadlessBridgeRegistration(t, true)
+}
+
+func testHeadlessBridgeRegistration(t *testing.T, holdReconnect bool) {
+	t.Helper()
 	root := t.TempDir()
 	bridge := buildHeadlessBridgeFixture(t, root)
 	image, err := os.ReadFile(bridge)
@@ -62,7 +73,12 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			eng, replay := sessionRefreshEngine(t)
 			trace := &engine.RequestStageTrace{}
-			socketDir := headlessFixtureSocket(t, eng, trace, nil)
+			observed := func() {}
+			socketDir := headlessFixtureSocket(t, eng, trace, nil, func(s *Server) {
+				if holdReconnect && !tc.noMetadata {
+					observed = holdHeadlessFixtureReconnect(t, s)
+				}
+			})
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			args := append([]string{"--tool-child", filepath.Join(root, tc.executable)}, tc.args...)
@@ -131,6 +147,7 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 				return res
 			}
 			token, reg := registerHeadlessFixtureWorker(t, eng, call, tc.harness, tc.repair, pid)
+			observed()
 			worker := replay().Agents["worker"]
 			if !tc.hosted {
 				if worker.Agent.Surface != "unknown" || reg["binding_warning"] != nil {
@@ -165,6 +182,29 @@ func TestHeadlessBridgeRegistrationNamesItsHostingAgent(t *testing.T) {
 			}
 			assertHeadlessContact(t, eng, replay, host["token"].(string))
 		})
+	}
+}
+
+func holdHeadlessFixtureReconnect(t *testing.T, s *Server) func() {
+	t.Helper()
+	entered, release := make(chan struct{}), make(chan struct{})
+	start := sync.OnceFunc(func() { close(entered) })
+	t.Cleanup(func() { close(release) })
+	s.bridges.batchProbe = func(ctx context.Context, _ []harnessenv.BridgeIncarnation) ([]harnessenv.BridgeObservation, error) {
+		start()
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil, context.DeadlineExceeded
+	}
+	return func() {
+		t.Helper()
+		select {
+		case <-entered:
+		default:
+			t.Fatal("setup: real local request did not enter held reconnect observation")
+		}
 	}
 }
 
@@ -282,6 +322,7 @@ func buildHeadlessBridgeFixture(t *testing.T, root string) string {
 
 func headlessFixtureSocket(
 	t *testing.T, eng *engine.Engine, trace *engine.RequestStageTrace, requestDone chan<- struct{},
+	configure ...func(*Server),
 ) string {
 	t.Helper()
 	socketDir, err := os.MkdirTemp("", "dibs-uds-")
@@ -294,6 +335,9 @@ func headlessFixtureSocket(
 		t.Fatal(err)
 	}
 	handler := New(eng)
+	for _, setup := range configure {
+		setup(handler)
+	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requestDone != nil {
 			defer close(requestDone)

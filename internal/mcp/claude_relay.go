@@ -52,7 +52,7 @@ func (s *Server) localClaudeRelayBridge(ctx context.Context, params json.RawMess
 	// Unavailable evidence must deny relay authority, never outlive a reply.
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if runtime, _ := harnessenv.HeadlessPeer(ctx, peer, connected, ""); runtime.PID != 0 {
+	if runtime, _, err := harnessenv.HeadlessPeer(ctx, peer, connected, ""); err != nil || runtime.PID != 0 {
 		return false
 	}
 	if surface, err := harnessenv.DetectContext(ctx, peer); err != nil || surface != harnessenv.ClaudeDesktop {
