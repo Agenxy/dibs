@@ -64,8 +64,8 @@ func hostHumanAvailable(ctx context.Context) bool {
 	return ok
 }
 
-// Called by the production wake attachment, and owned by that attachment's
-// context. A quiet agent stream must not prevent delivery to the person.
+// Started once by follow and owned by the bridge lifetime, independently of
+// wake reconnects. A quiet agent stream must not prevent human delivery.
 func (b *wakeBridge) startHuman(ctx context.Context) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -89,9 +89,12 @@ func (b *wakeBridge) followHuman(ctx context.Context) {
 		}
 	}
 	key, err := ui.key()
-	if err != nil {
+	for err != nil && ctx.Err() == nil {
 		slog.Error("host bridge device key unavailable", "err", err)
-		return
+		sleepCtx(ctx, 5*time.Second)
+		if ctx.Err() == nil {
+			key, err = ui.key()
+		}
 	}
 	for ctx.Err() == nil {
 		st, err := b.enrollHuman(ctx, key)
@@ -106,10 +109,13 @@ func (b *wakeBridge) followHuman(ctx context.Context) {
 		r := newRelay(b.origin, st, key, ui.ask)
 		r.coordination = b.secret
 		r.client, r.stream = b.client, b.streams
-		if err := r.follow(ctx); err != nil {
-			slog.Warn("host human presenter stopped", "err", err)
+		if err := r.follow(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("host human presenter interrupted; retrying enrollment", "err", err)
 		}
-		return
+		// No manual bridge restart is a recovery mechanism. Keep the device
+		// key, but obtain authority for the current host issuance again. The
+		// legacy enclave relay still stops when the person declines to sign.
+		sleepCtx(ctx, 5*time.Second)
 	}
 }
 
