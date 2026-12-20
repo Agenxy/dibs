@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A Claude Desktop seat confirmed cold by a joined host gets its own contact
+  alert for a pending ask when the existing cold group already sent its notice.
+
 ## [0.0.35] - 2026-12-20
 
 ### Fixed
