@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A Claude Desktop seat confirmed cold by a joined host gets its own contact
+  alert for a pending ask when the existing cold group already sent its notice.
+
+## [0.0.35] - 2026-12-20
+
+### Fixed
+
 - Joined host bridges recover human-notice delivery after host credential
   reissue or a temporary device-key/signing failure, without a bridge restart.
   Recovery reuses the device key under the current host issuance; revoked
@@ -27,7 +34,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Claude Desktop contact.** An unread ask that first reveals an unloaded seat now
   gets its own contact alert when the existing cold group already sent its notice.
-  This also works when a joined host confirms the seat is cold.
   Dibs records the confirmed closed-session wait even when a relay or a grouped
   notice handles contact.
 
