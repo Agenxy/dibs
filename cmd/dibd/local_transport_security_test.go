@@ -160,6 +160,7 @@ func TestQDaemonChild(t *testing.T) {
 	if version := os.Getenv("DIBS_TEST_DAEMON_BUILD"); version != "" {
 		build.Version = version
 	}
+	installClientDriftBannerRecorder()
 	os.Args = []string{"dibd", "-dir", os.Getenv("DIBS_DIR"), "-addr", os.Getenv("DIBS_ADDR"), "-allow-parallel"}
 	if os.Getenv("DIBS_Q_CHECK") == "1" {
 		os.Args = append(os.Args, "-check")
