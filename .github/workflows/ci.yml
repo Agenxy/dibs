@@ -65,7 +65,7 @@ jobs:
       # everything else here, and it handles trust + install itself.
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
-          version: 2026.12.9
+          version: 2026.12.14
           experimental: true
       - name: Playwright browser
         run: task e2e:deps
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
-          version: 2026.12.9
+          version: 2026.12.14
           experimental: true
       - name: build
         run: mise exec -- go build ./...
@@ -108,7 +108,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
-          version: 2026.12.9
+          version: 2026.12.14
           experimental: true
       - name: refresh package index for user-mode emulation
         run: sudo -n apt-get update
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
-          version: 2026.12.9
+          version: 2026.12.14
           experimental: true
       - name: build
         run: mise exec -- go build ./...
