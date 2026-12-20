@@ -60,6 +60,7 @@ func (d *diagnosis) checkJoinedHostCredential(dir string) error {
 		return earlyDoctorResult(d.probs, d.warns)
 	}
 	d.ok("joined host credential accepted over HTTPS")
+	d.noteJoinedHub(&board)
 	d.ok("joined board: the ledger lives on the daemon serving it")
 	evidence, err := joinedSeatEvidence([]byte(rpc.Result.Contents[0].Text))
 	if err != nil {
@@ -68,6 +69,16 @@ func (d *diagnosis) checkJoinedHostCredential(dir string) error {
 	}
 	checkJoinedCoverage(dir, &board, attachedHosts(), antigravity.Installed(), evidence, d.ok, d.warn)
 	return earlyDoctorResult(d.probs, d.warns)
+}
+
+// Identity is not route coverage. The generic command verdict supplied this
+// incidentally; app-only fleets never took it. Keep it outside the coverage
+// success callback, in both the scoped-host and legacy shared-secret paths.
+func (d *diagnosis) noteJoinedHub(b *boardView) {
+	if b != nil && b.Node != "" {
+		d.note(fmt.Sprintf("this board is served by another daemon (node %s); "+
+			"its own wake coverage is reported on that machine", b.Node))
+	}
 }
 
 // checkJoinedWakeRoutes is the wake check on a machine whose board is served
