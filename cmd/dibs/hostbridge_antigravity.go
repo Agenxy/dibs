@@ -104,6 +104,9 @@ func (b *wakeBridge) dispatchStreamFrame(ctx context.Context, wr engine.WakeRequ
 		b.dispatch(ctx, wr)
 		return
 	}
+	if wr.ClaudeObservation != "" {
+		slog.Debug("joined Claude observation received", "host", b.host, "request", wr.ID)
+	}
 	select {
 	case probes <- wr:
 	default:

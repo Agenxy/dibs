@@ -403,7 +403,7 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 	probes, stopProbes := b.readOnlyHostChecks(ctx)
 	defer stopProbes()
 	attached := false
-	eachSSEData(resp.Body, func(data []byte) {
+	readErr := eachSSEData(resp.Body, func(data []byte) {
 		var msg struct {
 			Method string `json:"method"`
 			Params struct {
@@ -426,6 +426,11 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 			}
 		}
 	})
+	if readErr != nil {
+		engine.MarkRequestStage(context.WithoutCancel(ctx), "wake stream read failed")
+		return fmt.Errorf("read the wake stream: %w", readErr)
+	}
+	engine.MarkRequestStage(context.WithoutCancel(ctx), "wake stream reached clean EOF")
 	if !attached {
 		return errors.New("the stream closed before the hub acknowledged the listen")
 	}
@@ -682,7 +687,7 @@ func (b *wakeBridge) report(ctx context.Context, res engine.WakeResult) error {
 
 // eachSSEData hands every `data:` line of an event stream to fn, ignoring
 // keepalive comments and blank lines, until the stream ends.
-func eachSSEData(body io.Reader, fn func(data []byte)) {
+func eachSSEData(body io.Reader, fn func(data []byte)) error {
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 1<<20), 1<<24)
 	for sc.Scan() {
@@ -695,4 +700,5 @@ func eachSSEData(body io.Reader, fn func(data []byte)) {
 			fn(data)
 		}
 	}
+	return sc.Err()
 }

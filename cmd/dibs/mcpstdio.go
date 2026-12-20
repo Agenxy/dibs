@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
@@ -675,8 +676,10 @@ func methodOf(line []byte) string {
 // dropped rather than forwarded: they are not JSON, and a harness that gets
 // them on stdin has to decide what a non-JSON line means, which is a question
 // no MCP client should be asked.
-func pumpSSE(body io.Reader, out *syncWriter) {
-	eachSSEData(body, out.line)
+func pumpSSE(ctx context.Context, body io.Reader, out *syncWriter) {
+	if err := eachSSEData(body, out.line); err != nil && ctx.Err() == nil {
+		slog.Warn("could not read the subscription stream; reconnecting", "err", err)
+	}
 }
 
 // upgradeGrace is how long a call waits for a daemon that is restarting.
@@ -834,7 +837,7 @@ func followStream(ctx context.Context, client *http.Client, endpoint, secret str
 				_ = resp.Body.Close()
 				return
 			}
-			pumpSSE(resp.Body, out)
+			pumpSSE(ctx, resp.Body, out)
 			_ = resp.Body.Close()
 			// The stream ended. A daemon that is going away closes it, so try
 			// again: the grace window restarts, because this stream did work.
