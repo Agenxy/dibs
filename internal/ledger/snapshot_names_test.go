@@ -97,7 +97,8 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing those two names restores 1bcd0877aec34b2f.
 	// Services add the map and nine ServiceSender fields, without renaming
 	// anything persisted by v0.0.33. The companion check removes only these.
-	const want = "sha256:de9f8bd5574af941"
+	// Joined Codex terminal observations add only CodexTurnReport.HostID.
+	const want = "sha256:b0ce4f7b1150b382"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -110,11 +111,16 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 			"An ADDED field is safe: update the fingerprint.\n%s",
 			got, want, strings.Join(sorted, "\n"))
 	}
+	delete(names, "core.CodexTurnReport.HostID")
+	if got := fingerprint(names); got != "sha256:de9f8bd5574af941" {
+		t.Fatalf("existing snapshot fields changed with the joined Codex host fence: %s", got)
+	}
 }
 
 func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	names := map[string]bool{}
 	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
+	delete(names, "core.CodexTurnReport.HostID") // added after the service fields
 	for _, name := range []string{
 		"core.State.ServiceSenders", "core.ServiceSender.ID", "core.ServiceSender.Name",
 		"core.ServiceSender.Recipients", "core.ServiceSender.RecipientCreated", "core.ServiceSender.Verifier", "core.ServiceSender.Generation",

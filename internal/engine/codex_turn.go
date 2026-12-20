@@ -16,8 +16,20 @@ func (e *Engine) codexTurnReport(l *core.Agent) *core.CodexTurnReport {
 	if !e.queueWakeEligible(l) {
 		return nil
 	}
+	return e.boundCodexTurnReport(l)
+}
+
+// Read durable evidence for the current seat without reading the app or
+// treating a joined startup observation as an input acceptance receipt.
+func (e *Engine) boundCodexTurnReport(l *core.Agent) *core.CodexTurnReport {
+	if !codexStartupCandidate(l) {
+		return nil
+	}
 	r := l.CodexTurnReport
 	if r == nil || r.Session != wakeSessionOf(l) || r.Thread != threadIDOf(l) {
+		return nil
+	}
+	if r.HostID == "" && !e.ownsHost(l) || r.HostID != "" && l.Agent.HostID != r.HostID {
 		return nil
 	}
 	return r

@@ -111,6 +111,7 @@ type HostBridgeInfo struct {
 
 type hostBridge struct {
 	codexObservation  bool
+	codexStartup      bool
 	claudeObservation bool
 	claudeProbe       claudeHostProbe
 	antigravityActive *joinedAntigravityCheck
@@ -150,12 +151,13 @@ type hostWakes struct {
 // only that host's bridge may report it, and only that host's detaching
 // fails it.
 type pendingWake struct {
-	codexCheck string
-	bridge     *hostBridge
-	native     bool
-	plan       wakePlan
-	host       string
-	ch         chan WakeResult
+	codexCheck   string
+	codexStartup bool
+	bridge       *hostBridge
+	native       bool
+	plan         wakePlan
+	host         string
+	ch           chan WakeResult
 }
 
 // wakeRequestBuffer bounds what a bridge that has stopped reading can hold
@@ -190,7 +192,8 @@ func (e *Engine) AttachHostBridgeWith(
 
 // AttachHostBridgeCapabilities records additive opening and native-input support.
 // The optional flags are native input, native-only refusal, background-only
-// cold delivery, Antigravity desktop input, and Claude observation. An absent flag grants nothing.
+// cold delivery, Antigravity input, Claude observation, exact Codex turn
+// observation, and Codex startup observation. An absent flag grants nothing.
 func (e *Engine) AttachHostBridgeCapabilities(
 	host string, harnesses []string, cooldowns map[string]time.Duration, awayOpen int,
 	nativeApp ...bool,
@@ -229,7 +232,7 @@ func (e *Engine) AttachHostBridgeCapabilities(
 	// loop (the zero-value engine tests build). Pre-release review, round
 	// five.
 	if e.ops != nil {
-		go e.rearmHostWakes(host)
+		go e.rearmHostWakes(host, b)
 	}
 	release := func() {
 		hw.mu.Lock()
@@ -250,11 +253,12 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 		harnesses: map[string]bool{}, cooldowns: map[string]time.Duration{},
 		since: time.Now(), ch: make(chan WakeRequest, wakeRequestBuffer), awayOpen: awayOpen,
 	}
-	var caps [6]bool
+	var caps [7]bool
 	copy(caps[:], nativeApp)
 	b.nativeApp, b.nativeOnly = caps[0], caps[0] && caps[1]
 	b.backgroundOnly, b.antigravity = caps[2], caps[3]
 	b.claudeObservation, b.codexObservation = caps[4], caps[5]
+	b.codexStartup = b.codexObservation && caps[6]
 	extra := 0
 	if b.antigravity {
 		extra++
@@ -263,6 +267,9 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 		extra++
 	}
 	if b.codexObservation {
+		extra++
+	}
+	if b.codexStartup {
 		extra++
 	}
 	if extra != 0 {
@@ -283,7 +290,7 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 
 // rearmHostWakes arms one retry for every agent on host that holds blocking
 // mail, the way rearmDeferredWakes does for the whole board at boot.
-func (e *Engine) rearmHostWakes(host string) {
+func (e *Engine) rearmHostWakes(host string, bridge *hostBridge) {
 	_, _ = e.query(context.Background(), func() core.Result {
 		e.scanJoinedClaude(time.Now())
 		for id, l := range e.state.Agents {
@@ -295,6 +302,7 @@ func (e *Engine) rearmHostWakes(host string) {
 				e.retryWakeDecision(id)
 			}
 		}
+		e.startJoinedCodexTurnRecovery(host, bridge)
 		return core.Result{}
 	})
 }

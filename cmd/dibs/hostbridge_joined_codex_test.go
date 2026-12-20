@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -170,6 +171,9 @@ func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *h
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]bool{"accepted": true})
+		if report.CodexObservation != nil && report.CodexObservation.Startup != nil {
+			return
+		}
 		select {
 		case reports <- report:
 		case <-r.Context().Done():
@@ -216,7 +220,7 @@ func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
 	bridgeRun := startJoinedWakeBridge(t, ctx, b)
 	waitJoinedBridge(t, ctx, eng, bridgeRun)
 
-	record := joinedCodexRollout(t)
+	record := joinedCodexRollout(t, testcodexipc.Thread)
 	send := func(body string) {
 		t.Helper()
 		if _, err := eng.Do(ctx, &core.Op{
@@ -265,13 +269,111 @@ func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
 	}
 }
 
-func joinedCodexRollout(t *testing.T) func(string, time.Time, map[string]any) {
+func TestJoinedCodexObservesExistingFailuresOnAttach(t *testing.T) {
+	const (
+		host   = "joined-workstation"
+		thread = "01a10520-0000-7000-8000-000000000056"
+	)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	eng := archivedCodexWakeEngine(t, "unrelated-host")
+	credential, err := eng.HostCredentialByHuman(ctx, "add", host, "Joined Codex fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := credential["credential"].(string)
+	joinedCtx, release, err := eng.AuthenticateHost(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := eng.Do(joinedCtx, &core.Op{
+		Kind: core.OpRegister, Name: "startup-worker", SessionID: thread,
+		Agent: &core.AgentInfo{Harness: "Codex", HostID: host, Surface: harnessenv.ChatGPTApp},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", t.TempDir())
+	record := joinedCodexRollout(t, thread)
+	at := time.Now().Add(-time.Minute)
+	for i := range core.CodexTurnFailureThreshold {
+		id := fmt.Sprintf("fixture-ended-%d", i)
+		record("event_msg", at, map[string]any{"type": "task_started", "turn_id": id})
+		at = at.Add(time.Second)
+		record("event_msg", at, map[string]any{
+			"type": "task_complete", "turn_id": id, "last_agent_message": nil,
+			"error": map[string]any{"codex_error_info": "cyber_policy"},
+		})
+		at = at.Add(time.Second)
+	}
+	rollout := filepath.Join(os.Getenv("CODEX_HOME"), "sessions", "rollout-fixture-"+thread+".jsonl")
+	if err := os.Chtimes(rollout, at, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, completed := range harnessenv.ReadRecentWakeTurn(ctx, thread, time.Now()).Completed {
+		if completed.StartedAt.IsZero() || completed.Outcome == "" || completed.Outcome == core.CodexTurnSucceeded {
+			t.Fatalf("setup: rollout does not show all pre-existing failures: %+v", completed)
+		}
+	}
+	reports := make(chan engine.WakeResult, 8)
+	hub := joinedCodexWakeHub(eng, reports)
+	defer func() {
+		cancel()
+		hub.Close()
+	}()
+	b := newWakeBridge(hub.URL, secret, host, nil)
+	b.client, b.streams = hub.Client(), hub.Client()
+	bridgeRun := startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng, bridgeRun)
+	waitStuck := func(want bool) {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			board, err := eng.Board(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range board["agents"].([]map[string]any) {
+				if row["id"] == "startup-worker" && (row["turn"] == "stuck") == want {
+					return
+				}
+			}
+			select {
+			case <-deadline:
+				t.Fatalf("joined startup stuck state did not reach %t: %+v", want, board["agents"])
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	waitStuck(true)
+	bridgeRun.stop()
+	<-bridgeRun.done
+	record("event_msg", at, map[string]any{"type": "task_started", "turn_id": "fixture-recovered"})
+	at = at.Add(time.Second)
+	record("event_msg", at, map[string]any{
+		"type": "task_complete", "turn_id": "fixture-recovered", "last_agent_message": "fixture completed normally",
+	})
+	if err := os.Chtimes(rollout, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if completed := harnessenv.ReadRecentWakeTurn(ctx, thread, time.Now()).Completed[0]; completed.Outcome != core.CodexTurnSucceeded {
+		t.Fatalf("setup: rollout is missing the later success: %+v", completed)
+	}
+	bridgeRun = startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng, bridgeRun)
+	waitStuck(false)
+	if len(reports) != 0 {
+		t.Fatal("startup observation produced a delivery report without mail")
+	}
+}
+
+func joinedCodexRollout(t *testing.T, thread string) func(string, time.Time, map[string]any) {
 	t.Helper()
 	dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "rollout-fixture-"+testcodexipc.Thread+".jsonl")
+	path := filepath.Join(dir, "rollout-fixture-"+thread+".jsonl")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
@@ -283,6 +385,6 @@ func joinedCodexRollout(t *testing.T) func(string, time.Time, map[string]any) {
 			t.Fatal(err)
 		}
 	}
-	write("session_meta", time.Now(), map[string]any{"id": testcodexipc.Thread})
+	write("session_meta", time.Now(), map[string]any{"id": thread})
 	return write
 }

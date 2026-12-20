@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Codex seats on joined hosts recover an existing stuck-turn diagnosis when
+  their host bridge attaches. Dibs reads the app's terminal metadata on the
+  destination machine without sending input or opening the thread.
+
 - Joined host bridges recover human-notice delivery after host credential
   reissue or a temporary device-key/signing failure, without a bridge restart.
   Recovery reuses the device key under the current host issuance; revoked

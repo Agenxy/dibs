@@ -27,11 +27,12 @@ const (
 	CodexTurnError        CodexTerminalOutcome = "error"
 )
 
-// CodexTurnReport is terminal metadata for a verified local app binding.
+// CodexTurnReport is terminal metadata for a verified app binding.
 // Retaining the last successful observation also fences delayed callbacks.
 type CodexTurnReport struct {
 	Session      string               `json:"session"`
 	Thread       string               `json:"thread"`
+	HostID       string               `json:"host_id,omitempty"`
 	CompletedAt  time.Time            `json:"completed_at"`
 	Outcome      CodexTerminalOutcome `json:"outcome"`
 	Failures     int                  `json:"failures"`
@@ -53,6 +54,10 @@ func (s *State) admitCodexTurnObserved(op *Op) error {
 		return errf("E_BAD_TURN_EVIDENCE", "observe a typed terminal event on the current Codex binding",
 			"invalid Codex turn evidence")
 	}
+	if !report.matchesHost(worker) {
+		return errf("E_BAD_TURN_EVIDENCE", "observe the current binding on its enrolled host",
+			"Codex observation host does not match the agent")
+	}
 	if err := s.admitCodexRefusal(worker.ID, report); err != nil {
 		return err
 	}
@@ -63,6 +68,10 @@ func (s *State) admitCodexTurnObserved(op *Op) error {
 		}
 	}
 	return nil
+}
+
+func (r CodexTurnReport) matchesHost(worker *Agent) bool {
+	return r.HostID == "" || (worker.Agent != nil && worker.Agent.HostID == r.HostID)
 }
 
 func (s *State) admitCodexRefusal(worker string, report *CodexTurnReport) error {
@@ -113,7 +122,7 @@ func (s *State) applyCodexTurnObserved(op *Op, now time.Time) (Result, []Event, 
 }
 
 func (r *CodexTurnReport) sameBinding(report CodexTurnReport) bool {
-	return r != nil && r.Session == report.Session && r.Thread == report.Thread
+	return r != nil && r.Session == report.Session && r.Thread == report.Thread && r.HostID == report.HostID
 }
 
 func foldCodexTurn(worker *Agent, report CodexTurnReport) (CodexTurnReport, []Event, bool) {
