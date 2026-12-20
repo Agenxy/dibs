@@ -124,6 +124,12 @@ func (e *Engine) refreshHumanHostRoutingFor(kind string) {
 
 func (e *Engine) refreshHumanHostRouting() {
 	remote := false
+	// New(nil, ...) is used by stateless wake-decision fixtures. No state
+	// means no evidence of a remote host, not a reason to require a writer.
+	if e.state == nil {
+		e.humanDelivery.remoteHosts.Store(false)
+		return
+	}
 	for _, c := range e.state.HostCredentials {
 		if c.Verifier != "" && !e.localBoardHost(c.HostID) {
 			remote = true

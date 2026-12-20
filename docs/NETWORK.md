@@ -647,7 +647,7 @@ checks must not add a second human approval.
   key and the host credential is inside this trusted-device boundary. A stolen
   session alone, a different host or the local secret alone is insufficient.
 
-`dibs human-relay` remains a hidden compatibility command for existing manually
+`dibs human-relay` remains a legacy compatibility command for existing manually
 enrolled clients. Its admin-password enrollment and protected Secure Enclave
 keys are unchanged, never reused or converted by the host bridge. New joined
 hosts do not need it. The web portal retains its separate login policy.

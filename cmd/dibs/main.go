@@ -93,6 +93,8 @@ is not a mystery):
                            when the hub decides one should be woken
                            and presents your mail on GUI hosts, automatically
                            (--service writes the unit that keeps it running)
+  dibs human-relay        legacy compatibility only; joined GUI hosts use
+                           host-bridge automatically, not a separate setup step
   dibs hook-poll          the wake path for a harness whose hooks are subprocesses (Gemini CLI)
   dibs hook-session       SessionStart hook: reports this session and its
                            transcript to the board. A subprocess rather than an
