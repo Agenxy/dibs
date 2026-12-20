@@ -45,6 +45,7 @@ func (e *Engine) showInApp(plan wakePlan, agent string) {
 	if plan.thread == "" {
 		return
 	}
+	e.markWakeStage(agent, "app navigation")
 	if !e.appNavigationAllowed(agent, plan.createdSerial, plan.thread) {
 		return
 	}
@@ -64,7 +65,9 @@ func (e *Engine) showInApp(plan wakePlan, agent string) {
 			"agent", agent, "hint", "queue retention is not delivery; an alert waits for the app-open recovery window")
 	}
 	s := e.appShower(agent, plan.createdSerial, plan.thread)
+	e.markWakeStage(agent, "app open / ownership")
 	s.ShowWhenIdle(argv, plan.thread, func(opened, deferred bool, err error) {
+		e.markWakeStage(agent, "app open result")
 		logShow(opened, deferred, err, "agent", agent)
 		if deferred || errors.Is(err, harnessenv.ErrAppOpenPairBusy) {
 			return // lock contention did not attempt an open

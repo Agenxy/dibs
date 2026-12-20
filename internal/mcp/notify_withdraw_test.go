@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +14,6 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/testcodexipc"
-	"github.com/agenxy/dibs/internal/testexec"
 )
 
 func TestUnreadNotifyWithdrawalThroughMCPAndRestart(t *testing.T) {
@@ -96,11 +93,7 @@ func TestUnreadNotifyWithdrawalThroughMCPAndRestart(t *testing.T) {
 }
 
 func TestUnreadInformationalWithdrawalClearsContactAndSenderStop(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "codex")
-	if out, err := exec.Command("go", "build", "-o", binary, "../wakeexec/testdata/codexqueue").CombinedOutput(); err != nil {
-		t.Fatalf("build queue fixture: %v %s", err, out)
-	}
-	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
+	binary := informationalQueueFixture(t)
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		for _, kind := range []string{"notify", "handoff"} {
 			t.Run(version+"/"+kind, func(t *testing.T) {
@@ -113,7 +106,9 @@ func TestUnreadInformationalWithdrawalClearsContactAndSenderStop(t *testing.T) {
 				t.Cleanup(func() { harnessenv.RealShower = previous })
 				dir := t.TempDir()
 				t.Setenv("DIBS_DIR", dir)
-				srv, eng, stop := questionWithdrawalServer(t, dir, version)
+				trace := &engine.RequestStageTrace{}
+				root := engine.WithWakeStageTrace(t.Context(), "worker", trace)
+				srv, eng, stop := questionWithdrawalServerContext(t, dir, version, root, nil)
 				eng.SetWakeCommands(map[string]engine.WakeCommand{"codex": {Argv: []string{
 					binary, "queue", "--thread", "{thread}", "--message", "{message}",
 				}}})
@@ -131,19 +126,11 @@ func TestUnreadInformationalWithdrawalClearsContactAndSenderStop(t *testing.T) {
 					args["priority"] = "high"
 				}
 				n := questionWithdrawalOK(t, srv, version, "send", args)["msg_serial"]
-				until := time.Now().Add(5 * time.Second)
-				for {
-					board, err := eng.Board(context.Background())
-					if err != nil {
-						t.Fatal(err)
-					}
-					if alerts := board["contact_alerts"]; strings.Contains(fmt.Sprint(alerts), "worker") {
-						break
-					}
-					if time.Now().After(until) {
-						t.Fatalf("setup: app failure did not produce a contact: %v", board)
-					}
-					<-time.After(5 * time.Millisecond)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				board, err := awaitInformationalContact(ctx, eng)
+				cancel()
+				if err != nil {
+					t.Fatal(informationalContactFailure(board, trace, err))
 				}
 				before := questionWithdrawalOK(t, srv, version, "hook_poll", map[string]any{
 					"session_id": "notify-withdraw-lead", "event": "UserPromptSubmit",

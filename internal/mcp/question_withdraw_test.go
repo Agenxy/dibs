@@ -37,7 +37,14 @@ func questionWithdrawalCall(t *testing.T, srv *httptest.Server, version, name st
 
 func questionWithdrawalServer(t *testing.T, dir, version string) (*httptest.Server, *engine.Engine, func()) {
 	t.Helper()
-	srv, eng, stop := restartableQueueServer(t, dir)
+	return questionWithdrawalServerContext(t, dir, version, context.Background(), nil)
+}
+
+func questionWithdrawalServerContext(
+	t *testing.T, dir, version string, parent context.Context, wrap func(engine.Ledger) engine.Ledger,
+) (*httptest.Server, *engine.Engine, func()) {
+	t.Helper()
+	srv, eng, stop := restartableQueueServerContext(t, dir, parent, wrap)
 	if version == "2025-11-25" {
 		handshake := result(t, rpc(t, srv, "", "initialize", map[string]any{
 			"protocolVersion": version, "capabilities": map[string]any{},

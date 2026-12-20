@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Contact-withdrawal integration timeouts name the actual native-input, queue,
+  app-open or contact-persistence stage, with elapsed time and bounded stacks.
+  The existing five-second wait also bounds its board query when the writer stalls.
+
 - macOS process inventories honor the caller's deadline or a one-second budget,
   shared across an MCP request's retries and identity checks, with one in-flight
   native read per process, no cached rows and bounded table-growth retries.
