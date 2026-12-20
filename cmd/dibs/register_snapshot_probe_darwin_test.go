@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/build"
+	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/procinfo"
 	"github.com/agenxy/dibs/internal/testexec"
 )
@@ -79,7 +81,8 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	defer cancel()
 	build := func(binary, pkg string) {
 		t.Helper()
-		compile := exec.CommandContext(ctx, "go", "test", "-c", "-race", "-overlay="+overlay, "-o", binary, pkg)
+		compile := procexec.Command(ctx, "go", "test", "-c", "-race", "-overlay="+overlay,
+			"-ldflags=-X github.com/agenxy/dibs/internal/build.Version="+build.Version, "-o", binary, pkg)
 		compile.Dir = root
 		if out, err := compile.CombinedOutput(); err != nil {
 			t.Fatalf("setup: compile native boundary control: %v\n%s", err, out)
@@ -102,7 +105,7 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 			if mode == "relay" {
 				executable, test = relay, "^TestClaudeRelayNativeSnapshotUnavailable$"
 			}
-			cmd := exec.CommandContext(ctx, executable, "-test.run="+test, "-test.v")
+			cmd := procexec.Command(ctx, executable, "-test.run="+test, "-test.v")
 			if mode == "relay" {
 				cmd.Dir = filepath.Join(root, "internal", "mcp")
 			}

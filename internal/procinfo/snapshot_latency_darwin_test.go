@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 // Opt-in native measurement; no process identities, arguments or environment
@@ -34,7 +36,7 @@ func TestSnapshotLatencyProbe(t *testing.T) {
 		}
 	})
 	for range children {
-		cmd := exec.CommandContext(ctx, "/bin/sleep", "120")
+		cmd := procexec.Command(ctx, "/bin/sleep", "120")
 		cmd.Env = []string{"PATH=/usr/bin:/bin"}
 		if err := cmd.Start(); err != nil {
 			t.Fatalf("setup: start load child %d: %v", len(commands), err)
