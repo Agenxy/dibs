@@ -22,6 +22,13 @@ import (
 
 func restartableQueueServer(t *testing.T, dir string) (*httptest.Server, *engine.Engine, func()) {
 	t.Helper()
+	return restartableQueueServerContext(t, dir, context.Background(), nil)
+}
+
+func restartableQueueServerContext(
+	t *testing.T, dir string, parent context.Context, wrap func(engine.Ledger) engine.Ledger,
+) (*httptest.Server, *engine.Engine, func()) {
+	t.Helper()
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
 		t.Fatal(err)
@@ -34,8 +41,12 @@ func restartableQueueServer(t *testing.T, dir string) (*httptest.Server, *engine
 	if _, err = journal.Replay(st); err != nil {
 		t.Fatal(err)
 	}
-	eng := engine.New(st, journal, nil)
-	ctx, cancel := context.WithCancel(context.Background())
+	var durable engine.Ledger = journal
+	if wrap != nil {
+		durable = wrap(durable)
+	}
+	eng := engine.New(st, durable, nil)
+	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()
 	server := New(eng)

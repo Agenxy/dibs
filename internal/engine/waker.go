@@ -1346,6 +1346,7 @@ func (e *Engine) runWake(plan wakePlan, agent string) bool {
 }
 
 func (e *Engine) runWakePlan(plan *wakePlan, agent string) (accepted bool) {
+	e.markWakeStage(agent, "wake route preparation")
 	started := time.Now()
 	e.noteAppBoardWake(*plan, started)
 	defer func() { e.noteWakeDiagnostic(plan, agent, started, accepted) }()
@@ -1359,9 +1360,11 @@ func (e *Engine) runWakePlan(plan *wakePlan, agent string) (accepted bool) {
 		if result, handled := e.tryNativeWake(plan, agent); handled {
 			return result
 		}
+		e.markWakeStage(agent, "queue command and receipt")
 		plan.commandOutcome = wakeexec.RunCommandsObservedContext(
 			e.deliveryContext(), plan.argv, plan.fallback, agent, plan.cwd,
 			wakeexec.Timeout, wakeexec.Grace, func(observation wakeexec.QueueObservation) {
+				e.markWakeStage(agent, "queue receipt observed")
 				if plan.queueOutcome != nil {
 					*plan.queueOutcome = observation
 				}
@@ -1370,6 +1373,7 @@ func (e *Engine) runWakePlan(plan *wakePlan, agent string) (accepted bool) {
 				e.noteQueueObservation(*plan, agent, observation)
 			},
 		)
+		e.markWakeStage(agent, "queue command complete")
 		if !plan.queueThreadGone() && !plan.commandOutcome.NoRetry && !plan.commandOutcome.Deferred {
 			e.noteCommandOutcome(agent, plan.argv, plan.commandOutcome.OK)
 		}

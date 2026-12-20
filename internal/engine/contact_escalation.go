@@ -499,10 +499,12 @@ func (e *Engine) recordContactEscalation(
 		return
 	}
 	now := time.Now()
+	e.markWakeStage(l.ID, "contact ledger append")
 	if _, err := e.applyAndLedger(op, now); err != nil {
 		slog.Error("could not record contact escalation", "agent", l.ID, "msg", m.Serial, "err", err)
 		return
 	}
+	e.markWakeStage(l.ID, "contact ledger appended")
 	if rec := e.contactAttempts[m.ContactEscalatedAt]; rec.urgent != nil && highPriorityContact(m) {
 		close(rec.urgent)
 		rec.urgent = nil

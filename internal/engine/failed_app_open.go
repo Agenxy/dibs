@@ -83,6 +83,7 @@ func joinQueuedOpenPlan(previous, current wakePlan) wakePlan {
 }
 
 func (e *Engine) contactAfterQueuedOpen(plan wakePlan, agent string, failed bool) {
+	e.markWakeStage(agent, "contact application")
 	_, _ = e.query(e.wakeContext, func() core.Result {
 		l := e.state.Agents[agent]
 		if !e.queuedOpenCurrent(plan, l) {
@@ -161,6 +162,7 @@ func (e *Engine) checkQueuedOpenContact(agent string, pending queuedOpenContact,
 	finish := e.startWakeWorker(agent, "queued-contact")
 	go func() {
 		defer finish()
+		e.markWakeStage(agent, "contact queue / turn observation")
 		evidence := wakeexec.QueueContactReady
 		var probed harnessenv.WakeTurn
 		if pending.plan.canObserveQueuedContact() {
@@ -173,6 +175,7 @@ func (e *Engine) checkQueuedOpenContact(agent string, pending queuedOpenContact,
 		if turn.State == harnessenv.TurnUnknown && !turn.ObservedAt.After(probed.ObservedAt) {
 			turn = probed
 		}
+		e.markWakeStage(agent, "contact writer evaluation")
 		_, _ = e.query(e.wakeContext, func() core.Result {
 			e.finishQueuedOpenObservation(agent, pending.plan, evidence, turn, laterContactTime(now, observedAt))
 			return nil
@@ -329,11 +332,13 @@ func (e *Engine) escalateAppOpenMessage(
 	if err := e.state.Admit(op); err != nil {
 		return
 	}
+	e.markWakeStage(l.ID, "contact ledger append")
 	res, err := e.applyAndLedger(op, now)
 	if err != nil {
 		slog.Error("could not record failed app-open contact", "agent", l.ID, "msg", m.Serial, "err", err)
 		return
 	}
+	e.markWakeStage(l.ID, "contact ledger appended")
 	if res["deduplicated"] == true {
 		return
 	}

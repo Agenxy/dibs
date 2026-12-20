@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Contact-withdrawal integration timeouts name the actual native-input, queue,
+  app-open or contact-persistence stage, with elapsed time and bounded stacks.
+  The existing five-second wait also bounds its board query when the writer stalls.
+
 - **Claude Desktop contact.** An unread ask that first reveals an unloaded seat now
   gets its own contact alert when the existing cold group already sent its notice.
   Dibs records the confirmed closed-session wait even when a relay or a grouped

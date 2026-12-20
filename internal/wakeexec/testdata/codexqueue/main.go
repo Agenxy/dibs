@@ -73,7 +73,8 @@ func main() {
 			}
 		}
 		if marker := os.Getenv("DIBS_TEST_QUEUE_BLOCK"); marker != "" {
-			if err := os.WriteFile(marker, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			// Readiness means a complete PID, not the create/write interval.
+			if err := writeQueue(marker, []byte(strconv.Itoa(os.Getpid()))); err != nil {
 				panic(err)
 			}
 			time.Sleep(time.Hour) // only the test owner's cancellation can finish this command
