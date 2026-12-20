@@ -15,8 +15,7 @@ import (
 // Claude Desktop session. PID birth evidence prevents treating a recycled PID
 // as the opted-in session.
 func (e *Engine) liveClaudeRelay(l *core.Agent) bool {
-	if l.Retired() || surfaceOf(l) != harnessenv.ClaudeDesktop ||
-		l.Agent.ClaudeRelay != core.ClaudeRelayEnabled {
+	if !claudeRelayOptedIn(l) {
 		return false
 	}
 	if e.ownsHost(l) {
@@ -25,6 +24,10 @@ func (e *Engine) liveClaudeRelay(l *core.Agent) bool {
 	}
 	obs, ok := e.joinedClaudeEvidence(l)
 	return ok && obs.Process.PID > 1 && (e.currentJoinedSelfWake(l) || e.hasWakeRoute(l))
+}
+
+func claudeRelayOptedIn(l *core.Agent) bool {
+	return !l.Retired() && surfaceOf(l) == harnessenv.ClaudeDesktop && l.Agent.ClaudeRelay == core.ClaudeRelayEnabled
 }
 
 func (e *Engine) activeClaudeRelay(l *core.Agent) *core.ClaudeRelayEpisode {
@@ -39,8 +42,7 @@ func (e *Engine) activeClaudeRelay(l *core.Agent) *core.ClaudeRelayEpisode {
 }
 
 func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *core.ClaudeRelayEpisode {
-	if !m.RelayableClaudeAsk() || !harnessenv.IsClaudeAppSession(app) ||
-		m.To != l.ID || m.From == m.To || !e.socketActionableMessage(m) {
+	if !e.claudeRelayableAsk(l, m, app) {
 		return nil
 	}
 	if e.state.ActiveClaudeRelay(l) != nil {
@@ -58,6 +60,24 @@ func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *c
 		}
 	}
 	return nil
+}
+
+func (e *Engine) claudeRelayableAsk(l *core.Agent, m *core.Message, app string) bool {
+	return m.RelayableClaudeAsk() && harnessenv.IsClaudeAppSession(app) &&
+		m.To == l.ID && m.From != m.To && e.socketActionableMessage(m)
+}
+
+func (e *Engine) claudeRelayOptInHint(target *core.Agent, m *core.Message, app string, senderCanRelay bool) string {
+	if senderCanRelay || !e.claudeRelayableAsk(target, m, app) {
+		return ""
+	}
+	for _, seat := range e.state.Agents {
+		if seat != target && claudeRelayOptedIn(seat) && e.sameContactHost(target, seat) {
+			return ""
+		}
+	}
+	return " No other Claude Desktop seat on the recipient's host has opted in to relay. " +
+		"Call update(claude_relay:true) from a live Claude Desktop session on that host."
 }
 
 func (e *Engine) eligibleClaudeRelay(target, relay *core.Agent) bool {

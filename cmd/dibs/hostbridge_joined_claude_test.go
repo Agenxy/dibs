@@ -261,6 +261,17 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("late joined seat got no individual contact after the initial grouped notice")
 			}
+		} else {
+			receipt := invoke(ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: sender, To: "a-target", MsgType: core.MsgRequest,
+				Body: "ask after the destination confirmed the seat is cold",
+			})
+			delivery, _ := receipt["delivery"].(core.Result)
+			note, _ := receipt["note"].(string)
+			if receipt["ok"] != true || delivery["session"] != joinedClaudeCold || delivery["relay"] != nil ||
+				!strings.Contains(note, "update(claude_relay:true)") {
+				t.Fatalf("wanted the opt-in remedy in the joined cold-send receipt: %v", receipt)
+			}
 		}
 		return
 	}

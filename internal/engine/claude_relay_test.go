@@ -272,3 +272,46 @@ func TestClaudeRelayAfterBackgroundRouteProbe(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeColdSendRelayOptInHint(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind             string
+		senderDesktop, optedIn bool
+		wantHint               bool
+	}{
+		{name: "no alternate on target host", kind: core.MsgRequest, wantHint: true},
+		{name: "configured relay is offline", kind: core.MsgQuestion, optedIn: true},
+		{name: "sender can relay", kind: core.MsgQuestion, senderDesktop: true},
+		{name: "FYI", kind: core.MsgNotify},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx, sender, _, _ := claudeRelayFixture(t)
+			onLoop(t, ctx, e, func(st *core.State) {
+				st.Agents["relay"].Agent.ClaudeRelay = core.ClaudeRelayDisabled
+				st.Agents["target"].Agent.ClaudeRelay = core.ClaudeRelayEnabled
+				if !tc.optedIn {
+					st.Agents["b-dead"].Agent.ClaudeRelay = core.ClaudeRelayDisabled
+				}
+				if !tc.senderDesktop {
+					st.Agents["sender"].Agent.Surface = ""
+				}
+			})
+			res, err := e.Do(ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: sender, To: "target", MsgType: tc.kind,
+				Body: "private source mail",
+			})
+			if err != nil || res["ok"] != true {
+				t.Fatalf("send: %v / %v", res, err)
+			}
+			delivery, _ := res["delivery"].(core.Result)
+			if delivery["session"] != relayFixtureApp || delivery["relay_agent"] != nil ||
+				(delivery["relay"] != nil) != tc.senderDesktop {
+				t.Fatalf("setup: unexpected closed-seat route: %v", delivery)
+			}
+			note, _ := res["note"].(string)
+			if got := strings.Contains(note, "update(claude_relay:true)"); got != tc.wantHint {
+				t.Fatalf("opt-in hint present = %t, want %t in %q", got, tc.wantHint, note)
+			}
+		})
+	}
+}
