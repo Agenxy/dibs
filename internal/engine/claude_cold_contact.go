@@ -181,8 +181,10 @@ func (e *Engine) contactNewColdClaudeSeat(seat core.ClaudeColdSeat) bool {
 			return false
 		}
 	}
-	if !e.hasWakeRoute(l) && !e.socketOwnsDelivery(l) {
-		e.noteClosedClaudeBinding(l, seat.AppSession)
+	if !e.hasWakeRoute(l) && !e.socketOwnsDelivery(l) && !e.waitingForJoinedClaudeRelay(l) {
+		if seat.HostID == "" {
+			e.noteClosedClaudeBinding(l, seat.AppSession)
+		}
 		e.escalateContact(l.ID)
 	}
 	return true
@@ -204,7 +206,9 @@ func (e *Engine) joinedColdClaudeSeats(now time.Time) []core.ClaudeColdSeat {
 		if known && obs.Cold && !e.lastEvidenceOf(a).After(obs.started) &&
 			!e.hasWakeRoute(a) && !e.socketOwnsDelivery(a) {
 			seat.AppSession, seat.HostID = obs.App, obs.principal.HostID
-			seats = append(seats, seat)
+			if !e.contactNewColdClaudeSeat(seat) {
+				seats = append(seats, seat)
+			}
 		} else if !known || obs.Process.PID == 0 && !obs.Cold {
 			if prior, ok := e.state.ColdClaudeContact.Seat(a, seat.Session); ok && prior.HostID != "" {
 				seats = append(seats, prior)
