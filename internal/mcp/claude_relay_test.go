@@ -9,15 +9,16 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
@@ -49,23 +50,40 @@ func TestClaudeRelayOptInThroughLocalDesktopBridge(t *testing.T) {
 	socket := headlessFixtureSocket(t, eng, &engine.RequestStageTrace{}, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
+	unknown := false
 	call := func(tool string, args map[string]any) map[string]any {
 		t.Helper()
-		req, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{
-			"name": tool, "arguments": args,
-		}})
+		cmd := procexec.Command(ctx, app, "--child", bridge, "--rpc", socket)
+		in, err := cmd.StdinPipe()
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := procexec.Command(ctx, app, "--child", bridge, "--rpc", socket)
-		cmd.Stdin = strings.NewReader(string(req) + "\n")
-		out, err := cmd.Output()
+		out, err := cmd.StdoutPipe()
 		if err != nil {
-			t.Fatalf("Claude Desktop bridge: %v", err)
+			t.Fatal(err)
 		}
-		reader := bufio.NewReader(strings.NewReader(string(out)))
-		if _, err := reader.ReadString('\n'); err != nil {
-			t.Fatal("setup: bridge readiness:", err)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = in.Close(); _ = cmd.Wait() }()
+		reader := bufio.NewReader(out)
+		ready, err := reader.ReadString('\n')
+		var pid int
+		if _, scanErr := fmt.Sscan(ready, &pid); err != nil || scanErr != nil || pid <= 1 {
+			t.Fatalf("setup: bridge readiness %q: %v / %v", ready, err, scanErr)
+		}
+		params := map[string]any{"name": tool, "arguments": args}
+		if unknown {
+			// The kernel-attested local peer is real, but its claimed birth
+			// stamp cannot be verified. Misleading inherited metadata must not
+			// change the desktop route when that observation is UNKNOWN.
+			params["_meta"] = map[string]any{
+				BridgePIDMetaKey: pid, BridgeStartMetaKey: "unavailable incarnation",
+				SurfaceMetaKey: harnessenv.ChatGPTApp,
+			}
+		}
+		if err := json.NewEncoder(in).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}); err != nil {
+			t.Fatal(err)
 		}
 		var envelope struct {
 			Result struct{ Content []struct{ Text string } }
@@ -82,7 +100,7 @@ func TestClaudeRelayOptInThroughLocalDesktopBridge(t *testing.T) {
 	assertState := func(want string) {
 		t.Helper()
 		row := replay().Agents["relay"]
-		if row == nil || row.Agent.ClaudeRelay != want || row.ProcStart == 0 {
+		if row == nil || row.Agent.ClaudeRelay != want || row.ProcStart == 0 || row.Agent.Surface != harnessenv.ClaudeDesktop {
 			t.Fatalf("relay opt-in was not replayed with local process evidence: want %s", want)
 		}
 	}
@@ -91,6 +109,18 @@ func TestClaudeRelayOptInThroughLocalDesktopBridge(t *testing.T) {
 		t.Fatalf("register did not enroll relay: %v", reg)
 	}
 	assertState(core.ClaudeRelayEnabled)
+	before := replay().Agents["relay"]
+	unknown = true
+	if res := call("update", map[string]any{"token": reg["token"], "title": "unavailable observation"}); res["ok"] != true {
+		t.Fatalf("UNKNOWN observation refused an ordinary update: %v", res)
+	}
+	unknown = false
+	assertState(core.ClaudeRelayEnabled)
+	after := replay().Agents["relay"]
+	if after.PID != before.PID || after.ProcStart != before.ProcStart || after.SessionID != before.SessionID ||
+		after.CurrentSession != before.CurrentSession || after.Agent.HostedBy != before.Agent.HostedBy {
+		t.Fatal("UNKNOWN observation changed the desktop seat's binding")
+	}
 	update := func(args map[string]any) {
 		t.Helper()
 		args["token"] = reg["token"]

@@ -18,34 +18,49 @@ import (
 // The CLI uses the same MCP register call without bridge metadata.
 func (s *Server) prepareHostedIdentity(ctx context.Context, params json.RawMessage, op *core.Op) {
 	peer := localtransport.PeerPID(ctx)
-	hostID := resolveHostID(ctx, params)
-	_, invited := engine.InvitationFrom(ctx)
-	if peer <= 1 || invited || metaHostless(params) || !slices.Contains(s.eng.SelfHostIDs(), hostID) {
+	if !s.canObserveHostedIdentity(ctx, params, peer) {
 		return
 	}
 	claimed, stamp, supplied := suppliedBridgeProcess(params)
 	if supplied && (claimed != peer || stamp == "") {
+		if op.Agent != nil {
+			op.Agent.Surface = ""
+		}
 		return
 	}
-	runtime, ancestors := harnessenv.HeadlessPeer(ctx, peer, localtransport.PeerStart(ctx), stamp)
+	runtime, ancestors, err := harnessenv.HeadlessPeer(ctx, peer, localtransport.PeerStart(ctx), stamp)
 	if runtime.PID == 0 {
+		if err != nil {
+			// UNKNOWN is not evidence of a surface change. Do not overwrite
+			// a stored wake route with inherited metadata on this request.
+			if op.Agent != nil {
+				op.Agent.Surface = ""
+			}
+		}
 		return
 	}
 	host, created := s.eng.FindHeadlessHost(ctx, op.Name, op.Nonce, op.Token, ancestors)
 	if host == "" {
 		// An observed headless launch cannot inherit the outer app surface,
 		// even if the parent chain does not identify a unique hosting agent.
-		if op.Kind == core.OpRegister && op.Agent != nil {
-			op.Agent.Surface = "cli"
+		if op.Agent == nil {
+			op.Agent = &core.AgentInfo{}
 		}
+		op.Agent.Surface = "cli"
 		return
 	}
 	if op.Agent == nil {
 		op.Agent = &core.AgentInfo{}
 	}
-	op.Agent.HostID, op.Agent.Surface = hostID, harnessenv.Headless
+	op.Agent.HostID, op.Agent.Surface = resolveHostID(ctx, params), harnessenv.Headless
 	op.Agent.HostedBy, op.Agent.HostedByCreated = host, created
 	if op.Kind == core.OpRegister || op.Kind == core.OpResume {
 		op.PID, op.ProcStart = runtime.PID, runtime.Start
 	}
+}
+
+func (s *Server) canObserveHostedIdentity(ctx context.Context, params json.RawMessage, peer int) bool {
+	_, invited := engine.InvitationFrom(ctx)
+	return peer > 1 && !invited && !metaHostless(params) &&
+		slices.Contains(s.eng.SelfHostIDs(), resolveHostID(ctx, params))
 }
