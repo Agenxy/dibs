@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
@@ -47,6 +48,10 @@ func (s *Server) localClaudeRelayBridge(ctx context.Context, params json.RawMess
 	if _, invited := engine.InvitationFrom(ctx); invited {
 		return false
 	}
+	// One decision budget, not a fresh second for each sibling inventory.
+	// Unavailable evidence must deny relay authority, never outlive a reply.
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
 	if runtime, _ := harnessenv.HeadlessPeer(ctx, peer, connected, ""); runtime.PID != 0 {
 		return false
 	}

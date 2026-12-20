@@ -228,6 +228,8 @@ func newEconomyFixtureAtExecutable(
 
 func (f *economyFixture) stdio(t *testing.T, name string, args map[string]any) map[string]any {
 	t.Helper()
+	started := time.Now()
+	defer func() { t.Logf("real stdio tool %s elapsed=%s", name, time.Since(started)) }()
 	req := map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 		"params": map[string]any{

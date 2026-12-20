@@ -45,6 +45,8 @@ func TestSnapshotLatencyProbe(t *testing.T) {
 	minRows, maxRows, failures := int(^uint(0)>>1), 0, 0
 	var total time.Duration
 	started := time.Now()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 	for time.Since(started) < 10*time.Second {
 		call, stop := context.WithTimeout(ctx, time.Second)
 		before := time.Now()
@@ -59,7 +61,7 @@ func TestSnapshotLatencyProbe(t *testing.T) {
 		} else {
 			minRows, maxRows = min(minRows, len(rows)), max(maxRows, len(rows))
 		}
-		time.Sleep(10 * time.Millisecond)
+		<-tick.C
 	}
 	slices.Sort(durations)
 	percentile := func(p int) float64 {

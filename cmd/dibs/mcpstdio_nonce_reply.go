@@ -7,9 +7,10 @@ import "encoding/json"
 
 // Persist selection only after the production reply proves register succeeded.
 // A refusal from an old daemon or a lost/damaged reply never mints a fallback.
-func rememberRegistrationNonce(line, reply []byte) {
+// The returned housekeeping runs only AFTER stdout has flushed this reply.
+func rememberRegistrationNonce(line, reply []byte) func() {
 	if toolNameOf(line) != "register" || agentTokenIn(reply) == "" || agentIDIn(reply) == "" {
-		return
+		return nil
 	}
 	var call struct {
 		Params struct {
@@ -18,13 +19,13 @@ func rememberRegistrationNonce(line, reply []byte) {
 		} `json:"params"`
 	}
 	if json.Unmarshal(line, &call) != nil {
-		return
+		return nil
 	}
 	args := call.Params.Arguments
 	scope := registrationNonceScope(map[string]any{"_meta": call.Params.Meta})
 	name, _ := args["name"].(string)
 	if name == "" || scope == "" {
-		return
+		return nil
 	}
 	name = nonceCacheName(name, scope)
 	nonce, _ := args["nonce"].(string)
@@ -37,16 +38,17 @@ func rememberRegistrationNonce(line, reply []byte) {
 			} `json:"result"`
 		}
 		if json.Unmarshal(reply, &result) != nil || len(result.Result.Content) != 1 {
-			return
+			return nil
 		}
 		var chosen struct {
 			Index *int `json:"recovery_nonce_index"`
 		}
 		if json.Unmarshal([]byte(result.Result.Content[0].Text), &chosen) != nil || chosen.Index == nil ||
 			*chosen.Index < 0 || *chosen.Index >= len(group) {
-			return
+			return nil
 		}
 		nonce, _ = group[*chosen.Index].(string)
 	}
 	recordNonce(projectKey(args), name, nonce, scope, false)
+	return func() { maintainAcceptedNonceScope(name) }
 }

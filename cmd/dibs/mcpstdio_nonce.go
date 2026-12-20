@@ -82,6 +82,39 @@ func recordNonce(project, name, nonce, scope string, chosen bool) {
 	if project == "" || name == "" || (nonce == "" && scope == "") {
 		return
 	}
+	updateNonceStore(name, func(all map[string]string) bool {
+		changed := nonce != "" && recordNonceIn(all, project, name, nonce, chosen)
+		if scope != "" {
+			changed = noteNonceScopeUse(all, name, scope, time.Now()) || changed
+		}
+		return changed
+	})
+}
+
+// Selection stays durable before stdout. Expiry is separate housekeeping,
+// called only after a successfully flushed reply, never while choosing a nonce.
+func maintainAcceptedNonceScope(name string) {
+	// Do not hold the credential lock during a native inventory. Another
+	// bridge's pre-reply credential transaction must not wait on housekeeping.
+	now := time.Now()
+	all, err := readNonceStore(nonceStorePath(name))
+	if err != nil || !nonceSweepDue(all, now) {
+		return
+	}
+	uses, _ := scopedNonceRetentionInputs(all, name)
+	inventory := nonceInventory{uses: uses}
+	for _, use := range uses {
+		if use.Kind == "bridge-process" && use.PID > 1 && use.Start != "" {
+			inventory.live = nonceScopeProcesses()
+			break
+		}
+	}
+	updateNonceStore(name, func(all map[string]string) bool {
+		return maintainNonceScopes(all, name, now, inventory)
+	})
+}
+
+func updateNonceStore(name string, change func(map[string]string) bool) {
 	path := nonceStorePath(name)
 	if path == "" {
 		return
@@ -99,8 +132,8 @@ func recordNonce(project, name, nonce, scope string, chosen bool) {
 	//
 	// A lock file for the read-modify-write, and a temp-and-rename for the write
 	// itself: rename is atomic, so a reader sees either the old file or the new
-	// one and never a half-written one. This post-reply bookkeeping is best effort;
-	// the automatic credential transaction refuses before forwarding on failure.
+	// one and never a half-written one. Recording an accepted selection is best
+	// effort; the automatic transaction refuses before forwarding on failure.
 	guard, err := lockScopedNonceStore(noncePath())
 	if err != nil {
 		return // explicit credentials still work when their cache cannot be written
@@ -115,15 +148,7 @@ func recordNonce(project, name, nonce, scope string, chosen bool) {
 	if err != nil {
 		return // never replace a damaged store with an empty one
 	}
-	changed := nonce != "" && recordNonceIn(all, project, name, nonce, chosen)
-	if scope != "" {
-		// The daemon has accepted this registration. Cache maintenance must
-		// not change any recovery evidence on refused or lost replies.
-		now := time.Now()
-		changed = noteNonceScopeUse(all, name, scope, now) || changed
-		changed = maintainNonceScopes(all, name, now) || changed
-	}
-	if changed {
+	if change(all) {
 		_ = writeNonces(path, all)
 	}
 }

@@ -21,9 +21,6 @@ import (
 // The overlay stalls only the real native table boundary, not bridgeSurface,
 // the HTTP reply, or a replacement registration algorithm.
 func TestRegisterSnapshotBudgetProbe(t *testing.T) {
-	if os.Getenv("DIBS_TEST_REGISTER_SNAPSHOT_PROBE") != "1" {
-		return
-	}
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -48,13 +45,13 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 		}
 		replacements[original] = path
 	}
-	write("internal/procinfo/process_darwin.go", `"math"`, `"math"; "os"; "runtime"`, "")
-	kernel := filepath.Join(root, "internal/procinfo/process_darwin.go")
+	write("internal/procinfo/snapshot_darwin.go", `"fmt"`, `"fmt"; "os"; "runtime"`, "")
+	kernel := filepath.Join(root, "internal/procinfo/snapshot_darwin.go")
 	source, err := os.ReadFile(replacements[kernel])
 	if err != nil {
 		t.Fatal(err)
 	}
-	const native = `unix.SysctlKinfoProcSlice("kern.proc.all")`
+	const native = `unix.SysctlRaw("kern.proc.all")`
 	if strings.Count(string(source), native) != 1 {
 		t.Fatal("setup: native snapshot boundary changed")
 	}
@@ -64,6 +61,12 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	}
 	const launch = `cmd := exec.Command(executable, "-test.run=^TestSocketEconomyBridgeHelper$")`
 	write("cmd/dibs/socket_economy_test.go", launch, "seedSnapshotRetentionProbe(t, dir)\n\t"+launch, "")
+	const flush = `return s.w.Flush()`
+	write("cmd/dibs/mcpstdio.go", flush,
+		"err := s.w.Flush()\n\tif err == nil && agentTokenIn(b) != \"\" { recordSnapshotReplyStage(\"stdout-flushed\") }\n\treturn err", "")
+	const housekeeping = "func maintainAcceptedNonceScope(name string) {"
+	write("cmd/dibs/mcpstdio_nonce.go", housekeeping,
+		housekeeping+"\n\trecordSnapshotReplyStage(\"housekeeping-entered\")", "")
 	raw, err := json.Marshal(map[string]any{"Replace": replacements})
 	if err != nil {
 		t.Fatal(err)
@@ -74,18 +77,35 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	compile := exec.CommandContext(ctx, "go", "test", "-c", "-race", "-overlay="+overlay, "-o", binary, "./cmd/dibs")
-	compile.Dir = root
-	if out, err := compile.CombinedOutput(); err != nil {
-		t.Fatalf("setup: compile native boundary control: %v\n%s", err, out)
+	build := func(binary, pkg string) {
+		t.Helper()
+		compile := exec.CommandContext(ctx, "go", "test", "-c", "-race", "-overlay="+overlay, "-o", binary, pkg)
+		compile.Dir = root
+		if out, err := compile.CombinedOutput(); err != nil {
+			t.Fatalf("setup: compile native boundary control: %v\n%s", err, out)
+		}
+		prepare := "-test.run=^$"
+		if pkg == "./cmd/dibs" {
+			prepare = "--dibs-test-prepare"
+		}
+		testexec.PrepareExecutable(t, exec.Command(binary, prepare))
 	}
-	testexec.PrepareExecutable(t, exec.Command(binary, "--dibs-test-prepare"))
-	for _, mode := range []string{"background", "retention", "daemon"} {
+	build(binary, "./cmd/dibs")
+	relay := filepath.Join(dir, "snapshot-relay.test")
+	build(relay, "./internal/mcp")
+	for _, mode := range []string{"background", "retention", "daemon", "relay"} {
 		t.Run(mode, func(t *testing.T) {
 			receipt := filepath.Join(t.TempDir(), "kernel-receipt")
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, binary, "-test.run=^TestRegisterSnapshotBudgetProbeInner$", "-test.v")
+			executable, test := binary, "^TestRegisterSnapshotBudgetProbeInner$"
+			if mode == "relay" {
+				executable, test = relay, "^TestClaudeRelayNativeSnapshotUnavailable$"
+			}
+			cmd := exec.CommandContext(ctx, executable, "-test.run="+test, "-test.v")
+			if mode == "relay" {
+				cmd.Dir = filepath.Join(root, "internal", "mcp")
+			}
 			cmd.Env = append(os.Environ(), "DIBS_TEST_SNAPSHOT_MODE="+mode, "DIBS_TEST_SNAPSHOT_RECEIPT="+receipt)
 			out, runErr := cmd.CombinedOutput()
 			proof, err := os.ReadFile(receipt)
@@ -113,7 +133,52 @@ func TestRegisterSnapshotBudgetProbeInner(t *testing.T) {
 	if f.worker == "" {
 		t.Fatal("setup: actual registration returned no credential")
 	}
+	if os.Getenv("DIBS_TEST_SNAPSHOT_MODE") == "retention" {
+		// The next real request is a barrier: the sequential bridge loop has
+		// finished post-reply housekeeping before reading it. No sleep guesses.
+		f.stdio(t, "check_in", map[string]any{"token": f.worker})
+		dir := filepath.Dir(f.diagnostics.path)
+		all, err := readNonceStore(filepath.Join(dir, scopedNonceStore))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for key, value := range all {
+			if strings.HasPrefix(key, "dir:v1:") && value == "live-fixture-only-nonce" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("unknown native inventory discarded the old live credential")
+		}
+		proof, err := os.ReadFile(os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		flushed := strings.Index(string(proof), "stdout-flushed")
+		housekeeping := strings.Index(string(proof), "housekeeping-entered")
+		if flushed < 0 || housekeeping <= flushed {
+			t.Fatalf("housekeeping ran before a real stdout flush: %s", proof)
+		}
+	}
 	t.Logf("real fixture and stdio registration completed in %s", time.Since(started))
+}
+
+func recordSnapshotReplyStage(stage string) {
+	if os.Getenv("DIBS_TEST_SNAPSHOT_MODE") != "retention" {
+		return
+	}
+	f, err := os.OpenFile(os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	_, err = f.WriteString(stage + "\n")
+	if err != nil {
+		panic(err)
+	}
+	if err := f.Close(); err != nil {
+		panic(err)
+	}
 }
 
 func seedSnapshotRetentionProbe(t *testing.T, dir string) {
@@ -135,10 +200,10 @@ func seedSnapshotRetentionProbe(t *testing.T, dir string) {
 }
 
 const snapshotProbeKernel = `
-func snapshotProbeKernel() ([]unix.KinfoProc,error) {
+func snapshotProbeKernel() ([]byte,error) {
  mode:=os.Getenv("DIBS_TEST_SNAPSHOT_MODE")
  bridge:=os.Getenv("DIBS_TEST_SOCKET_ECONOMY_BRIDGE")=="1"
- if mode!="" && ((mode=="daemon" && !bridge) || (mode!="daemon" && bridge)) {
+ if ((mode=="daemon" || mode=="relay") && !bridge) || ((mode=="background" || mode=="retention") && bridge) {
   receipt:=os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT")
   f,err:=os.OpenFile(receipt,os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600)
   if err!=nil {panic(err)}
@@ -147,8 +212,8 @@ func snapshotProbeKernel() ([]unix.KinfoProc,error) {
   frames:=runtime.CallersFrames(pcs[:runtime.Callers(2,pcs[:])])
   for { frame,more:=frames.Next(); fmt.Fprintln(f,"caller",frame.Function); if !more {break} }
   f.Close()
-  time.Sleep(6*time.Second) // intentionally ignores ctx, like an uninterruptible kernel call
+  <-time.After(6*time.Second) // intentionally ignores ctx, like an uninterruptible kernel call
  }
- return unix.SysctlKinfoProcSlice("kern.proc.all")
+ return unix.SysctlRaw("kern.proc.all")
 }
 `

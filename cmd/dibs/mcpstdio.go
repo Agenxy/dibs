@@ -318,7 +318,7 @@ func forward(client *http.Client, req *http.Request, line []byte, out *syncWrite
 		return
 	}
 	if len(body) > 0 {
-		rememberRegistrationNonce(line, body)
+		maintain := rememberRegistrationNonce(line, body)
 		written := withClientVersionNotice(line, body, resp.Header.Get(mcp.DaemonBuildHeader))
 		if claudeChannel {
 			written = withChannelCapability(line, written)
@@ -327,6 +327,9 @@ func forward(client *http.Client, req *http.Request, line []byte, out *syncWrite
 		if saw != nil && writeErr == nil {
 			// Observers record daemon evidence. Advice belongs only in the harness reply.
 			saw(line, body)
+		}
+		if writeErr == nil && maintain != nil {
+			maintain()
 		}
 	}
 }

@@ -64,28 +64,10 @@ var readInfo = func(call, pid, flavor, arg int, buf []byte) (int, error) {
 	}
 }
 
-// Snapshot takes a fresh kernel table once. Consumers share these rows within
-// their pass, and discard them afterwards. No process evidence is cached here.
+// Snapshot takes a fresh, bounded kernel inventory. Consumers share rows only
+// within their pass. The native worker never caches results across calls.
 func Snapshot(ctx context.Context) ([]Process, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	rows, err := unix.SysctlKinfoProcSlice("kern.proc.all")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Process, 0, len(rows))
-	for _, row := range rows {
-		if row.Proc.P_pid <= 0 || row.Proc.P_starttime.Sec <= 0 || row.Proc.P_stat == zombieState {
-			continue
-		}
-		out = append(out, Process{
-			PID: int(row.Proc.P_pid), PPID: int(row.Eproc.Ppid),
-			Start: time.Unix(row.Proc.P_starttime.Sec, int64(row.Proc.P_starttime.Usec)*1000),
-			Comm:  unix.ByteSliceToString(row.Proc.P_comm[:]),
-		})
-	}
-	return out, ctx.Err()
+	return darwinSnapshots.snapshot(ctx)
 }
 
 // Start reads a live kernel incarnation, retaining microsecond precision.

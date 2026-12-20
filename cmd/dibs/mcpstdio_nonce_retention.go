@@ -53,10 +53,19 @@ func noteNonceScopeUse(all map[string]string, name, scope string, now time.Time)
 	return true
 }
 
-func maintainNonceScopes(all map[string]string, current string, now time.Time) bool {
+type nonceInventory struct {
+	uses map[string]nonceScopeUse
+	live map[int]string
+}
+
+func nonceSweepDue(all map[string]string, now time.Time) bool {
 	last, _ := strconv.ParseInt(all[nonceScopeLastSweep], 10, 64)
 	age := now.Sub(time.Unix(last, 0))
-	if last != 0 && age >= 0 && age < nonceScopeSweepEvery {
+	return last == 0 || age < 0 || age >= nonceScopeSweepEvery
+}
+
+func maintainNonceScopes(all map[string]string, current string, now time.Time, inventory nonceInventory) bool {
+	if !nonceSweepDue(all, now) {
 		return false
 	}
 	first, _ := strconv.ParseInt(all[nonceScopeFirstSweep], 10, 64)
@@ -67,7 +76,7 @@ func maintainNonceScopes(all map[string]string, current string, now time.Time) b
 	all[nonceScopeLastSweep] = strconv.FormatInt(now.Unix(), 10)
 	cutoff := now.Add(-nonceScopeRetention).Unix()
 	uses, protected := scopedNonceRetentionInputs(all, current)
-	pruneNonceEntries(all, uses, protected, expiredNonceScopes(uses, cutoff), first <= cutoff)
+	pruneNonceEntries(all, uses, protected, expiredNonceScopes(uses, cutoff, inventory), first <= cutoff)
 	return true
 }
 
@@ -88,25 +97,27 @@ func scopedNonceRetentionInputs(all map[string]string, current string) (map[stri
 	return uses, protected
 }
 
-func expiredNonceScopes(uses map[string]nonceScopeUse, cutoff int64) map[string]bool {
+func expiredNonceScopes(uses map[string]nonceScopeUse, cutoff int64, inventory nonceInventory) map[string]bool {
 	expired := map[string]bool{}
-	var live map[int]string
 	for name, use := range uses {
-		if use.Kind != "bridge-process" || use.PID <= 1 || use.Start == "" {
+		if use.Kind != "bridge-process" {
 			expired[name] = use.LastUsed <= cutoff
 			continue
 		}
-		if live == nil {
-			live = nonceScopeProcesses()
+		if use.PID <= 1 || use.Start == "" {
+			continue // malformed process evidence is UNKNOWN, not a departed owner
 		}
-		expired[name] = nonceProcessExpired(live, use, cutoff)
+		if before, observed := inventory.uses[name]; !observed || before != use {
+			continue // do not prune a scope added or changed after the inventory began
+		}
+		expired[name] = nonceProcessExpired(inventory.live, use)
 	}
 	return expired
 }
 
-func nonceProcessExpired(live map[int]string, use nonceScopeUse, cutoff int64) bool {
+func nonceProcessExpired(live map[int]string, use nonceScopeUse) bool {
 	if len(live) == 0 {
-		return use.LastUsed <= cutoff
+		return false // UNKNOWN keeps credentials, regardless of their observation age
 	}
 	return live[use.PID] != use.Start
 }
@@ -115,12 +126,13 @@ func nonceScopeProcesses() map[int]string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	rows, err := procinfo.Snapshot(ctx)
+	if err != nil {
+		return nil
+	}
 	live := make(map[int]string, len(rows))
-	if err == nil {
-		for _, row := range rows {
-			if stamp := procinfo.Stamp(row.Start); stamp != "" {
-				live[row.PID] = stamp
-			}
+	for _, row := range rows {
+		if stamp := procinfo.Stamp(row.Start); stamp != "" {
+			live[row.PID] = stamp
 		}
 	}
 	return live
