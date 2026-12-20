@@ -6,7 +6,9 @@ package harnessenv
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +24,10 @@ func TestMain(m *testing.M) {
 	// The person's app is not part of any test. Fixtures that open assume it
 	// is running; TestRealShowerNeverLaunchesAQuitChatGPT covers the refusal.
 	chatGPTMainRunning = func() bool { return true }
+	// Child `go build` fixtures must keep the caller's module and build
+	// caches once HOME moves, or they download every dependency again and a
+	// slow proxy fails the gate (#859). Resolve them before HOME changes.
+	pinGoCaches()
 	// Claude session/settings and the default Codex home are also profile
 	// reads. Individual fixtures may replace these with another private home.
 	for key, value := range map[string]string{
@@ -34,4 +40,20 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	_ = os.RemoveAll(cache)
 	os.Exit(code)
+}
+
+// pinGoCaches exports the caller's resolved Go caches unless already set.
+func pinGoCaches() {
+	out, err := exec.Command("go", "env", "GOMODCACHE", "GOCACHE").Output()
+	if err != nil {
+		return
+	}
+	vals := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for i, key := range []string{"GOMODCACHE", "GOCACHE"} {
+		if i < len(vals) && vals[i] != "" && os.Getenv(key) == "" {
+			if err := os.Setenv(key, strings.TrimSpace(vals[i])); err != nil {
+				panic(err)
+			}
+		}
+	}
 }
