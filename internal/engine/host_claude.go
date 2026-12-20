@@ -21,7 +21,12 @@ type ClaudeHostObservation struct {
 	App     string                    `json:"app"`
 	Cold    bool                      `json:"cold,omitempty"`
 	Process harnessenv.SessionProcess `json:"process,omitzero"`
+	Lineage []string                  `json:"lineage,omitempty"`
 }
+
+// MaxClaudeHostLineage fits a complete list of UUIDs in the host-result
+// endpoint's 64 KiB envelope. An oversized list cannot authorize a rebind.
+const MaxClaudeHostLineage = 1024
 
 const (
 	claudeHostProbeTTL = 20 * time.Second
@@ -39,7 +44,8 @@ type claudeHostProbe struct {
 type claudeHostEvidence struct {
 	claudeHostProbe
 	ClaudeHostObservation
-	bridge *hostBridge
+	bridge        *hostBridge
+	rebindRefusal string
 }
 
 func (e *Engine) joinedClaudeCandidate(l *core.Agent) bool {
@@ -72,7 +78,7 @@ func (e *Engine) scanJoinedClaude(now time.Time) {
 			if probe.request.ID != 0 && now.Sub(probe.started) >= claudeHostProbeTTL {
 				b.claudeProbe.request.ID = 0
 				if e.claudeHostProbeCurrent(e.state.Agents[probe.request.Agent], probe) {
-					e.rememberClaudeHostEvidence(b, probe, ClaudeHostObservation{})
+					e.rememberClaudeHostEvidence(claudeHostEvidence{claudeHostProbe: probe, bridge: b})
 					timedOut = append(timedOut, probe.request.Agent)
 				}
 			}
@@ -91,11 +97,11 @@ func (e *Engine) scanJoinedClaude(now time.Time) {
 	}
 }
 
-func (e *Engine) rememberClaudeHostEvidence(bridge *hostBridge, check claudeHostProbe, obs ClaudeHostObservation) {
+func (e *Engine) rememberClaudeHostEvidence(evidence claudeHostEvidence) {
 	if e.claudeHostEvidence == nil {
 		e.claudeHostEvidence = map[string]claudeHostEvidence{}
 	}
-	e.claudeHostEvidence[check.request.Agent] = claudeHostEvidence{check, obs, bridge}
+	e.claudeHostEvidence[evidence.request.Agent] = evidence
 }
 
 func (e *Engine) nextClaudeHostProbe(host string, b *hostBridge, ids []string, now time.Time) {
@@ -174,14 +180,19 @@ func (e *Engine) completeClaudeHostProbe(p core.HostPrincipal, r WakeResult) boo
 		e.scanJoinedClaude(now)
 		return true
 	}
+	var rebindRefusal string
 	if obs.Process.PID > 1 {
-		if !e.rebindJoinedClaude(l, obs.Process, p.HostID) {
+		rebindRefusal = e.rebindJoinedClaude(l, *obs, p.HostID)
+		if rebindRefusal != "" {
 			obs.Process = harnessenv.SessionProcess{}
 		}
 		check.request.Thread = threadIDOf(l)
 		check.activation = l.Activation
 	}
-	e.rememberClaudeHostEvidence(b, check, *obs)
+	obs.Lineage = nil // the anchor list is only needed for the binding decision
+	e.rememberClaudeHostEvidence(claudeHostEvidence{
+		claudeHostProbe: check, ClaudeHostObservation: *obs, bridge: b, rebindRefusal: rebindRefusal,
+	})
 	e.scanColdClaude()
 	if !obs.Cold && obs.Process.PID == 0 && e.hasBlockingMail(l.ID) {
 		e.escalateContact(l.ID)
@@ -191,6 +202,17 @@ func (e *Engine) completeClaudeHostProbe(p core.HostPrincipal, r WakeResult) boo
 }
 
 func validClaudeHostObservation(obs ClaudeHostObservation) bool {
+	if len(obs.Lineage) != 0 {
+		if len(obs.Lineage) > MaxClaudeHostLineage || obs.Process.PID <= 1 ||
+			!slices.Contains(obs.Lineage, obs.Process.Session) {
+			return false
+		}
+		for _, thread := range obs.Lineage {
+			if !core.LooksLikeThreadID(thread) {
+				return false
+			}
+		}
+	}
 	if obs.App == "" {
 		return !obs.Cold && obs.Process == (harnessenv.SessionProcess{})
 	}

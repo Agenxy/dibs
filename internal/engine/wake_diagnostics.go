@@ -153,18 +153,25 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	if c := e.antigravityAccepted[l.ID]; !c.nextCheck.IsZero() && c.matches(e, l) {
 		out["contact_deferred"] = c.diagnostic()
 	}
-	if alert, ok := e.closedClaudeBinding(l); ok && alert.appSession != "" {
-		out["app_session"] = alert.appSession
-	}
-	if episode := l.ClaudeRelay; episode != nil {
-		addClaudeRelayAssignment(out, episode)
-		out["relay_active"] = e.state.ActiveClaudeRelay(l) != nil
-	}
+	e.decorateClaudeWakeDiagnostics(out, l)
 	if contact := e.latestContactDiagnostic(l); contact != nil {
 		out["contact_escalation"] = contact
 	}
 	e.decorateVouchedContact(out, l)
 	return out
+}
+
+func (e *Engine) decorateClaudeWakeDiagnostics(out core.Result, l *core.Agent) {
+	if alert, ok := e.closedClaudeBinding(l); ok && alert.appSession != "" {
+		out["app_session"] = alert.appSession
+	}
+	if evidence, ok := e.joinedClaudeEvidence(l); ok && evidence.rebindRefusal != "" {
+		out["claude_rebind_refusal"] = evidence.rebindRefusal
+	}
+	if episode := l.ClaudeRelay; episode != nil {
+		addClaudeRelayAssignment(out, episode)
+		out["relay_active"] = e.state.ActiveClaudeRelay(l) != nil
+	}
 }
 
 func (e *Engine) decorateAntigravityDiagnostics(out core.Result, l *core.Agent, binding uint64) {

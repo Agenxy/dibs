@@ -67,6 +67,7 @@ func (e *Engine) addClosedClaudeSendResult(l *core.Agent, m *core.Message, res c
 		return true
 	}
 	e.addClaudeSenderRelay(delivery, m, alert.appSession)
+	res["note"] = note + e.claudeRelayOptInHint(l, m, alert.appSession, delivery["relay"] != nil)
 	e.postColdClaudeAsk(l.ID, m, projects)
 	if !e.ownsHost(l) && !e.coveredByColdClaude(l.ID) {
 		e.scanColdClaude()

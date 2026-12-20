@@ -122,9 +122,9 @@ func TestReleaseAndRehearsalPinIdenticalToolchains(t *testing.T) {
 		t.Fatal(err)
 	}
 	mutations := []struct{ from, to string }{
-		{"cosign-release: v3.1.6", "cosign-release: v3.1.3"},
-		{"syft-version: v1.57.2", "syft-version: v1.54.0"},
-		{"version: 2026.12.9", "version: 2026.10.22"},
+		{"cosign-release: v3.1.7", "cosign-release: v3.1.3"},
+		{"syft-version: v1.58.0", "syft-version: v1.54.0"},
+		{"version: 2026.12.14", "version: 2026.10.22"},
 		{"experimental: true", "experimental: true\n          install_args: goreleaser@2.16.0"},
 	}
 	// Action pins are read from the rehearsal workflow rather than written

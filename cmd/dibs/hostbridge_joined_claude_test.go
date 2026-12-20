@@ -28,6 +28,7 @@ const (
 	joinedClaudeRelay  = "cd013e53-cf62-4ea0-9843-c74662df5970"
 	joinedClaudeCold   = "local_joined-cold"
 	joinedClaudeLive   = "local_joined-live"
+	joinedClaudeLate   = "local_joined-late"
 	joinedRelayOld     = "c3f5825a-58b1-4d84-9e59-ad4f78a7d918"
 )
 
@@ -35,13 +36,104 @@ func TestJoinedClaudeDesktopRelayAndColdContact(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the Claude session fixture requires verified Unix process starts")
 	}
-	for _, mode := range []string{"relay", "rebind", "human"} {
+	for _, mode := range []string{"relay", "rebind", "human", "late-cold-seat"} {
 		t.Run(mode, func(t *testing.T) { runJoinedClaudeDesktop(t, mode) })
 	}
 }
 
+func TestJoinedClaudeDesktopDoesNotRebindAmbiguousLineage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Claude session fixture requires verified Unix process starts")
+	}
+	const otherPrior = "c3f5825a-58b1-4d84-9e59-ad4f78a7d919"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	eng := archivedCodexWakeEngine(t, "unrelated-host")
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	observer, err := eng.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "observer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.GrantRole(ctx, "observer", core.RoleCoordinator); err != nil {
+		t.Fatal(err)
+	}
+	credential, err := eng.HostCredentialByHuman(ctx, "add", joinedClaudeHost, "Joined desktop fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := credential["credential"].(string)
+	joinedCtx, release, err := eng.AuthenticateHost(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	anchors := map[string]string{"first": joinedRelayOld, "second": otherPrior}
+	for name, thread := range anchors {
+		if _, err := eng.Do(joinedCtx, &core.Op{
+			Kind: core.OpRegister, Name: name, SessionID: thread,
+			Agent: &core.AgentInfo{HostID: joinedClaudeHost, Harness: "Claude Code", Surface: harnessenv.ClaudeDesktop},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeJoinedClaudeEvidence(t, true)
+	writeJoinedClaudeAppRecord(t, joinedClaudeLive, joinedClaudeRelay, []string{joinedRelayOld, otherPrior})
+	for _, thread := range anchors {
+		if observed := observeHostClaude(thread); observed.App != joinedClaudeLive || observed.Process.PID != os.Getpid() {
+			t.Fatalf("setup: no verified process for the known app lineage: %+v", observed)
+		}
+	}
+	reports := make(chan engine.WakeResult, 8)
+	hub := joinedCodexWakeHub(eng, reports)
+	defer func() {
+		cancel()
+		hub.Close()
+	}()
+	b := newWakeBridge(hub.URL, secret, joinedClaudeHost, nil)
+	b.client, b.streams = hub.Client(), hub.Client()
+	b.claudeObservation = true
+	bridgeRun := startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng, bridgeRun)
+	for range anchors {
+		select {
+		case report := <-reports:
+			if report.ClaudeHost == nil || report.ClaudeHost.App != joinedClaudeLive {
+				t.Fatalf("setup: no destination app observation: %+v / %+v", report, report.ClaudeHost)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("setup: joined bridge did not observe both current rows")
+		}
+	}
+	board, err := eng.Board(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, row := range board["agents"].([]map[string]any) {
+		if thread, ok := anchors[row["id"].(string)]; ok {
+			seen++
+			if session := row["sessions"].(map[string]any)["current"]; session != thread {
+				t.Fatalf("ambiguous app lineage replaced %s's seat %s with %v", row["id"], thread, session)
+			}
+		}
+	}
+	if seen != len(anchors) {
+		t.Fatalf("missing fixture seats: %v", board["agents"])
+	}
+	for name, thread := range anchors {
+		view, err := eng.DiagnoseWake(ctx, observer["token"].(string), name)
+		if err != nil || view["thread"] != thread ||
+			view["claude_rebind_refusal"] != "Another seat matches the app lineage or holds the destination CLI session." {
+			t.Errorf("expected diagnosis of the refused rebind for %s with its original thread: %v / %v", name, view, err)
+		}
+	}
+}
+
 func runJoinedClaudeDesktop(t *testing.T, mode string) {
-	optIn := mode != "human"
+	optIn := mode == "relay" || mode == "rebind"
+	lateSeat := mode == "late-cold-seat"
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -81,7 +173,13 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 	if mode == "rebind" {
 		relayThread = joinedRelayOld
 	}
-	relay := register("relay", relayThread, optIn)
+	var relay string
+	if lateSeat {
+		register("b-late", joinedClaudeRelay, false)
+		invoke(ctx, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"b-late"}})
+	} else {
+		relay = register("relay", relayThread, optIn)
+	}
 	feed, unrelay := eng.AttachHumanRelay()
 	defer unrelay()
 	hub := joinedCodexWakeHub(eng, make(chan engine.WakeResult, 32))
@@ -95,6 +193,12 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 		lines = attachJoinedClaudeSelfWake(t, ctx, eng, "relay", relay, hub, secret)
 	}
 	writeJoinedClaudeEvidence(t, optIn)
+	if lateSeat {
+		writeJoinedClaudeAppRecord(t, joinedClaudeLate, joinedClaudeRelay, nil)
+		if observation := observeHostClaude(joinedClaudeRelay); !observation.Cold {
+			t.Fatalf("setup: late seat not cold: %+v", observation)
+		}
+	}
 	if observation := observeHostClaude(joinedClaudeTarget); !observation.Cold {
 		t.Fatalf("setup: target not cold: %+v", observation)
 	}
@@ -107,7 +211,15 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 	b.streams, b.client = hub.Client(), hub.Client()
 	b.claudeObservation = true
 	ready := make(chan struct{})
+	lateReady := make(chan struct{})
 	b.observeClaude = func(thread string) engine.ClaudeHostObservation {
+		if lateSeat && thread == joinedClaudeRelay {
+			select {
+			case <-lateReady:
+			case <-ctx.Done():
+				return engine.ClaudeHostObservation{}
+			}
+		}
 		select {
 		case <-ready:
 			return observeHostClaude(thread)
@@ -125,7 +237,7 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 	if !optIn {
 		select {
 		case n := <-feed:
-			if !strings.Contains(n.Body, "Claude Desktop seats cold") ||
+			if !strings.Contains(n.Body, "1 Claude Desktop seats cold") ||
 				!strings.Contains(n.Body, "claude://code/continue?session="+joinedClaudeCold) ||
 				strings.Contains(n.Body, "private ask") {
 				t.Fatalf("wanted grouped cold contact with the destination app link, got %+v", n)
@@ -134,6 +246,33 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 			t.Fatal("joined Claude Desktop cold contact never reached the human relay")
 		}
 		assertJoinedClaudeRelayCoverage(t, ctx, eng, false)
+		if lateSeat {
+			serial := invoke(ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: sender, To: "b-late", MsgType: core.MsgRequest,
+				Body: "private ask for the late seat", RequestPriority: "high",
+			})["msg_serial"].(uint64)
+			close(lateReady)
+			select {
+			case n := <-feed:
+				if n.Contact == nil || n.Contact.Message != serial || n.Contact.Recipient != "b-late" ||
+					n.Contact.OpenHost != joinedClaudeHost || n.Contact.OpenURL != "claude://code/continue?session="+joinedClaudeLate || n.Body != "" {
+					t.Fatalf("late joined seat must get its own contact with the destination link: %+v contact=%+v", n, n.Contact)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("late joined seat got no individual contact after the initial grouped notice")
+			}
+		} else {
+			receipt := invoke(ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: sender, To: "a-target", MsgType: core.MsgRequest,
+				Body: "ask after the destination confirmed the seat is cold",
+			})
+			delivery, _ := receipt["delivery"].(core.Result)
+			note, _ := receipt["note"].(string)
+			if receipt["ok"] != true || delivery["session"] != joinedClaudeCold || delivery["relay"] != nil ||
+				!strings.Contains(note, "update(claude_relay:true)") {
+				t.Fatalf("wanted the opt-in remedy in the joined cold-send receipt: %v", receipt)
+			}
+		}
 		return
 	}
 	got := collect(lines, 2, 4*time.Second)
@@ -185,6 +324,32 @@ func assertJoinedClaudeRelayCoverage(t *testing.T, ctx context.Context, eng *eng
 
 func writeJoinedClaudeEvidence(t *testing.T, live bool) {
 	t.Helper()
+	writeJoinedClaudeAppRecord(t, joinedClaudeCold, joinedClaudeTarget, nil)
+	if !live {
+		return
+	}
+	writeJoinedClaudeAppRecord(t, joinedClaudeLive, joinedClaudeRelay, []string{joinedRelayOld})
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := os.Getpid()
+	start, err := procinfo.Start(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := filepath.Join(home, ".claude", "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeJoinedClaudeFixture(t, filepath.Join(sessions, strconv.Itoa(pid)+".json"), map[string]any{
+		"sessionId": joinedClaudeRelay, "hostSessionId": joinedClaudeLive,
+		"entrypoint": "claude-desktop", "procStart": procinfo.Stamp(start), "pid": pid,
+	})
+}
+
+func writeJoinedClaudeAppRecord(t *testing.T, app, thread string, prior []string) {
+	t.Helper()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
@@ -193,33 +358,19 @@ func writeJoinedClaudeEvidence(t *testing.T, live bool) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write := func(path string, value map[string]any) {
-		t.Helper()
-		raw, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(dir, joinedClaudeCold+".json"), map[string]any{
-		"sessionId": joinedClaudeCold, "cliSessionId": joinedClaudeTarget,
+	writeJoinedClaudeFixture(t, filepath.Join(dir, app+".json"), map[string]any{
+		"sessionId": app, "cliSessionId": thread, "priorCliSessionIds": prior,
 	})
-	if live {
-		write(filepath.Join(dir, joinedClaudeLive+".json"), map[string]any{
-			"sessionId": joinedClaudeLive, "cliSessionId": joinedClaudeRelay,
-			"priorCliSessionIds": []string{joinedRelayOld},
-		})
-		pid := os.Getpid()
-		start, err := procinfo.Start(pid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(filepath.Join(home, ".claude", "sessions", strconv.Itoa(pid)+".json"), map[string]any{
-			"sessionId": joinedClaudeRelay, "hostSessionId": joinedClaudeLive,
-			"entrypoint": "claude-desktop", "procStart": procinfo.Stamp(start), "pid": pid,
-		})
+}
+
+func writeJoinedClaudeFixture(t *testing.T, path string, value map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
