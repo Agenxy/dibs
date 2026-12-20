@@ -103,10 +103,10 @@ jobs:
         run: task e2e:deps
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.6
+          cosign-release: v3.1.7
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          syft-version: v1.57.2
+          syft-version: v1.58.0
       - name: macOS signing preflight
         if: '!inputs.rehearsal_fail && !inputs.delivery_rehearsal'
         env:
@@ -179,12 +179,12 @@ jobs:
         run: go run ./tools/releaseflow -phase authorize
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.6
+          cosign-release: v3.1.7
       - name: embedded Sigstore root is current
         run: go run ./tools/sigstore-root-check
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          syft-version: v1.57.2
+          syft-version: v1.58.0
       - name: macOS signing identity
         env:
           DIBS_SIGNING_P12: ${{ secrets.DIBS_SIGNING_P12 }}
@@ -228,7 +228,7 @@ jobs:
           persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.6
+          cosign-release: v3.1.7
       - name: push signed cask review branch or verify already done
         env:
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
