@@ -11,7 +11,9 @@ import (
 func TestCodexTurnEvidenceFoldsOneContactPerBindingEpisode(t *testing.T) {
 	const session = "01a10520-0000-7000-8000-000000000026"
 	s := NewState("codex-turn", DefaultLimits())
-	mustApply(t, s, &Op{Kind: OpRegister, Name: "worker", SessionID: session}, t0)
+	mustApply(t, s, &Op{
+		Kind: OpRegister, Name: "worker", SessionID: session, Agent: &AgentInfo{HostID: "desktop"},
+	}, t0)
 	mustApply(t, s, &Op{Kind: OpRegister, Name: "lead"}, t0)
 	mustApply(t, s, &Op{Kind: OpGrantRole, To: "lead", Mode: RoleCoordinator}, t0)
 	if !s.Agents["worker"].SessionIsCurrent(session) {
@@ -28,6 +30,7 @@ func TestCodexTurnEvidenceFoldsOneContactPerBindingEpisode(t *testing.T) {
 		edit func(*Op, *CodexTurnReport)
 	}{
 		{"invalid binding", func(_ *Op, r *CodexTurnReport) { r.Session = "stale" }},
+		{"different host", func(_ *Op, r *CodexTurnReport) { r.HostID = "other-desktop" }},
 		{"unknown code", func(_ *Op, r *CodexTurnReport) { r.Outcome = "unknown" }},
 		{"invalid failure count", func(_ *Op, r *CodexTurnReport) { r.Failures = 0 }},
 		{"success cannot have a failure count", func(_ *Op, r *CodexTurnReport) { r.Outcome = CodexTurnSucceeded }},
