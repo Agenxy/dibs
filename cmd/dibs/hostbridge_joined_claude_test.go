@@ -52,6 +52,13 @@ func TestJoinedClaudeDesktopDoesNotRebindAmbiguousLineage(t *testing.T) {
 	eng := archivedCodexWakeEngine(t, "unrelated-host")
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
+	observer, err := eng.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "observer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.GrantRole(ctx, "observer", core.RoleCoordinator); err != nil {
+		t.Fatal(err)
+	}
 	credential, err := eng.HostCredentialByHuman(ctx, "add", joinedClaudeHost, "Joined desktop fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +121,13 @@ func TestJoinedClaudeDesktopDoesNotRebindAmbiguousLineage(t *testing.T) {
 	}
 	if seen != len(anchors) {
 		t.Fatalf("missing fixture seats: %v", board["agents"])
+	}
+	for name, thread := range anchors {
+		view, err := eng.DiagnoseWake(ctx, observer["token"].(string), name)
+		if err != nil || view["thread"] != thread ||
+			view["claude_rebind_refusal"] != "Another seat matches the app lineage or holds the destination CLI session." {
+			t.Errorf("expected diagnosis of the refused rebind for %s with its original thread: %v / %v", name, view, err)
+		}
 	}
 }
 
