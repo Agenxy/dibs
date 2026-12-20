@@ -115,8 +115,8 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 			return engine.ClaudeHostObservation{}
 		}
 	}
-	startJoinedWakeBridge(t, ctx, b)
-	waitJoinedBridge(t, ctx, eng)
+	bridgeRun := startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng, bridgeRun)
 	invoke(ctx, &core.Op{
 		Kind: core.OpSendMessage, Token: sender, To: "a-target", MsgType: core.MsgQuestion,
 		Body: "private ask only for the intended target",
@@ -249,28 +249,36 @@ func attachJoinedClaudeSelfWake(t *testing.T, ctx context.Context, eng *engine.E
 	}
 }
 
-func startJoinedWakeBridge(t *testing.T, ctx context.Context, b *wakeBridge) {
+func startJoinedWakeBridge(
+	t *testing.T, ctx context.Context, b *wakeBridge, stages ...*engine.RequestStageTrace,
+) *joinedBridgeAttempt {
 	t.Helper()
-	stream, stop := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	go func() { done <- b.attachOnce(stream) }()
+	stage := &engine.RequestStageTrace{}
+	if len(stages) != 0 {
+		stage = stages[0]
+	}
+	a := newJoinedBridgeAttempt(ctx, b, stage)
 	t.Cleanup(func() {
-		stop()
-		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
-			t.Errorf("joined host bridge: %v", err)
+		a.stop()
+		<-a.done
+		t.Logf("joined bridge final: %s", a.diagnostic())
+		if a.err != nil && !errors.Is(a.err, context.Canceled) {
+			t.Errorf("joined host bridge: %v; %s", a.err, a.diagnostic())
 		}
 	})
+	return a
 }
 
-func waitJoinedBridge(t *testing.T, ctx context.Context, eng *engine.Engine) {
+func waitJoinedBridge(t *testing.T, ctx context.Context, eng *engine.Engine, a *joinedBridgeAttempt) {
 	t.Helper()
-	for len(eng.HostBridges()) == 0 {
-		select {
-		case <-ctx.Done():
-			t.Fatal("setup: joined host bridge did not attach")
-		case <-time.After(10 * time.Millisecond):
-		}
+	if err := awaitJoinedBridge(ctx, eng, a); err != nil {
+		// Only on failure: distinguish a client/network wait from a server
+		// or engine mutex wait without guessing from a silent 15s deadline.
+		stacks := make([]byte, 1<<20)
+		n := runtime.Stack(stacks, true)
+		t.Fatalf("%v\njoined bridge fixture goroutines:\n%s", err, stacks[:n])
 	}
+	t.Logf("joined bridge visible in engine: %s", a.diagnostic())
 }
 
 func TestJoinedClaudeCodeKeepsItsOwnSocketWriter(t *testing.T) {

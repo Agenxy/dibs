@@ -50,7 +50,24 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
+	stage := &engine.RequestStageTrace{}
+	ctx = engine.WithRequestStageTrace(ctx, stage)
+	started := time.Now()
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("joined doctor fixture failed after %s: %s",
+				time.Since(started).Round(time.Millisecond), stage)
+		}
+	})
+	mark := func(label string) {
+		engine.MarkRequestStage(ctx, label)
+		deadline, _ := ctx.Deadline()
+		t.Logf("joined doctor fixture: elapsed=%s remaining=%s %s",
+			time.Since(started).Round(time.Millisecond), time.Until(deadline).Round(time.Millisecond), stage)
+	}
+	mark("setup engine")
 	eng := archivedCodexWakeEngine(t, "unrelated-host")
+	mark("setup host credential")
 	grant, err := eng.HostCredentialByHuman(ctx, "add", hostID(), "Doctor integration fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +78,7 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 		t.Fatal(err)
 	}
 	defer release()
+	mark("setup register fixture agents")
 	register := func(name, thread, harness, surface string) string {
 		t.Helper()
 		info := &core.AgentInfo{HostID: hostID(), Harness: harness, Surface: surface}
@@ -111,10 +129,13 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 	pinAntigravityWakeHub(t, hub, profile, secret)
 	selfCtx, stopSelf := context.WithCancel(ctx)
 	defer stopSelf()
+	mark("setup self-wake attachment")
 	attachJoinedClaudeSelfWake(t, selfCtx, eng, "doctor-code", code, hub, secret)
 	// Self-wake identity installs its own isolated HOME. Put the app records
 	// there, not in the prior HOME which no observer will subsequently read.
+	mark("setup Claude evidence files")
 	writeJoinedClaudeEvidence(t, withRelay)
+	mark("setup cold Claude observation")
 	if obs := observeHostClaude(joinedClaudeTarget); !obs.Cold {
 		t.Fatalf("setup: fixture is not a cold Desktop session: %+v", obs)
 	}
@@ -134,20 +155,24 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 	}
 	bridgeCtx, stopBridge := context.WithCancel(ctx)
 	defer stopBridge()
-	startJoinedWakeBridge(t, bridgeCtx, b)
-	waitJoinedBridge(t, ctx, eng)
+	mark("setup joined bridge attachment")
+	bridgeRun := startJoinedWakeBridge(t, bridgeCtx, b, stage)
+	waitJoinedBridge(t, ctx, eng, bridgeRun)
+	mark("setup await host observation")
 	select {
 	case obs := <-observed:
 		t.Logf("real host observation: %+v", obs)
 	case <-ctx.Done():
 		t.Fatal("setup: the engine never requested its Claude observation")
 	}
+	mark("setup await accepted host observation")
 	select {
 	case report := <-reports:
 		t.Logf("accepted host observation: %+v", report.ClaudeHost)
 	case <-ctx.Done():
 		t.Fatal("setup: the engine never accepted its Claude observation")
 	}
+	mark("doctor real evidence assertions")
 	var lastOutput string
 	assert := func(want map[string]string) bool {
 		t.Helper()
