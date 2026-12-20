@@ -6,6 +6,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +24,7 @@ const (
 	nonceScopeLastSweep    = "scope:v1:last-sweep"
 	nonceScopeSweepEvery   = 6 * time.Hour
 	nonceScopeRetention    = 90 * 24 * time.Hour
+	nonceTempGrace         = 48 * time.Hour
 )
 
 // Older writers decode a string map and copy unfamiliar keys on each write.
@@ -62,6 +66,56 @@ func nonceSweepDue(all map[string]string, now time.Time) bool {
 	last, _ := strconv.ParseInt(all[nonceScopeLastSweep], 10, 64)
 	age := now.Sub(time.Unix(last, 0))
 	return last == 0 || age < 0 || age >= nonceScopeSweepEvery
+}
+
+// An explicit choice already answers the exact scope's lookup. Keep its
+// saved digest as well: older writers that change the choice preserve that
+// row as a historical credential. Only the identical canonical copy can go.
+func compactNonceChoices(all map[string]string) {
+	for key, choice := range all {
+		canonical, ok := strings.CutSuffix(key, "\x00choice")
+		if !ok || choice == "" || all[canonical] != choice {
+			continue
+		}
+		dir, name, _ := strings.Cut(canonical, "\x00")
+		if !strings.HasPrefix(dir, "dir:v1:") || !strings.HasPrefix(name, scopedNamePrefix) {
+			continue
+		}
+		if all[canonical+"\x00"+fmtNonceDigest(choice)] == choice {
+			delete(all, canonical)
+		}
+	}
+}
+
+// The caller holds the kernel lock for current writers. Legacy writers may
+// still use their own lock. Leave their temporaries alone while it exists and
+// allow for interrupted writers by removing only regular, aged CreateTemp
+// files. The two authoritative JSON files have distinct names.
+func removeAbandonedNonceWrites(dir string, now time.Time) {
+	if _, err := os.Lstat(filepath.Join(dir, nonceStore+".lock")); !os.IsNotExist(err) {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		slog.Debug("could not inspect the nonce cache directory for interrupted writes", "err", err)
+		return
+	}
+	for _, entry := range entries {
+		suffix, ok := strings.CutPrefix(entry.Name(), ".nonces-")
+		if !ok {
+			continue
+		}
+		if _, err := strconv.ParseUint(suffix, 10, 64); err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) < nonceTempGrace {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
+			slog.Debug("could not remove an interrupted nonce cache write", "err", err)
+		}
+	}
 }
 
 func maintainNonceScopes(all map[string]string, current string, now time.Time, inventory nonceInventory) bool {

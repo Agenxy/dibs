@@ -55,25 +55,27 @@ func TestOneCheckoutIsOneIdentityFromAnySubdirectory(t *testing.T) {
 // identity reattached to whichever agent the bridge happened to remember,
 // taking its mail and history with it while appearing to honour the config.
 func TestAPinnedIdentityBeatsWhateverTheBridgeRemembered(t *testing.T) {
-	t.Setenv("DIBS_DIR", t.TempDir())
-	project := map[string]any{"name": "worker", "cwd": t.TempDir()}
-
-	// A previous session left a remembered nonce.
-	rememberNonce(projectKey(project), nonceCacheName("worker", "fixture-session"), "remembered-and-wrong")
-
-	args := map[string]any{"name": "worker", "cwd": project["cwd"]}
-	enrichFixtureNonce(t, args, "pinned-by-the-operator")
-
-	if got, had := args["nonce"]; had {
-		t.Errorf("the bridge injected %q into the arguments while the operator had "+
-			"pinned an identity. The daemon prefers a stated nonce over the header, "+
-			"so this silently wins and the agent reattaches to the wrong row", got)
+	const pinned = "pinned-by-the-operator"
+	const stale = "remembered-and-wrong"
+	f := newRecoveryStdioWithPin(t, pinned)
+	root := t.TempDir()
+	old := recoveryStdioOK(t, f.direct(t, "register", map[string]any{"name": "worker", "cwd": root, "nonce": stale}))
+	want := recoveryStdioOK(t, f.direct(t, "register", map[string]any{"name": "worker", "cwd": root, "nonce": pinned}))
+	if old["agent_id"] == want["agent_id"] {
+		t.Fatal("setup: the two credentials led to the same seat")
 	}
-	// And the pinned one is remembered, so a later run without the variable
-	// still reaches the identity the operator chose.
-	if got := rememberedNonce(projectKey(project), nonceCacheName("worker", "fixture-session")); got != "pinned-by-the-operator" {
-		t.Errorf("remembered %q, want the pinned identity: a run without the variable "+
-			"would go back to the old row", got)
+	name := nonceCacheName("worker", "codex-thread:"+f.thread)
+	writeNamedRecoveryCache(t, f.dir, scopedNonceStore, map[string]string{canonicalNonceKey(root, name): stale})
+	got := recoveryStdioOK(t, f.call("register", map[string]any{"name": "worker", "cwd": root}))
+	if got["agent_id"] != want["agent_id"] {
+		t.Fatal("the remembered nonce overrode the transport pin")
+	}
+	all, err := readNonceStore(filepath.Join(f.dir, scopedNonceStore))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered := nonceCandidatesIn(all, root, name); len(recovered) != 1 || recovered[0] != pinned {
+		t.Fatal("a later run without the pin would return to the old seat")
 	}
 }
 

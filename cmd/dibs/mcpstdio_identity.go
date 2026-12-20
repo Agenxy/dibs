@@ -97,6 +97,10 @@ func noteClientInfo(msg map[string]any) {
 }
 
 func enrichRegister(line []byte) []byte {
+	return enrichRegisterObserved(line, nil)
+}
+
+func enrichRegisterObserved(line []byte, statedNonce *bool) []byte {
 	var msg map[string]any
 	if json.Unmarshal(line, &msg) != nil {
 		return line
@@ -283,6 +287,9 @@ func enrichRegister(line []byte) []byte {
 	// this only fills a blank. A supplied nonce is remembered too, so an agent
 	// that manages its own credential once does not have to manage it twice.
 	nonceBefore, _ := args["nonce"].(string)
+	if statedNonce != nil {
+		*statedNonce = nonceBefore != ""
+	}
 	hadRecovery := args["recovery_nonces"] != nil
 	pinned := pinnedNonce()
 	if sharedAntigravity {

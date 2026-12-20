@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -47,12 +49,22 @@ import (
 // claims the old project/name cache once, into a separate versioned file; later
 // sessions get independent credentials. Unknown evidence supplies no nonce.
 //
-// The agent's own word still wins. A nonce it supplies is used and stored; this
-// only fills a blank, exactly like every other field the bridge supplies.
+// The agent's own word still wins. A nonce it supplies is used, then stored
+// after acceptance. This only fills a blank.
 
 // nonceStore is the file, under the data directory rather than in the project,
 // because a credential does not belong in a tree somebody might commit.
-const nonceStore = "harness-nonces.json"
+const (
+	nonceStore = "harness-nonces.json"
+	// Scoped transactions hold a kernel lock, so one fixed scratch name is
+	// sufficient. The next lock holder removes it if a writer was interrupted.
+	scopedNoncePending = ".nonces-scoped-pending"
+	// Allow existing recovery material to remain readable. New writes after
+	// compaction must fit this budget without discarding protected credentials.
+	scopedNonceWriteBudget = 160 << 20
+)
+
+var errScopedNonceWriteBudget = errors.New("scoped recovery cache write budget exceeded")
 
 // rememberedNonce returns the nonce this harness last used for `name` in this
 // project, or "".
@@ -110,7 +122,11 @@ func maintainAcceptedNonceScope(name string) {
 		}
 	}
 	updateNonceStore(name, func(all map[string]string) bool {
-		return maintainNonceScopes(all, name, now, inventory)
+		if !maintainNonceScopes(all, name, now, inventory) {
+			return false
+		}
+		removeAbandonedNonceWrites(filepath.Dir(nonceStorePath(name)), now)
+		return true
 	})
 }
 
@@ -162,7 +178,11 @@ func recordNonceIn(all map[string]string, project, name, nonce string, chosen bo
 	saved := canonical + "\x00" + fmtNonceDigest(nonce)
 	choice := canonical + "\x00choice"
 	keepExact := !strings.HasPrefix(name, scopedNamePrefix) || canonical != "dir:v1:"+key
-	if all[canonical] == nonce && all[saved] == nonce &&
+	current := all[canonical]
+	if current == "" && strings.HasPrefix(name, scopedNamePrefix) {
+		current = all[choice] // the canonical copy may have been compacted
+	}
+	if current == nonce && all[saved] == nonce &&
 		(!keepExact || all[key] != "") && (!chosen || all[choice] == nonce) {
 		return false
 	}
@@ -177,13 +197,20 @@ func recordNonceIn(all map[string]string, project, name, nonce string, chosen bo
 }
 
 func writeNonces(path string, all map[string]string) error {
+	scoped := filepath.Base(path) == scopedNonceStore
+	if scoped {
+		compactNonceChoices(all)
+	}
 	b, err := json.Marshal(all)
 	if err != nil {
 		return err
 	}
+	if scoped && len(b) > scopedNonceWriteBudget {
+		return fmt.Errorf("%w (%d MiB)", errScopedNonceWriteBudget, scopedNonceWriteBudget>>20)
+	}
 	// 0600: this is a credential. The directory is the daemon's own, already
 	// holding the local secret and the ledger key.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".nonces-*")
+	tmp, err := createNonceTemp(filepath.Dir(path), scoped)
 	if err != nil {
 		return err
 	}
@@ -208,6 +235,14 @@ func writeNonces(path string, all map[string]string) error {
 		return err
 	}
 	return syncNonceDirectory(path)
+}
+
+func createNonceTemp(dir string, scoped bool) (*os.File, error) {
+	if scoped {
+		// #nosec G304 -- the scoped store's fixed name, under its kernel lock.
+		return os.OpenFile(filepath.Join(dir, scopedNoncePending), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	}
+	return os.CreateTemp(dir, ".nonces-*")
 }
 
 // lockNonces serialises the read-modify-write above across bridge processes.
@@ -433,15 +468,10 @@ func enrichNonce(args map[string]any, pinned, scope string) error {
 	// pre-release review, which registered two siblings and watched the bridge
 	// pick the wrong one.
 	//
-	// Remembered, so a later run WITHOUT the variable still reattaches to the
-	// identity the operator chose, and then left alone: the header carries it.
-	if pinned != "" {
-		_, err := scopedNoncePlan(project, role, scope, pinned)
-		return err
-	}
-	if supplied, _ := args["nonce"].(string); supplied != "" {
-		_, err := scopedNoncePlan(project, role, scope, supplied)
-		return err
+	// The registration reply records the explicit choice for a later run.
+	// Rejected attempts never allocate filesystem entries for their scopes.
+	if supplied, _ := args["nonce"].(string); supplied != "" || pinned != "" {
+		return nil
 	}
 	if supplied := args["recovery_nonces"]; supplied != nil {
 		return nil // explicit candidate group is validated by the daemon
