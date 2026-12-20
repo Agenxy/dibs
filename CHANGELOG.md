@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.34] - 2026-12-19
+
 ### Fixed
 
 - Joined-host doctor always names the serving hub, including app-only ChatGPT
