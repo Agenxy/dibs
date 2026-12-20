@@ -29,6 +29,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/invites"
+	"github.com/agenxy/dibs/internal/procinfo"
 	"github.com/agenxy/dibs/internal/transfer"
 )
 
@@ -211,6 +212,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Carry transport evidence on the context for tool dispatch. A joined
 	// host arrives with its own principal, including over a loopback forward.
 	engine.MarkRequestStage(r.Context(), "observation")
+	// Reconnect's retry, hosted identity and relay authority must not each
+	// buy another native-table wait. WithoutCancel in advisory observation
+	// preserves this deadline value without cancelling the real mutation.
+	r = r.WithContext(procinfo.WithSnapshotBudget(r.Context()))
 	r = stampLocalConnection(r, req.Params, s.eng.HostID())
 	r = r.WithContext(context.WithValue(r.Context(), requestEraKey{}, requestEra(r, req.Params)))
 	authorityCtx, authorityErr := prepareRequestAuthority(r.Context(), &req)

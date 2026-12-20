@@ -153,5 +153,7 @@ func acceptScopedNonceFixture(t *testing.T, args map[string]any) {
 		t.Fatal(err)
 	}
 	reply := []byte(`{"result":{"content":[{"text":"{\"token\":\"fixture\",\"agent_id\":\"worker\"}"}]}}`)
-	rememberRegistrationNonce(request, reply)
+	if maintain := rememberRegistrationNonce(request, reply); maintain != nil {
+		maintain() // accepted fixture reply has been delivered, like forward's stdout path
+	}
 }

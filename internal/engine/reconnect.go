@@ -41,34 +41,23 @@ type reconnectTarget struct {
 // AppReconnected observes the running harness; it does not create a session,
 // refresh activity, consume mail, or change replayable state. Startup discovery
 // can therefore repair delivery before the model has made its first call.
-func (e *Engine) AppReconnected(ctx context.Context, host string, app harnessenv.AppIncarnation) (err error) {
+func (e *Engine) AppReconnected(
+	ctx context.Context, host string, app harnessenv.AppIncarnation, current ...func() bool,
+) (err error) {
 	if host == "" || host != e.HostID() || app.PID <= 1 || app.Start == "" {
 		return nil
 	}
 	key := appReconnectKey(host, app)
+	at := time.Now()
 	defer func() {
 		if err != nil {
-			// Failed receipts must clear their reservation even when the writer
-			// is busy for more than a second. Giving cleanup a separate short
-			// timeout silently turned the next retry into a coalesced success.
-			// Only engine shutdown may abandon this derived reservation.
-			retryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-			defer cancel()
-			go func() {
-				select {
-				case <-e.Done():
-					cancel()
-				case <-retryCtx.Done():
-				}
-			}()
-			_, _ = e.query(retryCtx, func() core.Result {
-				delete(e.appReconnects, key)
-				return nil
-			})
+			e.clearFailedAppReconnect(ctx, key, at)
 		}
 	}()
-	at := time.Now()
 	res, err := e.query(ctx, func() core.Result {
+		if !bridgeObservationCurrent(current) {
+			return nil
+		}
 		return core.Result{"targets": e.appReconnectTargets(host, app, at)}
 	})
 	if err != nil {
@@ -76,26 +65,59 @@ func (e *Engine) AppReconnected(ctx context.Context, host string, app harnessenv
 	}
 	targets, _ := res["targets"].([]reconnectTarget)
 	for _, target := range targets {
-		// A process incarnation, rather than clock ordering, invalidates the
-		// inferred receipt. Disk I/O stays outside the writer.
-		if err = wakeexec.NoteQueueReconnect(target.thread, key); err != nil {
-			return err
-		}
-		_, err = e.query(ctx, func() core.Result {
-			agent := e.state.Agents[target.agent]
-			if agent.Retired() || agent.CreatedSerial != target.created || threadIDOf(agent) != target.thread {
-				delete(e.reconnectMail, target.agent)
-				return nil
-			}
-			e.noteArrivalDuringWake(target.agent)
-			e.retryWakeDecision(target.agent)
-			return nil
-		})
-		if err != nil {
+		if err = e.applyAppReconnectTarget(ctx, key, target, current); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (e *Engine) applyAppReconnectTarget(
+	ctx context.Context, key string, target reconnectTarget, current []func() bool,
+) error {
+	if !bridgeObservationCurrent(current) {
+		return nil
+	}
+	// A process incarnation, rather than clock ordering, invalidates the
+	// inferred receipt. Disk I/O stays outside the writer.
+	if err := wakeexec.NoteQueueReconnect(target.thread, key); err != nil {
+		return err
+	}
+	_, err := e.query(ctx, func() core.Result {
+		if !bridgeObservationCurrent(current) {
+			return nil
+		}
+		agent := e.state.Agents[target.agent]
+		if agent.Retired() || agent.CreatedSerial != target.created || threadIDOf(agent) != target.thread {
+			delete(e.reconnectMail, target.agent)
+			return nil
+		}
+		e.noteArrivalDuringWake(target.agent)
+		e.retryWakeDecision(target.agent)
+		return nil
+	})
+	return err
+}
+
+func (e *Engine) clearFailedAppReconnect(ctx context.Context, key string, at time.Time) {
+	// Failed receipts must clear their own reservation even when the writer
+	// is busy for more than a second. A separate short timeout silently turns
+	// the next retry into coalesced success; only shutdown may abandon cleanup.
+	retry, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	go func() {
+		select {
+		case <-e.Done():
+			cancel()
+		case <-retry.Done():
+		}
+	}()
+	_, _ = e.query(retry, func() core.Result {
+		if e.appReconnects[key].Equal(at) {
+			delete(e.appReconnects, key)
+		}
+		return nil
+	})
 }
 
 // Runs on the writer; all process probes and receipt I/O are outside it.
