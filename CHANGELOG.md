@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Claude Desktop contact.** An unread ask that first reveals an unloaded seat now
+  gets its own contact alert when the existing cold group already sent its notice.
+  Dibs records the confirmed closed-session wait even when a relay or a grouped
+  notice handles contact.
+
 - macOS process inventories honor the caller's deadline or a one-second budget,
   shared across an MCP request's retries and identity checks, with one in-flight
   native read per process, no cached rows and bounded table-growth retries.

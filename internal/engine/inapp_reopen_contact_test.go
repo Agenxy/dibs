@@ -6,6 +6,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +19,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/humanask"
+	"github.com/agenxy/dibs/internal/logs"
 )
 
 type reopenContactFixture struct {
@@ -291,4 +295,121 @@ func testEndedClaudeWaitsWithoutNavigatingAndRetainsMail(t *testing.T, kind stri
 	if err != nil || board["app_binding_alerts"] != nil {
 		t.Fatalf("fresh contact retained obsolete wait: %v %v", board["app_binding_alerts"], err)
 	}
+}
+
+func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newReopenContactFixture(t)
+		ring := logs.NewRing(32)
+		previous := slog.Default()
+		slog.SetDefault(slog.New(logs.NewHandler(slog.NewTextHandler(io.Discard, nil), ring)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+		posted := make(chan humanask.Message, 4)
+		f.e.SetHumanNotifier(firstContactDesktop{detailed: true, posted: posted})
+		send := func(to string) uint64 {
+			return f.do(t, &core.Op{
+				Kind: core.OpSendMessage, Token: f.sender, To: to, MsgType: core.MsgRequest,
+				RequestPriority: "high", Body: "PRIVATE-COLD-ASK",
+			})["msg_serial"].(uint64)
+		}
+		old := send("lead")
+		synctest.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case n := <-posted:
+			if n.Contact == nil || n.Contact.Message != old {
+				t.Fatalf("setup: wrong previous contact: %+v", n.Contact)
+			}
+		default:
+			t.Fatal("setup: no previous diagnosed contact")
+		}
+		if _, err := f.e.Inbox(f.ctx, f.recipient); err != nil {
+			t.Fatal(err)
+		}
+		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
+		synctest.Sleep(contactActivityGrace + time.Second)
+
+		const otherSession = "6336088d-1111-4222-8333-444455557777"
+		f.do(t, &core.Op{
+			Kind: core.OpRegister, Name: "other", Nonce: "cold-contact-other", SessionID: otherSession,
+			Agent: &core.AgentInfo{Harness: "Claude Code", Surface: harnessenv.ClaudeDesktop},
+		})
+		group, detach := f.e.AttachHumanRelay()
+		onLoop(t, f.ctx, f.e, func(st *core.State) {
+			if c := st.Contacts[st.Messages[old].ContactEscalatedAt]; c == nil || c.ResolvedAt.IsZero() {
+				t.Error("setup: previous individual contact is still open")
+			}
+			f.e.claudeColdBoot = time.Now()
+			a := st.Agents["other"]
+			if _, err := f.e.applyAndLedger(&core.Op{
+				Kind: core.OpSendMessage, AgentID: "asker",
+				To: a.ID, MsgType: core.MsgNotify, Body: "existing cold mailbox",
+			}, time.Now()); err != nil {
+				t.Errorf("setup: existing cold mailbox: %v", err)
+			}
+			f.e.applyColdClaude([]claudeColdCandidate{{
+				ClaudeColdSeat: core.ClaudeColdSeat{
+					Agent: a.ID, CreatedSerial: a.CreatedSerial,
+					Session: otherSession, AppSession: "local_08697f65-6786-4c61-96f8-9af1aa07b24f",
+				},
+				checkedAt: time.Now(),
+			}}, time.Now())
+		})
+		select {
+		case n := <-group:
+			if !strings.Contains(n.Body, "1 Claude Desktop seats cold") {
+				t.Fatalf("setup: wrong initial grouped notice: %q", n.Body)
+			}
+		default:
+			t.Fatal("setup: existing group did not notify the person")
+		}
+		detach()
+
+		next := send("lead")
+		synctest.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case n := <-posted:
+			if n.Contact == nil || n.Contact.Message != next || n.Body != "" {
+				t.Fatalf("missing current contact metadata or leaked body: %+v", n.Contact)
+			}
+		default:
+			t.Error("new ask discovered cold got no new contact for the person")
+		}
+		inbox, err := f.e.Inbox(f.ctx, f.sender)
+		raw, _ := json.Marshal(inbox)
+		if err != nil || !strings.Contains(string(raw), fmt.Sprintf("Message #%d to lead.", next)) ||
+			!strings.Contains(string(raw), "was posted for the person") {
+			t.Errorf("missing new sender contact evidence: %v", err)
+		}
+		later := send("lead")
+		synctest.Sleep(time.Second)
+		synctest.Wait()
+		if len(posted) != 0 {
+			t.Error("an unresolved individual contact posted again")
+		}
+		onLoop(t, f.ctx, f.e, func(st *core.State) {
+			contact := st.Messages[next].ContactEscalatedAt
+			if contact == 0 || contact == st.Messages[old].ContactEscalatedAt ||
+				st.Messages[later].ContactEscalatedAt != contact {
+				t.Error("later mail did not join the new unresolved contact")
+			}
+		})
+		var waits int
+		for _, record := range ring.Tail(0) {
+			if record.Level == "INFO" && record.Attrs["agent"] == "lead" &&
+				strings.Contains(record.Msg, "waiting for its thread to open") {
+				waits++
+			}
+		}
+		if waits != 2 {
+			t.Errorf("Claude wait logged %d times for two outages and three requests", waits)
+		}
+
+		select {
+		case <-f.opened:
+			t.Error("closed app was navigated")
+		default:
+		}
+	})
 }
