@@ -33,6 +33,20 @@ var (
 	postClientDriftNotification      = notify.Banner
 )
 
+// clientDriftBannerAllowed says whether this daemon may put a client version
+// warning on the person's screen. On macOS only the installed service
+// (-app-service) may: it is the daemon whose PATH and clients the warning is
+// about. Any other dibd on the same Mac, above all one a test or a gate
+// started with a newer version stamp, compares the person's real PATH with
+// its own build and would announce the installed CLI as stale when it is not.
+// That happened on 2026-12-20 against a 0.0.34 CLI and a 0.0.34 service. The
+// WARN line and the board notice are unaffected; only the banner is gated.
+func clientDriftBannerAllowed(goos string, appService bool) bool {
+	return goos != "darwin" || appService
+}
+
+var clientDriftBanners = true
+
 func localClientDrift() []clientDriftWarning {
 	var warnings []clientDriftWarning
 	if home, err := plugins.CodexHome(); err == nil {
@@ -124,7 +138,7 @@ func publishBoardDrift(
 // must not send the same kind/build notice again. The local WARN remains the
 // evidence if posting fails. No bridge notice enters this path.
 func notifyClientDrift(dir string, warning clientDriftWarning) {
-	if !clientDriftNotificationAvailable() {
+	if !clientDriftBanners || !clientDriftNotificationAvailable() {
 		return
 	}
 	state := filepath.Join(dir, "client-version-notices")
