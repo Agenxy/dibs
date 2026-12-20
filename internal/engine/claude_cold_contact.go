@@ -135,7 +135,7 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 	now := time.Now().UTC()
 	var seats []core.ClaudeColdSeat
 	for _, c := range observed {
-		if seat, ok := e.confirmColdClaudeSeat(c, now); ok {
+		if seat, ok := e.confirmColdClaudeSeat(c, now); ok && !e.contactNewColdClaudeSeat(seat) {
 			seats = append(seats, seat)
 		}
 	}
@@ -161,6 +161,31 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 		}
 	}
 	e.postColdClaudeContact(false)
+}
+
+// A previously offered group cannot cover a seat it did not contain. Use
+// the ordinary per-seat episode for an unread ask discovered in that gap.
+// Keep the seat out of the group until its episode resolves, so grouped
+// coverage cannot suppress its pending post or the sender's receipt.
+func (e *Engine) contactNewColdClaudeSeat(seat core.ClaudeColdSeat) bool {
+	l := e.state.Agents[seat.Agent]
+	group := e.state.ColdClaudeContact
+	if _, covered := group.Seat(l, seat.Session); covered {
+		return false
+	}
+	if e.closedClaudeContactEpisode(l) == 0 {
+		if group == nil || len(group.Notices) == 0 && len(group.AskNotices) == 0 ||
+			!slices.ContainsFunc(e.state.Inbox(l.ID), func(m *core.Message) bool {
+				return m.State == core.MsgStatePending && !m.Consumed && m.ContactEscalatedAt == 0 && m.ContactEligible()
+			}) {
+			return false
+		}
+	}
+	if !e.hasWakeRoute(l) && !e.socketOwnsDelivery(l) {
+		e.noteClosedClaudeBinding(l, seat.AppSession)
+		e.escalateContact(l.ID)
+	}
+	return true
 }
 
 // Retain a recorded outage across a bridge reconnect or an unknown probe.

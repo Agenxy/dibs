@@ -178,10 +178,7 @@ func (e *Engine) recordClosedClaudeRoute(agent string, attempt wakeDiagnostic, a
 		e.lastEvidenceOf(l).After(attempt.attemptedAt) {
 		return
 	}
-	e.noteAppBinding(l, "waiting-thread-open")
-	alert := e.appBindings[agent]
-	alert.appSession = appSession
-	e.appBindings[agent] = alert
+	e.noteClosedClaudeBinding(l, appSession)
 	attempt.ObservedAt = time.Now().UTC()
 	e.storeWakeDiagnostic(agent, attempt)
 	e.relayPendingClaudeAsks(l, appSession)
@@ -192,6 +189,19 @@ func (e *Engine) recordClosedClaudeRoute(agent string, attempt wakeDiagnostic, a
 		}
 	}
 	e.escalateContact(agent)
+}
+
+// Log the confirmed transition, once per binding/outage, before choosing
+// between grouped contact, an individual contact, or an opted-in relay.
+func (e *Engine) noteClosedClaudeBinding(l *core.Agent, appSession string) {
+	previous, waiting := e.closedClaudeBinding(l)
+	e.noteAppBinding(l, "waiting-thread-open")
+	alert := e.appBindings[l.ID]
+	alert.appSession = appSession
+	e.appBindings[l.ID] = alert
+	if !waiting || previous.appSession != appSession {
+		slog.Info("Claude Desktop session has no background input route; waiting for its thread to open", "agent", l.ID)
+	}
 }
 
 var claudeRunning = harnessenv.ClaudeSessionRunning
