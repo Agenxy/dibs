@@ -12,6 +12,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Dibs records the confirmed closed-session wait even when a relay or a grouped
   notice handles contact.
 
+- On macOS only the installed Dibs service shows the "Dibs client version
+  warning" banner. Another dibd on the same Mac, such as one a test started
+  with a newer version stamp, could tell you an up-to-date `dibs` was stale.
+  The warning is still logged and still reaches the board.
+
 - Advisory reconnect observation has its own bounded caller wait, so it cannot
   exhaust foreground headless-identity and relay checks before they start.
   Unavailable identity evidence preserves an existing desktop surface and binding;
