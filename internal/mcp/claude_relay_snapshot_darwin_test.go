@@ -38,7 +38,8 @@ func TestClaudeRelayNativeSnapshotUnavailable(t *testing.T) {
 	}
 	eng, replay := sessionRefreshEngine(t)
 	trace := &engine.RequestStageTrace{}
-	socket := headlessFixtureSocket(t, eng, trace, nil)
+	requestDone := make(chan struct{})
+	socket := headlessFixtureSocket(t, eng, trace, requestDone)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"register",` +
@@ -70,6 +71,14 @@ func TestClaudeRelayNativeSnapshotUnavailable(t *testing.T) {
 	}
 	if replay().Agents["snapshot-relay"] != nil {
 		t.Fatal("denied relay registration mutated the replayable board")
+	}
+	if elapsed := time.Since(started); elapsed > 1800*time.Millisecond {
+		t.Errorf("one relay request paid more than one native inventory budget: %s", elapsed)
+	}
+	select {
+	case <-requestDone:
+	default:
+		t.Fatal("setup: relay fixture did not observe the HTTP handler return")
 	}
 	t.Logf("real Desktop relay denied UNKNOWN with a hint after %s (%s)", time.Since(started), trace)
 }

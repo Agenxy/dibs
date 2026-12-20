@@ -6,6 +6,7 @@ package procinfo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -145,9 +146,15 @@ func TestSnapshotRetriesTableGrowthOnlyThreeTimes(t *testing.T) {
 }
 
 func TestSnapshotRejectsMalformedNativeRows(t *testing.T) {
-	useSnapshotReader(t, func() ([]byte, error) { return make([]byte, unix.SizeofKinfoProc+1), nil })
-	if rows, err := Snapshot(t.Context()); err == nil || rows != nil {
-		t.Fatalf("partial kernel structure became process evidence: %v %v", rows, err)
+	for _, length := range []int{1, unix.SizeofKinfoProc - 1, unix.SizeofKinfoProc + 1, 2*unix.SizeofKinfoProc - 1} {
+		t.Run(fmt.Sprint(length), func(t *testing.T) {
+			raw := make([]byte, length)
+			copy(raw, fixtureSnapshot(42)) // a valid prefix must not escape as a partial list
+			useSnapshotReader(t, func() ([]byte, error) { return raw, nil })
+			if rows, err := Snapshot(t.Context()); err == nil || rows != nil {
+				t.Fatalf("partial kernel structure became process evidence: %v %v", rows, err)
+			}
+		})
 	}
 }
 
@@ -157,5 +164,33 @@ func TestSnapshotCancelledCallerDoesNotStartNativeWork(t *testing.T) {
 	cancel()
 	if rows, err := Snapshot(ctx); !errors.Is(err, context.Canceled) || rows != nil {
 		t.Fatalf("cancelled caller obtained evidence: %v %v", rows, err)
+	}
+}
+
+func TestSnapshotRequestBudgetSurvivesDetachedRetry(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	useSnapshotReader(t, func() ([]byte, error) {
+		calls.Add(1)
+		<-release
+		return fixtureSnapshot(42), nil
+	})
+	t.Cleanup(func() { close(release) })
+	parent, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
+	defer cancel()
+	scope := context.WithoutCancel(WithSnapshotBudget(parent))
+	started := time.Now()
+	for range 3 {
+		// Re-wrapping a sibling or detaching daemon work must not reset it.
+		rows, err := Snapshot(WithSnapshotBudget(scope))
+		if rows != nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expired native budget returned evidence: %v %v", rows, err)
+		}
+	}
+	if elapsed := time.Since(started); elapsed > 200*time.Millisecond || calls.Load() != 1 {
+		t.Fatalf("sibling inventories bought fresh waits: elapsed=%s calls=%d", elapsed, calls.Load())
+	}
+	if scope.Err() != nil {
+		t.Fatal("native evidence budget cancelled unrelated request work")
 	}
 }

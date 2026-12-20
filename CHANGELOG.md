@@ -8,8 +8,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - macOS process inventories honor the caller's deadline or a one-second budget,
-  with one in-flight native read per process, no cached rows and bounded table-growth
-  retries. Unavailable ancestry cannot grant Claude relay authority. Scoped nonce
+  shared across an MCP request's retries and identity checks, with one in-flight
+  native read per process, no cached rows and bounded table-growth retries.
+  Unavailable ancestry cannot grant Claude relay authority. Scoped nonce
   housekeeping runs after the stdio reply, reads inventory outside the credential
   lock, and keeps potentially live credentials when inventory is unknown.
 

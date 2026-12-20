@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package procinfo
+
+import (
+	"context"
+	"time"
+)
+
+const nativeSnapshotBudget = time.Second
+
+type snapshotBudgetKey struct{}
+
+// WithSnapshotBudget makes sibling native inventories share one absolute
+// deadline, including retries and daemon-owned work using WithoutCancel.
+// It retains no rows or errors and does not cancel unrelated request work:
+// unavailable observation must not prevent durable registration or a reply.
+func WithSnapshotBudget(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(snapshotBudgetKey{}).(time.Time); ok {
+		return ctx
+	}
+	deadline := time.Now().Add(nativeSnapshotBudget)
+	if parent, ok := ctx.Deadline(); ok && parent.Before(deadline) {
+		deadline = parent
+	}
+	return context.WithValue(ctx, snapshotBudgetKey{}, deadline)
+}
+
+func snapshotContext(parent context.Context) (context.Context, context.CancelFunc) {
+	deadline := time.Now().Add(nativeSnapshotBudget)
+	if shared, ok := parent.Value(snapshotBudgetKey{}).(time.Time); ok && shared.Before(deadline) {
+		deadline = shared
+	}
+	return context.WithDeadline(parent, deadline)
+}

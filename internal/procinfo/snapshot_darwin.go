@@ -14,10 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const (
-	nativeSnapshotBudget   = time.Second
-	nativeSnapshotAttempts = 3
-)
+const nativeSnapshotAttempts = 3
 
 type snapshotInventory struct {
 	slot chan struct{}
@@ -43,6 +40,8 @@ type snapshotLayout struct {
 // Derive ABI offsets from the same native type used by x/sys. Read only the
 // scalar identity fields; never reinterpret bytes as a struct full of kernel
 // pointers. Width and row bounds are validated before any byte is decoded.
+// Same-size semantic ABI drift is outside those checks; same-buffer typed and
+// known-process native oracle tests guard upgrades, not every possible ABI drift.
 var darwinSnapshotLayout = snapshotLayout{
 	size:    int(reflect.TypeFor[unix.KinfoProc]().Size()),
 	pid:     snapshotFieldOffset(4, "Proc", "P_pid"),
@@ -91,7 +90,7 @@ func (l snapshotLayout) valid() bool {
 // abandoned work to ONE call, not one goroutine per timed-out request. Waiting
 // callers use the same aggregate budget and receive no previous caller's rows.
 func (r *snapshotInventory) snapshot(parent context.Context) ([]Process, error) {
-	ctx, cancel := context.WithTimeout(parent, nativeSnapshotBudget)
+	ctx, cancel := snapshotContext(parent)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, err
