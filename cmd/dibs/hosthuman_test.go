@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,9 +23,25 @@ import (
 // Enter through the REAL host-bridge attachment, not a hand-started relay.
 // Only the GUI and key hardware are replaced; no notifier can touch a screen.
 func TestHostBridgeAttachesHumanNoticesAutomatically(t *testing.T) {
+	testHostBridgeHuman(t, false)
+}
+
+func TestHostBridgeKeepsHumanAnswerAcrossWakeReconnect(t *testing.T) {
+	testHostBridgeHuman(t, true)
+}
+
+func testHostBridgeHuman(t *testing.T, dropWake bool) {
+	t.Helper()
 	for _, available := range []bool{true, false} {
+		if dropWake && !available {
+			continue
+		}
 		t.Run(fmt.Sprintf("GUI=%t", available), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			budget := 3 * time.Second
+			if dropWake {
+				budget = 5 * time.Second
+			} // includes the existing one-second wake reconnect backoff
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
 			defer cancel()
 			profile := cliIPCProfile(t)
 			credential, _, err := hostauth.New()
@@ -32,18 +49,35 @@ func TestHostBridgeAttachesHumanNoticesAutomatically(t *testing.T) {
 				t.Fatal(err)
 			}
 			wakeAttached := make(chan struct{})
+			wakeReattached := make(chan struct{})
+			dropFirstWake := make(chan struct{})
+			answerNow := make(chan struct{})
+			var answerOnce sync.Once
+			releaseAnswer := func() { answerOnce.Do(func() { close(answerNow) }) }
+			defer releaseAnswer()
 			humanAttached := make(chan struct{})
 			availabilityChecked := make(chan struct{})
 			shown := make(chan humanask.Message, 2)
 			answered := make(chan map[string]any, 2)
-			var enrolled atomic.Int32
+			var enrolled, streams, wakes, windows, availabilityCalls atomic.Int32
 			mux := http.NewServeMux()
 			mux.HandleFunc("POST /mcp", func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = fmt.Fprint(w, "data: {\"method\":\"notifications/subscriptions/acknowledged\"}\n\n")
 				w.(http.Flusher).Flush()
-				close(wakeAttached)
-				<-r.Context().Done()
+				switch wakes.Add(1) {
+				case 1:
+					close(wakeAttached)
+					select {
+					case <-r.Context().Done():
+					case <-dropFirstWake:
+					}
+				case 2:
+					close(wakeReattached)
+					<-r.Context().Done()
+				default:
+					<-r.Context().Done()
+				}
 			})
 			mux.HandleFunc("POST /api/human/host-enroll", func(w http.ResponseWriter, _ *http.Request) {
 				enrolled.Add(1)
@@ -56,7 +90,9 @@ func TestHostBridgeAttachesHumanNoticesAutomatically(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]string{"session": "fixture-session"})
 			})
 			mux.HandleFunc("GET /api/human/stream", func(w http.ResponseWriter, r *http.Request) {
-				close(humanAttached)
+				if streams.Add(1) == 1 {
+					close(humanAttached)
+				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				n := engine.HumanNotice{Serial: 7, Type: "request", From: "sender", Body: "full request", Grant: "coordinator"}
 				b, _ := json.Marshal(n)
@@ -87,14 +123,23 @@ func TestHostBridgeAttachesHumanNoticesAutomatically(t *testing.T) {
 			if b.humanUI == nil {
 				t.Fatal("production constructor omitted human presentation")
 			}
-			b.humanUI.available = func(context.Context) bool { close(availabilityChecked); return available }
+			b.humanUI.available = func(context.Context) bool {
+				if availabilityCalls.Add(1) == 1 {
+					close(availabilityChecked)
+				}
+				return available
+			}
 			b.humanUI.key = func() (signer, error) { return key, nil }
 			b.humanUI.ask = func(m humanask.Message) (humanask.Answer, error) {
+				window := windows.Add(1)
 				shown <- m
-				return humanask.Answer{Disposition: "approve", Body: "one click"}, nil
+				if dropWake {
+					<-answerNow
+				}
+				return humanask.Answer{Disposition: "approve", Body: fmt.Sprintf("window:%d", window)}, nil
 			}
 			done := make(chan error, 1)
-			go func() { done <- b.attachOnce(ctx) }()
+			go func() { done <- b.follow(ctx) }()
 			defer func() {
 				cancel()
 				if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
@@ -136,16 +181,31 @@ func TestHostBridgeAttachesHumanNoticesAutomatically(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("notice did not reach the shared presenter")
 			}
+			if dropWake {
+				close(dropFirstWake)
+				select {
+				case <-wakeReattached:
+				case <-ctx.Done():
+					t.Fatal("wake stream did not reconnect")
+				}
+				releaseAnswer() // original window answers AFTER the independent wake reconnect
+			}
 			select {
 			case a := <-answered:
 				if a["signature"] != "sig" || a["nonce"] != "fixture-nonce" || a["disposition"] != "approve" {
 					t.Fatalf("grant approval lost its signature: %v", a)
+				}
+				if a["body"] != "window:1" {
+					t.Fatalf("original human window lost its answer: %v", a)
 				}
 			case <-ctx.Done():
 				t.Fatal("presenter answer did not reach the board")
 			}
 			if enrolled.Load() != 1 {
 				t.Fatalf("enrolled %d times, want once", enrolled.Load())
+			}
+			if windows.Load() != 1 || streams.Load() != 1 {
+				t.Fatalf("wake reconnect duplicated human UI/stream: windows=%d streams=%d", windows.Load(), streams.Load())
 			}
 		})
 	}

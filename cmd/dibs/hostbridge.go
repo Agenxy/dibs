@@ -337,6 +337,10 @@ func (b *wakeBridge) listenBody() []byte {
 // A REFUSAL is different: an answer rather than a stream means the hub read
 // the listen and said no, and asking again does not change its mind.
 func (b *wakeBridge) follow(ctx context.Context) error {
+	// Human windows can outlive an agent wake-stream reconnect. Keep one
+	// human worker for the bridge lifetime, not one per wake attachment.
+	stopHuman := b.startHuman(ctx)
+	defer stopHuman()
 	go b.reporter(ctx)
 	pause := time.Second
 	for {
@@ -399,12 +403,6 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 	probes, stopProbes := b.readOnlyHostChecks(ctx)
 	defer stopProbes()
 	attached := false
-	var stopHuman func()
-	defer func() {
-		if stopHuman != nil {
-			stopHuman()
-		}
-	}()
 	eachSSEData(resp.Body, func(data []byte) {
 		var msg struct {
 			Method string `json:"method"`
@@ -419,9 +417,6 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 		switch msg.Method {
 		case "notifications/subscriptions/acknowledged":
 			attached = true
-			if stopHuman == nil {
-				stopHuman = b.startHuman(ctx)
-			}
 			b.newStream()
 			slog.Info("attached: the hub will hand this machine its agents' wakes",
 				"host", b.host, "harnesses", b.harnesses())

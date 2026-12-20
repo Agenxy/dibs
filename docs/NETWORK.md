@@ -614,7 +614,8 @@ a separate program, enrollment password or Touch ID. Desktop decisions are
 one deliberate click in the existing native presenter; invisible device
 checks must not add a second human approval.
 
-- **Attachment** belongs to the host bridge's existing wake-stream lifecycle.
+- **Attachment** belongs to the host bridge's process lifetime, independently
+  of agent wake-stream reconnects, so an open human window keeps its answer path.
   On macOS the bridge must run in the Aqua launchd session; on Linux it needs
   a display and usable desktop notifier. A permission-free notifier probe must
   succeed before it attaches. A headless bridge never claims human coverage.
