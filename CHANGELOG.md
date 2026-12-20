@@ -35,6 +35,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer grow the cache. Scoped writes have a byte budget, and maintenance
   clears abandoned temporary files from interrupted writes.
 
+- A joined wake stream truncated after its acknowledgement now returns the
+  read error and reconnects. Previously the bridge reported a clean end to
+  that stream. Debug logs record why the hub left the stream and trace a
+  Claude observation from enqueue through forwarding to client receipt.
+
 ## [0.0.34] - 2026-12-19
 
 ### Fixed

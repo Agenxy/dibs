@@ -42,7 +42,7 @@ func TestListenFramesReachTheHarnessAsJSONLines(t *testing.T) {
 
 	var buf bytes.Buffer
 	out := &syncWriter{w: newBufWriter(&buf)}
-	pumpSSE(strings.NewReader(sse), out)
+	pumpSSE(t.Context(), strings.NewReader(sse), out)
 	out.flush()
 
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")

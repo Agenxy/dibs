@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -153,6 +154,38 @@ func TestJoinedBridgeFixtureReportsActualHTTPRefusal(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("actual HTTP refusal lost %q: %v", want, err)
 		}
+	}
+}
+
+func TestJoinedWakeStreamDistinguishesCleanEOFAndTruncation(t *testing.T) {
+	const acknowledgement = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/subscriptions/acknowledged\"}\n\n"
+	for _, truncated := range []bool{false, true} {
+		name := "clean EOF"
+		var want error
+		length := len(acknowledgement)
+		if truncated {
+			name, want = "truncated", io.ErrUnexpectedEOF
+			length++
+		}
+		t.Run(name, func(t *testing.T) {
+			hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Error("setup: hub could not read the listen request:", err)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Content-Length", fmt.Sprint(length))
+				_, _ = io.WriteString(w, acknowledgement)
+			}))
+			defer hub.Close()
+			b := newWakeBridge(hub.URL, "fixture-key-not-secret", "fixture-host", nil)
+			b.streams = hub.Client()
+			ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
+			defer stop()
+			if err := b.attachOnce(ctx); !errors.Is(err, want) {
+				t.Fatalf("attach returned %v, want %v", err, want)
+			}
+		})
 	}
 }
 
