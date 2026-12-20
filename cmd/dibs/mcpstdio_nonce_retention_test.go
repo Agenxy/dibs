@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -142,6 +143,123 @@ func TestRegisterExpiresUnseenOpaqueScopesAfterMigrationGrace(t *testing.T) {
 	}
 }
 
+func TestStdioRegistrationRemovesAbandonedNonceWrites(t *testing.T) {
+	f := newRecoveryStdio(t)
+	project := t.TempDir()
+	oldTemp := filepath.Join(f.dir, ".nonces-123")
+	freshTemp := filepath.Join(f.dir, ".nonces-456")
+	otherFile := filepath.Join(f.dir, ".nonces-note")
+	interrupted := filepath.Join(f.dir, ".nonces-scoped-pending")
+	for _, path := range []string{oldTemp, freshTemp, otherFile, interrupted} {
+		writeJoinFixture(t, path, "partial fixture")
+	}
+	old := time.Now().AddDate(0, 0, -7)
+	for _, path := range []string{oldTemp, otherFile} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		recoveryStdioOK(t, f.call("register", map[string]any{"name": "worker", "cwd": project}))
+	}
+	if _, err := os.Stat(oldTemp); !os.IsNotExist(err) {
+		t.Errorf("abandoned nonce write still exists: %v", err)
+	}
+	if _, err := os.Stat(interrupted); !os.IsNotExist(err) {
+		t.Errorf("interrupted scoped compaction still exists: %v", err)
+	}
+	for _, path := range []string{freshTemp, otherFile, filepath.Join(f.dir, scopedNonceStore)} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("registration removed %s: %v", filepath.Base(path), err)
+		}
+	}
+}
+
+func TestStdioCompactsRepeatedChoicesWithoutChangingRecovery(t *testing.T) {
+	f := newRecoveryStdio(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const shared = "repeated-legacy-credential-fixture"
+	before := map[string]string{}
+	var scopes []string
+	for i := range 400 {
+		name := nonceCacheName("worker", fmt.Sprintf("codex-thread:old-%d", i))
+		key := canonicalNonceKey(root, name)
+		before[key], before[key+"\x00choice"], before[key+"\x00"+fmtNonceDigest(shared)] = shared, shared, shared
+		scopes = append(scopes, name)
+	}
+	owner := scopedNonceOwnerPrefix + canonicalNonceKey(root, "worker")
+	before[owner] = scopes[0]
+	writeNamedRecoveryCache(t, f.dir, scopedNonceStore, before)
+	path := filepath.Join(f.dir, scopedNonceStore)
+	initial, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryStdioOK(t, f.call("register", map[string]any{"name": "worker", "cwd": root, "nonce": "another-session"}))
+	after, err := readNonceStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after[owner] != scopes[0] {
+		t.Error("compaction lost the old ownership fence")
+	}
+	for _, name := range scopes {
+		want := nonceCandidatesIn(before, root, name)
+		got := nonceCandidatesIn(after, root, name)
+		if !slices.Equal(want, []string{shared}) || !slices.Equal(got, want) {
+			t.Fatal("compaction changed a legacy scope's credential")
+		}
+	}
+	final, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final.Size() >= initial.Size()*4/5 {
+		t.Errorf("repeated aliases were not compacted: %d to %d bytes", initial.Size(), final.Size())
+	}
+}
+
+func TestStdioRefusedExplicitRegistrationLeavesNoDurableAlias(t *testing.T) {
+	const chosen = "selected-credential-fixture"
+	for _, mode := range []string{"argument", "pin"} {
+		t.Run(mode, func(t *testing.T) {
+			var pin string
+			if mode == "pin" {
+				pin = chosen
+			}
+			f := newRecoveryStdioWithPin(t, pin)
+			root := t.TempDir()
+			args := map[string]any{"name": "worker", "cwd": root, "kind": "invalid"}
+			if mode == "argument" {
+				args["nonce"] = chosen
+			}
+			thread := f.thread
+			for i := range 8 {
+				f.thread = fmt.Sprintf("01a10520-0000-7000-8000-%012d", i+100)
+				if got := f.call("register", args); got["code"] != "E_BAD_KIND" {
+					t.Fatalf("setup: expected the daemon's kind refusal, got %v", got)
+				}
+			}
+			path := filepath.Join(f.dir, scopedNonceStore)
+			after, err := readNonceStore(path)
+			if err != nil || len(after) != 0 {
+				t.Errorf("refused explicit registrations added %d cache entries: %v", len(after), err)
+			}
+			f.thread = thread
+			delete(args, "kind")
+			recoveryStdioOK(t, f.call("register", args))
+			after, err = readNonceStore(path)
+			name := nonceCacheName("worker", "codex-thread:"+thread)
+			if got := nonceCandidatesIn(after, root, name); err != nil || !slices.Equal(got, []string{chosen}) {
+				t.Errorf("accepted explicit registration was not recoverable: %v", err)
+			}
+		})
+	}
+}
+
 func acceptScopedNonceFixture(t *testing.T, args map[string]any) {
 	t.Helper()
 	request, err := json.Marshal(map[string]any{
@@ -153,7 +271,7 @@ func acceptScopedNonceFixture(t *testing.T, args map[string]any) {
 		t.Fatal(err)
 	}
 	reply := []byte(`{"result":{"content":[{"text":"{\"token\":\"fixture\",\"agent_id\":\"worker\"}"}]}}`)
-	if maintain := rememberRegistrationNonce(request, reply); maintain != nil {
+	if maintain := rememberRegistrationNonce(request, reply, "", false); maintain != nil {
 		maintain() // accepted fixture reply has been delivered, like forward's stdout path
 	}
 }

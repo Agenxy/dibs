@@ -22,7 +22,7 @@ func TestTheSameRoleInTheSameProjectReattaches(t *testing.T) {
 	t.Setenv("DIBS_DIR", t.TempDir())
 
 	first := map[string]any{"name": "reviewer", "cwd": "/work/api"}
-	enrichFixtureNonce(t, first, "")
+	enrichFixtureNonce(t, first)
 	got1, _ := first["nonce"].(string)
 	if got1 == "" {
 		t.Fatal("no nonce was supplied, so this session cannot be reattached to later")
@@ -30,7 +30,7 @@ func TestTheSameRoleInTheSameProjectReattaches(t *testing.T) {
 
 	// The same harness session returns after its model context ended.
 	second := map[string]any{"name": "reviewer", "cwd": "/work/api"}
-	enrichFixtureNonce(t, second, "")
+	enrichFixtureNonce(t, second)
 	if got2, _ := second["nonce"].(string); got2 != got1 {
 		t.Errorf("a returning session got a different nonce (%s vs %s), so it "+
 			"registers as a sibling and cannot read its own mail",
@@ -39,7 +39,7 @@ func TestTheSameRoleInTheSameProjectReattaches(t *testing.T) {
 
 	// A DIFFERENT role in the same project is a different agent.
 	other := map[string]any{"name": "release", "cwd": "/work/api"}
-	enrichFixtureNonce(t, other, "")
+	enrichFixtureNonce(t, other)
 	if got, _ := other["nonce"].(string); got == got1 {
 		t.Error("two roles in one project share a nonce, so either could reattach " +
 			"as the other")
@@ -47,7 +47,7 @@ func TestTheSameRoleInTheSameProjectReattaches(t *testing.T) {
 
 	// The same role in a DIFFERENT project is also a different agent.
 	elsewhere := map[string]any{"name": "reviewer", "cwd": "/work/other"}
-	enrichFixtureNonce(t, elsewhere, "")
+	enrichFixtureNonce(t, elsewhere)
 	if got, _ := elsewhere["nonce"].(string); got == got1 {
 		t.Error("one role's nonce is shared across projects, so a session in an " +
 			"unrelated checkout would reattach to somebody else's agent")
@@ -59,17 +59,14 @@ func TestTheSameRoleInTheSameProjectReattaches(t *testing.T) {
 // An agent that manages its own credential should not have it overwritten, and
 // should not have to manage it twice.
 func TestASuppliedNonceWinsAndIsRemembered(t *testing.T) {
-	t.Setenv("DIBS_DIR", t.TempDir())
-
-	mine := map[string]any{"name": "reviewer", "cwd": "/work/api", "nonce": "the-agents-own"}
-	enrichFixtureNonce(t, mine, "")
-	if got, _ := mine["nonce"].(string); got != "the-agents-own" {
-		t.Errorf("the bridge overwrote a nonce the agent supplied: %s", got)
-	}
-	next := map[string]any{"name": "reviewer", "cwd": "/work/api"}
-	enrichFixtureNonce(t, next, "")
-	if got, _ := next["nonce"].(string); got != "the-agents-own" {
-		t.Errorf("the agent's own nonce was not remembered for its next session: %s", got)
+	f := newRecoveryStdio(t)
+	root := t.TempDir()
+	original := recoveryStdioOK(t, f.call("register", map[string]any{
+		"name": "reviewer", "cwd": root, "nonce": "the-agents-own",
+	}))
+	next := recoveryStdioOK(t, f.call("register", map[string]any{"name": "reviewer", "cwd": root}))
+	if next["agent_id"] != original["agent_id"] {
+		t.Error("the agent's accepted nonce was not remembered for its next registration")
 	}
 }
 
@@ -96,9 +93,9 @@ func short8(s string) string {
 	return s
 }
 
-func enrichFixtureNonce(t *testing.T, args map[string]any, pinned string) {
+func enrichFixtureNonce(t *testing.T, args map[string]any) {
 	t.Helper()
-	if err := enrichNonce(args, pinned, "fixture-session"); err != nil {
+	if err := enrichNonce(args, "", "fixture-session"); err != nil {
 		t.Fatal("setup: scoped nonce enrichment", err)
 	}
 }

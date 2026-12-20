@@ -36,6 +36,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   housekeeping runs after the stdio reply, reads inventory outside the credential
   lock, and keeps potentially live credentials when inventory is unknown.
 
+- Running stdio bridges follow a default profile's move to a joined hub
+  without a restart. They use the joined profile's verified HTTPS route even
+  when the inherited harness settings still describe the retired local board.
+- Scoped recovery caches compact redundant nonce copies while retaining
+  recovery choices and ownership fences. Refused explicit registrations no
+  longer grow the cache. Scoped writes have a byte budget, and maintenance
+  clears abandoned temporary files from interrupted writes.
+
 ## [0.0.34] - 2026-12-19
 
 ### Fixed
