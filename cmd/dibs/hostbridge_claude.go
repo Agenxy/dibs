@@ -28,7 +28,16 @@ func observeHostClaude(thread string) engine.ClaudeHostObservation {
 	}
 	desktop := harnessenv.ObserveClaudeDesktop(app, "")
 	if desktop.Process.PID > 1 && slices.Contains(desktop.KnownCLIs, thread) {
-		return engine.ClaudeHostObservation{App: app, Process: desktop.Process}
+		observation := engine.ClaudeHostObservation{App: app, Process: desktop.Process}
+		if desktop.Process.Session != thread {
+			lineage := slices.DeleteFunc(desktop.KnownCLIs, func(id string) bool { return !core.LooksLikeThreadID(id) })
+			slices.Sort(lineage)
+			lineage = slices.Compact(lineage)
+			if len(lineage) <= engine.MaxClaudeHostLineage {
+				observation.Lineage = lineage
+			}
+		}
+		return observation
 	}
 	present := harnessenv.ClaudeDesktopProcessPresent(app, thread, current)
 	cold := !present && (current == "" || !harnessenv.ClaudeSessionRunning(current))

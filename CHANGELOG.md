@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Claude Desktop changes a joined seat to a new CLI session only when the
+  destination app's lineage identifies one seat. Ambiguous records keep the
+  existing session bindings while the bridge waits for clearer evidence.
+
 - Joined host bridges recover human-notice delivery after host credential
   reissue or a temporary device-key/signing failure, without a bridge restart.
   Recovery reuses the device key under the current host issuance; revoked

@@ -66,16 +66,30 @@ func (e *Engine) rebindClaudeDesktop(obs harnessenv.ClaudeDesktopSession, expect
 	e.saveClaudeBinding(target, obs.Process)
 }
 
-func (e *Engine) rebindJoinedClaude(target *core.Agent, process harnessenv.SessionProcess, host string) bool {
+func (e *Engine) rebindJoinedClaude(target *core.Agent, obs ClaudeHostObservation, host string) bool {
+	current := threadIDOf(target)
+	changing := current != obs.Process.Session
+	if changing && !slices.Contains(obs.Lineage, current) {
+		return false // an older bridge or incomplete lineage cannot move a seat
+	}
 	for _, row := range e.state.Agents {
-		if row != target && !row.Retired() && e.remoteHostOf(row) == host && row.HoldsSession(process.Session) {
+		if row == target || row.Retired() || e.remoteHostOf(row) != host {
+			continue
+		}
+		if row.HoldsSession(obs.Process.Session) {
 			return false
 		}
+		if changing && e.joinedClaudeCandidate(row) {
+			known, observed := e.joinedClaudeEvidence(row)
+			if slices.Contains(obs.Lineage, threadIDOf(row)) || (observed && known.App == obs.App) {
+				return false
+			}
+		}
 	}
-	if threadIDOf(target) == process.Session {
+	if !changing {
 		return true
 	}
-	return e.saveClaudeBinding(target, process)
+	return e.saveClaudeBinding(target, obs.Process)
 }
 
 func (e *Engine) saveClaudeBinding(target *core.Agent, process harnessenv.SessionProcess) bool {

@@ -41,6 +41,82 @@ func TestJoinedClaudeDesktopRelayAndColdContact(t *testing.T) {
 	}
 }
 
+func TestJoinedClaudeDesktopDoesNotRebindAmbiguousLineage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Claude session fixture requires verified Unix process starts")
+	}
+	const otherPrior = "c3f5825a-58b1-4d84-9e59-ad4f78a7d919"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	eng := archivedCodexWakeEngine(t, "unrelated-host")
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	credential, err := eng.HostCredentialByHuman(ctx, "add", joinedClaudeHost, "Joined desktop fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := credential["credential"].(string)
+	joinedCtx, release, err := eng.AuthenticateHost(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	anchors := map[string]string{"first": joinedRelayOld, "second": otherPrior}
+	for name, thread := range anchors {
+		if _, err := eng.Do(joinedCtx, &core.Op{
+			Kind: core.OpRegister, Name: name, SessionID: thread,
+			Agent: &core.AgentInfo{HostID: joinedClaudeHost, Harness: "Claude Code", Surface: harnessenv.ClaudeDesktop},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeJoinedClaudeEvidence(t, true)
+	writeJoinedClaudeAppRecord(t, joinedClaudeLive, joinedClaudeRelay, []string{joinedRelayOld, otherPrior})
+	for _, thread := range anchors {
+		if observed := observeHostClaude(thread); observed.App != joinedClaudeLive || observed.Process.PID != os.Getpid() {
+			t.Fatalf("setup: no verified process for the known app lineage: %+v", observed)
+		}
+	}
+	reports := make(chan engine.WakeResult, 8)
+	hub := joinedCodexWakeHub(eng, reports)
+	defer func() {
+		cancel()
+		hub.Close()
+	}()
+	b := newWakeBridge(hub.URL, secret, joinedClaudeHost, nil)
+	b.client, b.streams = hub.Client(), hub.Client()
+	b.claudeObservation = true
+	bridgeRun := startJoinedWakeBridge(t, ctx, b)
+	waitJoinedBridge(t, ctx, eng, bridgeRun)
+	for range anchors {
+		select {
+		case report := <-reports:
+			if report.ClaudeHost == nil || report.ClaudeHost.App != joinedClaudeLive {
+				t.Fatalf("setup: no destination app observation: %+v / %+v", report, report.ClaudeHost)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("setup: joined bridge did not observe both current rows")
+		}
+	}
+	board, err := eng.Board(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, row := range board["agents"].([]map[string]any) {
+		if thread, ok := anchors[row["id"].(string)]; ok {
+			seen++
+			if session := row["sessions"].(map[string]any)["current"]; session != thread {
+				t.Fatalf("ambiguous app lineage replaced %s's seat %s with %v", row["id"], thread, session)
+			}
+		}
+	}
+	if seen != len(anchors) {
+		t.Fatalf("missing fixture seats: %v", board["agents"])
+	}
+}
+
 func runJoinedClaudeDesktop(t *testing.T, mode string) {
 	optIn := mode == "relay" || mode == "rebind"
 	lateSeat := mode == "late-cold-seat"
@@ -237,7 +313,11 @@ func writeJoinedClaudeEvidence(t *testing.T, live bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeJoinedClaudeFixture(t, filepath.Join(home, ".claude", "sessions", strconv.Itoa(pid)+".json"), map[string]any{
+	sessions := filepath.Join(home, ".claude", "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeJoinedClaudeFixture(t, filepath.Join(sessions, strconv.Itoa(pid)+".json"), map[string]any{
 		"sessionId": joinedClaudeRelay, "hostSessionId": joinedClaudeLive,
 		"entrypoint": "claude-desktop", "procStart": procinfo.Stamp(start), "pid": pid,
 	})

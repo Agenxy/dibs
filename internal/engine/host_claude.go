@@ -21,7 +21,12 @@ type ClaudeHostObservation struct {
 	App     string                    `json:"app"`
 	Cold    bool                      `json:"cold,omitempty"`
 	Process harnessenv.SessionProcess `json:"process,omitzero"`
+	Lineage []string                  `json:"lineage,omitempty"`
 }
+
+// MaxClaudeHostLineage fits a complete list of UUIDs in the host-result
+// endpoint's 64 KiB envelope. An oversized list cannot authorize a rebind.
+const MaxClaudeHostLineage = 1024
 
 const (
 	claudeHostProbeTTL = 20 * time.Second
@@ -175,12 +180,13 @@ func (e *Engine) completeClaudeHostProbe(p core.HostPrincipal, r WakeResult) boo
 		return true
 	}
 	if obs.Process.PID > 1 {
-		if !e.rebindJoinedClaude(l, obs.Process, p.HostID) {
+		if !e.rebindJoinedClaude(l, *obs, p.HostID) {
 			obs.Process = harnessenv.SessionProcess{}
 		}
 		check.request.Thread = threadIDOf(l)
 		check.activation = l.Activation
 	}
+	obs.Lineage = nil // the anchor list is only needed for the binding decision
 	e.rememberClaudeHostEvidence(b, check, *obs)
 	e.scanColdClaude()
 	if !obs.Cold && obs.Process.PID == 0 && e.hasBlockingMail(l.ID) {
@@ -191,6 +197,17 @@ func (e *Engine) completeClaudeHostProbe(p core.HostPrincipal, r WakeResult) boo
 }
 
 func validClaudeHostObservation(obs ClaudeHostObservation) bool {
+	if len(obs.Lineage) != 0 {
+		if len(obs.Lineage) > MaxClaudeHostLineage || obs.Process.PID <= 1 ||
+			!slices.Contains(obs.Lineage, obs.Process.Session) {
+			return false
+		}
+		for _, thread := range obs.Lineage {
+			if !core.LooksLikeThreadID(thread) {
+				return false
+			}
+		}
+	}
 	if obs.App == "" {
 		return !obs.Cold && obs.Process == (harnessenv.SessionProcess{})
 	}
