@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.35] - 2026-12-20
+
 ### Fixed
 
 - Joined host bridges recover human-notice delivery after host credential
