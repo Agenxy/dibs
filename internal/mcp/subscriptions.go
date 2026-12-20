@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"strings"
@@ -359,6 +360,13 @@ func wakeCooldownsIn(meta map[string]any) map[string]time.Duration {
 // client goes, the stream fails, or a newer bridge for the host replaces this
 // one (which closes reqs).
 func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequest, subID json.RawMessage) {
+	reason := "context canceled"
+	defer func() {
+		// Unlike an in-flight stage, an exit must remain visible after cancellation.
+		engine.MarkRequestStage(context.WithoutCancel(ctx), "wake stream ended: "+reason)
+		principal, _ := engine.HostPrincipalFrom(ctx)
+		slog.Debug("wake stream ended", "host", principal.HostID, "reason", reason)
+	}()
 	keepalive := time.NewTicker(25 * time.Second)
 	defer keepalive.Stop()
 	for {
@@ -367,14 +375,23 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 			return
 		case <-keepalive.C:
 			if !stream.comment() {
+				reason = "send failed"
 				return
 			}
 		case wr, open := <-reqs:
-			if !open || ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return
+			}
+			if !open {
+				reason = "request channel closed"
+				return
+			}
+			if wr.ClaudeObservation != "" {
+				slog.Debug("joined Claude observation forwarding", "host", wr.Host, "request", wr.ID)
 			}
 			params := map[string]any{"uri": WakeURI, "_meta": wakeResourceMeta(wr)}
 			if !stream.send(notification("notifications/resources/updated", params, subID)) {
+				reason = "send failed"
 				return
 			}
 		}

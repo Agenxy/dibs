@@ -6,6 +6,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +25,7 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/hostauth"
+	"github.com/agenxy/dibs/internal/logs"
 )
 
 // The engine, MCP board and host inventory produce every evidence field. In
@@ -52,11 +55,21 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 	defer cancel()
 	stage := &engine.RequestStageTrace{}
 	ctx = engine.WithRequestStageTrace(ctx, stage)
+	streamLogs := logs.NewRing(128)
+	previous := slog.Default()
+	base := slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug})
+	slog.SetDefault(slog.New(logs.NewHandler(base, streamLogs)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	started := time.Now()
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("joined doctor fixture failed after %s: %s",
 				time.Since(started).Round(time.Millisecond), stage)
+			for _, row := range streamLogs.Tail(0) {
+				if strings.HasPrefix(row.Msg, "joined Claude observation ") || row.Msg == "wake stream ended" {
+					t.Logf("%s %v", row.Msg, row.Attrs)
+				}
+			}
 		}
 	})
 	mark := func(label string) {
@@ -169,6 +182,7 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 	select {
 	case report := <-reports:
 		t.Logf("accepted host observation: %+v", report.ClaudeHost)
+		assertJoinedObservationTrace(t, streamLogs, report.ID)
 	case <-ctx.Done():
 		t.Fatal("setup: the engine never accepted its Claude observation")
 	}
@@ -243,5 +257,22 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 	_ = conn.Close()
 	if !withRelay {
 		wait(map[string]string{"doctor-code": "no self-wake bridge attached for the current binding"})
+	}
+}
+
+func assertJoinedObservationTrace(t *testing.T, ring *logs.Ring, request uint64) {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, row := range ring.Tail(0) {
+		if row.Attrs["request"] == request {
+			seen[row.Msg] = true
+		}
+	}
+	for _, stage := range []string{
+		"joined Claude observation enqueued", "joined Claude observation forwarding", "joined Claude observation received",
+	} {
+		if !seen[stage] {
+			t.Errorf("missing %q for observation request %d", stage, request)
+		}
 	}
 }

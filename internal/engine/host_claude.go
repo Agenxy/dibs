@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"crypto/rand"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -131,6 +132,7 @@ func (e *Engine) nextClaudeHostProbe(host string, b *hostBridge, ids []string, n
 		select {
 		case b.ch <- check.request:
 			b.claudeProbe = check
+			slog.Debug("joined Claude observation enqueued", "host", host, "request", check.request.ID)
 		default:
 		}
 		return
