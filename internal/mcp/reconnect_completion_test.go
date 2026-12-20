@@ -153,13 +153,18 @@ func TestReconnectCompletionHasItsOwnRetryDeadline(t *testing.T) {
 		return nil, ctx.Err()
 	}
 	started := time.Now()
+	// The worker owns two seconds from admission, with the existing 500ms
+	// scheduling slack. A fixed 1500ms wait AFTER a now-500ms RPC instead
+	// races the worker's own timer. Anchor both bounds to the request start.
+	deadline := time.NewTimer(time.Until(started.Add(2500 * time.Millisecond)))
+	defer deadline.Stop()
 	result(t, rpc(t, srv, "2026-07-28", "server/discover", reconnectParams(s, 8700)), "bounded request")
 	select {
 	case err := <-returned:
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("worker ended without its own deadline: %v", err)
 		}
-	case <-time.After(1500 * time.Millisecond):
+	case <-deadline.C:
 		t.Fatal("completion exceeded its original inventory-plus-retry budget")
 	}
 	if elapsed := time.Since(started); elapsed > 2500*time.Millisecond {

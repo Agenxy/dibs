@@ -12,7 +12,6 @@ import (
 
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/harnessenv"
-	"github.com/agenxy/dibs/internal/procinfo"
 )
 
 // BridgePIDMetaKey and BridgeStartMetaKey are additive, local process evidence.
@@ -142,7 +141,8 @@ func (s *Server) observeBridge(ctx context.Context, params json.RawMessage) {
 		return
 	}
 	// Admission used this request's transport authority. The engine owns and
-	// joins completion, but this caller pays only its one shared native wait.
+	// joins completion, but this caller pays only the advisory wait. Foreground
+	// identity has its own shared native budget, after this observation.
 	// Reservations remain in flight across the retry, so another discovery
 	// joins the existing observation rather than spawning a duplicate worker.
 	done, err := s.eng.ObserveBridge(ctx, func(worker context.Context) {
@@ -155,7 +155,7 @@ func (s *Server) observeBridge(ctx context.Context, params json.RawMessage) {
 		}
 		return
 	}
-	wait, cancel := procinfo.SnapshotBudgetContext(ctx)
+	wait, cancel := context.WithTimeout(ctx, bridgeObservationBudget)
 	defer cancel()
 	select {
 	case <-done:

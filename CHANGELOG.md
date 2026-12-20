@@ -11,9 +11,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   app-open or contact-persistence stage, with elapsed time and bounded stacks.
   The existing five-second wait also bounds its board query when the writer stalls.
 
+- Advisory reconnect observation has its own bounded caller wait, so it cannot
+  exhaust foreground headless-identity and relay checks before they start.
+  Unavailable identity evidence preserves an existing desktop surface and binding;
+  positive headless evidence still wins. Native waits inherit equal or earlier
+  parent cancellation, keeping pre-submission send timeouts provably not sent.
+
 - macOS process inventories honor the caller's deadline or a one-second budget,
-  shared across an MCP request's retries and identity checks, with one in-flight
-  native read per process, no cached rows and bounded table-growth retries.
+  with one in-flight native read per process, no cached rows and bounded
+  table-growth retries.
   The admitted reconnect retry still repairs idle bridges after the request
   stops waiting; its engine-owned completion is bounded and joined on shutdown.
   Unavailable ancestry cannot grant Claude relay authority. Scoped nonce

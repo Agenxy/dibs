@@ -35,5 +35,10 @@ func SnapshotBudgetContext(parent context.Context) (context.Context, context.Can
 	if shared, ok := parent.Value(snapshotBudgetKey{}).(time.Time); ok && shared.Before(deadline) {
 		deadline = shared
 	}
+	// An equal deadline otherwise creates a second timer that can finish
+	// inventory before the caller's own deadline has cancelled it.
+	if inherited, ok := parent.Deadline(); ok && !deadline.Before(inherited) {
+		return context.WithCancel(parent)
+	}
 	return context.WithDeadline(parent, deadline)
 }
