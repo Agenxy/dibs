@@ -27,7 +27,10 @@ func WithSnapshotBudget(ctx context.Context) context.Context {
 	return context.WithValue(ctx, snapshotBudgetKey{}, deadline)
 }
 
-func snapshotContext(parent context.Context) (context.Context, context.CancelFunc) {
+// SnapshotBudgetContext bounds a caller's wait for native evidence by the same
+// absolute request budget as Snapshot. Cancelling this child does not cancel
+// daemon-owned completion or the unrelated request mutation.
+func SnapshotBudgetContext(parent context.Context) (context.Context, context.CancelFunc) {
 	deadline := time.Now().Add(nativeSnapshotBudget)
 	if shared, ok := parent.Value(snapshotBudgetKey{}).(time.Time); ok && shared.Before(deadline) {
 		deadline = shared

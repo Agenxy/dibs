@@ -90,7 +90,7 @@ func (l snapshotLayout) valid() bool {
 // abandoned work to ONE call, not one goroutine per timed-out request. Waiting
 // callers use the same aggregate budget and receive no previous caller's rows.
 func (r *snapshotInventory) snapshot(parent context.Context) ([]Process, error) {
-	ctx, cancel := snapshotContext(parent)
+	ctx, cancel := SnapshotBudgetContext(parent)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -96,7 +96,7 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	build(binary, "./cmd/dibs")
 	relay := filepath.Join(dir, "snapshot-relay.test")
 	build(relay, "./internal/mcp")
-	for _, mode := range []string{"background", "retention", "daemon", "relay"} {
+	for _, mode := range []string{"background", "retention", "daemon", "relay", "shutdown"} {
 		t.Run(mode, func(t *testing.T) {
 			receipt := filepath.Join(t.TempDir(), "kernel-receipt")
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -105,8 +105,11 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 			if mode == "relay" {
 				executable, test = relay, "^TestClaudeRelayNativeSnapshotUnavailable$"
 			}
+			if mode == "shutdown" {
+				executable, test = relay, "^TestBridgeObservationNativeSnapshotShutdown$"
+			}
 			cmd := procexec.Command(ctx, executable, "-test.run="+test, "-test.v")
-			if mode == "relay" {
+			if mode == "relay" || mode == "shutdown" {
 				cmd.Dir = filepath.Join(root, "internal", "mcp")
 			}
 			cmd.Env = append(os.Environ(), "DIBS_TEST_SNAPSHOT_MODE="+mode, "DIBS_TEST_SNAPSHOT_RECEIPT="+receipt)
@@ -206,7 +209,7 @@ const snapshotProbeKernel = `
 func snapshotProbeKernel() ([]byte,error) {
  mode:=os.Getenv("DIBS_TEST_SNAPSHOT_MODE")
  bridge:=os.Getenv("DIBS_TEST_SOCKET_ECONOMY_BRIDGE")=="1"
- if ((mode=="daemon" || mode=="relay") && !bridge) || ((mode=="background" || mode=="retention") && bridge) {
+ if ((mode=="daemon" || mode=="relay" || mode=="shutdown") && !bridge) || ((mode=="background" || mode=="retention") && bridge) {
   receipt:=os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT")
   f,err:=os.OpenFile(receipt,os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600)
   if err!=nil {panic(err)}

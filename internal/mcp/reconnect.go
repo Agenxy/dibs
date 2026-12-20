@@ -12,6 +12,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/procinfo"
 )
 
 // BridgePIDMetaKey and BridgeStartMetaKey are additive, local process evidence.
@@ -42,7 +43,7 @@ type bridgeObservation struct {
 // Reserve the caller and all retryable entries as one inventory batch. An
 // unrelated concurrent first discovery remains independent; no process scan,
 // writer query or disk I/O holds this mutex. All remembered work is bounded.
-func (b *observedBridges) begin(pid int, started string) (map[string]harnessenv.BridgeIncarnation, string) {
+func (b *observedBridges) begin(pid int, started string) (map[string]bridgeObservation, string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.entries == nil {
@@ -57,11 +58,11 @@ func (b *observedBridges) begin(pid int, started string) (map[string]harnessenv.
 			b.entries[key] = &bridgeObservation{process: harnessenv.BridgeIncarnation{PID: pid, Start: started}, order: b.next}
 		}
 	}
-	batch := map[string]harnessenv.BridgeIncarnation{}
+	batch := map[string]bridgeObservation{}
 	for k, entry := range b.entries {
 		if !entry.inFlight {
 			entry.inFlight = true
-			batch[k] = entry.process
+			batch[k] = *entry
 		}
 	}
 	return batch, capacityAction
@@ -86,10 +87,20 @@ func (b *observedBridges) makeRoomLocked() string {
 	return "evicted the oldest idle observation"
 }
 
-func (b *observedBridges) finish(key string, observed bool) {
+func (b *observedBridges) current(key string, order uint64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	entry := b.entries[key]
+	return entry != nil && entry.inFlight && entry.order == order
+}
+
+func (b *observedBridges) finish(key string, order uint64, observed bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	entry := b.entries[key]
+	if entry == nil || entry.order != order {
+		return // an obsolete completion cannot replace a newer reservation
+	}
 	if !observed {
 		entry.inFlight, entry.failed = false, true
 		return
@@ -124,19 +135,35 @@ func (s *Server) observeBridge(ctx context.Context, params json.RawMessage) {
 	if len(batch) == 0 && capacityAction == "" {
 		return
 	}
-	// Admission used this request's transport authority. Completion belongs to
-	// the daemon, so send's 500ms observation wait and HTTP disconnects cannot
-	// discard it. No initialize/session state is involved on either era.
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-	go func() {
-		select {
-		case <-s.eng.Done():
-			cancel()
-		case <-ctx.Done():
+	if len(batch) == 0 {
+		// Capacity advice is not another bridge completion. In particular a
+		// full reservation table must not mint an unbounded queue of workers.
+		s.finishBridgeObservation(ctx, capacityAction)
+		return
+	}
+	// Admission used this request's transport authority. The engine owns and
+	// joins completion, but this caller pays only its one shared native wait.
+	// Reservations remain in flight across the retry, so another discovery
+	// joins the existing observation rather than spawning a duplicate worker.
+	done, err := s.eng.ObserveBridge(ctx, func(worker context.Context) {
+		s.observeBridgeBatch(worker, local, batch)
+		s.finishBridgeObservation(worker, capacityAction)
+	})
+	if err != nil {
+		for key, entry := range batch {
+			s.bridges.finish(key, entry.order, false)
 		}
-	}()
-	s.observeBridgeBatch(ctx, local, batch)
+		return
+	}
+	wait, cancel := procinfo.SnapshotBudgetContext(ctx)
+	defer cancel()
+	select {
+	case <-done:
+	case <-wait.Done():
+	}
+}
+
+func (s *Server) finishBridgeObservation(ctx context.Context, capacityAction string) {
 	s.bridges.mu.Lock()
 	pending := 0
 	for _, entry := range s.bridges.entries {
@@ -160,7 +187,7 @@ func (s *Server) observeBridge(ctx context.Context, params json.RawMessage) {
 }
 
 func (s *Server) observeBridgeBatch(
-	ctx context.Context, local string, batch map[string]harnessenv.BridgeIncarnation,
+	ctx context.Context, local string, batch map[string]bridgeObservation,
 ) {
 	if len(batch) == 0 {
 		return
@@ -172,7 +199,7 @@ func (s *Server) observeBridgeBatch(
 	sort.Strings(keys)
 	processes := make([]harnessenv.BridgeIncarnation, 0, len(keys))
 	for _, key := range keys {
-		processes = append(processes, batch[key])
+		processes = append(processes, batch[key].process)
 	}
 	results, err := s.probeBridges(ctx, processes)
 	if err != nil && ctx.Err() == nil {
@@ -182,21 +209,28 @@ func (s *Server) observeBridgeBatch(
 		// call; each attempt still uses one bounded shared process inventory.
 		s.bridges.mu.Lock()
 		for _, key := range keys {
-			s.bridges.entries[key].failed = true
+			if entry := s.bridges.entries[key]; entry != nil && entry.order == batch[key].order {
+				entry.failed = true
+			}
 		}
 		s.bridges.mu.Unlock()
 		results, err = s.probeBridges(ctx, processes)
 	}
 	for i, key := range keys {
-		observed := err == nil
+		order := batch[key].order
+		current := func() bool { return s.bridges.current(key, order) }
+		if !current() {
+			continue
+		}
+		observed := err == nil && ctx.Err() == nil
 		if observed {
-			p := batch[key]
-			s.eng.VerifyBridgeIncarnation(ctx, p.PID, p.Start, results[i].Present)
+			p := batch[key].process
+			observed = s.eng.VerifyBridgeIncarnation(ctx, p.PID, p.Start, results[i].Present, current) == nil
 		}
 		if observed && results[i].App.PID > 1 {
-			observed = s.eng.AppReconnected(ctx, local, results[i].App) == nil
+			observed = s.eng.AppReconnected(ctx, local, results[i].App, current) == nil
 		}
-		s.bridges.finish(key, observed)
+		s.bridges.finish(key, order, observed)
 	}
 }
 

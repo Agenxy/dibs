@@ -155,8 +155,13 @@ func (e *Engine) observeBridgeDrift(row *BridgeToolCatalog) {
 
 // VerifyBridgeIncarnation updates the inventory after an independent local
 // process probe. Claims that name an absent process do not count as connected.
-func (e *Engine) VerifyBridgeIncarnation(ctx context.Context, pid int, started string, present bool) {
-	_, _ = e.query(ctx, func() core.Result {
+func (e *Engine) VerifyBridgeIncarnation(
+	ctx context.Context, pid int, started string, present bool, current ...func() bool,
+) error {
+	_, err := e.query(ctx, func() core.Result {
+		if !bridgeObservationCurrent(current) {
+			return nil
+		}
 		key := fmt.Sprintf("%d@%s", pid, started)
 		if !present {
 			delete(e.bridgeBuildWarnings, harnessenv.BridgeIncarnation{PID: pid, Start: started})
@@ -168,6 +173,7 @@ func (e *Engine) VerifyBridgeIncarnation(ctx context.Context, pid int, started s
 		}
 		return nil
 	})
+	return err
 }
 
 // PruneBridgeBuilds refreshes the process evidence behind the drift row. Take
@@ -190,7 +196,9 @@ func (e *Engine) PruneBridgeBuilds(ctx context.Context) {
 	}
 	for i, row := range observed {
 		if !row.Present {
-			e.VerifyBridgeIncarnation(ctx, bridges[i].PID, bridges[i].Start, false)
+			if err := e.VerifyBridgeIncarnation(ctx, bridges[i].PID, bridges[i].Start, false); err != nil {
+				return
+			}
 		}
 	}
 }
