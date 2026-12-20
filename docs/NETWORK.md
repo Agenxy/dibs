@@ -614,6 +614,18 @@ a separate program, enrollment password or Touch ID. Desktop decisions are
 one deliberate click in the existing native presenter; invisible device
 checks must not add a second human approval.
 
+**The device-trust boundary is the person's OS account.** All processes under
+that account on a joined host, including its agents, are trusted as the
+person's device. They can read its host credential and `host-human.key` and
+answer as that device; `0600` is not same-account process isolation. This is
+the same trust boundary as the board's own machine today, where those
+processes can read or modify the daemon's private files. Moving the hub to a
+different machine removes those board files from the joined host's reach;
+it does not separate agents from the human-notice credentials on their own
+host. Privilege separation is future hardening, not a prerequisite silently
+provided by this route. A device signature is not proof of a native click or
+biometric presence.
+
 - **Attachment** belongs to the host bridge's process lifetime, independently
   of agent wake-stream reconnects, so an open human window keeps its answer path.
   On macOS the bridge must run in the Aqua launchd session; on Linux it needs
