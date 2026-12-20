@@ -98,8 +98,8 @@ func (k *enclaveKey) run(stdin []byte, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-// errNotSigned is a person declining, or not being there: never retried
-// without them.
+// The legacy enclave uses errNotSigned when the person declines or is absent:
+// that relay never retries without them. Silent host keys are bridge-owned.
 var errNotSigned = errors.New("not signed")
 
 func (k *enclaveKey) Create() (string, error) { return k.run(nil, "create", k.file) }
@@ -262,9 +262,9 @@ func newRelay(origin string, st relayState, key signer, ask func(humanask.Messag
 // finger, returning the nonce, the signature and the node.
 func (r *relay) challenge(msgFor func(node, nonce string) []byte, reason string) (nonce, sig string, err error) {
 	var ch struct{ Nonce, Node string }
-	if _, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/challenge", r.bearer(),
+	if status, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/challenge", r.bearer(),
 		map[string]string{"key": r.st.Key}, &ch); err != nil {
-		return "", "", err
+		return "", "", r.openingError(status, err)
 	}
 	// The node the board names must be the one this Mac enrolled with: a
 	// different board behind the same address is not the one this key trusts.
@@ -283,10 +283,10 @@ func (r *relay) open() error {
 		return err
 	}
 	var out struct{ Session string }
-	if _, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/session", r.bearer(), map[string]string{
+	if status, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/session", r.bearer(), map[string]string{
 		"key": r.st.Key, "nonce": nonce, "signature": sig,
 	}, &out); err != nil {
-		return err
+		return r.openingError(status, err)
 	}
 	r.mu.Lock()
 	r.session = out.Session
@@ -308,6 +308,18 @@ func (r *relay) bearer() map[string]string {
 // revoked, or the board restarted.
 var errSessionGone = errors.New("the relay session ended")
 
+// A current host issuance may no longer own this enrollment, even though its
+// credential is valid. The bridge must re-enroll its SAME device key rather
+// than retrying this dead id forever. Legacy keys cannot enroll automatically.
+var errHostEnrollmentLost = errors.New("the joined host human enrollment was refused")
+
+func (r *relay) openingError(status int, err error) error {
+	if r.coordination != "" && status == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %w", errHostEnrollmentLost, err)
+	}
+	return err
+}
+
 // follow keeps the relay attached until ctx ends. A dropped stream reuses the
 // session; a refused session requires a fresh signature (silent for host keys).
 func (r *relay) follow(ctx context.Context) error {
@@ -315,6 +327,9 @@ func (r *relay) follow(ctx context.Context) error {
 	for ctx.Err() == nil {
 		if r.bearer()["Authorization"] == "Bearer " {
 			if err := r.open(); err != nil {
+				if r.coordination != "" && (errors.Is(err, errHostEnrollmentLost) || errors.Is(err, errNotSigned)) {
+					return err // host bridge owns bounded re-enrollment/recovery
+				}
 				if errors.Is(err, errNotSigned) {
 					return fmt.Errorf("no session: %w. Run `dibs human-relay` again when you are at this Mac", err)
 				}

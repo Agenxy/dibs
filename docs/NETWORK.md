@@ -645,6 +645,12 @@ biometric presence.
   credential is reread on each request, including reconnects. There are at
   most eight device keys per host issuance; reissuing the host replaces the
   obsolete generation's keys.
+  If session opening refuses the enrollment, the live bridge re-enrolls the
+  same device key under the current host credential and reattaches without a
+  restart. Temporary device-key/signing failures retry after a bounded delay
+  rather than permanently ending the human worker. Revoked credentials still refuse
+  enrollment until a current credential is imported; recovery never restores
+  an old session or challenge. Legacy biometric cancellation is not retried.
 - **Mail** goes to every attached presenter; the first final answer wins.
   With enrolled remote hosts but no attached presenter, the hub does **not**
   substitute its own screen or mark anything posted. Open questions/requests

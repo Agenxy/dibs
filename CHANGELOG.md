@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Joined host bridges recover human-notice delivery after host credential
+  reissue or a temporary device-key/signing failure, without a bridge restart.
+  Recovery reuses the device key under the current host issuance; revoked
+  sessions and challenges stay refused, and legacy biometric cancellation
+  still stops without another prompt.
+
 - Joined GUI machines present the person's notices through their existing
   host bridge, with no separate relay enrollment, admin password or Touch ID.
   Device checks are silent; signed approvals, host-revocation fences and
