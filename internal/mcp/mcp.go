@@ -212,10 +212,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Carry transport evidence on the context for tool dispatch. A joined
 	// host arrives with its own principal, including over a loopback forward.
 	engine.MarkRequestStage(r.Context(), "observation")
-	// Reconnect's retry, hosted identity and relay authority must not each
-	// buy another native-table wait. WithoutCancel in advisory observation
-	// preserves this deadline value without cancelling the real mutation.
-	r = r.WithContext(procinfo.WithSnapshotBudget(r.Context()))
 	r = stampLocalConnection(r, req.Params, s.eng.HostID())
 	r = r.WithContext(context.WithValue(r.Context(), requestEraKey{}, requestEra(r, req.Params)))
 	authorityCtx, authorityErr := prepareRequestAuthority(r.Context(), &req)
@@ -1125,6 +1121,10 @@ func (s *Server) callTool(
 		b, _ := json.Marshal(inviteErr)
 		return map[string]any{"isError": true, "content": []map[string]any{{"type": "text", "text": string(b)}}}, nil
 	}
+	// Foreground identity and relay checks share a native-evidence budget,
+	// starting AFTER advisory reconnect observation. Spending the advisory
+	// wait first must not turn this caller's identity into missing evidence.
+	ctx = procinfo.WithSnapshotBudget(ctx)
 	ctx = s.prepareSessionForTool(ctx, call.Name, a.Token, params)
 
 	ctx, firstCheckIn := checkInReceipt(ctx, call.Name)
