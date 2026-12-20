@@ -358,6 +358,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 		humanRoles: map[string]bool{},
 	}
 	e.initMailHistory(led)
+	e.refreshHumanHostRouting()
 	// HERE, not in the daemon, so nobody has to remember.
 	//
 	// Blocking notices are engine-ephemeral and were created only by live event

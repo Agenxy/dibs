@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Agenxy
 
-// Package humankey is how a board that runs somewhere else knows a person is
-// present: a signature from a key that signs only after Touch ID, checked
-// here with the standard library, so the check is the same on a Linux board
-// as on a Mac one. docs/NETWORK.md §8 is the argument.
+// Package humankey verifies remote human-client signatures with the standard
+// library. Legacy keys require biometric presence; automatically enrolled
+// joined-host keys prove the machine's private profile, not a fingerprint.
+// The stores are separate so an old reader cannot confuse their authority.
 //
 // The key lives in the Secure Enclave of the person's Mac (see
 // `dibs-presence --key`, internal/humanauth/presence_darwin.swift) and its
@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-// Key is one enrolled relay: the public half of a Secure Enclave key.
+// Key is one enrolled client: a device public key and its enrollment provenance.
 type Key struct {
 	ID        string    `json:"id"`
 	Label     string    `json:"label"`
@@ -43,14 +43,24 @@ type Key struct {
 	// Transcript is the pairing transcript digest a device grant was bound
 	// to, so a client that lost the answer can tell its own attempt apart.
 	Transcript string `json:"transcript_digest,omitempty"`
+	// Host keys authenticate the enrolled machine, NOT biometric presence.
+	HostID         string `json:"host_id,omitempty"`
+	HostGeneration uint64 `json:"host_generation,omitempty"`
 }
 
 // KindDevice marks a key granted by the person from the installed app.
 const KindDevice = "device"
 
+// KindHost is automatically enrolled by a joined host's GUI bridge.
+const KindHost = "host"
+
 // FileName is where a board keeps its enrolled keys, beside its other
 // credentials in the data directory.
 const FileName = "human-keys.json"
+
+// HostFileName is intentionally separate: an old daemon must never interpret
+// an automatic machine key as a manually enrolled biometric relay key.
+const HostFileName = "host-human-keys.json"
 
 // ErrUnknownKey is a key id this board never enrolled, or one revoked since.
 var ErrUnknownKey = errors.New("no enrolled key has that id")
@@ -64,6 +74,10 @@ type Store struct {
 
 // NewStore is the store at dir/human-keys.json.
 func NewStore(dir string) *Store { return &Store{path: filepath.Join(dir, FileName)} }
+
+// NewHostStore contains only joined-host machine keys. Legacy readers do not
+// load this file, so downgrading loses automatic presentation, not auth fences.
+func NewHostStore(dir string) *Store { return &Store{path: filepath.Join(dir, HostFileName)} }
 
 // List returns every enrolled key. A missing file is no keys.
 func (s *Store) List() ([]Key, error) {
@@ -113,6 +127,24 @@ func (s *Store) AddDevice(publicKey, label, transcript string, now time.Time) (K
 	return s.add(publicKey, Key{Label: label, Kind: KindDevice, Transcript: transcript}, now)
 }
 
+// AddHost binds a separate device key to its authenticated host issuance.
+// A new issuance may reuse that machine's key, but old nonces and sessions
+// remain fenced to the old generation by Authority. No legacy key is converted.
+func (s *Store) AddHost(publicKey, host string, generation uint64, now time.Time) (Key, error) {
+	if host == "" || generation == 0 {
+		return Key{}, errors.New("an authenticated host issuance is required")
+	}
+	return s.add(publicKey, Key{Label: host, Kind: KindHost, HostID: host, HostGeneration: generation}, now)
+}
+
+// Authority namespaces ephemeral proof tokens by issuance, not merely key ID.
+func (k Key) Authority() string {
+	if k.Kind == KindHost {
+		return k.ID + "/" + k.HostID + "/" + strconv.FormatUint(k.HostGeneration, 10)
+	}
+	return k.ID
+}
+
 func (s *Store) add(publicKey string, k Key, now time.Time) (Key, error) {
 	pub, err := parsePublic(publicKey)
 	if err != nil {
@@ -126,16 +158,64 @@ func (s *Store) add(publicKey string, k Key, now time.Time) (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
+	k.ID, k.PublicKey, k.Enrolled = id, base64.StdEncoding.EncodeToString(der), now.UTC()
+	if k.Kind == KindHost {
+		return s.addHostKey(keys, k)
+	}
 	for _, existing := range keys {
 		if existing.ID == id {
 			return existing, nil
 		}
 	}
-	k.ID, k.PublicKey, k.Enrolled = id, base64.StdEncoding.EncodeToString(der), now.UTC()
 	if err := s.write(append(keys, k)); err != nil {
 		return Key{}, err
 	}
 	return k, nil
+}
+
+// Caller holds the store mutex, including the final file replacement.
+func (s *Store) addHostKey(keys []Key, k Key) (Key, error) {
+	for i, existing := range keys {
+		if existing.ID != k.ID {
+			continue
+		}
+		if existing.Kind != KindHost || existing.HostID != k.HostID || existing.HostGeneration > k.HostGeneration {
+			return Key{}, errors.New("this key belongs to a different relay or host issuance; use a separate device key")
+		}
+		if existing.HostGeneration == k.HostGeneration {
+			return existing, nil
+		}
+		existing.HostGeneration = k.HostGeneration
+		keys[i] = existing
+		return existing, s.write(keys)
+	}
+	keys, err := hostKeyCapacity(keys, k)
+	if err != nil {
+		return Key{}, err
+	}
+	return k, s.write(append(keys, k))
+}
+
+func hostKeyCapacity(keys []Key, k Key) ([]Key, error) {
+	current := 0
+	kept := keys[:0]
+	for _, existing := range keys {
+		if existing.Kind == KindHost && existing.HostID == k.HostID {
+			if existing.HostGeneration > k.HostGeneration {
+				return nil, errors.New("a newer host issuance owns these device keys")
+			}
+			if existing.HostGeneration < k.HostGeneration {
+				continue
+			}
+			current++
+		}
+		kept = append(kept, existing)
+	}
+	if current >= 8 {
+		return nil, errors.New("eight device keys already enrolled for this host; " +
+			"revoke and reissue its host credential to replace them")
+	}
+	return kept, nil
 }
 
 // Remove revokes a key. Removing one that is not there is not an error.
@@ -248,8 +328,8 @@ type grant struct {
 }
 
 // Ledger holds the nonces and sessions a board has issued. In memory only:
-// a board that restarts asks each relay for one more Touch ID, which is the
-// honest price of not writing bearer tokens to disk.
+// a board that restarts asks each client for a fresh signature. Automatic
+// host signatures are silent; legacy enclave signatures require Touch ID.
 type Ledger struct {
 	mu       sync.Mutex
 	nonces   map[string]grant

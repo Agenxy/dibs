@@ -70,6 +70,17 @@ you are relying on, not the serialisation.
 
 These are enforced, not advisory:
 
+Joined GUI host bridges also act as human-notice clients under their existing
+verified-HTTPS host issuance. Automatic device keys are separate `0600` P-256
+keys, not biometric presence proofs. Sessions and one-time signed approvals
+are bound to that host generation; every request requires its current host
+credential. Revocation cancels streams. The local coordination secret or an
+agent token alone cannot enroll or use this route; a same-user process holding
+both the device key and host credential is inside its trusted-device boundary.
+Legacy biometric relay keys remain in a separate store, so older daemons do not
+interpret automatic keys as legacy human authority. See NETWORK §8 for the
+deliberate one-click desktop policy; browser/panel login rules are unchanged.
+
 | Surface | Rule |
 |---|---|
 | Mail and acting (`/api/messages`, `/api/admin/*`, `/api/act/*`, `/api/me`) | Either a board session **and** the page key, or, for the CLI, the local secret **and** the admin password in headers. Never the local secret alone, which is what every agent holds: both combinations require something an agent cannot produce. This row named only the first for a while, which understated nothing but described the boundary incompletely, and a security document that lists one of two accepted credentials is telling you less than it appears to. `/api/admin/` is gated by prefix, so a route added later is closed by default rather than open until somebody remembers |

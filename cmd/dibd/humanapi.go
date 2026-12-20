@@ -22,17 +22,18 @@ import (
 // The human relay's door: the person's own Mac, on a board that runs
 // somewhere else. docs/NETWORK.md §8 is the argument; this is the wire.
 //
+//	POST /api/human/host-enroll Host credential, {public_key}         → {key, node}
 //	POST /api/human/enroll     X-Dibs-Admin, {public_key, label}        → {key}
 //	POST /api/human/challenge  {key}                                    → {nonce, node}
 //	POST /api/human/session    {key, nonce, signature}                  → {session, expires}
 //	GET  /api/human/stream     Bearer session                           → SSE of notices
 //	POST /api/human/answer     Bearer session, {serial, disposition, body, nonce?, signature?}
 //
-// NONE of these take the board's secret, and that is the design rather than
-// an omission: every agent on the board holds the secret, so it proves
-// nothing about a person. Enrolment takes the admin password, under the same
-// throttle as the web board's login; everything after it takes a signature
-// from a key that signs only after Touch ID, or a session one opened.
+// Joined hosts automatically enroll separate machine keys through host-enroll
+// under their verified HTTPS host issuance. All subsequent host requests still
+// require that issuance, and nonces/sessions bind its generation. This proves
+// the enrolled machine, NOT biometric presence. No coordination secret alone
+// admits it. Legacy manual enrollment and its biometric keys stay separate.
 //
 // The gate lets /api/human/ through to these handlers (humanPath), which do
 // their own authentication: the only routes besides /livez that it does.
@@ -47,19 +48,22 @@ func humanPath(p string) bool {
 }
 
 type humanAPI struct {
-	eng    *engine.Engine
-	gate   *authGate
-	keys   *humankey.Store
-	ledger *humankey.Ledger
-	now    func() time.Time
+	eng      *engine.Engine
+	gate     *authGate
+	keys     *humankey.Store
+	hostKeys *humankey.Store
+	ledger   *humankey.Ledger
+	now      func() time.Time
 }
 
 func registerHumanAPI(mux *http.ServeMux, eng *engine.Engine, gate *authGate, dir string) *humanAPI {
 	h := &humanAPI{
 		eng: eng, gate: gate, keys: humankey.NewStore(dir),
-		ledger: humankey.NewLedger(), now: time.Now,
+		hostKeys: humankey.NewHostStore(dir),
+		ledger:   humankey.NewLedger(), now: time.Now,
 	}
 	mux.HandleFunc("POST /api/human/enroll", h.enroll)
+	mux.HandleFunc("POST /api/human/host-enroll", h.enrollHost)
 	mux.HandleFunc("POST /api/human/challenge", h.challenge)
 	mux.HandleFunc("POST /api/human/session", h.session)
 	mux.HandleFunc("GET /api/human/stream", h.stream)
@@ -73,7 +77,8 @@ func registerHumanAPI(mux *http.ServeMux, eng *engine.Engine, gate *authGate, di
 func (h *humanAPI) delivery(w http.ResponseWriter, r *http.Request) {
 	key, ok := h.sessionKey(r)
 	if !ok {
-		humanRefuse(w, http.StatusUnauthorized, "no relay session", "open a session with dibs human-relay")
+		humanRefuse(w, http.StatusUnauthorized, "no relay session",
+			"reattach the joined host bridge, or open the legacy relay's signed session")
 		return
 	}
 	var req struct {
@@ -154,6 +159,50 @@ func (h *humanAPI) enroll(w http.ResponseWriter, r *http.Request) {
 	humanJSON(w, http.StatusOK, map[string]any{"key": k.ID, "node": h.eng.NodeID()})
 }
 
+// enrollHost trusts only the already-enrolled HTTPS host, never the local
+// coordination secret, an agent token, or a host name supplied in JSON.
+func (h *humanAPI) enrollHost(w http.ResponseWriter, r *http.Request) {
+	p, ok := engine.HostPrincipalFrom(r.Context())
+	if !ok || r.Context().Err() != nil {
+		humanRefuse(w, http.StatusUnauthorized, "no joined host issuance",
+			"connect through the joined HTTPS host-bridge profile")
+		return
+	}
+	var req struct {
+		PublicKey string `json:"public_key"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	k, err := h.hostKeys.AddHost(req.PublicKey, p.HostID, p.Generation, h.now())
+	if err != nil {
+		humanRefuse(w, http.StatusBadRequest, err.Error(), "let host-bridge create its separate device key")
+		return
+	}
+	humanJSON(w, http.StatusOK, map[string]any{"key": k.ID, "node": h.eng.NodeID()})
+}
+
+// relayKey prevents a host-bound key from being used without that exact
+// authenticated issuance, and prevents a joined host from borrowing a legacy
+// relay's authority. Revocation cancels these HTTP contexts at the gate.
+func (h *humanAPI) relayKey(r *http.Request, id string) (humankey.Key, error) {
+	p, joined := engine.HostPrincipalFrom(r.Context())
+	store := h.keys
+	if joined {
+		store = h.hostKeys
+	}
+	k, err := store.Find(id)
+	if err != nil {
+		return k, err
+	}
+	if r.Context().Err() != nil || (k.Kind == humankey.KindHost &&
+		(!joined || p.HostID != k.HostID || p.Generation != k.HostGeneration)) ||
+		(joined && k.Kind != humankey.KindHost) {
+		return humankey.Key{}, errors.New("relay key does not belong to this host issuance")
+	}
+	return k, nil
+}
+
 func (h *humanAPI) challenge(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Key string `json:"key"`
@@ -162,12 +211,13 @@ func (h *humanAPI) challenge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only for an enrolled key, so a stranger cannot fill the nonce table.
-	if _, err := h.keys.Find(req.Key); err != nil {
+	k, err := h.relayKey(r, req.Key)
+	if err != nil {
 		humanRefuse(w, http.StatusUnauthorized, "this board has no enrolled key "+req.Key,
-			"run `dibs human-relay enroll` against this board")
+			"reattach the joined host bridge; legacy clients may run dibs human-relay enroll against this board")
 		return
 	}
-	n, err := h.ledger.Challenge(req.Key, h.now())
+	n, err := h.ledger.Challenge(k.Authority(), h.now())
 	if err != nil {
 		humanRefuse(w, http.StatusServiceUnavailable, err.Error(), "try again shortly")
 		return
@@ -178,12 +228,12 @@ func (h *humanAPI) challenge(w http.ResponseWriter, r *http.Request) {
 // signed checks one signature from an enrolled key over msg, spending the
 // nonce it covers. The nonce is spent whether or not the signature verifies,
 // so a wrong guess cannot be retried against it.
-func (h *humanAPI) signed(keyID, nonce, sig string, msg []byte) error {
-	k, err := h.keys.Find(keyID)
+func (h *humanAPI) signed(r *http.Request, keyID, nonce, sig string, msg []byte) error {
+	k, err := h.relayKey(r, keyID)
 	if err != nil {
 		return err
 	}
-	if !h.ledger.Redeem(keyID, nonce, h.now()) {
+	if !h.ledger.Redeem(k.Authority(), nonce, h.now()) {
 		return errors.New("that challenge was not issued to this key, was already used, or expired")
 	}
 	return humankey.Verify(k, msg, sig)
@@ -198,12 +248,17 @@ func (h *humanAPI) session(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := h.signed(req.Key, req.Nonce, req.Signature,
+	if err := h.signed(r, req.Key, req.Nonce, req.Signature,
 		humankey.SessionMessage(h.eng.NodeID(), req.Nonce)); err != nil {
 		humanRefuse(w, http.StatusUnauthorized, err.Error(), "ask for a fresh challenge and sign it")
 		return
 	}
-	t, err := h.ledger.Open(req.Key, h.now())
+	k, err := h.relayKey(r, req.Key)
+	if err != nil {
+		humanRefuse(w, http.StatusUnauthorized, err.Error(), "reattach the host bridge")
+		return
+	}
+	t, err := h.ledger.Open(k.Authority(), h.now())
 	if err != nil {
 		humanRefuse(w, http.StatusServiceUnavailable, err.Error(), "try again shortly")
 		return
@@ -220,15 +275,24 @@ func (h *humanAPI) sessionKey(r *http.Request) (string, bool) {
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return "", false
 	}
-	key, ok := h.ledger.Session(token, h.now())
+	authority, ok := h.ledger.Session(token, h.now())
 	if !ok {
 		return "", false
 	}
-	if _, err := h.keys.Find(key); err != nil {
-		h.ledger.Revoke(key)
+	key, _, _ := strings.Cut(authority, "/")
+	k, err := h.relayKey(r, key)
+	if err != nil || k.Authority() != authority {
+		h.revokeMissingLegacySession(r, authority, err)
 		return "", false
 	}
 	return key, true
+}
+
+func (h *humanAPI) revokeMissingLegacySession(r *http.Request, authority string, err error) {
+	_, joined := engine.HostPrincipalFrom(r.Context())
+	if !joined && !strings.Contains(authority, "/") && errors.Is(err, humankey.ErrUnknownKey) {
+		h.ledger.Revoke(authority)
+	}
 }
 
 // heartbeat keeps a quiet stream from being closed by whatever sits between
@@ -334,16 +398,16 @@ func (h *humanAPI) answer(w http.ResponseWriter, r *http.Request) {
 			"somebody answered it first, on the board or on another relay")
 		return
 	}
-	// A grant needs a finger on THIS answer, not on the session: a process
-	// that stole a session can answer a question and cannot make itself
-	// coordinator.
+	// A grant needs a fresh device signature on THIS answer, not merely the
+	// session. The automatic host signer is not biometric presence; its private
+	// profile plus host issuance is the explicitly trusted device boundary.
 	if n.Privileged() && req.Disposition == "approve" {
 		if req.Nonce == "" || req.Signature == "" {
 			humanRefuse(w, http.StatusUnauthorized, "approving this grants something and needs a fresh signature",
 				"ask for a challenge and sign dibs-human-answer/v1 for this serial and disposition")
 			return
 		}
-		if err := h.signed(key, req.Nonce, req.Signature,
+		if err := h.signed(r, key, req.Nonce, req.Signature,
 			humankey.AnswerMessage(h.eng.NodeID(), req.Serial, req.Disposition, req.Nonce)); err != nil {
 			humanRefuse(w, http.StatusUnauthorized, err.Error(), "ask for a fresh challenge and sign it")
 			return

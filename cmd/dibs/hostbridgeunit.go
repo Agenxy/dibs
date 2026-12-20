@@ -47,7 +47,7 @@ func hostBridgeUnit() error {
 	}
 	// A unit for a bridge that can start nobody would run forever and cover
 	// nothing: the same refusal the command itself makes.
-	if _, err := localWakeRoutes(dir, hostAntigravityAvailable(dir)); err != nil {
+	if err := validateBridgeServiceRoutes(dir); err != nil {
 		return err
 	}
 	addr := strings.TrimSpace(os.Getenv("DIBS_ADDR"))
@@ -87,6 +87,16 @@ func hostBridgeUnit() error {
 	fmt.Printf("wrote %s\n\n%s", target, load)
 	sayWhenTheUnitComesBack()
 	return nil
+}
+
+// A joined bridge may serve the person even with no agent wake routes.
+func validateBridgeServiceRoutes(dir string) error {
+	joined, err := joinedHostProfile(dir)
+	if err != nil {
+		return err
+	}
+	_, err = localWakeRoutes(dir, hostAntigravityAvailable(dir) || joined)
+	return err
 }
 
 // runtimeGOOS is the platform the unit is written for; a variable so a test

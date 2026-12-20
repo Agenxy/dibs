@@ -112,6 +112,9 @@ func humanRelay(args []string) error {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 		fmt.Println("usage: dibs human-relay [enroll [--label NAME]]")
 		fmt.Println()
+		fmt.Println("  Legacy compatibility only. Joined hosts receive human mail automatically")
+		fmt.Println("  through host-bridge; no separate relay, password or Touch ID is needed.")
+		fmt.Println()
 		fmt.Println("  Shows mail addressed to you on THIS Mac, from a board that runs")
 		fmt.Println("  somewhere else, and sends your answers back signed by a key in this")
 		fmt.Println("  Mac's Secure Enclave. Set DIBS_ADDR (and DIBS_DIR for its trust) as")
@@ -180,8 +183,12 @@ func readRelayState(dir string) (relayState, error) {
 // postJSON sends v and decodes the answer into out, turning a refusal into an
 // error that carries the board's own sentence and hint.
 func postJSON(c *http.Client, url string, hdr map[string]string, v, out any) (int, error) {
+	return postJSONContext(context.Background(), c, url, hdr, v, out)
+}
+
+func postJSONContext(ctx context.Context, c *http.Client, url string, hdr map[string]string, v, out any) (int, error) {
 	body, _ := json.Marshal(v)
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
 	}
@@ -227,12 +234,14 @@ func enrollRelay(c *http.Client, origin string, key signer, password, label stri
 }
 
 type relay struct {
-	origin string
-	st     relayState
-	key    signer
-	ask    func(humanask.Message) (humanask.Answer, error)
-	client *http.Client
-	stream *http.Client
+	ctx          context.Context
+	coordination string // marker; guardedTransport rereads the current host credential on each call
+	origin       string
+	st           relayState
+	key          signer
+	ask          func(humanask.Message) (humanask.Answer, error)
+	client       *http.Client
+	stream       *http.Client
 
 	mu      sync.Mutex
 	session string
@@ -242,6 +251,7 @@ type relay struct {
 
 func newRelay(origin string, st relayState, key signer, ask func(humanask.Message) (humanask.Answer, error)) *relay {
 	return &relay{
+		ctx:    context.Background(),
 		origin: origin, st: st, key: key, ask: ask,
 		client: daemonClient(30 * time.Second), stream: daemonClient(0),
 		busy: map[uint64]bool{}, retry: 5 * time.Second,
@@ -252,7 +262,7 @@ func newRelay(origin string, st relayState, key signer, ask func(humanask.Messag
 // finger, returning the nonce, the signature and the node.
 func (r *relay) challenge(msgFor func(node, nonce string) []byte, reason string) (nonce, sig string, err error) {
 	var ch struct{ Nonce, Node string }
-	if _, err := postJSON(r.client, r.origin+"/api/human/challenge", nil,
+	if _, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/challenge", r.bearer(),
 		map[string]string{"key": r.st.Key}, &ch); err != nil {
 		return "", "", err
 	}
@@ -266,14 +276,14 @@ func (r *relay) challenge(msgFor func(node, nonce string) []byte, reason string)
 	return ch.Nonce, sig, err
 }
 
-// open starts a session: one Touch ID.
+// open starts a signed session. Only the legacy enclave signer asks for Touch ID.
 func (r *relay) open() error {
 	nonce, sig, err := r.challenge(humankey.SessionMessage, "receive your Dibs messages on this Mac")
 	if err != nil {
 		return err
 	}
 	var out struct{ Session string }
-	if _, err := postJSON(r.client, r.origin+"/api/human/session", nil, map[string]string{
+	if _, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/session", r.bearer(), map[string]string{
 		"key": r.st.Key, "nonce": nonce, "signature": sig,
 	}, &out); err != nil {
 		return err
@@ -287,7 +297,11 @@ func (r *relay) open() error {
 func (r *relay) bearer() map[string]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return map[string]string{"Authorization": "Bearer " + r.session}
+	h := map[string]string{"Authorization": "Bearer " + r.session}
+	if r.coordination != "" {
+		h["X-Dibs-Local"] = r.coordination
+	}
+	return h
 }
 
 // errSessionGone is the board no longer honouring this session: expired,
@@ -295,8 +309,9 @@ func (r *relay) bearer() map[string]string {
 var errSessionGone = errors.New("the relay session ended")
 
 // follow keeps the relay attached until ctx ends. A dropped stream reuses the
-// session; only a session the board refuses costs another Touch ID.
+// session; a refused session requires a fresh signature (silent for host keys).
 func (r *relay) follow(ctx context.Context) error {
+	r.ctx = ctx
 	for ctx.Err() == nil {
 		if r.bearer()["Authorization"] == "Bearer " {
 			if err := r.open(); err != nil {
@@ -459,7 +474,7 @@ func (r *relay) deliveryReceipt(serial uint64, data notify.ReceiptData, failure 
 	if len(failure) > 4096 {
 		failure = failure[:4096]
 	}
-	_, err := postJSON(&client, r.origin+"/api/human/delivery", r.bearer(),
+	_, err := postJSONContext(r.ctx, &client, r.origin+"/api/human/delivery", r.bearer(),
 		map[string]any{
 			"serial": serial, "state": state, "error": failure,
 			"settings": data.Settings, "interruption_level": data.InterruptionLevel,
@@ -487,7 +502,7 @@ func (r *relay) cleanupNotifications(batch *engine.NotificationCleanup) {
 
 func (r *relay) answer(n engine.HumanNotice, a humanask.Answer) error {
 	body := map[string]any{"serial": n.Serial, "disposition": a.Disposition, "body": a.Body}
-	// A grant needs a finger on THIS answer: the board refuses it otherwise.
+	// A grant needs a fresh signature on THIS answer, even with a session.
 	if n.Privileged() && a.Disposition == "approve" {
 		from := n.From
 		if n.FromName != "" {
@@ -506,11 +521,11 @@ func (r *relay) answer(n engine.HumanNotice, a humanask.Answer) error {
 		}
 		body["nonce"], body["signature"] = nonce, sig
 	}
-	status, err := postJSON(r.client, r.origin+"/api/human/answer", r.bearer(), body, nil)
+	status, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/answer", r.bearer(), body, nil)
 	if status == http.StatusUnauthorized && !n.Privileged() {
 		// The session lapsed under a pending answer: one more Touch ID, once.
 		if oerr := r.open(); oerr == nil {
-			_, err = postJSON(r.client, r.origin+"/api/human/answer", r.bearer(), body, nil)
+			_, err = postJSONContext(r.ctx, r.client, r.origin+"/api/human/answer", r.bearer(), body, nil)
 		}
 	}
 	return err

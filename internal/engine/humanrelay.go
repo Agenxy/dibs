@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	hostdisplay "github.com/agenxy/dibs/internal/hostname"
 	"github.com/agenxy/dibs/internal/humanask"
 )
@@ -239,7 +240,7 @@ func (e *Engine) AnswerAsHuman(ctx context.Context, serial uint64, disposition, 
 		}
 		// A normal human-authored message, with an explicit reference; no
 		// response op, verdict, role grant or merge effect is fabricated.
-		res, err := e.Do(ctx, &core.Op{
+		res, err := e.doHumanRelayAnswer(ctx, &core.Op{
 			Kind: core.OpSendMessage, Token: token, To: n.From, MsgType: core.MsgNotify,
 			Body: fmt.Sprintf("Reply to request #%d (no decision):\n\n%s", serial, body),
 		})
@@ -250,7 +251,7 @@ func (e *Engine) AnswerAsHuman(ctx context.Context, serial uint64, disposition, 
 		}
 		return err
 	}
-	res, err := e.Do(ctx, &core.Op{
+	res, err := e.doHumanRelayAnswer(ctx, &core.Op{
 		Kind: core.OpRespond, Token: token, MsgSerial: serial,
 		Disposition: disposition, Body: body,
 	})
@@ -261,4 +262,22 @@ func (e *Engine) AnswerAsHuman(ctx context.Context, serial uint64, disposition, 
 		return ce
 	}
 	return nil
+}
+
+// The HTTP human API has verified the device/session and any per-approval
+// signature before reaching here. Keep the joined issuance on the query so
+// the writer serializes this answer against host revocation. Only the trusted
+// human operation inside that query executes as the human, not a host agent.
+func (e *Engine) doHumanRelayAnswer(ctx context.Context, op *core.Op) (core.Result, error) {
+	if _, joined := HostPrincipalFrom(ctx); !joined {
+		return e.Do(ctx, op)
+	}
+	return e.query(ctx, func() core.Result {
+		res, err := e.execWithReceipt(op, time.Now(), nil, nil, false, nil, harnessenv.SessionProcess{})
+		if err != nil {
+			return core.Result{"error": err}
+		}
+		e.sendAdvisories(op, res, time.Now())
+		return res
+	})
 }

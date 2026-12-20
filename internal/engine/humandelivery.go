@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -59,6 +60,7 @@ type humanReceipt struct {
 }
 
 type humanDeliveries struct {
+	remoteHosts   atomic.Bool // derived from replayed host credentials; read safely off writer
 	mu            sync.Mutex
 	notifier      HumanNotifier
 	nativeProfile string // routing metadata, never an answer capability
@@ -107,9 +109,28 @@ func (e *Engine) localHumanNotifier() (func() bool, func(humanask.Message) (huma
 	n := e.humanDelivery.notifier
 	e.humanDelivery.mu.Unlock()
 	if n != nil {
-		return n.Available, n.Ask
+		return func() bool { return !e.humanDelivery.remoteHosts.Load() && n.Available() }, n.Ask
 	}
-	return notify.Available, humanask.Ask
+	return func() bool { return !e.humanDelivery.remoteHosts.Load() && notify.Available() }, humanask.Ask
+}
+
+// Called before Run and on the writer after host enrollment/revocation.
+// A hub with remote clients must not claim its unattended screen is delivery.
+func (e *Engine) refreshHumanHostRoutingFor(kind string) {
+	if kind == core.OpHostCredentialAdd || kind == core.OpHostCredentialRevoke {
+		e.refreshHumanHostRouting()
+	}
+}
+
+func (e *Engine) refreshHumanHostRouting() {
+	remote := false
+	for _, c := range e.state.HostCredentials {
+		if c.Verifier != "" && !e.localBoardHost(c.HostID) {
+			remote = true
+			break
+		}
+	}
+	e.humanDelivery.remoteHosts.Store(remote)
 }
 
 // On the writer. Nonblocking relay enqueue IS the route decision; counting
@@ -156,8 +177,9 @@ func (e *Engine) dispatchHuman(res core.Result) {
 	res["human_route"], res["human_relay_count"] = d.Route, count
 	if d.Route == "none" {
 		res["notified"] = false
-		res["notify_hint"] = "mail is on the board; no desktop route is available. " +
-			"Enroll and run dibs human-relay on your Mac, or enable this machine's desktop notifications."
+		res["notify_hint"] = "mail remains pending on the board; no human presenter is attached. " +
+			"A joined GUI host's host-bridge presents automatically when its notifier is available; " +
+			"otherwise answer on the board. A multi-host hub never substitutes its own screen."
 		return
 	}
 	if d.Route == "desktop" {
