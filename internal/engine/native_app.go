@@ -88,7 +88,9 @@ func (e *Engine) tryNativeWake(plan *wakePlan, agent string) (bool, bool) {
 		}
 		return notice, err
 	}
+	e.markWakeStage(agent, "native input observation")
 	out, handled := wakeexec.TryNativeContext(e.deliveryContext(), plan.surface, plan.fields, plan.argv, fresh)
+	e.markWakeStage(agent, "native result received")
 	if probe != 0 && handled && !out.OK {
 		out.NoRetry = true
 	}
@@ -96,6 +98,7 @@ func (e *Engine) tryNativeWake(plan *wakePlan, agent string) (bool, bool) {
 		*plan.nativeOutcome = out
 	}
 	if !handled {
+		e.markWakeStage(agent, "cold queue preparation")
 		return e.beforeColdRoute(*plan, agent, out, fresh)
 	}
 	if out.OK && nativeDeliveryAccepted(out.Disposition) {
