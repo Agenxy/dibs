@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Codex seats on joined hosts recover an existing stuck-turn diagnosis when
+  their host bridge attaches. Dibs reads the app's terminal metadata on the
+  destination machine without sending input or opening the thread.
+
 - Claude Desktop changes a joined seat to a new CLI session only when the
   destination app's lineage identifies one seat. Ambiguous records keep the
   existing session bindings. `diagnose_wake` explains why the binding stayed in place.

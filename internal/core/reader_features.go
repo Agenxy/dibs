@@ -37,6 +37,7 @@ const (
 	FeatureAntigravityQuota      = "antigravity-quota-contact/v1"
 	FeatureAntigravityQuotaRetry = "antigravity-quota-retry/v1"
 	FeatureCodexTurnReports      = "codex-terminal-turn/v1"
+	FeatureCodexHostTurnReports  = "codex-host-terminal-turn/v1"
 	FeatureCodexRefusalNotices   = "codex-refusal-notices/v1"
 	FeatureReattachParentVouch   = "reattach-parent-vouch/v1"
 	FeatureClaudeColdContact     = "claude-desktop-cold-contact/v1"
@@ -91,7 +92,8 @@ func SupportsReaderRequirement(kind, feature string) bool {
 	case OpRequireV24Features:
 		switch feature {
 		case FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
-			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureServiceSenders,
+			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
+			FeatureServiceSenders,
 			FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact:
 			return true
 		}

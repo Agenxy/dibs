@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/rand"
 	"slices"
 	"time"
@@ -13,17 +14,19 @@ import (
 	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
-// CodexHostCheck asks the app's own host to classify at most two exact
-// receipts. The bridge returns classifications without transcript text.
+// CodexHostCheck asks the app's own host for a startup snapshot or for
+// classifications of at most two exact receipts.
 type CodexHostCheck struct {
-	Nonce string                         `json:"nonce"`
-	Turns [2]harnessenv.CodexTurnReceipt `json:"turns"`
+	Nonce   string                         `json:"nonce"`
+	Turns   [2]harnessenv.CodexTurnReceipt `json:"turns"`
+	Startup bool                           `json:"startup,omitempty"`
 }
 
 // CodexHostObservation reports classifications for the challenged turns.
 type CodexHostObservation struct {
-	Nonce string                             `json:"nonce"`
-	Turns [2]harnessenv.CodexTurnObservation `json:"turns"`
+	Nonce   string                             `json:"nonce"`
+	Turns   [2]harnessenv.CodexTurnObservation `json:"turns"`
+	Startup *CodexStartupObservation           `json:"startup,omitempty"`
 }
 
 func (e *Engine) observeJoinedCodex(
@@ -34,11 +37,25 @@ func (e *Engine) observeJoinedCodex(
 		if !e.acceptedContactBinding(w.fence, e.state.Agents[agent], w.host) {
 			return nil
 		}
-		return e.enqueueCodexHostCheck(agent, w, turns)
+		return e.enqueueCodexHostCheck(agent, w.host, w.fence.thread, nil, CodexHostCheck{Turns: turns})
 	})
 	if err != nil || r == nil {
 		return [2]harnessenv.CodexTurnObservation{}, false
 	}
+	if obs := e.waitCodexHostCheck(ctx, r); obs != nil {
+		for i, turn := range obs.Turns {
+			switch turn.Failure {
+			case "", core.ContactContextFull, core.ContactCompactionFailed, core.ContactTurnsEnded:
+			default:
+				obs.Turns[i] = harnessenv.CodexTurnObservation{}
+			}
+		}
+		return obs.Turns, true
+	}
+	return [2]harnessenv.CodexTurnObservation{}, false
+}
+
+func (e *Engine) waitCodexHostCheck(ctx context.Context, r core.Result) *CodexHostObservation {
 	p := r["pending"].(pendingWake)
 	id := r["id"].(uint64)
 	defer func() {
@@ -50,42 +67,37 @@ func (e *Engine) observeJoinedCodex(
 	defer timer.Stop()
 	select {
 	case reply := <-p.ch:
-		if obs := reply.CodexObservation; obs != nil {
-			for i, turn := range obs.Turns {
-				switch turn.Failure {
-				case "", core.ContactContextFull, core.ContactCompactionFailed, core.ContactTurnsEnded:
-				default:
-					obs.Turns[i] = harnessenv.CodexTurnObservation{}
-				}
-			}
-			return obs.Turns, true
-		}
+		return reply.CodexObservation
 	case <-timer.C:
 	case <-ctx.Done():
 	}
-	return [2]harnessenv.CodexTurnObservation{}, false
+	return nil
 }
 
 func (e *Engine) enqueueCodexHostCheck(
-	agent string, w nativeTurnWatch, turns [2]harnessenv.CodexTurnReceipt,
+	agent, host, thread string, expected *hostBridge, check CodexHostCheck,
 ) core.Result {
 	hw := &e.hostWakes
 	hw.mu.Lock()
 	defer hw.mu.Unlock()
-	b := hw.bridges[w.host]
-	if b == nil || !b.codexObservation {
+	b := hw.bridges[host]
+	if b == nil || !b.codexObservation || (check.Startup && (b != expected || !b.codexStartup)) {
 		return nil
 	}
 	for _, pending := range hw.pending {
-		if pending.host == w.host && pending.codexCheck != "" {
-			return nil // one check per host, independent of native input
+		if pending.host == host && pending.bridge == b && pending.codexCheck != "" && pending.codexStartup == check.Startup {
+			return nil // one exact check and one startup check per host
 		}
 	}
+	check.Nonce = rand.Text()
 	req := WakeRequest{
-		ID: hw.nextRequestIDLocked(), Host: w.host, Agent: agent, Thread: w.fence.thread, NoNavigation: true,
-		CodexCheck: &CodexHostCheck{Nonce: rand.Text(), Turns: turns},
+		ID: hw.nextRequestIDLocked(), Host: host, Agent: agent, Thread: thread, NoNavigation: true,
+		CodexCheck: &check,
 	}
-	p := pendingWake{host: w.host, bridge: b, codexCheck: req.CodexCheck.Nonce, ch: make(chan WakeResult, 1)}
+	p := pendingWake{
+		host: host, bridge: b, codexCheck: check.Nonce, codexStartup: check.Startup,
+		ch: make(chan WakeResult, 1),
+	}
 	select {
 	case b.ch <- req:
 		if hw.pending == nil {

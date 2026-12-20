@@ -131,7 +131,7 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 	if q := e.queueWakeView(l, time.Now()); q != nil {
 		out["last_queue_observation"] = q
 	}
-	if e.codexTurnReport(l).Stuck() {
+	if e.boundCodexTurnReport(l).Stuck() {
 		out["turn"] = "stuck"
 	}
 	if d, ok := e.currentWakeDiagnostic(target); ok {

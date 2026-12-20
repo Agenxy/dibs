@@ -12,8 +12,38 @@ import (
 )
 
 type codexStartupBinding struct {
-	agent, session, thread string
-	created                uint64
+	agent, session, thread, host string
+	created, activation          uint64
+}
+
+func startupCodexBinding(l *core.Agent, host string) codexStartupBinding {
+	return codexStartupBinding{l.ID, wakeSessionOf(l), threadIDOf(l), host, l.CreatedSerial, l.Activation}
+}
+
+// CodexStartupObservation is the bounded terminal evidence from the app's
+// own rollout. The hub supplies the session identity and any alert routing.
+type CodexStartupObservation struct {
+	CompletedAt  time.Time                 `json:"completed_at"`
+	Outcome      core.CodexTerminalOutcome `json:"outcome"`
+	Failures     int                       `json:"failures"`
+	RefusalCause string                    `json:"refusal_cause,omitempty"`
+}
+
+// ReadCodexStartupObservation reads a bounded rollout tail on the app host.
+func ReadCodexStartupObservation(ctx context.Context, thread string) *CodexStartupObservation {
+	turn := harnessenv.ReadRecentWakeTurn(ctx, thread, time.Now())
+	completed := turn.Completed[0]
+	if ctx.Err() != nil || completed.Outcome == "" ||
+		completed.StartedAt.IsZero() || completed.CompletedAt.Before(completed.StartedAt) {
+		return nil
+	}
+	observation := &CodexStartupObservation{
+		CompletedAt: completed.CompletedAt, Outcome: completed.Outcome, Failures: consecutiveCodexFailures(turn.Completed[:]),
+	}
+	if completed.Outcome == core.CodexTurnModelRefusal {
+		observation.RefusalCause = string(completed.Cause)
+	}
+	return observation
 }
 
 // Recovery observes existing bindings once after replay. One worker reads
@@ -23,7 +53,7 @@ func (e *Engine) startCodexTurnRecovery(ctx context.Context) {
 	var bindings []codexStartupBinding
 	for _, l := range e.state.Agents {
 		if e.queueWakeEligible(l) && e.ownsHost(l) {
-			bindings = append(bindings, codexStartupBinding{l.ID, wakeSessionOf(l), threadIDOf(l), l.CreatedSerial})
+			bindings = append(bindings, startupCodexBinding(l, ""))
 		}
 	}
 	if len(bindings) == 0 {
@@ -33,23 +63,15 @@ func (e *Engine) startCodexTurnRecovery(ctx context.Context) {
 	go func() {
 		defer finish()
 		for _, binding := range bindings {
-			turn := harnessenv.ReadRecentWakeTurn(ctx, binding.thread, time.Now())
+			observation := ReadCodexStartupObservation(ctx, binding.thread)
 			if ctx.Err() != nil {
 				return
 			}
-			completed := turn.Completed[0]
-			if completed.Outcome == "" || completed.StartedAt.IsZero() || completed.CompletedAt.Before(completed.StartedAt) {
+			if observation == nil {
 				continue
 			}
-			report := &core.CodexTurnReport{
-				Session: binding.session, Thread: binding.thread, CompletedAt: completed.CompletedAt,
-				Outcome: completed.Outcome, Failures: consecutiveCodexFailures(turn.Completed[:]),
-			}
-			if completed.Outcome == core.CodexTurnModelRefusal {
-				report.RefusalCause = string(completed.Cause)
-			}
 			if _, err := e.query(ctx, func() core.Result {
-				e.recoverCodexTurn(binding, report, time.Now())
+				e.recoverCodexTurn(binding, observation, time.Now())
 				return nil
 			}); err != nil {
 				return
@@ -58,13 +80,27 @@ func (e *Engine) startCodexTurnRecovery(ctx context.Context) {
 	}()
 }
 
-func (e *Engine) recoverCodexTurn(binding codexStartupBinding, report *core.CodexTurnReport, now time.Time) {
+func (e *Engine) codexStartupBindingCurrent(binding codexStartupBinding, l *core.Agent) bool {
+	if binding.host == "" && !e.ownsHost(l) {
+		return false
+	}
+	return codexStartupCandidate(l) && startupCodexBinding(l, e.remoteHostOf(l)) == binding
+}
+
+func codexStartupCandidate(l *core.Agent) bool {
+	return !l.Retired() && !invitedAgent(l) && surfaceOf(l) == harnessenv.ChatGPTApp && threadIDOf(l) != ""
+}
+
+func (e *Engine) recoverCodexTurn(binding codexStartupBinding, observation *CodexStartupObservation, now time.Time) {
 	l := e.state.Agents[binding.agent]
-	if !e.queueWakeEligible(l) || !e.ownsHost(l) || l.CreatedSerial != binding.created ||
-		wakeSessionOf(l) != binding.session || threadIDOf(l) != binding.thread {
+	if !e.codexStartupBindingCurrent(binding, l) {
 		return
 	}
-	prior := e.codexTurnReport(l)
+	report := &core.CodexTurnReport{
+		Session: binding.session, Thread: binding.thread, HostID: binding.host, CompletedAt: observation.CompletedAt,
+		Outcome: observation.Outcome, Failures: observation.Failures, RefusalCause: observation.RefusalCause,
+	}
+	prior := e.boundCodexTurnReport(l)
 	if prior != nil && !report.CompletedAt.After(prior.CompletedAt) {
 		return
 	}

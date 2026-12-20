@@ -119,6 +119,18 @@ var snapshotFeatures = []snapshotFeature{
 		},
 	},
 	{
+		name:   core.FeatureCodexHostTurnReports,
+		fields: []string{"core.CodexTurnReport.HostID"},
+		present: func(st *core.State) bool {
+			for _, agent := range st.Agents {
+				if agent != nil && agent.CodexTurnReport != nil && agent.CodexTurnReport.HostID != "" {
+					return true
+				}
+			}
+			return false
+		},
+	},
+	{
 		name:   "headless-hosting-contact/v1",
 		fields: []string{"core.AgentInfo.HostedBy", "core.AgentInfo.HostedByCreated", "core.ContactEscalation.HostAgent"},
 		present: func(st *core.State) bool {

@@ -18,11 +18,21 @@ func (b *wakeBridge) observeCodex(ctx context.Context, wr engine.WakeRequest) {
 		!core.LooksLikeThreadID(wr.Thread) {
 		return
 	}
-	observed := harnessenv.ObserveCodexTurns(wr.Thread, check.Turns)
+	observed := engine.CodexHostObservation{Nonce: check.Nonce}
+	if check.Startup {
+		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		observed.Startup = engine.ReadCodexStartupObservation(readCtx, wr.Thread)
+		cancel()
+		if observed.Startup == nil {
+			observed.Startup = &engine.CodexStartupObservation{}
+		}
+	} else {
+		observed.Turns = harnessenv.ObserveCodexTurns(wr.Thread, check.Turns)
+	}
 	reportCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_ = b.report(reportCtx, engine.WakeResult{
 		ID: wr.ID, Host: b.host,
-		CodexObservation: &engine.CodexHostObservation{Nonce: check.Nonce, Turns: observed},
+		CodexObservation: &observed,
 	})
 }

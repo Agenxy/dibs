@@ -109,6 +109,12 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 				RefusalCause: "cyber_policy", RefusalNotified: []string{"sender"},
 			}}
 		}, []string{core.FeatureCodexTurnReports, core.FeatureCodexRefusalNotices}},
+		{"joined Codex terminal turn", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{ID: "worker", CodexTurnReport: &core.CodexTurnReport{
+				Session: "session", Thread: "01a10520-0000-7000-8000-000000000025", HostID: "joined-host", CompletedAt: t0,
+				Outcome: core.CodexTurnError, Failures: core.CodexTurnFailureThreshold,
+			}}
+		}, []string{core.FeatureCodexTurnReports, core.FeatureCodexHostTurnReports}},
 		{"antigravity-wake-binding", func(s *core.State) {
 			s.Agents["agent"] = &core.Agent{ID: "agent", AntigravityBindingSerial: 1}
 		}, []string{"antigravity-wake-binding/v1"}},

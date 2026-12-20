@@ -99,6 +99,17 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		Kind: core.OpSweep, StaleAgents: []string{"beta"},
 		AlivePIDs: []int{42},
 	}, t0.Add(9*time.Second))
+	const codexThread = "01a10520-0000-7000-8000-000000000025"
+	apply(t, st, led, &core.Op{
+		Kind: core.OpRegister, Name: "terminal-worker", SessionID: codexThread,
+		Agent: &core.AgentInfo{HostID: "joined-fixture"},
+	}, t0.Add(10*time.Second))
+	apply(t, st, led, &core.Op{
+		Kind: core.OpCodexTurnObserved, AgentID: "terminal-worker", CodexTurnReport: &core.CodexTurnReport{
+			Session: codexThread, Thread: codexThread, HostID: "joined-fixture", CompletedAt: t0.Add(11 * time.Second),
+			Outcome: core.CodexTurnError, Failures: 1,
+		},
+	}, t0.Add(11*time.Second))
 	_ = led.Close()
 
 	raw, err := os.ReadFile(path)
@@ -410,6 +421,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 
 	seenEnvelope := map[string]bool{}
 	seenOp := map[string]bool{}
+	seenCodexHost := false
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		if line == "" {
 			continue
@@ -443,6 +455,13 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		if err := json.Unmarshal(blob, &op); err != nil {
 			t.Fatal(err)
 		}
+		if report, ok := op["codex_turn_report"]; ok {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(report, &fields); err != nil {
+				t.Fatal(err)
+			}
+			seenCodexHost = string(fields["host_id"]) == `"joined-fixture"`
+		}
 		for k := range op {
 			seenOp[k] = true
 			if !wantOp[k] {
@@ -451,6 +470,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 					"ledger written before the change.", k, opKind(op))
 			}
 		}
+	}
+	if !seenCodexHost {
+		t.Error("op.codex_turn_report.host_id did not survive the ledger round trip")
 	}
 
 	// The other direction: a tag that VANISHES is just as bad, and a test that
@@ -1072,8 +1094,8 @@ func TestMergeDecisionFieldsAreFrozen(t *testing.T) {
 		{"inherited declaration", reflect.TypeOf(core.InheritedDeclaration{}), map[string]bool{"source": true, "source_created_serial": true, "host": true, "recovered_serial": true, "updated_at": true, "declaration": true}, "sha256:3973358160c7aa37"},
 		{"Codex turn report", reflect.TypeOf(core.CodexTurnReport{}), map[string]bool{
 			"session": true, "thread": true, "completed_at": true, "outcome": true, "failures": true,
-			"refusal_cause": true, "refusal_notified": true,
-		}, "sha256:3e1f358e1c68f152"},
+			"refusal_cause": true, "refusal_notified": true, "host_id": true,
+		}, "sha256:fede3eabe2934e2a"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
