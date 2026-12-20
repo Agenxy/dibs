@@ -2398,8 +2398,15 @@ shipped helper exposes no process-openable submission command: only its native
 notification response opens a window, which fetches authoritative content before
 a deliberate window action may submit. This is a local native UI/code-identity
 boundary, not a claim against same-user process injection or desktop control.
-No fresh presence sheet is added to either desktop path. The enrolled remote
-relay's existing privileged signature/presence rule is unchanged.
+No fresh presence sheet is added to either desktop path. A joined GUI host's
+existing host bridge automatically enrolls a separate silent device key over
+verified HTTPS, under its existing host credential. Each request, session and
+challenge is bound to that host issuance. Privileged approvals still carry a
+fresh signature and use the ordinary grant and merge fences; that signature
+proves the trusted device, not biometric presence. A multi-host hub with no
+presenter leaves asks and unposted high-priority alerts pending, never posts to
+its unattended screen as a substitute. Single-machine behavior and legacy
+manually enrolled biometric relays are unchanged. See docs/NETWORK.md §8.
 
 The person adds a phone through the same door. `POST /api/human/native/devices`
 takes `{node, label, public_key, transcript_digest}`: this board's node, the
@@ -2412,7 +2419,8 @@ is typed, and nothing the phone signs can enrol a key. The grant is idempotent
 on the public key: a retry after a lost answer returns the entry already there
 with the digest it was FIRST granted under, so the client can tell its own
 attempt from an earlier one. `devices/list {node}` returns every human key,
-devices and password-enrolled relays alike; `devices/revoke {node, key_id}`
+devices and password-enrolled relays alike (not automatic host keys, which are
+revoked through their host issuance); `devices/revoke {node, key_id}`
 removes one and ends its sessions and challenges at once, and reports
 `revoked: false` for a key that was not there. All three refuse a request
 naming another board's node.

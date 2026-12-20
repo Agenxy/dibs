@@ -7,6 +7,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Joined GUI machines present the person's notices through their existing
+  host bridge, with no separate relay enrollment, admin password or Touch ID.
+  Device checks are silent; signed approvals, host-revocation fences and
+  first-answer-wins remain. A multi-host hub without a presenter leaves asks
+  and unposted high-priority alerts pending rather than posting to its own screen.
+  As on the board's own machine, processes sharing the person's OS account
+  are trusted as that device; this adds no same-account process isolation.
+
 - Contact-withdrawal integration timeouts name the actual native-input, queue,
   app-open or contact-persistence stage, with elapsed time and bounded stacks.
   The existing five-second wait also bounds its board query when the writer stalls.

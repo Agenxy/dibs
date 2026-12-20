@@ -23,6 +23,15 @@ one agent interfering with another, and reports honestly when it cannot prevent
 it, but a malicious agent in your own fleet is not an attacker Dibs can lock
 out, because you gave it the key.
 
+**Processes running as the person's OS account are trusted as that person's
+device.** This includes agents on the board's own machine today: the daemon's
+files and credentials belong to that account, so file permissions do not
+isolate them from another process under the same account. The API gates below
+constrain callers with only the stated credentials; they are not protection
+against a process that can read or modify the board's private files. A joined
+host uses the same device-trust boundary, not a new per-process isolation
+promise. Privilege separation is future hardening, not a current guarantee.
+
 | Ring or route | Protection and limit |
 |---|---|
 | Another OS user, upgraded macOS/Linux local client | The directory is owned by the current user with mode `0700`; the socket is owned by that user with mode `0600`. Filesystem checks and the connected peer's kernel UID authenticate the server before any HTTP bytes. The local secret remains required by the daemon, followed by agent tokens for mailbox operations. Missing, stale or unsafe IPC never falls back to TCP. |
@@ -69,6 +78,24 @@ you are relying on, not the serialisation.
 ## What holds inside that boundary
 
 These are enforced, not advisory:
+
+Joined GUI host bridges also act as human-notice clients under their existing
+verified-HTTPS host issuance. Automatic device keys are separate `0600` P-256
+keys, not biometric presence proofs. Sessions and one-time signed approvals
+are bound to that host generation; every request requires its current host
+credential. Revocation cancels streams. The local coordination secret or an
+agent token alone cannot enroll or use this route; a same-user process holding
+both the device key and host credential is inside its trusted-device boundary.
+That process is trusted as the person's joined device and can answer as it,
+including signed grant approvals. Mode `0600` excludes other accounts, not
+processes sharing the owner's account. The signature proves device-credential
+possession, not a native click, app identity or biometric presence; the normal
+presenter supplies the deliberate-click workflow. Moving the hub off that
+host does not grant its agents access to the hub's private files, but does not
+isolate those agents from their own host's human-notice credentials either.
+Legacy biometric relay keys remain in a separate store, so older daemons do not
+interpret automatic keys as legacy human authority. See NETWORK §8 for the
+deliberate one-click desktop policy; browser/panel login rules are unchanged.
 
 | Surface | Rule |
 |---|---|

@@ -71,6 +71,8 @@ func hostBridge(args []string) error {
 		fmt.Println("  Delivers native wakes and runs this machine's [wake.exec] commands for agents")
 		fmt.Println("  served elsewhere. Set DIBS_ADDR and DIBS_DIR as `dibs mcp-config --board`")
 		fmt.Println("  printed; the [wake.exec] table is read from that DIBS_DIR's dibs.toml.")
+		fmt.Println("  On a joined GUI host it also presents mail to you automatically, using")
+		fmt.Println("  the existing host credential: no relay enrollment, password or Touch ID.")
 		fmt.Println()
 		fmt.Println("  --service writes a launchd/systemd unit that keeps the bridge running")
 		fmt.Println("  across logins, and prints the command to load it, and says whether")
@@ -94,7 +96,7 @@ func hostBridge(args []string) error {
 		return err
 	}
 	claude := joined && runtime.GOOS == "darwin"
-	routes, err := localWakeRoutes(paths.DataDir(), app || claude)
+	routes, err := localWakeRoutes(paths.DataDir(), app || claude || joined)
 	if err != nil {
 		return err
 	}
@@ -141,6 +143,7 @@ func localWakeRoutes(dir string, nativeOnly ...bool) (map[string]boardconfig.Wak
 // wakeBridge is one attachment: where the hub is, who we are, what we can
 // start, and how a command is run (replaceable by a test).
 type wakeBridge struct {
+	humanUI            *bridgeHumanUI
 	claudeObservation  bool
 	observeClaude      func(string) engine.ClaudeHostObservation
 	antigravity        bool
@@ -196,6 +199,7 @@ const rememberedWakes = 256
 
 func newWakeBridge(origin, secret, host string, routes map[string]boardconfig.WakeExec) *wakeBridge {
 	return &wakeBridge{
+		humanUI:            defaultBridgeHumanUI(),
 		observeClaude:      observeHostClaude,
 		verifyAntigravity:  antigravity.VerifyConversation,
 		prepareAntigravity: antigravity.Prepare,
@@ -333,6 +337,10 @@ func (b *wakeBridge) listenBody() []byte {
 // A REFUSAL is different: an answer rather than a stream means the hub read
 // the listen and said no, and asking again does not change its mind.
 func (b *wakeBridge) follow(ctx context.Context) error {
+	// Human windows can outlive an agent wake-stream reconnect. Keep one
+	// human worker for the bridge lifetime, not one per wake attachment.
+	stopHuman := b.startHuman(ctx)
+	defer stopHuman()
 	go b.reporter(ctx)
 	pause := time.Second
 	for {

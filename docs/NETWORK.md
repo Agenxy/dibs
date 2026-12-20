@@ -608,39 +608,61 @@ operating system or on sharing its network. Two things did:
 - **Proving a person is present happened on the board's machine.** Touch ID
   in the gate reads the sensor of the computer the daemon runs on.
 
-**The decision.** The person's devices are clients like any other, and
-presence is a signature the board verifies, never a fact it observes.
+**The decision, revised 2026-12-20.** A joined machine is already a local
+client. Its installed `dibs host-bridge` presents the person's mail without
+a separate program, enrollment password or Touch ID. Desktop decisions are
+one deliberate click in the existing native presenter; invisible device
+checks must not add a second human approval.
 
-- **The human relay** (`dibs human-relay`) runs on the person's Mac. It holds
-  a P-256 key in the Secure Enclave, created with a user-presence access
-  control, so the key signs only after Touch ID and its private half never
-  leaves the chip. Measured 2026-10-02: an ad-hoc signed Swift binary creates
-  one with no entitlement and no prompt; the prompt comes with each use.
-- **Enrolment** is the one step a password covers: `dibs human-relay enroll`
-  sends the public key with the board's admin password, under the same
-  throttle the web board's login uses, and the board records it in
-  `human-keys.json` beside its other credentials. Revocation removes it.
-- **A session** costs one Touch ID: the relay asks for a nonce, signs
-  `dibs-human-session/v1`, the board's node id and the nonce, and gets a
-  session token it holds in memory only. Every agent on the board holds the
-  board's secret, which is why the secret proves nothing here and is not
-  asked for.
-- **Mail to the person** goes to every attached relay instead of the board's
-  screen: questions, requests, handoffs and notes, with what the sender
-  wrote. With no relay attached the board notifies locally as before, which
-  on a laptop running its own board is still the right place.
-- **An answer** rides the session, except one: approving a request that
-  GRANTS something (a role, a permission, another agent's mail) needs a
-  fresh signature over `dibs-human-answer/v1`, the node id, the serial, the
-  disposition and a fresh nonce. That is one Touch ID per grant, on the
-  notification the person just read, and it means a process that steals a
-  session can answer a question but cannot make itself coordinator.
+**The device-trust boundary is the person's OS account.** All processes under
+that account on a joined host, including its agents, are trusted as the
+person's device. They can read its host credential and `host-human.key` and
+answer as that device; `0600` is not same-account process isolation. This is
+the same trust boundary as the board's own machine today, where those
+processes can read or modify the daemon's private files. Moving the hub to a
+different machine removes those board files from the joined host's reach;
+it does not separate agents from the human-notice credentials on their own
+host. Privilege separation is future hardening, not a prerequisite silently
+provided by this route. A device signature is not proof of a native click or
+biometric presence.
 
-Signatures are verified with the standard library alone, so the check is the
-same on a Linux board as on a Mac one. The relay is macOS-only because the
-Secure Enclave is; a person on another platform uses the web portal, whose
-login is a passkey (WebAuthn), which is the same P-256 check through the
-browser.
+- **Attachment** belongs to the host bridge's process lifetime, independently
+  of agent wake-stream reconnects, so an open human window keeps its answer path.
+  On macOS the bridge must run in the Aqua launchd session; on Linux it needs
+  a display and usable desktop notifier. A permission-free notifier probe must
+  succeed before it attaches. A headless bridge never claims human coverage.
+- **Automatic enrollment** uses the current joined-host credential over
+  verified HTTPS, not the board's local secret or an agent token. The bridge
+  creates a separate standard-library P-256 key in `host-human.key`, mode
+  `0600`, with no user-presence access control and no prompt. The hub stores
+  its public half in `host-human-keys.json`, bound to the authenticated host
+  and issuance generation. Old daemons do not load that file; automatic keys
+  cannot become legacy relay authority on downgrade.
+- **Sessions** keep the existing signed challenge protocol and memory-only
+  bearer tokens. Every host-relay request also requires that host credential;
+  nonces and sessions bind its issuance generation. Revocation cancels open
+  streams, and re-enrollment cannot revive old sessions or challenges. The
+  credential is reread on each request, including reconnects. There are at
+  most eight device keys per host issuance; reissuing the host replaces the
+  obsolete generation's keys.
+- **Mail** goes to every attached presenter; the first final answer wins.
+  With enrolled remote hosts but no attached presenter, the hub does **not**
+  substitute its own screen or mark anything posted. Open questions/requests
+  and unposted high/urgent notifies remain eligible for late attachment.
+  Ordinary FYIs/handoffs retain their existing board-only recovery semantics.
+  A single-machine board retains its existing local desktop behavior.
+- **Answers** use the same response operation, grant checks and merge fences.
+  Grant approvals still require a fresh signature over the board node,
+  message serial, disposition and one-time nonce. Signing is silent for this
+  automatic device key. It proves possession of the enrolled machine's private
+  profile, **not biometric presence**: a same-user process holding both that
+  key and the host credential is inside this trusted-device boundary. A stolen
+  session alone, a different host or the local secret alone is insufficient.
+
+`dibs human-relay` remains a legacy compatibility command for existing manually
+enrolled clients. Its admin-password enrollment and protected Secure Enclave
+keys are unchanged, never reused or converted by the host bridge. New joined
+hosts do not need it. The web portal retains its separate login policy.
 
 On macOS, clicking a notification opens the shared native reading/reply window.
 Its full message is selectable and scrollable; a question accepts a choice,
@@ -648,7 +670,8 @@ typed text or both. A request has explicit **Approve** and **Deny** buttons,
 neither activated by ordinary Return. **Reply without deciding** sends a normal
 human-authored note referencing that request and leaves it pending; it grants
 nothing. The same presenter serves the local desktop and the relay, and relay
-approvals keep the signature and merge-fence checks above.
+approvals keep the signature and merge-fence checks above, without a new prompt
+for automatic host keys.
 
 New notifications retain their full text in macOS notification history for
 reading after the original helper exits. That retained text carries no answer

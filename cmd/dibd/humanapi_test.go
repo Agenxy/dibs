@@ -39,6 +39,7 @@ type relayHarness struct {
 	pub    string
 	key    string
 	secret string
+	host   string // optional joined-host credential; legacy fixtures remain unsigned HTTP
 }
 
 func newRelayHarness(t *testing.T) *relayHarness {
@@ -75,10 +76,13 @@ func (h *relayHarness) post(path string, hdr map[string]string, body any) (int, 
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, h.srv.URL+path, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
+	if h.host != "" {
+		req.Header.Set("X-Dibs-Host-Credential", h.host)
+	}
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := h.srv.Client().Do(req)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -134,7 +138,10 @@ func (h *relayHarness) attach(ctx context.Context, session string) <-chan engine
 	h.t.Helper()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.srv.URL+"/api/human/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+session)
-	resp, err := http.DefaultClient.Do(req) //nolint:bodyclose // closed by the reader goroutine below
+	if h.host != "" {
+		req.Header.Set("X-Dibs-Host-Credential", h.host)
+	}
+	resp, err := h.srv.Client().Do(req) //nolint:bodyclose // closed by the reader goroutine below
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -340,6 +347,17 @@ func TestTheBoardsSecretIsNotAPerson(t *testing.T) {
 func TestApprovingAMergeNeedsAFreshSignature(t *testing.T) {
 	h := newRelayHarness(t)
 	h.enroll()
+	testMergeApprovalSignature(t, h)
+}
+
+func TestJoinedHumanMergeStillNeedsFreshSignature(t *testing.T) {
+	h := joinedHumanHarness(t)
+	enrollHostHuman(t, h)
+	testMergeApprovalSignature(t, h)
+}
+
+func testMergeApprovalSignature(t *testing.T, h *relayHarness) {
+	t.Helper()
 	ctx := context.Background()
 	source, err := h.eng.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "fork", Nonce: "fork-secret"})
 	if err != nil {
