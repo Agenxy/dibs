@@ -155,6 +155,7 @@ func daemonClientIn(dir string, timeout time.Duration) *http.Client {
 type guardedTransport struct {
 	next          http.RoundTripper
 	dir           string // nonempty binds a bridge attempt to one directory snapshot
+	bridgeProfile *bridgeProfile
 	mu            sync.Mutex
 	secure        http.RoundTripper
 	secureDir     string

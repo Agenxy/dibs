@@ -226,17 +226,15 @@ func runBridge(_ []string) error {
 		}
 		// The bridge supplies its own process evidence before a model call;
 		// registration also gains facts from the harness it was spawned into.
-		line = enrichRegister(enrichBridgeProcessWithCompletion(line, stampMissing))
+		var statedNonce bool
+		line = enrichRegisterObserved(enrichBridgeProcessWithCompletion(line, stampMissing), &statedNonce)
 		if answeredLocally(line, out) {
 			continue
 		}
-		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(line))
+		req, err := bridgePostRequest(url, secret, line, statedNonce)
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Dibs-Local", secret)
-		setPinnedIdentity(req)
 
 		// A listen call answers with a stream, not a reply, so it cannot be
 		// awaited on the loop that reads stdin: the harness would be unable to
@@ -255,6 +253,20 @@ func runBridge(_ []string) error {
 
 		forward(client, req, line, out, onRegistered)
 	}
+}
+
+func bridgePostRequest(url, credential string, line []byte, statedNonce bool) (*http.Request, error) {
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(line))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dibs-Local", credential)
+	setPinnedIdentity(req)
+	if statedNonce {
+		req = req.WithContext(context.WithValue(req.Context(), statedRegisterNonce{}, true))
+	}
+	return req, nil
 }
 
 // answeredLocally writes the reply to a request the bridge answers itself,
@@ -318,7 +330,8 @@ func forward(client *http.Client, req *http.Request, line []byte, out *syncWrite
 		return
 	}
 	if len(body) > 0 {
-		maintain := rememberRegistrationNonce(line, body)
+		stated, _ := req.Context().Value(statedRegisterNonce{}).(bool)
+		maintain := rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
 		written := withClientVersionNotice(line, body, resp.Header.Get(mcp.DaemonBuildHeader))
 		if claudeChannel {
 			written = withChannelCapability(line, written)

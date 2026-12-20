@@ -45,7 +45,7 @@ func surfaceBoardFor(client *http.Client, url string) surfaceBoard {
 		_, _, _ = t.route.current(false)
 		t.route.mu.Lock()
 		defer t.route.mu.Unlock()
-		return surfaceBoard{t.route.dir, t.route.origin, t.route.generation}
+		return surfaceBoard{t.route.profile.dir, t.route.origin, t.route.generation}
 	}
 	return surfaceBoard{origin: url}
 }

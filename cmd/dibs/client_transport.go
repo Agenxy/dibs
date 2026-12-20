@@ -46,9 +46,15 @@ func clientTransportIn(dir string) (localtransport.Kind, error) {
 }
 
 func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.Response, error) {
-	kind, err := clientTransportIn(dir)
-	if err != nil {
-		return nil, err
+	var kind localtransport.Kind
+	if g.bridgeProfile != nil {
+		kind = g.bridgeProfile.kind
+	} else {
+		var err error
+		kind, err = clientTransportIn(dir)
+		if err != nil {
+			return nil, err
+		}
 	}
 	cliSession := r.URL.Path == cliadmin.Path || r.Header.Get(cliadmin.Header) != "" ||
 		r.Header.Get(cliadmin.StepUpHeader) != ""
@@ -68,6 +74,13 @@ func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.R
 	rt, err := g.transportFor(dir, kind, forward)
 	if err != nil {
 		return nil, err
+	}
+	// Publication can run between selecting the URL and reading the key and
+	// trust. Check the selection after both reads and before any network I/O.
+	if g.bridgeProfile != nil {
+		if err := g.bridgeProfile.verify(); err != nil {
+			return nil, err
+		}
 	}
 	return rt.RoundTrip(r)
 }

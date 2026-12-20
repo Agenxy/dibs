@@ -29,7 +29,12 @@ func lockScopedNonceStore(path string) (func(), error) {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		if err = paths.LockExclusive(f, false); err == nil {
-			return func() { paths.Unlock(f); _ = f.Close() }, nil
+			release := func() { paths.Unlock(f); _ = f.Close() }
+			if err := os.Remove(filepath.Join(filepath.Dir(path), scopedNoncePending)); err != nil && !os.IsNotExist(err) {
+				release()
+				return nil, fmt.Errorf("cannot clear an interrupted scoped recovery cache write: %w", err)
+			}
+			return release, nil
 		}
 		if !paths.LockHeldElsewhere(err) || time.Now().After(deadline) {
 			_ = f.Close()
@@ -84,8 +89,11 @@ func transactScopedNonce(legacyPath, project, role, scope, chosen string) ([]str
 	if err != nil {
 		return nil, err
 	}
+	// An explicit choice reaches this transaction only after registration
+	// succeeds. Store its use and the chosen nonce in one atomic write.
+	changed := chosen != "" && noteNonceScopeUse(all, name, scope, time.Now())
 	if strings.HasPrefix(scope, antigravityNoncePrefix) {
-		return persistNonceChoice(all, path, project, name, chosen, false)
+		return persistNonceChoice(all, path, project, name, chosen, changed)
 	}
 	owner := scopedNonceOwnerPrefix + canonicalNonceKey(project, role)
 	legacy, unlock, err := prepareLegacyNonceClaim(all, legacyPath, project, role, name, chosen)
@@ -94,7 +102,7 @@ func transactScopedNonce(legacyPath, project, role, scope, chosen string) ([]str
 	}
 	defer unlock()
 
-	changed := claimLegacyNonces(all, legacy, project, role, name, owner, chosen)
+	changed = claimLegacyNonces(all, legacy, project, role, name, owner, chosen) || changed
 	if chosen == "" {
 		// Merge this bridge's own process-scoped candidates into its session
 		// slot even if that slot already has another candidate.
@@ -213,13 +221,18 @@ const nonceCacheErrorSource = "dibs.bridge.nonce-cache"
 
 func nonceCacheRefusal(line []byte, err error) []byte {
 	message := fmt.Sprintf("credential cache migration failed (%v). Registration was not forwarded.", err)
+	hint := "keep this session and its stored credentials; check the private cache's lock, permissions " +
+		"and JSON, then retry the same register. Do not retry with a fresh nonce"
+	if errors.Is(err, errScopedNonceWriteBudget) {
+		hint = "retry register with your existing nonce or configured DIBS_AGENT_NONCE. " +
+			"Keep the private recovery cache for the operator to review its retained scopes"
+	}
 	reply, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": idOf(line), "error": map[string]any{
 			"code": -32000, "message": message,
 			"data": map[string]any{
 				"source": nonceCacheErrorSource, "code": "E_NONCE_CACHE", "cause": err.Error(),
-				"hint": "keep this session and its stored credentials; check the private cache's lock, permissions " +
-					"and JSON, then retry the same register. Do not retry with a fresh nonce",
+				"hint": hint,
 			},
 		},
 	})

@@ -208,19 +208,24 @@ func checkConfigReadable() error {
 // address is a guess, and the daemon really cannot start on it. That refusal
 // stays, with its reasons.
 func configReadable(dir string) error {
-	_, err := readConfiguredAddr(dir)
+	_, err := checkedBoardConfig(dir)
+	return err
+}
+
+func checkedBoardConfig(dir string) (boardconfig.Config, error) {
+	cfg, err := readBoardConfig(dir)
 	var unknown *boardconfig.UnknownSettingsError
 	if errors.As(err, &unknown) {
-		return nil
+		return cfg, nil
 	}
 	if err != nil {
-		return fmt.Errorf("this board's dibs.toml cannot be read (%w). The daemon "+
+		return cfg, fmt.Errorf("this board's dibs.toml cannot be read (%w). The daemon "+
 			"will not start on it either, so anything reachable now is not the board "+
 			"you configured, and requests would carry this directory's local secret "+
 			"to it. Fix the file, or run `dibd -check` to see what it objects to",
 			err)
 	}
-	return nil
+	return cfg, nil
 }
 
 // boardPeerEnv names the hub as a Supgang peer (its node id, fingerprint,
@@ -239,7 +244,10 @@ func boardOrigin() string { return boardOriginIn(paths.DataDir()) }
 
 func boardOriginIn(dir string) string {
 	peer := strings.TrimSpace(os.Getenv(boardPeerEnv))
-	base := originIn(dir)
+	return resolveBoardOrigin(originIn(dir), peer)
+}
+
+func resolveBoardOrigin(base, peer string) string {
 	if peer == "" {
 		return base
 	}
