@@ -192,7 +192,8 @@ func (e *Engine) needsHumanRecovery(m *core.Message, now time.Time) bool {
 	store := e.humanDelivery.posting
 	// The old automatic identity ack marked unseen asks delivered. That is not
 	// posting evidence. But unknown mail before recording began must stay quiet.
-	return pending && !d.Posted && store != nil && (d.Route == "none" || m.Serial > store.file.Through)
+	return pending && !d.Posted && store != nil &&
+		(d.Route == "none" || (humanAskType(m.Type) && m.Serial > store.file.Through))
 }
 
 func (e *Engine) startHumanPostingRecovery(ctx context.Context, now time.Time) {

@@ -671,6 +671,9 @@ biometric presence.
   not fabricated delivery. Unresolved contact alerts use their durable posting
   record. Automatic human-identity setup is not a mailbox read and cannot cancel
   that recovery.
+  High-priority notifies recover only from an explicit saved unavailable route:
+  old releases never saved their positive posts, so an absent notify record after
+  the ask checkpoint is not evidence of a missed alert.
   Ordinary FYIs/handoffs retain their existing board-only recovery semantics.
   A single-machine board uses the same local capability rule.
 - **Answers** use the same response operation, grant checks and merge fences.

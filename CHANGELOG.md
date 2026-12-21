@@ -15,6 +15,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   confirmed posts and pre-record unknown history; it recovers known unposted asks
   even if older automatic identity setup incorrectly marked them delivered.
   Automatic setup no longer marks pending mail read.
+  High-priority notifies recover only from explicit unavailable records, so old
+  already-shown alerts without historical posting records stay quiet.
   Posting receipts confirm OS acceptance, not that the person saw the notice.
 
 - macOS preview builds use isolated app/service identities by default. Only

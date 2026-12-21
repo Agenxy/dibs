@@ -61,6 +61,8 @@ cleanup fails, the joined notice proceeds; only one answer can settle the ask.
 Restart recovery is paced and limited to unexpired, unsettled asks and high-priority
 alerts without posting evidence. Historical unknown posting before records began
 stays quiet unless positively recorded unavailable; ordinary FYIs are not replayed.
+High-priority notifies need an explicit saved unavailable route, since older
+releases did not record their successful posts.
 `dibs doctor` warns when the local notification route cannot post.
 `docs/NETWORK.md` §8 describes
 the authority and recovery boundaries; the old relay command is compatibility only.

@@ -642,3 +642,74 @@ func presenterRecoveryHistory(t *testing.T, legacyDisk bool) {
 	default:
 	}
 }
+
+func TestHumanPresenterLegacyHighNotifyNeedsExplicitNone(t *testing.T) {
+	presenterSetup(t)
+	l := &presenterLedger{}
+	store := t.TempDir()
+	n := newPresenterNotifier(t, true)
+	e, ctx, stop := presenterEngine(t, core.NewState("presenter-node", core.DefaultLimits()), l, n, store)
+	human, humanToken, err := e.HumanAgent(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := registerAgent(t, e, "legacy-priority")
+	old := map[uint64]bool{}
+	for range 3 {
+		sent, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: sender, To: human, MsgType: core.MsgNotify, RequestPriority: "high", Body: "already shown legacy high notify"})
+		if err != nil || sent["msg_serial"] == nil {
+			t.Fatalf("setup legacy notify: %v %v", sent, err)
+		}
+		m := presenterWait(t, ctx, n)
+		m.Receipt("posted")
+		old[m.Serial] = true
+	}
+	n.usable.Store(false)
+	sent, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: sender, To: human, MsgType: core.MsgNotify, RequestPriority: "high", Body: "explicitly unposted high notify"})
+	if err != nil || sent["human_route"] != "none" {
+		t.Fatalf("setup none: %v %v", sent, err)
+	}
+	want := sent["msg_serial"].(uint64)
+	if _, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: humanToken}); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	var saved humanPostingFile
+	if err := readHumanPostingFile(store+"/human-posting-receipts.json", &saved); err != nil {
+		t.Fatal(err)
+	}
+	// All old versions omitted even successful high-notify posting records.
+	// Their absence after the ASK epoch is not evidence that a notify was hidden.
+	for serial := range old {
+		delete(saved.Posted, serial)
+	}
+	if err := writeHumanPostingFile(store+"/human-posting-receipts.json", saved); err != nil {
+		t.Fatal(err)
+	}
+	n2 := newPresenterNotifier(t, true)
+	restored, ctx2, stop2 := presenterEngine(t, l.replay(t), l, n2, store)
+	m := presenterWait(t, ctx2, n2)
+	if m.Serial != want {
+		t.Fatalf("replayed previously shown high notify %d; only explicit none %d may recover", m.Serial, want)
+	}
+	m.Receipt("posted")
+	if _, err := restored.query(ctx2, func() core.Result { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case extra := <-n2.started:
+		t.Fatalf("extra high notify: %+v", extra)
+	default:
+	}
+	stop2()
+	n3 := newPresenterNotifier(t, true)
+	final, ctx3, _ := presenterEngine(t, l.replay(t), l, n3, store)
+	if _, err := final.query(ctx3, func() core.Result { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case extra := <-n3.started:
+		t.Fatalf("second restart repeated high notify: %+v", extra)
+	default:
+	}
+}

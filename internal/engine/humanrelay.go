@@ -164,11 +164,8 @@ func (e *Engine) prepareHumanMailForRelay(m *core.Message, human string) bool {
 }
 
 func (e *Engine) prepareHumanHandover(serial uint64) bool {
-	if !e.localHumanPresentationPending(serial) {
-		return true
-	}
 	if e.HumanRelays() == 0 {
-		return false
+		return !e.localHumanPresentationPending(serial)
 	}
 	e.handoverHumanToRelay(serial)
 	return true

@@ -148,10 +148,17 @@ func (e *Engine) localHumanPresentationPending(serial uint64) bool {
 func (e *Engine) handoverHumanToRelay(serial uint64) {
 	e.humanDelivery.mu.Lock()
 	d := e.humanDelivery.bySerial[serial]
+	local := d.Route == "desktop" && (d.Posted || d.State == "pending")
 	d.Route, d.RelayCount = "relay", e.HumanRelays()
+	d.Hint = ""
+	if !d.Posted {
+		d.State = "queued"
+	}
 	e.humanDelivery.bySerial[serial] = d
 	e.humanDelivery.mu.Unlock()
-	e.requestHumanBannerCleanup(serial)
+	if local {
+		e.requestHumanBannerCleanup(serial)
+	}
 }
 
 // On the writer. Nonblocking relay enqueue IS the route decision; counting

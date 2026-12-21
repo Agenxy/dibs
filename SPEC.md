@@ -2417,6 +2417,9 @@ posting before records began stays quiet unless positively recorded unavailable.
 Ordinary notifies never replay. Saved posting and keyed OS-presence evidence avoid
 repeats; unresolved contacts use their durable posting record. Automatic identity
 setup never claims a human mailbox read.
+High-priority notifies require an explicit saved unavailable route for restart
+recovery: older versions never recorded their successful posts, so a missing
+record after the ask checkpoint is not evidence that a notify was hidden.
 Doctor warns if the local notifier cannot post. Legacy manually enrolled
 biometric relay authority is unchanged. See docs/NETWORK.md §8.
 
