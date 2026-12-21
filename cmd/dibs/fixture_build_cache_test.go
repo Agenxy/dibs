@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -22,10 +23,7 @@ func TestCLIFixtureBuildsCompileOnceWithPrivateImagesAndExactFlags(t *testing.T)
 	if err := os.WriteFile(source, []byte(program), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cache, err := newFixtureBuildCache(filepath.Join(root, "cache"), serviceFixtureSource)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cache := newFixtureBuildCache(filepath.Join(root, "cache"), serviceFixtureSource)
 	// Later test HOME/cache changes must not cause fresh Go module downloads or
 	// change the compiler environment of a package-run template.
 	badCache := filepath.Join(root, "not-a-cache-directory")
@@ -114,10 +112,7 @@ func TestCLIFixtureFailedBuildNeverPublishesAnImage(t *testing.T) {
 	if err := os.WriteFile(source, []byte("not valid Go"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cache, err := newFixtureBuildCache(filepath.Join(root, "cache"), serviceFixtureSource)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cache := newFixtureBuildCache(filepath.Join(root, "cache"), serviceFixtureSource)
 	for range 2 {
 		destination := filepath.Join(t.TempDir(), "not-published")
 		err := cache.copy(t, t.Context(), destination, source)
@@ -132,5 +127,22 @@ func TestCLIFixtureFailedBuildNeverPublishesAnImage(t *testing.T) {
 	entry, _, err := cache.entry(source, nil)
 	if err != nil || entry.runs != 1 {
 		t.Fatal("failed compilation was retried or lost", err)
+	}
+}
+
+func TestCLIFixtureCacheDoesNotRequireACompilerUntilBuild(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	root := t.TempDir()
+	cache := newFixtureBuildCache(filepath.Join(root, "cache"), serviceFixtureSource)
+	if !errors.Is(cache.toolErr, exec.ErrNotFound) || len(cache.entries) != 0 {
+		t.Fatal("setup: compiler was not absent or cache eagerly built an image")
+	}
+	destination := filepath.Join(root, "not-published")
+	err := cache.copy(t, t.Context(), destination, ".")
+	if !errors.Is(err, exec.ErrNotFound) {
+		t.Fatal("an actual build did not report the missing compiler", err)
+	}
+	if _, err := os.Stat(destination); !os.IsNotExist(err) {
+		t.Fatal("a missing compiler published an executable", err)
 	}
 }

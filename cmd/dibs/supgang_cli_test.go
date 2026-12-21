@@ -118,10 +118,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	isolateCLIServiceHome(dir)
-	cliFixtureBuilds, err = newFixtureBuildCache(filepath.Join(dir, "compiled-fixtures"), serviceFixtureSource)
-	if err != nil {
-		panic(err)
-	}
+	cliFixtureBuilds = newFixtureBuildCache(filepath.Join(dir, "compiled-fixtures"), serviceFixtureSource)
 	testexec.SetHarnessHome(os.Getenv("HOME"))
 	harnessenv.RealShower = harnessenv.Shower{
 		Holds: func(string) bool { panic("unfaked app access in dibs CLI test") },

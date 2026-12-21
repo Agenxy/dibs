@@ -28,6 +28,7 @@ var cliFixtureBuilds *fixtureBuildCache
 
 type fixtureBuildCache struct {
 	root, source, tool string
+	toolErr            error
 	env                []string
 	mu                 sync.Mutex
 	entries            map[string]*fixtureBuildEntry
@@ -45,15 +46,17 @@ type fixtureBuildEntry struct {
 // private-copy failure into a skip as a side effect of sharing compilation.
 type fixtureCompileError struct{ error }
 
-func newFixtureBuildCache(root, source string) (*fixtureBuildCache, error) {
+func (e *fixtureCompileError) Unwrap() error { return e.error }
+
+func newFixtureBuildCache(root, source string) *fixtureBuildCache {
 	tool, err := exec.LookPath("go")
-	if err != nil {
-		return nil, err
-	}
+	// Some re-exec fixtures intentionally have no compiler on PATH. Creating
+	// their cache must not require compilation; preserve any lookup failure
+	// until a caller actually requests a build.
 	return &fixtureBuildCache{
-		root: root, source: source, tool: tool, env: os.Environ(),
+		root: root, source: source, tool: tool, toolErr: err, env: os.Environ(),
 		entries: make(map[string]*fixtureBuildEntry),
-	}, nil
+	}
 }
 
 func buildCLIFixture(t *testing.T, destination, source string, flags ...string) {
@@ -113,6 +116,9 @@ func (c *fixtureBuildCache) copy(t *testing.T, ctx context.Context, destination,
 }
 
 func (c *fixtureBuildCache) compile(ctx context.Context, image, source string, flags []string) error {
+	if c.toolErr != nil {
+		return &fixtureCompileError{c.toolErr}
+	}
 	if err := os.MkdirAll(filepath.Dir(image), 0o700); err != nil {
 		return err
 	}
