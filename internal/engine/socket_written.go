@@ -94,17 +94,7 @@ func (e *Engine) pruneSocketWritten() {
 		for _, m := range e.state.Inbox(id) {
 			live["mail:"+noticeKey(id, m.Serial)] = true
 		}
-		for _, n := range e.takeNotices(id) {
-			live["notice:"+noticeKey(id, n.Serial)] = true
-			if len(e.restartWakes.items) > 0 {
-				live[restartNoticeKey(id, n)] = true
-			}
-		}
-		for _, group := range e.outcomeGroups(id) {
-			for _, unit := range group.units {
-				live["notice:"+noticeKey(id, unit.serial)] = true
-			}
-		}
+		e.keepLiveNoticeReceipts(id, live)
 		for _, a := range e.state.Unacked(id) {
 			live["announcement:"+id+"\x00"+strconv.FormatUint(a.Serial, 10)] = true
 		}
@@ -114,6 +104,20 @@ func (e *Engine) pruneSocketWritten() {
 	for key := range e.socketWritten {
 		if !live[key] {
 			delete(e.socketWritten, key)
+		}
+	}
+}
+
+func (e *Engine) keepLiveNoticeReceipts(agent string, live map[string]bool) {
+	for _, n := range e.takeNotices(agent) {
+		live["notice:"+noticeKey(agent, n.Serial)] = true
+		if len(e.restartWakes.items) > 0 {
+			live[restartNoticeKey(agent, n)] = true
+		}
+	}
+	for _, group := range e.outcomeGroups(agent) {
+		for _, unit := range group.units {
+			live["notice:"+noticeKey(agent, unit.serial)] = true
 		}
 	}
 }
