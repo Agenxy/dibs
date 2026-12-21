@@ -88,6 +88,8 @@ var dataFiles = map[string]fileClass{
 	"backup-status.json":             {omitted, "job health belongs to the active hub"},
 	"backup-recovery.agekey":         {omitted, "key custody must stay on a third computer"},
 	"backup.log":                     {omitted, "daily backup supervisor log"},
+	"bridge-outage.json":             {omitted, "local notification attempt receipt"},
+	".bridge-outage.lock":            {omitted, "local notification receipt writer lock"},
 	".backup-run.lock":               {omitted, "backup scheduler lock"},
 	".backup-work":                   {omitted, "private temporary daily spool"},
 
@@ -110,6 +112,7 @@ var dataFiles = map[string]fileClass{
 var operatorPrefixes = []string{"dibs.toml.bak-", "solis-forward."}
 
 var dataPrefixes = map[string]string{
+	".bridge-outage-":       "local notification receipt publication temporary",
 	"notification-receipt-": "private temporary reply socket directory",
 	".client-drift-":        "in-flight client drift receipt replacement",
 	".guest-release-":       "in-flight release cache replacement",

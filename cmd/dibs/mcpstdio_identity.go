@@ -86,7 +86,13 @@ func noteClientInfo(msg map[string]any) {
 	if params == nil {
 		return
 	}
-	if ci, ok := params["clientInfo"].(map[string]any); ok {
+	ci, _ := params["clientInfo"].(map[string]any)
+	if meta, ok := params["_meta"].(map[string]any); ok {
+		if native, ok := meta["io.modelcontextprotocol/clientInfo"].(map[string]any); ok {
+			ci = native
+		}
+	}
+	if ci != nil {
 		lastClientInfo = ci
 	}
 	if caps, ok := params["capabilities"].(map[string]any); ok {
@@ -101,6 +107,10 @@ func enrichRegister(line []byte) []byte {
 }
 
 func enrichRegisterObserved(line []byte, statedNonce *bool) []byte {
+	return enrichRegisterWithCustody(line, statedNonce, false, false)
+}
+
+func enrichRegisterWithCustody(line []byte, statedNonce *bool, managed, secondary bool) []byte {
 	var msg map[string]any
 	if json.Unmarshal(line, &msg) != nil {
 		return line
@@ -292,11 +302,13 @@ func enrichRegisterObserved(line []byte, statedNonce *bool) []byte {
 	}
 	hadRecovery := args["recovery_nonces"] != nil
 	pinned := pinnedNonce()
-	if sharedAntigravity {
+	if sharedAntigravity || secondary {
 		pinned = "" // a process-wide credential cannot identify a conversation
 	}
-	if err := enrichNonce(args, pinned, registrationNonceScope(params)); err != nil {
-		return nonceCacheRefusal(line, err)
+	if !managed {
+		if err := enrichNonce(args, pinned, registrationNonceScope(params)); err != nil {
+			return nonceCacheRefusal(line, err)
+		}
 	}
 	nonceAfter, _ := args["nonce"].(string)
 	_, hasRecovery := args["recovery_nonces"]

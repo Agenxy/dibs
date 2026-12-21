@@ -19,6 +19,7 @@ import (
 )
 
 func (d *diagnosis) checkJoinedHostCredential(dir string) error {
+	d.checkOutageReceipt(dir)
 	marker, err := coordinationCredentialIn(dir)
 	if err != nil {
 		d.bad("joined host credential unavailable", err.Error())

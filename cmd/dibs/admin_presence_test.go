@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/agenxy/dibs/internal/localtransport"
-	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
@@ -128,9 +127,7 @@ func TestCodexHooksTrustUsesOnlyCodex(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	if out, err := procexec.Command(t.Context(), "go", "build", "-o", binary, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("build Codex fixture: %v %s", err, out)
-	}
+	buildCLIFixture(t, binary, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
 	t.Setenv("CODEX_HOME", home)
 	t.Setenv("DIBS_TEST_APPROVAL_REFRESH", "1")

@@ -127,8 +127,9 @@ func shipFor(ctx context.Context, client *http.Client, url, secret, root, tok st
 
 // shipHandoff is one shipment as the next image needs it.
 type shipHandoff struct {
-	Root  string `json:"root"`
-	Token string `json:"token"`
+	Root    string `json:"root"`
+	Token   string `json:"token,omitempty"`
+	Custody string `json:"custody,omitempty"`
 }
 
 // currentShipments lists what this image ships for, sorted by root so the
@@ -388,6 +389,7 @@ func portablePayload(goos string, p *overlap.Payload) {
 }
 
 func shipIndex(ctx context.Context, client *http.Client, url, secret, token, root string) error {
+	ctx = fenceBackgroundCredential(ctx, token)
 	mctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	payload, err := overlap.Ship(mctx, root, overlap.DefaultCoChangeOptions)

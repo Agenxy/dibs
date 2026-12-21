@@ -20,6 +20,8 @@ import (
 // The same file on the old commit fails because that command cannot install a
 // versioned plugin. Every fixture binary/file belongs to this test's temp root.
 func TestCodexPluginCommand(t *testing.T) {
+	// The shipped command owns all state through its private environment.
+	t.Parallel()
 	bin := t.TempDir()
 	suffix := ""
 	if runtime.GOOS == "windows" {
@@ -28,10 +30,7 @@ func TestCodexPluginCommand(t *testing.T) {
 	dibs := filepath.Join(bin, "dibs"+suffix)
 	codex := filepath.Join(bin, "codex-fixture"+suffix)
 	for _, build := range []struct{ output, source string }{{dibs, "."}, {codex, "./testdata/codexplugin"}} {
-		cmd := exec.Command("go", "build", "-ldflags=-X github.com/agenxy/dibs/internal/build.Version=0.0.14", "-o", build.output, build.source)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build fixture: %v %s", err, out)
-		}
+		buildCLIFixture(t, build.output, build.source, "-ldflags=-X github.com/agenxy/dibs/internal/build.Version=0.0.14")
 		testexec.PrepareExecutable(t, exec.Command(build.output, "--version"))
 	}
 	for _, mode := range []string{"dry", "ok", "fail", "late-fail", "partial", "wrong-receipt"} {

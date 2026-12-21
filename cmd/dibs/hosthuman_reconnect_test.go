@@ -243,10 +243,7 @@ func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	build := procexec.Command(t.Context(), "go", "build", "-o", binary, "../dibd")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build actual recovery daemon: %v %s", err, out)
-	}
+	buildCLIFixture(t, binary, "../dibd")
 	const secret, password = "host-recovery-fixture-local-secret", "host-recovery-fixture-password"
 	hash, err := adminpw.Hash(password)
 	if err != nil {

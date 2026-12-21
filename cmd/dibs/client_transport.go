@@ -67,7 +67,7 @@ func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.R
 	if r.Header.Get(serviceauth.Header) != "" && kind != localtransport.HTTPS {
 		return nil, errors.New("service credentials require the verified HTTPS transport")
 	}
-	forward, err := forwardTrustFor(dir, r)
+	forward, err := requestTransportTrust(dir, r)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +83,17 @@ func (g *guardedTransport) secureRoundTrip(r *http.Request, dir string) (*http.R
 		}
 	}
 	return rt.RoundTrip(r)
+}
+
+func requestTransportTrust(dir string, r *http.Request) (forwardTrust, error) {
+	if r.Header.Get(hostauth.Header) == "" {
+		return forwardTrustFor(dir, r)
+	}
+	trust, err := joinedTrustFor(dir, r)
+	if call := credentialCallFrom(r); err == nil && call != nil && call.route.trust != trust.fingerprint() {
+		return forwardTrust{}, errors.New("the managed credential's joined board trust changed")
+	}
+	return trust, err
 }
 
 func (g *guardedTransport) transportFor(

@@ -5,6 +5,48 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Joined host bridges attempt one passive local outage notice after five awake
+  minutes of sustained connection failure, using the existing wake stream.
+  Sleep/offline intervals reset grace; persisted attempts and stable recovery
+  coalesce flapping and restarts. No permission prompt, repair, app opening or
+  agent wake is added; clicks remain passive after broker/app restart. Local
+  native default-route eligibility excludes tunnels and VM bridges; unreadable
+  routing state or LAN-only/no gateway suppresses alerts. OS acceptance is not
+  screen visibility.
+- The CI-account isolation probe requires explicit denied directories as well
+  as files, including the owner's home and harness transcript directories.
+  A directory that can be searched but not listed correctly fails isolation.
+- A qualified Claude Code bridge keeps its own mailbox credentials
+  out of harness transcripts and their copies. The cache is private to the OS
+  account and same-account processes can read it. A verified transport change
+  retains recovery for the same board and session. The hub move owner and CI
+  isolation checks can include explicitly inventoried transcript directories.
+
+### Fixed
+
+- A qualified Claude Code bridge remembers a mailbox rename confirmed by the
+  board. Registering under the new name keeps the same mailbox, and the next
+  managed roster reply can repair a missed rename.
+
+- CLI tests compile matching fixture binaries once per package run, while
+  retaining private executable copies and distinct build flags/version stamps.
+  Independent command fixtures run concurrently without changing their waits
+  or the race-suite deadline.
+- Ordinary and release-stamped CLI race gates compile one test binary and
+  run its complete tests, examples and fuzz seeds across three isolated
+  processes. Inventory and runtime accounting reject lost or repeated tests;
+  each process retains the 15-minute limit and runs tests serially.
+- Local lint tasks wait for another runner while retaining the shared lock and
+  all configured checks, instead of failing admission during concurrent work.
+- `dibs doctor` reports unreadable local outage history without deleting or
+  repairing it; coordination continues while unknown alert history suppresses
+  a notice.
+- Handoffs and high-priority notifies to a closed Claude Desktop thread go
+  through an opted-in relay seat, as questions and requests already did. They
+  used to alert the person even when a relay was available.
+
 ## [0.0.41] - 2026-12-21
 
 ### Added

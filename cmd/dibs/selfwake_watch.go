@@ -313,7 +313,10 @@ func (iw *inboxWatcher) startFor(
 	sub, cancel := context.WithCancel(ctx)
 	st := &inboxStream{
 		key: key, token: token, session: session, cancel: cancel, since: since, claim: rand.Text(),
-		source: wakeDigestSource{key: key, token: token, session: session, client: client, url: url, secret: secret},
+		source: wakeDigestSource{
+			key: key, token: token, session: session, client: client, url: url, secret: secret,
+			worker: ctx,
+		},
 	}
 	if prev != nil {
 		st.refresh = prev.refresh
@@ -352,6 +355,7 @@ func (iw *inboxWatcher) run(
 func (iw *inboxWatcher) stream(
 	ctx context.Context, client *http.Client, url, secret string, st *inboxStream, waker *selfWaker,
 ) {
+	ctx = fenceBackgroundCredential(ctx, st.token)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(iw.listenBody(st)))
 	if err != nil {
 		return
