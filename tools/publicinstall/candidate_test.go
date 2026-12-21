@@ -4,6 +4,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -61,19 +62,42 @@ end
 }
 
 func TestCandidateManifestRefusesWrongIdentityPathsAndBytes(t *testing.T) {
-	for _, mutation := range []string{"none", "sha", "version", "path", "reordered", "extra", "bytes"} {
+	const (
+		selected = "dibs_0.0.17_linux_amd64.tar.gz"
+		optional = "dibs_0.0.17_linux_arm64.tar.gz"
+	)
+	for _, tc := range []struct{ name, want string }{
+		{name: "reduced"},
+		{name: "full"},
+		{"sha", "exact input SHA/version/artifact set"},
+		{"version", "exact input SHA/version/artifact set"},
+		{"path", "unexpected or reordered path"},
+		{"reordered", "unexpected or reordered path"},
+		{"extra", "exact input SHA/version/artifact set"},
+		{"bytes", "artifact digest mismatch: " + selected},
+		{"metadata-bytes", "artifact digest mismatch: checksums.txt"},
+		{"missing-cask", "required candidate artifact missing: dibs.rb"},
+		{"missing-checksums", "required candidate artifact missing: checksums.txt"},
+		{"missing-archive", "required candidate artifact missing: " + selected},
+		{"optional-bytes", "artifact digest mismatch: " + optional},
+		{"optional-invalid-digest", "invalid SHA256 digest: " + optional},
+	} {
+		mutation := tc.name
 		t.Run(mutation, func(t *testing.T) {
 			dir := t.TempDir()
 			o := options{candidateDir: dir, sha: strings.Repeat("a", 40), tag: "v0.0.17"}
 			m := candidateManifest{Schema: 1, SHA: o.sha, Version: "0.0.17"}
 			for _, name := range candidateNames(m.Version) {
 				path := filepath.Join(dir, name)
-				if err := os.WriteFile(path, []byte("fixture:"+name), 0o600); err != nil {
-					t.Fatal(err)
+				data := []byte("fixture:" + name)
+				if mutation == "full" || name == "dibs.rb" || name == "checksums.txt" || name == selected {
+					if err := os.WriteFile(path, data, 0o600); err != nil {
+						t.Fatal(err)
+					}
 				}
-				digest, err := candidateDigest(path)
-				if err != nil {
-					t.Fatal(err)
+				digest := fmt.Sprintf("%x", sha256.Sum256(data))
+				if mutation == "optional-invalid-digest" && name == optional {
+					digest = strings.Repeat("z", 64)
 				}
 				m.Files = append(m.Files, candidateFile{name, digest})
 			}
@@ -88,8 +112,14 @@ func TestCandidateManifestRefusesWrongIdentityPathsAndBytes(t *testing.T) {
 				m.Files[0], m.Files[1] = m.Files[1], m.Files[0]
 			case "extra":
 				m.Files = append(m.Files, m.Files[0])
-			case "bytes":
-				if err := os.WriteFile(filepath.Join(dir, m.Files[0].Name), []byte("replacement cask"), 0o600); err != nil {
+			}
+			if name := map[string]string{"bytes": selected, "metadata-bytes": "checksums.txt", "optional-bytes": optional}[mutation]; name != "" {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("wrong bytes"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name := map[string]string{"missing-archive": selected, "missing-cask": "dibs.rb", "missing-checksums": "checksums.txt"}[mutation]; name != "" {
+				if err := os.Remove(filepath.Join(dir, name)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -100,9 +130,60 @@ func TestCandidateManifestRefusesWrongIdentityPathsAndBytes(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "candidate.json"), body, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err = readCandidate(o)
-			if (err == nil) != (mutation == "none") {
-				t.Fatalf("manifest admission mismatch: %v", err)
+			_, err = readCandidate(o, "amd64")
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestCandidateStageChecksArchivesThatAreNotUploaded(t *testing.T) {
+	const arm64 = "dibs_0.0.17_linux_arm64.tar.gz"
+	for _, tc := range []struct{ name, want string }{
+		{name: "full-matrix"},
+		{"wrong-bytes", "built candidate archive digest differs from checksums.txt: " + arm64},
+		{"missing-archive", arm64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dist := t.TempDir()
+			casks := filepath.Join(dist, "homebrew", "Casks")
+			if err := os.MkdirAll(casks, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			write := func(path, data string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(filepath.Join(casks, "dibs.rb"), "fixture cask")
+			var sums strings.Builder
+			for _, archive := range []string{
+				"dibs_0.0.17_darwin_arm64.tar.gz", "dibs_0.0.17_linux_amd64.tar.gz",
+				arm64, "dibs_0.0.17_linux_riscv64.tar.gz",
+			} {
+				fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(archive)), archive)
+				switch {
+				case archive == arm64 && tc.name == "missing-archive":
+				case archive == arm64 && tc.name == "wrong-bytes":
+					write(filepath.Join(dist, archive), "changed archive")
+				default:
+					write(filepath.Join(dist, archive), archive)
+				}
+			}
+			write(filepath.Join(dist, "checksums.txt"), sums.String())
+			files, err := stageCandidateSnapshot(dist, t.TempDir(), "0.0.17")
+			if tc.want == "" {
+				if err != nil || len(files) != 6 {
+					t.Fatalf("wanted metadata and all four verified archives, got %v: %v", files, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
 			}
 		})
 	}

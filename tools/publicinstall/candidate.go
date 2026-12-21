@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,7 +24,10 @@ import (
 	"github.com/agenxy/dibs/internal/selfupdate"
 )
 
-var candidateSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var (
+	candidateSHA    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	candidateSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
 
 func (r *runner) nextCandidateTag() (string, error) {
 	out, err := r.command("candidate-latest-tags", os.Environ(), "git", "tag", "--list", "v*")
@@ -110,21 +114,47 @@ func (r *runner) buildCandidate(o options) error {
 		return err
 	}
 	manifest := candidateManifest{Schema: 1, SHA: o.sha, Version: strings.TrimPrefix(o.tag, "v")}
-	for _, name := range candidateNames(manifest.Version) {
-		source := filepath.Join(repo, "dist", name)
-		if name == "dibs.rb" {
-			source = filepath.Join(repo, "dist", "homebrew", "Casks", name)
-		}
-		if err := copyCandidateFile(source, filepath.Join(r.root, name)); err != nil {
-			return err
-		}
-		digest, err := candidateDigest(filepath.Join(r.root, name))
-		if err != nil {
-			return err
-		}
-		manifest.Files = append(manifest.Files, candidateFile{name, digest})
+	manifest.Files, err = stageCandidateSnapshot(filepath.Join(repo, "dist"), r.root, manifest.Version)
+	if err != nil {
+		return err
 	}
 	return r.writeCandidateManifest(o, manifest)
+}
+
+// Validate every release archive on the producer, including those the Linux
+// installation job never downloads. The manifest still describes the full build.
+func stageCandidateSnapshot(dist, out, version string) ([]candidateFile, error) {
+	// #nosec G304 -- dist is the checked-out repository's snapshot directory; the file name is fixed.
+	checksums, err := os.ReadFile(filepath.Join(dist, selfupdate.ChecksumsName))
+	if err != nil {
+		return nil, err
+	}
+	var files []candidateFile
+	for _, name := range candidateNames(version) {
+		source := filepath.Join(dist, name)
+		if name == "dibs.rb" {
+			source = filepath.Join(dist, "homebrew", "Casks", name)
+		}
+		destination := filepath.Join(out, name)
+		if err := copyCandidateFile(source, destination); err != nil {
+			return nil, err
+		}
+		digest, err := candidateDigest(destination)
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasSuffix(name, ".tar.gz") {
+			want, err := selfupdate.ChecksumFor(string(checksums), name)
+			if err != nil {
+				return nil, err
+			}
+			if digest != want {
+				return nil, fmt.Errorf("built candidate archive digest differs from %s: %s", selfupdate.ChecksumsName, name)
+			}
+		}
+		files = append(files, candidateFile{name, digest})
+	}
+	return files, nil
 }
 
 func (r *runner) writeCandidateManifest(o options, manifest candidateManifest) error {
@@ -168,10 +198,14 @@ func (r *runner) candidateTag(o options) error {
 
 func candidateNames(version string) []string {
 	return []string{
-		"dibs.rb", "checksums.txt", "dibs_" + version + "_darwin_arm64.tar.gz",
-		"dibs_" + version + "_linux_amd64.tar.gz", "dibs_" + version + "_linux_arm64.tar.gz",
-		"dibs_" + version + "_linux_riscv64.tar.gz",
+		"dibs.rb", selfupdate.ChecksumsName, "dibs_" + version + "_darwin_arm64.tar.gz",
+		candidateLinuxArchive(version, "amd64"), candidateLinuxArchive(version, "arm64"),
+		candidateLinuxArchive(version, "riscv64"),
 	}
+}
+
+func candidateLinuxArchive(version, arch string) string {
+	return "dibs_" + version + "_linux_" + arch + ".tar.gz"
 }
 
 func candidateDigest(path string) (string, error) {
@@ -206,7 +240,7 @@ func copyCandidateFile(from, to string) error {
 	return errors.Join(copyErr, dst.Close())
 }
 
-func readCandidate(o options) (candidateManifest, error) {
+func readCandidate(o options, arch string) (candidateManifest, error) {
 	var m candidateManifest
 	body, err := os.ReadFile(filepath.Join(o.candidateDir, "candidate.json"))
 	if err != nil {
@@ -215,20 +249,41 @@ func readCandidate(o options) (candidateManifest, error) {
 	if err := json.Unmarshal(body, &m); err != nil {
 		return m, err
 	}
-	if m.Schema != 1 || m.SHA != o.sha || m.Version != strings.TrimPrefix(o.tag, "v") ||
-		len(m.Files) != len(candidateNames(m.Version)) {
+	names := candidateNames(m.Version)
+	if m.Schema != 1 || m.SHA != o.sha || m.Version != strings.TrimPrefix(o.tag, "v") || len(m.Files) != len(names) {
 		return m, errors.New("candidate manifest does not bind the exact input SHA/version/artifact set")
 	}
-	for i, name := range candidateNames(m.Version) {
+	archive := candidateLinuxArchive(m.Version, arch)
+	if !slices.Contains(names, archive) {
+		return m, fmt.Errorf("candidate manifest has no Linux archive for architecture %s", arch)
+	}
+	for i, name := range names {
 		if m.Files[i].Name != name {
 			return m, errors.New("candidate manifest has an unexpected or reordered path")
 		}
-		digest, err := candidateDigest(filepath.Join(o.candidateDir, name))
-		if err != nil || digest != m.Files[i].SHA256 {
-			return m, fmt.Errorf("candidate artifact digest mismatch: %s", name)
+		if !candidateSHA256.MatchString(m.Files[i].SHA256) {
+			return m, fmt.Errorf("candidate manifest has an invalid SHA256 digest: %s", name)
+		}
+		required := name == archive || name == "dibs.rb" || name == selfupdate.ChecksumsName
+		if err := verifyCandidateFile(o.candidateDir, m.Files[i], required); err != nil {
+			return m, err
 		}
 	}
 	return m, nil
+}
+
+func verifyCandidateFile(dir string, file candidateFile, required bool) error {
+	digest, err := candidateDigest(filepath.Join(dir, file.Name))
+	if errors.Is(err, os.ErrNotExist) {
+		if required {
+			return fmt.Errorf("required candidate artifact missing: %s", file.Name)
+		}
+		return nil // the producer checked the omitted archive
+	}
+	if err != nil || digest != file.SHA256 {
+		return fmt.Errorf("candidate artifact digest mismatch: %s", file.Name)
+	}
+	return nil
 }
 
 func adaptCandidateCask(original []byte, tag, origin string) ([]byte, error) {
@@ -262,7 +317,7 @@ func candidateURLPrefix(original []byte, tag string) (string, error) {
 }
 
 func (r *runner) installCandidate(o options) error {
-	m, err := readCandidate(o)
+	m, err := readCandidate(o, runtime.GOARCH)
 	if err != nil {
 		return err
 	}
@@ -273,7 +328,7 @@ func (r *runner) installCandidate(o options) error {
 	server := httptest.NewServer(http.StripPrefix("/Agenxy/dibs/releases/download/"+o.tag,
 		http.FileServer(http.Dir(o.candidateDir))))
 	defer server.Close()
-	name := "dibs_" + m.Version + "_linux_" + runtime.GOARCH + ".tar.gz"
+	name := candidateLinuxArchive(m.Version, runtime.GOARCH)
 	if err := r.candidateBrew(o, server.URL); err != nil {
 		return err
 	}

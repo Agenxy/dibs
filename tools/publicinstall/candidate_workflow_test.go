@@ -14,7 +14,7 @@ import (
 // Workflow authority and dependency edges are static properties. Actual
 // Homebrew installation remains a separate hosted proof, never inferred here.
 func candidateWorkflowBoundary(candidate, release string) error {
-	for _, forbidden := range []string{"secrets.", "contents: write", "id-token:", "continue-on-error", "secrets: inherit"} {
+	for _, forbidden := range []string{"secrets.", "contents: write", "actions: write", "id-token:", "continue-on-error", "secrets: inherit"} {
 		if strings.Contains(candidate, forbidden) {
 			return errors.New("candidate workflow widens authority or hides failure: " + forbidden)
 		}
@@ -23,8 +23,7 @@ func candidateWorkflowBoundary(candidate, release string) error {
 		"\npermissions:\n  contents: read\n", "\n  workflow_call:\n", "runs-on: macos-latest",
 		"runs-on: ubuntu-latest", "ref: ${{ inputs.sha }}", "persist-credentials: false",
 		"needs: artifacts", "-mode candidate-build", "-mode candidate-linux", "if: always()",
-		"/dibs-candidate/candidate.json", "/dibs-candidate/dibs.rb", "/dibs-candidate/checksums.txt",
-		"/dibs-candidate/*.tar.gz", "/candidate-linux-receipt/receipt.json", "/candidate-linux-receipt/*.log",
+		"/candidate-linux-receipt/receipt.json", "/candidate-linux-receipt/*.log",
 	} {
 		if !strings.Contains(candidate, required) {
 			return errors.New("candidate workflow boundary missing: " + required)
@@ -87,6 +86,16 @@ func candidateArtifactBoundary(workflow string) error {
 	if err != nil {
 		return err
 	}
+	const paths = `          path: |
+            ${{ runner.temp }}/dibs-candidate/candidate.json
+            ${{ runner.temp }}/dibs-candidate/dibs.rb
+            ${{ runner.temp }}/dibs-candidate/checksums.txt
+            ${{ runner.temp }}/dibs-candidate/dibs_*_linux_amd64.tar.gz
+          if-no-files-found: error
+`
+	if strings.Count(upload, "\n          path:") != 1 || !strings.Contains(upload, paths) {
+		return errors.New("candidate upload must contain only the Linux AMD64 archive and its metadata")
+	}
 	consumer, err := job("linux")
 	if err != nil {
 		return err
@@ -117,12 +126,16 @@ func TestCandidateAcceptanceIsReadOnlyAndRequiredBeforeReleasePreflight(t *testi
 	}
 	for _, mutation := range []struct{ from, to string }{
 		{"contents: read", "contents: write"},
+		{"contents: read", "contents: read\n  actions: write"},
 		{"persist-credentials: false", "persist-credentials: true"},
 		{"runs-on: macos-latest", "runs-on: ubuntu-latest"},
 		{"needs: artifacts", "needs: []"},
 		{"if: always()", "if: success()"},
 		{"permissions:\n", "permissions:\n  id-token: write\n"},
-		{"/dibs-candidate/*.tar.gz", "/dibs-candidate/**"},
+		{"/dibs-candidate/dibs_*_linux_amd64.tar.gz", "/dibs-candidate/*.tar.gz"},
+		{"/dibs-candidate/dibs_*_linux_amd64.tar.gz", "/dibs-candidate/dibs_*_linux_arm64.tar.gz"},
+		{"/dibs-candidate/dibs_*_linux_amd64.tar.gz", "/dibs-candidate/dibs_*_linux_amd64.tar.gz\n" +
+			"            ${{ runner.temp }}/dibs-candidate/dibs_*_darwin_arm64.tar.gz"},
 	} {
 		changed := strings.ReplaceAll(candidate, mutation.from, mutation.to)
 		if changed == candidate || candidateWorkflowBoundary(changed, release) == nil {

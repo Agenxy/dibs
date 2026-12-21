@@ -42,11 +42,12 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ env.CANDIDATE_ARTIFACT_NAME }}
+          # The producer checked every archive. Only the AMD64 runner below installs one.
           path: |
             ${{ runner.temp }}/dibs-candidate/candidate.json
             ${{ runner.temp }}/dibs-candidate/dibs.rb
             ${{ runner.temp }}/dibs-candidate/checksums.txt
-            ${{ runner.temp }}/dibs-candidate/*.tar.gz
+            ${{ runner.temp }}/dibs-candidate/dibs_*_linux_amd64.tar.gz
           if-no-files-found: error
           retention-days: 1
 
