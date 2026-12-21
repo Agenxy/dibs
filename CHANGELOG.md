@@ -49,6 +49,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `dibs doctor` reports unreadable local outage history without deleting or
   repairing it; coordination continues while unknown alert history suppresses
   a notice.
+- Handoffs and high-priority notifies to a closed Claude Desktop thread go
+  through an opted-in relay seat, as questions and requests already did. They
+  used to alert the person even when a relay was available.
 - A killed credential cache writer no longer leaves its pending writes in the
   way of the next recovery transaction.
 
