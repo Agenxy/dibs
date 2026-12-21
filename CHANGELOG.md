@@ -40,6 +40,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   retaining private executable copies and distinct build flags/version stamps.
   Independent command fixtures run concurrently without changing their waits
   or the race-suite deadline.
+- Ordinary and release-stamped CLI race gates compile one test binary and
+  run its complete tests, examples and fuzz seeds across three isolated
+  processes. Inventory and runtime accounting reject lost or repeated tests;
+  each process retains the 15-minute limit and runs tests serially.
 - Local lint tasks wait for another runner while retaining the shared lock and
   all configured checks, instead of failing admission during concurrent work.
 - `dibs doctor` reports unreadable local outage history without deleting or

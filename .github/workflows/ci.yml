@@ -99,8 +99,12 @@ jobs:
       - name: kernel peer identity and port squatting by a second OS user
         working-directory: cmd/dibd
         run: mise exec -- sudo -n env "PATH=$PATH" GOPROXY=off DIBS_Q_CI=1 "DIBS_Q_CLI=$RUNNER_TEMP/dibs-local-uid-cli" "$RUNNER_TEMP/dibs-local-uid.test" -test.run '^TestLocalIPCKernelRejectsOtherUID$' -test.timeout 3m -test.v
-      - name: every package, with the race detector
-        run: mise exec -- go test -race -count=1 -timeout=15m ./...
+      - name: every other package, with the race detector
+        run: mise exec -- go run ./tools/clishards -others
+      - name: complete CLI race inventory in three isolated processes
+        run: mise exec -- go run ./tools/clishards
+      - name: release-stamped CLI race inventory in three isolated processes
+        run: mise exec -- go run ./tools/clishards -stamp 0.0.10
       - name: native local-route classification and isolated offline namespace
         run: mise exec -- go test -race -count=1 -timeout=2m -v ./internal/bridgeoutage -run '^TestLinux'
   linux-riscv64:
