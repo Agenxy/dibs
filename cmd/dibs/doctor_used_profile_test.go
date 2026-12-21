@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -261,5 +262,77 @@ func TestDoctorIPCPreflightAuditsFilesBeforeAPlannedRootTightening(t *testing.T)
 	info, err := os.Stat(dir)
 	if err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("preflight changed the pending root: %v", err)
+	}
+}
+
+func TestDoctorUsedProfileConfigMode(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		mode    os.FileMode
+		warning bool
+	}{
+		{"readable", 0o644, true},
+		{"group writable", 0o664, false},
+		{"other writable", 0o646, false},
+		{"write ACL", 0o644, false},
+		{"hard link", 0o600, false},
+		{"symlink", 0o600, false},
+		{"readable directory", 0o644, false},
+		{"nested config", 0o644, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := usedDoctorProfile(t)
+			path := filepath.Join(dir, "dibs.toml")
+			switch tc.name {
+			case "nested config":
+				nested := filepath.Join(dir, "nested")
+				if err := os.Mkdir(nested, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				path = filepath.Join(nested, "dibs.toml")
+			case "readable directory":
+				if err := os.Chmod(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			target := path
+			if tc.name == "hard link" || tc.name == "symlink" {
+				target = filepath.Join(filepath.Dir(dir), "config")
+			}
+			usedDoctorFile(t, target, tc.mode)
+			if err := os.WriteFile(target, []byte("# owner-edited settings\n"), tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.name {
+			case "hard link":
+				if err := os.Link(target, path); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			case "write ACL":
+				if runtimeGOOS() != "darwin" {
+					t.Skip("requires macOS ACLs")
+				}
+				if out, err := exec.Command("/bin/chmod", "+a", "everyone allow write", path).CombinedOutput(); err != nil {
+					t.Fatalf("setup: config ACL: %v %s", err, out)
+				}
+			}
+			report, out, err := usedDoctorReport(t)
+			if tc.warning {
+				if err != nil || !report.Healthy || report.Warnings == 0 ||
+					!strings.Contains(out, "chmod 600 "+shellArg(path)) {
+					t.Fatalf("readable config should warn with a repair command: %v\n%s", err, out)
+				}
+				info, err := os.Lstat(path)
+				if err != nil || info.Mode().Perm() != tc.mode {
+					t.Fatal("doctor changed the config mode")
+				}
+			} else if err == nil || report.Healthy || !strings.Contains(out, path) {
+				t.Fatalf("unsafe config was missed: %v\n%s", err, out)
+			}
+		})
 	}
 }
