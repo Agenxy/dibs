@@ -29,7 +29,7 @@ func TestManagedBridgeKeepsRenamedMailbox(t *testing.T) {
 }
 
 func TestManagedBridgeRepairsRenamedMailbox(t *testing.T) {
-	for _, tool := range []string{"check_in", "register", "resume"} {
+	for _, tool := range []string{"check_in", "register", "remembered nonce", "resume"} {
 		t.Run(tool, func(t *testing.T) {
 			f, verified := newManagedNameFixture(t)
 			id := requireManagedNameMailbox(t, verified("register", map[string]any{"name": "before-rename"}), "")
@@ -44,6 +44,8 @@ func TestManagedBridgeRepairsRenamedMailbox(t *testing.T) {
 			switch tool {
 			case "register", "resume":
 				requireManagedNameMailbox(t, verified(tool, nil), id)
+			case "remembered nonce":
+				requireManagedNameMailbox(t, verified("register", map[string]any{"nonce": saved.Nonce}), id)
 			default:
 				if verified(tool, nil)["board"] == nil {
 					t.Fatal("the managed checkpoint did not return its roster")
