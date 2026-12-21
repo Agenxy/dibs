@@ -55,6 +55,7 @@ var dataFiles = map[string]fileClass{
 	"host_id":                        {control, "source host binding"},
 	"supgang_node_id":                {control, "source host binding"},
 	"supgang_node_id.pending":        {control, "pending host identity evidence"},
+	"ledger_host_machine":            {control, "original ledger alias placement"},
 	"departed_host_ids":              {control, "departed host fences"},
 	"reattach-hints.json":            {control, "recovery hints"},
 	"scorer-advisories.json":         {control, "existing advisory receipts"},

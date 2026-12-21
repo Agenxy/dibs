@@ -196,10 +196,14 @@ fenced cut.** The order is:
 dibd -relocate -dir <restored-current-dir>
 ```
 
-Only the freshly confirmed local id is removed from the departed set. The
-computer being left is recorded as departed: its agents remain remote, while
-the returning computer's agents become local again without rewriting their
-identities, claims or mail. Run `dibs doctor`, verify both periods' mail and
+The freshly confirmed local HostID is removed from the departed set. When the
+board returns to its original computer, its ledger node ID also becomes a local
+alias. The first departure records that computer's fingerprint in
+`ledger_host_machine`. It travels with the board and identifies the original
+alias after the destination proves its own HostID. The computer being left is
+recorded as departed so its agents stay remote. The returning agents keep
+their mailboxes and claims, and any rows under the ledger alias adopt the
+local HostID. Run `dibs doctor`, verify both periods' mail and
 claims, then put the local service back into use. Do not run two writers.
 
 #### Interrupted relocation

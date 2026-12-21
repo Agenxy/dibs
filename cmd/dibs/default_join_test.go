@@ -135,6 +135,9 @@ func TestDefaultJoinCLI(t *testing.T) {
 	t.Run("already joined destination moves and returns with Supgang stopped", func(t *testing.T) {
 		testAuthorityRoundTrip(t, bins, true)
 	})
+	t.Run("original hub aliases stay remote until return", func(t *testing.T) {
+		testAuthorityAliasRoundTrip(t, bins)
+	})
 }
 
 func testAuthorityRoundTrip(t *testing.T, bins string, stopped bool) {
@@ -243,11 +246,11 @@ func proveNewDestinationBinding(t *testing.T, f defaultJoinFixture, command func
 	return string(out)
 }
 
-func assertMovedHostRows(t *testing.T, dir, address, name, host string, preserved map[string]string) string {
+func callMovedBoard(t *testing.T, dir, address, tool string, args map[string]any, result any) {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-		"params": map[string]any{"name": "register", "arguments": map[string]any{"name": name, "detail": true}},
+		"params": map[string]any{"name": tool, "arguments": args},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -273,8 +276,15 @@ func assertMovedHostRows(t *testing.T, dir, address, name, host string, preserve
 		Result struct{ Content []struct{ Text string } }
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil || len(reply.Result.Content) != 1 {
-		t.Fatalf("registration did not return a result: HTTP %d, %v", resp.StatusCode, err)
+		t.Fatalf("%s did not return a result: HTTP %d, %v", tool, resp.StatusCode, err)
 	}
+	if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), result); err != nil {
+		t.Fatalf("%s did not return a valid JSON result", tool)
+	}
+}
+
+func assertMovedHostRows(t *testing.T, dir, address, name, host string, preserved map[string]string) string {
+	t.Helper()
 	var result struct {
 		ID    string `json:"agent_id"`
 		Board struct {
@@ -284,7 +294,8 @@ func assertMovedHostRows(t *testing.T, dir, address, name, host string, preserve
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &result); err != nil || result.ID == "" {
+	callMovedBoard(t, dir, address, "register", map[string]any{"name": name, "detail": true}, &result)
+	if result.ID == "" {
 		t.Fatal("registration did not create a fixture row")
 	}
 	observed := make(map[string]string)
@@ -324,6 +335,13 @@ func startBoundMove(t *testing.T, cmd *exec.Cmd, address string) func() {
 				t.Logf("moving daemon exited after cleanup escalation: %v", err)
 			}
 			t.Error("moving daemon did not stop")
+		}
+		if t.Failed() {
+			for line := range strings.SplitSeq(output.String(), "\n") {
+				if strings.Contains(line, "wake") {
+					t.Log(line)
+				}
+			}
 		}
 	})
 	t.Cleanup(stop)

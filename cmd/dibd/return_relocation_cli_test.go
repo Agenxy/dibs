@@ -51,7 +51,7 @@ func proveRelocationCrashPoints(t *testing.T, binary, helper string, bound bool)
 		identityFile = "host_id"
 	}
 	stages := []string{"identity-settled"}
-	for _, name := range []string{relocationPendingFile, departedFile, identityFile, machineFile} {
+	for _, name := range []string{relocationPendingFile, ledgerHostMachineFile, departedFile, identityFile, machineFile} {
 		for _, step := range []string{"temp-written", "temp-synced", "renamed", "durable"} {
 			stages = append(stages, name+":"+step)
 		}
@@ -62,6 +62,13 @@ func proveRelocationCrashPoints(t *testing.T, binary, helper string, bound bool)
 	for _, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			dir, a, b := returningBoardIn(t, qShortDir(t))
+			origin := machineid.Fingerprint()
+			if err := writeLines(filepath.Join(dir, ledgerHostMachineFile), []string{origin}); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeLines(filepath.Join(dir, departedFile), []string{a, boardNode}); err != nil {
+				t.Fatal(err)
+			}
 			for _, name := range []string{"host_id", supgang.PendingNodeIDFile} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(b+"\n"), 0o600); err != nil {
 					t.Fatal(err)
@@ -130,8 +137,11 @@ func proveRelocationCrashPoints(t *testing.T, binary, helper string, bound bool)
 			if pending, err := readPendingRelocation(dir); err != nil || pending != nil {
 				t.Fatalf("successful recovery left a marker: %v", err)
 			}
-			if ids := departedIDs(dir); !slices.Contains(ids, b) || slices.Contains(ids, a) {
-				t.Fatalf("crash lost B departure or re-departed A: %v", ids)
+			if ids := departedIDs(dir); !slices.Equal(ids, []string{b}) {
+				t.Fatalf("crash lost B departure or failed to restore A and its alias: %v", ids)
+			}
+			if readTrimmed(filepath.Join(dir, ledgerHostMachineFile)) != origin {
+				t.Fatal("crash lost the original ledger alias placement")
 			}
 		})
 	}

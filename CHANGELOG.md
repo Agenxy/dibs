@@ -9,8 +9,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Machine-local host binding lets a Dibs hub move and return without Supgang.
   `dibs host bind` keeps an existing HostID or creates one for a new
-  destination. Relocation requires verifiable destination authority before
-  changing a copied board.
+  destination. Relocation verifies destination authority before changing a
+  copied board. Returning to the original hub also restores local delivery
+  and claims for agents still recorded under its ledger node ID.
 
 - Daily encrypted live-board backups on macOS and Linux. The hub verifies the
   encrypted cut before sending it, and restore checks a signed receipt and

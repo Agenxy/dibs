@@ -48,8 +48,8 @@ Prepare an inventory with these values (keep secrets out of the inventory):
 Use the same verified release on both computers. Record the release digest,
 binary paths, selected data directories, board node ID, serving host IDs,
 ledger serial/head, public CA pin, service ownership, and joined profiles.
-Bind the HostID already used by each computer while its original profile is
-available. Run each command as that computer's Dibs owner:
+Bind the HostID already used by each computer before stopping the original
+hub. Run each command as that computer's Dibs owner:
 
 ```console
 # On the current hub
@@ -70,7 +70,7 @@ The command prints the new HostID. If it finds existing or unreadable local
 identity evidence, it refuses and asks you to inspect the original profile.
 
 Record both printed HostIDs and verify they differ and name the same board.
-The joined profile must reach its verified HTTPS listener to bind. The
+The joined profile must reach the original hub over verified HTTPS to bind. The
 owner-private authority under `~/.dibs-run/machine-authority` stays on
 its computer. Exclude it from board copies and backups. A computer with
 no stable OS fingerprint needs a stable, computer-specific
@@ -219,7 +219,10 @@ acceptance is not a person seeing a banner or a turn in the visible app.
 1. Announce the window and stop new coordination writes. Save a private
    expected-state receipt. Resolve whether a secret may have been exposed;
    if yes, use the compromise hold below, not an ordinary trusted cutover.
-2. On source, select the board explicitly and stop it:
+2. While the original hub is reachable, verify the source binding and complete
+   the binding for any existing destination joined profile over verified HTTPS.
+   For a joined destination, record both HostIDs and verify they differ and
+   name the same board. Then select the source board explicitly and stop it:
 
 ```console
 env DIBS_DIR=<source-dir> dibs doctor

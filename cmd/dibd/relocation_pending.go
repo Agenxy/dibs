@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,17 +24,21 @@ import (
 	"github.com/agenxy/dibs/internal/supgang"
 )
 
-const relocationPendingFile = "relocation-pending.json"
+const (
+	relocationPendingFile = "relocation-pending.json"
+	ledgerHostMachineFile = "ledger_host_machine"
+)
 
 // This is an intent, not identity authority. Every retry re-proves TargetHost
 // using machine-local authority or independently observed live identity.
 type pendingRelocation struct {
-	Version       int      `json:"version"`
-	FromMachine   string   `json:"from_machine"`
-	ToMachine     string   `json:"to_machine"`
-	FromHosts     []string `json:"from_hosts"`
-	DepartedHosts []string `json:"departed_hosts"`
-	TargetHost    string   `json:"target_host,omitempty"`
+	Version           int      `json:"version"`
+	FromMachine       string   `json:"from_machine"`
+	ToMachine         string   `json:"to_machine"`
+	FromHosts         []string `json:"from_hosts"`
+	DepartedHosts     []string `json:"departed_hosts"`
+	TargetHost        string   `json:"target_host,omitempty"`
+	LedgerHostMachine string   `json:"ledger_host_machine,omitempty"`
 }
 
 func relocationRecoveryError(dir string, cause error) error {
@@ -89,6 +94,9 @@ func validatePendingRelocation(data []byte, pending *pendingRelocation) error {
 	if pending.Version != 1 || len(pending.FromHosts) == 0 {
 		return errors.New("pending relocation has no supported version or source host ids")
 	}
+	if pending.LedgerHostMachine != "" && !isRelocationFingerprint(pending.LedgerHostMachine) {
+		return errors.New("pending relocation contains an invalid original host fingerprint")
+	}
 	for _, id := range append(slices.Clone(pending.FromHosts), pending.DepartedHosts...) {
 		if id == "" || len(id) > 256 || strings.ContainsAny(id, " \t\r\n\x00") {
 			return errors.New("pending relocation contains an invalid host id")
@@ -140,7 +148,7 @@ func establishRelocationAuthority(
 	return pending, identityFile, nil
 }
 
-func applyRelocation(dir, identityFile string, pending *pendingRelocation) ([]string, error) {
+func applyRelocation(dir, ledgerNode, identityFile string, pending *pendingRelocation) ([]string, error) {
 	data, err := json.Marshal(pending)
 	if err != nil {
 		return nil, err
@@ -153,12 +161,21 @@ func applyRelocation(dir, identityFile string, pending *pendingRelocation) ([]st
 	if err := writeRelocationFile(dir, relocationPendingFile, data); err != nil {
 		return nil, relocationRecoveryError(dir, err)
 	}
+	if pending.LedgerHostMachine != "" {
+		if err := writeRelocationFile(dir, ledgerHostMachineFile, []byte(pending.LedgerHostMachine+"\n")); err != nil {
+			return nil, relocationRecoveryError(dir, err)
+		}
+	}
 	departed := slices.Clone(pending.DepartedHosts)
 	for _, id := range pending.FromHosts {
 		departed = appendID(departed, id)
 	}
-	// The independent destination proof authorizes this removal.
-	departed = slices.DeleteFunc(departed, func(id string) bool { return id == pending.TargetHost })
+	// The destination was independently verified. The ledger node is a
+	// local alias only on the computer that first served the ledger.
+	returningToLedgerHost := pending.LedgerHostMachine != "" && pending.LedgerHostMachine == pending.ToMachine
+	departed = slices.DeleteFunc(departed, func(id string) bool {
+		return id == pending.TargetHost || (returningToLedgerHost && id == ledgerNode)
+	})
 	if err := writeRelocationFile(dir, departedFile, []byte(strings.Join(departed, "\n")+"\n")); err != nil {
 		return nil, relocationRecoveryError(dir, err)
 	}
@@ -188,10 +205,28 @@ func relocationIntent(dir, node, recorded, here string, pending *pendingRelocati
 	if err != nil {
 		return nil, err
 	}
+	origin, err := relocationIdentityFile(dir, ledgerHostMachineFile)
+	if err != nil {
+		return nil, err
+	}
+	// Only the first departure establishes which computer owns the legacy
+	// ledger alias. A copy that already moved may be missing this metadata.
+	if origin == "" && len(prior) == 0 && isRelocationFingerprint(recorded) {
+		origin = recorded
+	}
 	return &pendingRelocation{
 		Version: 1, FromMachine: recorded, ToMachine: here,
 		FromHosts: from, DepartedHosts: append([]string{}, prior...),
+		LedgerHostMachine: origin,
 	}, nil
+}
+
+func isRelocationFingerprint(value string) bool {
+	if len(value) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
 }
 
 // Absence is a known empty set. An unreadable or non-regular record is NOT:

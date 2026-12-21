@@ -49,17 +49,26 @@ func Preferred(board string) (string, error) {
 	if board == "" {
 		return "", nil
 	}
-	return Bound(board)
+	id, err := Bound(board)
+	// Ordinary clients still have the legacy identity path when there is
+	// no fingerprint. Binding and relocation require a fingerprint.
+	if errors.Is(err, ErrNoFingerprint) {
+		return "", nil
+	}
+	return id, err
 }
 
 // Retained returns the last serving identity when the local binding cannot be
 // read. It is for ordinary operation, not relocation proof.
 func Retained(dir string) string {
+	if id := supgang.RememberedNodeID(dir); id != "" {
+		return id
+	}
 	data, err := localtransport.ReadPrivateFile(filepath.Join(dir, "host_id"))
 	if id := strings.TrimSpace(string(data)); err == nil && validID(id) {
 		return id
 	}
-	return supgang.RememberedNodeID(dir)
+	return ""
 }
 
 // Bound returns only authority recorded on this computer for this board.
@@ -94,7 +103,7 @@ func ProfileBoard(dir string) string {
 func ForeignProfile(dir string) bool {
 	data, err := localtransport.ReadPrivateFile(filepath.Join(dir, "machine"))
 	here, recorded := machineid.Fingerprint(), strings.TrimSpace(string(data))
-	return err == nil && recorded != "" && here != recorded
+	return err == nil && recorded != "" && here != "" && here != recorded
 }
 
 func validID(id string) bool {

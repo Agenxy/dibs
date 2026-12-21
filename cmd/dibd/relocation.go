@@ -194,7 +194,7 @@ func prepareRelocation(dir string, relocate bool, ledgerNode string) (func() err
 		return nil, err
 	}
 	return func() error {
-		departed, err := applyRelocation(dir, identityFile, intent)
+		departed, err := applyRelocation(dir, ledgerNode, identityFile, intent)
 		if err != nil {
 			return err
 		}
