@@ -32,6 +32,40 @@ func coordinatorRecoveryRequest(f *supportedMergeFixture) any {
 	return f.call("merge_agents", map[string]any{"token": f.lead["token"], "agent": f.source["agent_id"], "into": f.into["agent_id"], "fence": p["fence"]})["msg_serial"]
 }
 
+func recoveryRefusalCursor(f *supportedMergeFixture) uint64 {
+	f.t.Helper()
+	board, err := f.e.Board(f.t.Context())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return board["serial"].(uint64)
+}
+
+// Contact for the already-outstanding proposal can finish asynchronously.
+// Every other event and every unaccounted durable serial still fail the test.
+// EventsFrom returns the events and ending serial at one writer checkpoint.
+func assertRecoveryRefusalOnlyContact(f *supportedMergeFixture, before, proposal uint64) {
+	f.t.Helper()
+	after, err := f.e.EventsFrom(f.t.Context(), before)
+	if err != nil || after["error"] != nil {
+		f.t.Fatalf("read refusal events: %v %v", after["error"], err)
+	}
+	seen := before
+	for _, ev := range after["events"].([]core.Event) {
+		if ev.Serial <= before {
+			continue // EventsFrom includes the starting checkpoint
+		}
+		if ev.Serial != seen+1 || ev.Type != "contact.escalated" ||
+			ev.Agent != f.into["agent_id"] || ev.Data["msg_serial"] != proposal {
+			f.t.Fatalf("refusal produced an unexpected event after serial %d: %+v", seen, ev)
+		}
+		seen = ev.Serial
+	}
+	if seen != after["serial"].(uint64) {
+		f.t.Fatalf("refusal changed durable state without an event: %d → %v", seen, after["serial"])
+	}
+}
+
 func TestCoordinatorRecoveryUsesExistingToolsAndSurvivorConsent(t *testing.T) {
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		t.Run(version, func(t *testing.T) {
@@ -137,21 +171,14 @@ func TestCoordinatorRecoveryRechecksBeforeConsentAndNeverWakesOnRefusal(t *testi
 				if _, err := f.e.Do(context.Background(), &core.Op{Kind: core.OpSweep, StaleAgents: []string{f.into["agent_id"].(string)}}); err != nil {
 					t.Fatal(err)
 				}
-				before, err := f.e.Board(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
+				assertRecoverySurvivorStatus(f, core.StatusDormant)
+				before := recoveryRefusalCursor(f)
 				r := f.raw("respond", map[string]any{"token": f.into["token"], "msg_serial": serial, "disposition": "approve"})
 				if r["code"] != change.code {
 					t.Fatalf("want %s: %v", change.code, r)
 				}
-				after, err := f.e.Board(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if before["serial"] != after["serial"] {
-					t.Fatal("refusal woke survivor or changed replayable state")
-				}
+				assertRecoveryRefusalOnlyContact(f, before, uint64(serial.(float64)))
+				assertRecoverySurvivorStatus(f, core.StatusDormant)
 				if r := f.raw("read_mail", map[string]any{"token": f.into["token"], "msg_serial": f.mail}); r["code"] == nil {
 					t.Fatal("refusal exposed source mail")
 				}
