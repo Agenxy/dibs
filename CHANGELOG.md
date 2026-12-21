@@ -5,8 +5,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.0.41] - 2026-12-21
-
 ### Added
 
 - Joined host bridges attempt one passive local outage notice after five awake
@@ -25,21 +23,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   account and same-account processes can read it. A verified transport change
   retains recovery for the same board and session. The hub move owner and CI
   isolation checks can include explicitly inventoried transcript directories.
-- Daily encrypted live-board backups on macOS and Linux. The hub verifies the
-  encrypted cut before sending it, and restore checks a signed receipt and
-  leaves the board cold until explicit relocation. `dibs doctor` reports
-  failed or stale backups.
-- A hub move/return/recovery runbook and a two-part CI-account isolation probe:
-  the owner verifies paths and account policy, then the actual limited job
-  checks access and unauthenticated listeners against a pinned owner receipt.
-- `dibs doctor` audits private Dibs logs, state and credentials without
-  repairing them; `--private-path` includes custom backups and monitor state.
-  Used profiles group findings by folder and cause with bounded examples;
-  protected retained program copies are summarized, not mistaken for exposed
-  credentials or charged against the private-state scan budget. Owner-edited
-  `dibs.toml` inside a private profile can warn about readable mode bits while
-  still permitting a healthy report. Unsafe ownership, links and write access
-  remain problems.
 
 ### Fixed
 
@@ -59,6 +42,29 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Handoffs and high-priority notifies to a closed Claude Desktop thread go
   through an opted-in relay seat, as questions and requests already did. They
   used to alert the person even when a relay was available.
+
+## [0.0.41] - 2026-12-21
+
+### Added
+
+- Daily encrypted live-board backups on macOS and Linux. The hub verifies the
+  encrypted cut before sending it, and restore checks a signed receipt and
+  leaves the board cold until explicit relocation. `dibs doctor` reports
+  failed or stale backups.
+- A hub move/return/recovery runbook and a two-part CI-account isolation probe:
+  the owner verifies paths and account policy, then the actual limited job
+  checks access and unauthenticated listeners against a pinned owner receipt.
+- `dibs doctor` audits private Dibs logs, state and credentials without
+  repairing them; `--private-path` includes custom backups and monitor state.
+  Used profiles group findings by folder and cause with bounded examples;
+  protected retained program copies are summarized, not mistaken for exposed
+  credentials or charged against the private-state scan budget. Owner-edited
+  `dibs.toml` inside a private profile can warn about readable mode bits while
+  still permitting a healthy report. Unsafe ownership, links and write access
+  remain problems.
+
+### Fixed
+
 - A killed credential cache writer no longer leaves its pending writes in the
   way of the next recovery transaction.
 
