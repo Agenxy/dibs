@@ -34,6 +34,7 @@ type appServicePlan struct {
 	pathSource        string
 	needsRegistration bool
 	previousManual    bool
+	staleJob          bool
 	hasPin, repairPin bool
 }
 
@@ -57,6 +58,9 @@ func appServiceCall(app, mode string) (appServiceStatus, error) {
 	case "status", "register", "unregister":
 	default:
 		return appServiceStatus{}, errors.New("unknown app service mode")
+	}
+	if err := requireServiceOwner(app); err != nil {
+		return appServiceStatus{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -362,6 +366,12 @@ func (p *appServicePlan) preflight() error {
 		return err
 	}
 	status, err := appServiceCall(p.app, "status")
+	if errors.Is(err, errAppServiceNotOwner) {
+		// Planning may observe no owner or another installed channel. It does
+		// not contact macOS or change ownership; explicit cutover selects it.
+		p.needsRegistration = true
+		return p.checkLegacyBeforeStop()
+	}
 	if err != nil {
 		return err
 	}
@@ -434,6 +444,9 @@ func (p *appServicePlan) writePin(dir string) error {
 }
 
 func (p *appServicePlan) start() error {
+	if err := selectServiceOwner(p.app); err != nil {
+		return err
+	}
 	status, err := appServiceCall(p.app, "register")
 	if err != nil {
 		return err
@@ -459,7 +472,9 @@ func configureAppService(installed, selected string) (bool, error) {
 		// reaches the same migration. Reuse it for an existing legacy service.
 		return true, upgrade(upgradeOpts{})
 	}
-	if !p.needsRegistration {
+	if needed, err := p.needsExistingCutover(); err != nil {
+		return true, err
+	} else if needed {
 		return true, upgradeApp(upgradeOpts{}, p)
 	}
 	if live := runningDaemon(p.dir); live.addr != "" || live.unknown {
@@ -480,6 +495,14 @@ func configureAppService(installed, selected string) (bool, error) {
 	}
 	if err := p.start(); err != nil {
 		return true, err
+	}
+	address := configuredAddr(p.dir)
+	if address == "" {
+		address = defaultAddr
+	}
+	if _, err := waitForBoard(address, 10*time.Second, nil); err != nil {
+		return true, fmt.Errorf("background service registration did not produce a serving board: %w; "+
+			"run dibs doctor, then dibs configure --service", err)
 	}
 	fmt.Println("Dibs background service is enabled; its board directory is " + p.dir)
 	requestInstalledFolderAccess(p.dir)

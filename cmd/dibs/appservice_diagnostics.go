@@ -25,6 +25,9 @@ func installedAppService() (unit, daemon string) {
 	if _, found, err := paths.PinnedService(); err != nil || !found {
 		return "", ""
 	}
+	if owner, err := readServiceOwner(); err == nil && owner != "" {
+		return filepath.Join(owner, appServiceRelative), filepath.Join(owner, "Contents", "MacOS", "dibd")
+	}
 	installed, err := daemonPath()
 	if err != nil {
 		return "", ""
@@ -41,8 +44,46 @@ func checkAppService(ok reportFn, warn, bad fixFn, serving bool) {
 	if unit == "" {
 		return
 	}
+	if !checkAppServiceOwner(unit, warn) {
+		return
+	}
+	checkOwnedAppService(unit, ok, warn, bad, serving)
+}
+
+func checkAppServiceOwner(unit string, warn fixFn) bool {
+	installed, err := daemonPath()
+	if err != nil {
+		warn("cannot inspect this installed service copy", err.Error())
+		return false
+	}
+	candidate, err := pairedServiceApp(installed)
+	if err != nil {
+		warn("cannot inspect this installed service copy", err.Error())
+		return false
+	}
+	if candidate != appForServiceUnit(unit) {
+		warn("Dibs service belongs to another installed copy",
+			"selected service owner: "+appForServiceUnit(unit)+"; this copy: "+candidate+
+				"; no ServiceManagement call was made. Run configure --service from the intended installed copy "+
+				"to explicitly change owner")
+		return false
+	}
+	if err := requireServiceOwner(appForServiceUnit(unit)); err != nil {
+		warn("Dibs background service owner is not this installed copy", err.Error())
+		return false
+	}
+	return true
+}
+
+func checkOwnedAppService(unit string, ok reportFn, warn, bad fixFn, serving bool) {
 	if err := validateAppServicePayload(appForServiceUnit(unit)); err != nil {
 		warn("Dibs background service payload is incomplete or invalid", err.Error())
+		return
+	}
+	// Inspect the loaded job even if BTM has already garbage-collected its
+	// record. Do this before querying authorization, which is not liveness.
+	if job := observeAppServiceLaunch(); job.known && !job.absent && job.pid == 0 && job.state == "spawn failed" {
+		bad("Dibs background service job is spawn failed", failedAppServiceRepair)
 		return
 	}
 	status, err := appServiceCall(appForServiceUnit(unit), "status")

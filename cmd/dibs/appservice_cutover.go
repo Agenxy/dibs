@@ -28,6 +28,14 @@ type appCutover struct {
 }
 
 func (p *plan) cutoverAppService() (failure error) {
+	// Validate the candidate and board pin before changing even our own owner
+	// receipt. A non-owner preflight never calls ServiceManagement.
+	if err := p.app.preflight(); err != nil {
+		return err
+	}
+	if err := selectServiceOwner(p.app.app); err != nil {
+		return err
+	}
 	if err := p.app.preflight(); err != nil {
 		return err
 	}
@@ -109,6 +117,9 @@ func (tx *appCutover) removePreviousSupervisor() error {
 		return nil
 	}
 	tx.touchedApp = true
+	if tx.p.app.staleJob {
+		return tx.p.app.removeStaleJob()
+	}
 	return unregisterAppService(tx.p.app.app)
 }
 

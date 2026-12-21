@@ -100,7 +100,23 @@ func isolatedServiceInstall(t *testing.T, clone, scratch, dest string) string {
 	if err := os.WriteFile(replacement, []byte(fixture), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{original: replacement, canonical: replacement}})
+	registrar := filepath.Join(clone, "tools", "appbundle", "register.go")
+	registrarCanonical, err := filepath.EvalSymlinks(registrar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registrarFixture := filepath.Join(scratch, "register.go")
+	registrarSource := fmt.Sprintf(`package main
+import("fmt";"os")
+func registerInstalledBundle(app string) error {
+ if app != %q { return fmt.Errorf("registrar fixture escaped private app") }
+ return os.WriteFile(%q, []byte(app), 0600)
+}
+`, filepath.Join(dest, "Dibs.app"), filepath.Join(scratch, "registration-trace"))
+	if err := os.WriteFile(registrarFixture, []byte(registrarSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{original: replacement, canonical: replacement, registrar: registrarFixture, registrarCanonical: registrarFixture}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +131,10 @@ func assertPrivateServiceInstall(t *testing.T, scratch string) {
 	t.Helper()
 	if runtime.GOOS != "darwin" {
 		return
+	}
+	registration, err := os.ReadFile(filepath.Join(scratch, "registration-trace"))
+	if err != nil || string(registration) != filepath.Join(scratch, "installed", "Dibs.app") {
+		t.Fatalf("install did not reach isolated registrar: %s %v", registration, err)
 	}
 	trace, err := os.ReadFile(filepath.Join(scratch, "service-trace"))
 	if err != nil || strings.Count(string(trace), "--service-register\n") != 1 {
@@ -140,6 +160,8 @@ import (
  "github.com/agenxy/dibs/internal/localtransport"
  "github.com/agenxy/dibs/internal/paths"
 )
+// The private install has no native loaded job. Never inspect the real label.
+func init() { readAppServiceJob = func() ([]byte,error) { return nil,errAppServiceNotLoaded } }
 var executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte,error) {
  if os.Getenv("HOME")!=__HOME__ || os.Getenv("DIBS_DIR")!=__BOARD__ || cmd.Path!=filepath.Join(__DEST__,"Dibs.app","Contents","MacOS","dibs-notify") || len(cmd.Args)!=2 {
   return nil,fmt.Errorf("service install fixture escaped its private scope")

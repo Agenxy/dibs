@@ -252,6 +252,9 @@ func addHelpers(zw *zip.Writer, helpers, prefix string) error {
 				"binaries look for beside themselves, so build them first (GoReleaser's hooks do)", rel, helpers)
 		}
 	}
+	if err := requireProductionBundle(filepath.Join(helpers, "Dibs.app", "Contents", "Info.plist")); err != nil {
+		return err
+	}
 	if err := addOne(zw, filepath.Join(helpers, "dibs-presence"), prefix+"dibs-presence", 0o755); err != nil {
 		return err
 	}

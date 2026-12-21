@@ -58,11 +58,21 @@ if CommandLine.arguments == [CommandLine.arguments[0], "--verify-notification-bo
 let serviceModes = ["--service-status", "--service-register", "--service-unregister"]
 if CommandLine.arguments.count == 2, serviceModes.contains(CommandLine.arguments[1]) {
     if #available(macOS 13.0, *) {
-        let service = SMAppService.agent(plistName: "org.agenxy.dibs.daemon.plist")
         do {
+            try requireNativeServiceOwner()
+        } catch {
+            FileHandle.standardError.write(Data("Dibs service owner refused: \(error). Run dibs configure --service from the intended installed copy; no ServiceManagement call was made.\n".utf8))
+            exit(2)
+        }
+        do {
+            guard let identity = Bundle.main.bundleIdentifier else { exit(2) }
+            let service = SMAppService.agent(plistName: identity + ".daemon.plist")
             switch CommandLine.arguments[1] {
             case "--service-register": if service.status != .enabled { try service.register() }
-            case "--service-unregister": if service.status != .notRegistered { try service.unregister() }
+            case "--service-unregister":
+                if service.status != .notRegistered && service.status != .notFound {
+                    try unregisterNativeService(service)
+                }
             default: break
             }
             let state: String

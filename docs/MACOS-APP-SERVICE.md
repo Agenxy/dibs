@@ -66,7 +66,8 @@ restart policies, flags and environment variables are refused, never dropped.
 Directory renaming is refused during app migration; the existing directory is
 retained. No installed service is created merely by upgrading a manual daemon.
 
-Source installation and cask postflight invoke the explicit service command.
+Source installation invokes the explicit service command. The cask installs
+files; the person runs configure once, and upgrade after subsequent cask updates.
 `dibs configure --service --remove` unregisters the service and retains board
 data and the directory pin. The current Homebrew flight-block adapter discards
 upgrade/reinstall context before invoking an uninstall hook, so an unconditional
@@ -91,6 +92,57 @@ A running bridge re-reads the directory pin per attempt. Its destination, trust
 roots and credential come from one selected directory; refreshing only the
 credential can disclose the new board's secret to the old endpoint. Address
 discovery remains cached until a directory change or a refused dial.
+
+## Service ownership and scratch safety (#869)
+
+Ordinary `appbundle` outputs use path-isolated `org.agenxy.dibs.preview.*`
+identities, including their service labels and parent associations. Production
+identity is selected explicitly at source-install and release entry points;
+archives and MCP bundles must still carry the production identity. Building a
+preview does not register it with LaunchServices or ServiceManagement.
+
+The explicit configure/upgrade cutover records the canonical selected app path
+in private `~/Library/Application Support/org.agenxy.dibs/service-owner.json`.
+First configuration of an older install creates it without an extra user step.
+All service calls, **including status**, check that owner before constructing
+SMAppService. The native production guard locates the receipt through the OS
+account home, not an overridden HOME. A copied production app cannot authorize
+itself with a scratch HOME receipt. This prevents accidental relocation, not a
+new security boundary between processes of the same trusted OS account.
+
+A cask and source install can coexist, but share one production service identity.
+Configure or upgrade explicitly chooses its owner. A non-owner doctor's report
+names the selected app without invoking ServiceManagement, and never adopts a
+copy on a read. The owner receipt records intent; it is not a read of BTM's
+persisted location. No supported prompt-free BTM-location lookup is used here;
+unloaded background history remains unknown. No `sfltool dumpbtm`, privileged
+database read or consent prompt is part of diagnosis. Current process location
+can be checked from the loaded job PID, but does not prove a later login launch.
+Copies predating these guards do not honor the receipt: update or remove such
+copies before relying on coexistence. This change cannot constrain an older
+executable or another same-account caller that invokes Apple's API directly.
+
+On 2026-12-20 the operator's unified logs established that a scratch production-ID
+app caused BTM to replace the installed record's URL with its temporary path.
+After restart and temporary-directory cleanup, launchd retained a failed job;
+BTM garbage collection then removed the record. Thus status no longer enabled
+did not imply that no loaded job remained. The initial stale-cdhash and boot-load
+hypotheses were not the cause established by those logs.
+
+Configure routes that missing-record/loaded-job state through cutover. It tries
+unregister and confirms absence; if the failed job remains, recreates the record
+and unregisters again, then confirms absence. Only then may it boot out the exact
+current user's service label, after a fresh known failed/nonrunning, no-PID check
+while holding the board's exclusive directory lock. A live PID, unreadable job,
+held board lock or unconfirmed removal refuses with a corrective hint. No
+wildcard or kickstart is used. Replacement is registered only after removal and
+must serve the board with its registered PID running the selected bundled daemon.
+Failure remains nonzero. The native unregister helper waits for Apple's
+completion boundary, at most eight seconds, before another registration.
+
+Private configure fixtures and native throwaway-ID guard tests exercise these
+branches without touching the production job/profile. They are not a real
+restart, installed migration or always-on hub acceptance receipt.
 
 ## Measurements on macOS 27.0, build 26A428, Darwin 27.0.0
 

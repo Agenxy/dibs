@@ -818,6 +818,9 @@ func (p *plan) verify(newDir string) error {
 	// returns by re-registering: the same paragraph both warned of it and
 	// denied it. Found by a pre-release review.
 	p.after = after
+	if p.app != nil && p.app.staleJob {
+		return p.app.confirmRepairedProgram()
+	}
 	return nil
 }
 

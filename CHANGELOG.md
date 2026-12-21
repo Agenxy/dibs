@@ -5,6 +5,20 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS preview builds use isolated app/service identities by default. Only
+  install and release entry points select the production identity. An explicit
+  service-owner receipt gates every service call, including status, so scratch
+  or non-owner copies cannot relocate the background-item record. Configure
+  and upgrade select the intended installed copy; doctor reports a different
+  owner without calling ServiceManagement.
+- Configure repairs a missing background-item record with a retained failed
+  launchd job, verifies removal before replacement, and requires the repaired
+  board's daemon to run from the selected installed bundle. Guarded exact-job
+  bootout is a bounded fallback, never a diagnostic action. Doctor and local
+  connection errors name failed spawns and the configure repair command.
+
 ## [0.0.36] - 2026-12-20
 
 ### Fixed

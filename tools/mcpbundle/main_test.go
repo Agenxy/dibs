@@ -54,9 +54,24 @@ func TestTheBundleCarriesARunnableServerPerPlatform(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	metadata := filepath.Join(helpers, "Dibs.app", "Contents", "Info.plist")
+	production := []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.agenxy.dibs</string></dict></plist>`)
+	if err := os.WriteFile(metadata, production, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	out := filepath.Join(dist, "dibs.mcpb")
 	sum, err := Build(dist, "0.0.8", out)
 	if err != nil {
+		t.Fatal(err)
+	}
+	preview := []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.agenxy.dibs.preview.fixture</string></dict></plist>`)
+	if err := os.WriteFile(metadata, preview, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(dist, "0.0.8", filepath.Join(dist, "preview.mcpb")); err == nil {
+		t.Fatal("MCP bundle packaged a preview app identity")
+	}
+	if err := os.WriteFile(metadata, production, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// The digest is checked against the archive, not against itself.
