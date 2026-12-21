@@ -33,9 +33,10 @@ func (e *Engine) decorateReconnectPending(b core.Result) {
 }
 
 type reconnectTarget struct {
-	agent   string
-	created uint64
-	thread  string
+	agent      string
+	created    uint64
+	thread     string
+	resetQueue bool
 }
 
 // AppReconnected observes the running harness; it does not create a session,
@@ -55,12 +56,14 @@ func (e *Engine) AppReconnected(
 		}
 	}()
 	res, err := e.query(ctx, func() core.Result {
-		if !bridgeObservationCurrent(current) {
+		if !bridgeObservationCurrent(current) || !e.appReconnects[key].IsZero() {
 			return nil
 		}
-		return core.Result{"targets": e.appReconnectTargets(host, app, at)}
+		e.rememberAppReconnect(key, at)
+		e.latestAppReconnectAt = at
+		return core.Result{"targets": e.appReconnectTargets(key, at)}
 	})
-	if err != nil {
+	if err != nil || res == nil {
 		return err
 	}
 	targets, _ := res["targets"].([]reconnectTarget)
@@ -69,7 +72,26 @@ func (e *Engine) AppReconnected(
 			return err
 		}
 	}
-	return nil
+	_, err = e.query(ctx, func() core.Result {
+		e.finishAppReconnect(key, at, current)
+		return nil
+	})
+	return err
+}
+
+// Only the newest completed observation can replace the saved incarnation.
+func (e *Engine) finishAppReconnect(key string, at time.Time, current []func() bool) {
+	if !e.appReconnects[key].Equal(at) {
+		return
+	}
+	if !bridgeObservationCurrent(current) {
+		delete(e.appReconnects, key)
+		return
+	}
+	if e.latestAppReconnectAt.Equal(at) && e.restartWakes.chatGPTEpoch != key {
+		e.restartWakes.chatGPTEpoch = key
+		e.saveRestartWakes()
+	}
 }
 
 func (e *Engine) applyAppReconnectTarget(
@@ -80,8 +102,10 @@ func (e *Engine) applyAppReconnectTarget(
 	}
 	// A process incarnation, rather than clock ordering, invalidates the
 	// inferred receipt. Disk I/O stays outside the writer.
-	if err := wakeexec.NoteQueueReconnect(target.thread, key); err != nil {
-		return err
+	if target.resetQueue {
+		if err := wakeexec.NoteQueueReconnect(target.thread, key); err != nil {
+			return err
+		}
 	}
 	_, err := e.query(ctx, func() core.Result {
 		if !bridgeObservationCurrent(current) {
@@ -121,16 +145,19 @@ func (e *Engine) clearFailedAppReconnect(ctx context.Context, key string, at tim
 }
 
 // Runs on the writer; all process probes and receipt I/O are outside it.
-func (e *Engine) appReconnectTargets(host string, app harnessenv.AppIncarnation, at time.Time) []reconnectTarget {
-	key := appReconnectKey(host, app)
-	if _, seen := e.appReconnects[key]; seen {
-		return nil
-	}
-	e.rememberAppReconnect(key, at)
+func (e *Engine) appReconnectTargets(key string, at time.Time) []reconnectTarget {
+	previous := e.restartWakes.chatGPTEpoch
 	var targets []reconnectTarget
 	for id, agent := range e.state.Agents {
 		if agent.Retired() || surfaceOf(agent) != harnessenv.ChatGPTApp ||
 			e.remoteHostOf(agent) != "" || !e.hasReconnectMail(id) {
+			continue
+		}
+		if previous == key && !e.restartWakeOwed(agent, at) {
+			continue
+		}
+		if previous == "" && len(e.freshCommandKeys(id, at)) == 0 {
+			// The first observation may follow a successful startup delivery.
 			continue
 		}
 		thread := threadIDOf(agent)
@@ -141,13 +168,19 @@ func (e *Engine) appReconnectTargets(host string, app harnessenv.AppIncarnation,
 			e.reconnectMail = map[string]uint64{}
 		}
 		e.reconnectMail[id] = agent.CreatedSerial
-		e.resetCommandIncarnation(id, key)
-		e.wakers.mu.Lock()
-		delete(e.wakers.queued, id)
-		delete(e.wakers.queuedPrompt, id)
-		delete(e.wakers.queuedMail, id)
-		e.wakers.mu.Unlock()
-		targets = append(targets, reconnectTarget{id, agent.CreatedSerial, thread})
+		if previous != "" && previous != key {
+			e.resetCommandIncarnation(id, key)
+		}
+		if previous != key {
+			e.wakers.mu.Lock()
+			delete(e.wakers.queued, id)
+			delete(e.wakers.queuedPrompt, id)
+			delete(e.wakers.queuedMail, id)
+			e.wakers.mu.Unlock()
+		}
+		targets = append(targets, reconnectTarget{
+			agent: id, created: agent.CreatedSerial, thread: thread, resetQueue: previous != key,
+		})
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].agent < targets[j].agent })
 	return targets

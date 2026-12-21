@@ -22,17 +22,21 @@ type restartWakeFence struct {
 }
 
 type restartWakeReceipts struct {
-	Node  string                      `json:"node"`
-	Items map[string]restartWakeFence `json:"items"`
+	Node             string                      `json:"node"`
+	Items            map[string]restartWakeFence `json:"items"`
+	AntigravityEpoch string                      `json:"antigravity_epoch,omitempty"`
+	ChatGPTEpoch     string                      `json:"chatgpt_epoch,omitempty"`
 }
 
-// This is suppression evidence, not a mailbox read or ledger state. Only the
-// startup decision uses it. In particular, a socket write without new-turn
-// evidence cannot retire a lost wake or its existing Stop fallback.
+// This derived evidence lets startup and reconnect distinguish accepted
+// delivery from work that still needs a wake. A socket write without
+// new-turn evidence cannot retire a lost wake or its existing Stop fallback.
 type restartWakeMemory struct {
-	path  string
-	items map[string]restartWakeFence // writer-owned
-	saves chan restartWakeReceipts    // latest snapshot wins
+	path             string
+	items            map[string]restartWakeFence // writer-owned
+	antigravityEpoch string                      // writer-owned
+	chatGPTEpoch     string                      // writer-owned
+	saves            chan restartWakeReceipts    // latest snapshot wins
 }
 
 const restartWakeFileLimit = 16 << 20
@@ -60,6 +64,8 @@ func (e *Engine) SetRestartWakeFile(path string) {
 		return
 	}
 	e.restartWakes.items = saved.Items
+	e.restartWakes.antigravityEpoch = saved.AntigravityEpoch
+	e.restartWakes.chatGPTEpoch = saved.ChatGPTEpoch
 }
 
 func (m *restartWakeMemory) start() func() {
@@ -99,7 +105,10 @@ func (e *Engine) saveRestartWakes() {
 	case <-m.saves: // coalesce if disk is still writing an older snapshot
 	default:
 	}
-	m.saves <- restartWakeReceipts{Node: e.state.NodeID, Items: maps.Clone(m.items)}
+	m.saves <- restartWakeReceipts{
+		Node: e.state.NodeID, Items: maps.Clone(m.items),
+		AntigravityEpoch: m.antigravityEpoch, ChatGPTEpoch: m.chatGPTEpoch,
+	}
 }
 
 func (e *Engine) rememberRestartWake(l *core.Agent, keys []string) {

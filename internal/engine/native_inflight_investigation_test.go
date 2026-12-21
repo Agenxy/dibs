@@ -164,6 +164,9 @@ func TestNativeFirstExitDoesNotRecheckReconnectWhileOthersRun(t *testing.T) {
 			t.Fatal("setup send:", err)
 		}
 	}
+	if err := e.AppReconnected(ctx, e.HostID(), harnessenv.AppIncarnation{PID: 4241, Start: "fixture-original-app"}); err != nil {
+		t.Fatal("setup original app:", err)
+	}
 	armed.Store(true)
 	send()
 	select {

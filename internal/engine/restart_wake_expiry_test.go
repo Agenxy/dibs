@@ -20,7 +20,9 @@ import (
 
 	"github.com/agenxy/dibs/internal/antigravity"
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/ledger"
+	"github.com/agenxy/dibs/internal/testcodexipc"
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
@@ -45,6 +47,111 @@ func TestBoardRestartRecoversUnsentWakeOnlyOnce(t *testing.T) {
 
 func TestBoardRestartRecoversAnUnconfirmedSocketWrite(t *testing.T) {
 	testBoardRestartWake(t, "socket", false, false)
+}
+
+func TestBoardRestartReconnectDistinguishesUnchangedAndReplacedApps(t *testing.T) {
+	for _, route := range []string{"antigravity", "reconnect-queue"} {
+		t.Run(route, func(t *testing.T) {
+			for _, expired := range []bool{false, true} {
+				name := "pending-ask"
+				if expired {
+					name = "dormant-expiry"
+				}
+				t.Run(name, func(t *testing.T) { testRestartReconnect(t, route, expired) })
+			}
+		})
+	}
+}
+
+func testRestartReconnect(t *testing.T, route string, expired bool) {
+	t.Helper()
+	const host = "wake-reconnect-fixture-host"
+	b := newWakeRestartBoard(t)
+	routeConfig, agent, deliveries := setupRestartWakeRoute(t, route)
+	configured := func(e *Engine) { e.SetHostID(host); routeConfig(e) }
+	drainQueue := func() {
+		t.Helper()
+		if route == "reconnect-queue" {
+			path := filepath.Join(os.Getenv("CODEX_HOME"), "pending.json")
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				t.Fatal("fixture app picks up its wake:", err)
+			}
+		}
+	}
+	e, ctx, stop := b.start(t, func(e *Engine) { configured(e); e.SetWakePolicy(WakeNone) })
+	observe := func(pid int, epoch string) {
+		t.Helper()
+		if route == "antigravity" {
+			e.observeAntigravityHub(ctx, epoch)
+			return
+		}
+		if err := e.AppReconnected(ctx, host, harnessenv.AppIncarnation{PID: pid, Start: epoch}); err != nil {
+			t.Fatal("observe fixture ChatGPT app:", err)
+		}
+	}
+	agent.Agent.HostID = host
+	worker := contactReplayDo(t, e, ctx, agent)["token"].(string)
+	if route == "antigravity" {
+		e.BindAntigravity(ctx, worker, agent.SessionAlias)
+	}
+	observe(7001, "original-incarnation")
+	sender := registerAgent(t, e, "sender")
+	if expired {
+		expiredDormantWakeRequest(t, e, ctx, sender, worker)
+	} else {
+		contactReplayDo(t, e, ctx, &core.Op{
+			Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgRequest, Body: "reconnect fixture request",
+		})
+	}
+	stop()
+	e, ctx, stop = b.start(t, configured)
+	waitAllWakesDone(t, e)
+	if got := deliveries(); got != 1 {
+		t.Fatalf("setup: recovery wake count %d, want 1", got)
+	}
+	stop()
+	drainQueue()
+	e, ctx, stop = b.start(t, configured)
+	waitAllWakesDone(t, e)
+	before := deliveries()
+	observe(7001, "original-incarnation")
+	waitAllWakesDone(t, e)
+	if got := deliveries(); got != before {
+		t.Errorf("unchanged app added %d wake(s) after board restart", got-before)
+	}
+	stop()
+	drainQueue()
+	e, ctx, stop = b.start(t, configured)
+	waitAllWakesDone(t, e)
+	before = deliveries()
+	observe(7002, "replacement-incarnation")
+	waitAllWakesDone(t, e)
+	observe(7002, "replacement-incarnation")
+	waitAllWakesDone(t, e)
+	stop()
+	if got := deliveries(); got != before+1 {
+		t.Errorf("changed app added %d wake(s) after board downtime, want one", got-before)
+	}
+	drainQueue()
+	if err := os.Remove(filepath.Join(filepath.Dir(b.path), "wake-receipts.json")); err != nil {
+		t.Fatal("remove saved wake evidence:", err)
+	}
+	before = deliveries()
+	e, ctx, stop = b.start(t, configured)
+	waitAllWakesDone(t, e)
+	if got := deliveries(); got != before+1 {
+		t.Fatalf("missing receipt file added %d startup wake(s), want one", got-before)
+	}
+	// The app may already have accepted and drained startup recovery before
+	// its first incarnation observation reaches the board.
+	drainQueue()
+	before = deliveries()
+	observe(7002, "replacement-incarnation")
+	waitAllWakesDone(t, e)
+	stop()
+	if got := deliveries(); got != before {
+		t.Errorf("first observation after startup recovery added %d wake(s)", got-before)
+	}
 }
 
 func TestBoardRestartDoesNotWakeForAnExpiryAlreadyRenderedInInbox(t *testing.T) {
@@ -149,6 +256,9 @@ func setupRestartWakeRoute(t *testing.T, route string) (func(*Engine), *core.Op,
 		agent.SessionID, agent.SessionAlias = conversation, conversation
 		agent.Agent.Harness = antigravity.Harness
 		var submissions atomic.Int32
+		previousWatch := watchAntigravityHub
+		watchAntigravityHub = func(ctx context.Context, _ func(string)) error { <-ctx.Done(); return nil }
+		t.Cleanup(func() { watchAntigravityHub = previousWatch })
 		previous := prepareAntigravity
 		prepareAntigravity = func(context.Context, string, string) (func(context.Context, string) error, error) {
 			return func(context.Context, string) error { submissions.Add(1); return nil }, nil
@@ -169,10 +279,16 @@ func setupRestartWakeRoute(t *testing.T, route string) (func(*Engine), *core.Op,
 			}
 			return writes
 		}
-	case "queue":
+	case "queue", "reconnect-queue":
 		(&fakeApp{holds: true}).install(t)
 		home := t.TempDir()
-		t.Setenv("CODEX_HOME", home)
+		if route == "reconnect-queue" {
+			testcodexipc.Start(t, "no-owner", nil)
+			home = os.Getenv("CODEX_HOME")
+			agent.SessionID, agent.Agent.Surface = testcodexipc.Thread, harnessenv.ChatGPTApp
+		} else {
+			t.Setenv("CODEX_HOME", home)
+		}
 		binary := filepath.Join(t.TempDir(), "codex")
 		if out, err := exec.Command("go", "build", "-o", binary, "../wakeexec/testdata/codexqueue").CombinedOutput(); err != nil {
 			t.Fatalf("build queue fixture: %v / %s", err, out)

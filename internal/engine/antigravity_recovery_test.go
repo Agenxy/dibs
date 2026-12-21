@@ -79,6 +79,7 @@ func TestAntigravityHubReturnFencesInFlightAcceptance(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("setup: production binding did not install observer")
 	}
+	change("original-hub")
 	sender := registerAgent(t, e, "sender")
 	sleepAntigravitySendRecipient(t, e, ctx)
 	serial := contactReplayDo(t, e, ctx, &core.Op{
@@ -198,6 +199,7 @@ func TestAntigravityHubReturnReoffersOnlyUnreadBoundMail(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("production binding did not start hub observation")
 			}
+			change("original-hub")
 			sender := registerAgent(t, e, "sender")
 			sleepAntigravitySendRecipient(t, e, ctx)
 			serial := contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgQuestion, Body: "held"})["msg_serial"].(uint64)

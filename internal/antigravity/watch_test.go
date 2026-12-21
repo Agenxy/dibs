@@ -56,6 +56,7 @@ func TestHubFilesystemEventsReobserveAndDeduplicate(t *testing.T) {
 			t.Fatal("filesystem change never reached observer")
 		}
 	}
+	expect("old")
 	write("new")
 	expect("new")
 	write("new")

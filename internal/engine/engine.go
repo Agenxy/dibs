@@ -214,8 +214,9 @@ type Engine struct {
 	// hostID is WHICH COMPUTER this daemon runs on, as the fleet's address
 	// plane names it (Supgang's node id) when that is known; "" means the
 	// ledger's own node id stands in. See HostID.
-	hostID        string
-	appReconnects map[string]time.Time // derived app process incarnations, writer-owned
+	hostID               string
+	appReconnects        map[string]time.Time // derived app process incarnations, writer-owned
+	latestAppReconnectAt time.Time            // writer admission order
 	// Operator defaults; ledgered coordinator overrides live in core.State.
 	restartResumeDefault    time.Duration
 	restartIntervalDefault  time.Duration
