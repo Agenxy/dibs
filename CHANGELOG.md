@@ -10,6 +10,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Joined computers can receive and answer human requests through the hub's
   join listener. `dibs doctor` identifies hubs whose join listener cannot
   enroll a joined host for human notifications.
+- A human answer that closes a request or question stays in memory while its
+  relay reconnects. The relay retries before the request deadline and avoids
+  prompting again while the answer is pending.
 
 ## [0.0.39] - 2026-12-21
 
