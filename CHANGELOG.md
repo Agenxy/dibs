@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Machine-local host binding lets a Dibs hub move and return without Supgang.
+  `dibs host bind` keeps an existing HostID or creates one for a new
+  destination. Relocation requires verifiable destination authority before
+  changing a copied board.
+
 - Daily encrypted live-board backups on macOS and Linux. The hub verifies the
   encrypted cut before sending it, and restore checks a signed receipt and
   leaves the board cold until explicit relocation. `dibs doctor` reports

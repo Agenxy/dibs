@@ -129,6 +129,7 @@ func (d *diagnosis) run(verbose bool) error {
 		return earlyDoctorResult(d.probs, d.warns)
 	}
 	if joined {
+		d.checkHostAuthority(dir)
 		return d.checkJoinedHostCredential(dir)
 	}
 	if isJoinedBoard(dir) {

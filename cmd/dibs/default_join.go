@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/hostauth"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
@@ -203,6 +204,9 @@ func installDefaultJoin(dir, from, remote, pin, host string) error {
 	if err != nil {
 		return err
 	}
+	if err := publishProfileFile(stage, hostidentity.JoinedBoardFile, node+"\n"); err != nil {
+		return err
+	}
 	fence := paths.BoardFence{BoardURL: remote, KeyPin: pin, NodeID: node, Serial: serial}
 	if err := publishDefaultJoin(stage, dir, from, fence); err != nil {
 		return err
@@ -307,7 +311,7 @@ func moveJoinedFiles(stage, dir, authority string) (err error) {
 	// Mark the client profile before publishing any settings, with the
 	// credential last. Daemons recheck the marker while holding this lock.
 	files := []string{
-		joinedHostMode, "dibs.toml", "host_id", "trusted-certs.pem",
+		joinedHostMode, "dibs.toml", "host_id", hostidentity.JoinedBoardFile, "trusted-certs.pem",
 		forwardTrustName(authority), nonceStore, scopedNonceStore, hostauth.File,
 	}
 	var moved []string

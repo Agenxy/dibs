@@ -23,6 +23,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/supgang"
@@ -35,8 +36,22 @@ import (
 // entry. A kill after rename but before directory sync is included explicitly.
 func TestRelocationRecoversAfterEveryFilesystemCrashPoint(t *testing.T) {
 	binary, helper := buildRelocationCrashFixture(t)
+	t.Run("live-proof", func(t *testing.T) {
+		proveRelocationCrashPoints(t, binary, helper, false)
+	})
+	t.Run("bound-with-supgang-stopped", func(t *testing.T) {
+		proveRelocationCrashPoints(t, binary, helper, true)
+	})
+}
+
+func proveRelocationCrashPoints(t *testing.T, binary, helper string, bound bool) {
+	t.Helper()
+	identityFile := supgang.NodeIDFile
+	if bound {
+		identityFile = "host_id"
+	}
 	stages := []string{"identity-settled"}
-	for _, name := range []string{relocationPendingFile, departedFile, supgang.NodeIDFile, machineFile} {
+	for _, name := range []string{relocationPendingFile, departedFile, identityFile, machineFile} {
 		for _, step := range []string{"temp-written", "temp-synced", "renamed", "durable"} {
 			stages = append(stages, name+":"+step)
 		}
@@ -56,6 +71,17 @@ func TestRelocationRecoversAfterEveryFilesystemCrashPoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			env := relocationCLIEnv(t, dir, helper, a)
+			if bound {
+				for _, entry := range env {
+					if home, ok := strings.CutPrefix(entry, "HOME="); ok {
+						t.Setenv("HOME", home)
+					}
+				}
+				if err := hostidentity.Bind(boardNode, a, []string{dir}); err != nil {
+					t.Fatal(err)
+				}
+				env = append(env, `DIBS_TEST_RELOCATION_SUPGANG_RESPONSE={"schema":"supgang.status/v4","status":"ok","node_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","service":"stopped"}`)
+			}
 			crash := runRelocationCLI(t, binary, dir, env, stage, "-relocate")
 			if crash.code != 91 {
 				t.Fatalf("setup: real daemon did not reach crash point %s: exit=%d\n%s", stage, crash.code, crash.log)

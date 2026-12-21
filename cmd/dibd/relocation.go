@@ -14,6 +14,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
@@ -141,52 +142,87 @@ func unfenceBoard(opts *daemonOpts) error {
 	return nil
 }
 
-// checkRelocation compares this computer with the one recorded in dir, and
-// on -relocate records the ids the directory remembered as departed. It
-// returns whether this start is a relocation.
-func checkRelocation(dir string, relocate bool, ledgerNode string) (bool, error) {
+// Verify relocation authority before opening or replaying the ledger. The
+// returned step publishes placement only after replay has been verified.
+func prepareBoardStartup(dir string, relocate bool) (string, func() error, error) {
+	path := filepath.Join(dir, "node_id")
+	var node string
+	var err error
+	if relocate {
+		var data []byte
+		data, err = localtransport.ReadPrivateFile(path)
+		node = string(data)
+		if err != nil || strings.TrimSpace(node) == "" {
+			return "", nil, relocationRecoveryError(dir, errors.New("the copied board has no readable node_id"))
+		}
+	} else {
+		node, err = loadOrCreateNodeID(path)
+		if err != nil {
+			return "", nil, err
+		}
+	}
+	finish, err := prepareRelocation(dir, relocate, node)
+	return node, finish, err
+}
+
+func prepareRelocation(dir string, relocate bool, ledgerNode string) (func() error, error) {
 	pending, err := readPendingRelocation(dir)
 	if err != nil {
-		return false, relocationRecoveryError(dir, err)
+		return nil, relocationRecoveryError(dir, err)
 	}
 	here := machineid.Fingerprint()
 	recorded := readTrimmed(filepath.Join(dir, machineFile))
-	moved := here != "" && recorded != "" && recorded != here
-	switch {
-	case pending != nil:
-		if !relocate {
-			return false, relocationRecoveryError(dir, errors.New("relocation is incomplete"))
+	if !relocate {
+		if pending != nil {
+			return nil, relocationRecoveryError(dir, errors.New("relocation is incomplete"))
 		}
-		if pending.ToMachine != here {
-			return false, relocationRecoveryError(dir, errors.New("pending relocation belongs to another computer"))
-		}
-	case !relocate && moved:
-		return false, boardForkRefusal(errMovedWithoutRelocate, "If the old computer is fenced (its "+
-			"daemon stopped, its service disabled, its directory moved aside) and the hub is "+
-			"moving here on purpose, start once with -relocate. Otherwise start the daemon on "+
-			"the computer this directory belongs to")
-	case !relocate:
-		if here != "" && recorded == "" {
-			writeMachine(dir, here)
-		}
-		return false, nil
-	case here != "" && recorded == here:
-		return false, fmt.Errorf("-relocate: this data directory has not moved; it was last " +
+		return prepareOrdinaryPlacement(dir, here, recorded)
+	}
+	if here == "" {
+		return nil, relocationRecoveryError(dir, hostidentity.ErrNoFingerprint)
+	}
+	if pending != nil && pending.ToMachine != here {
+		return nil, relocationRecoveryError(dir, errors.New("pending relocation belongs to another computer"))
+	}
+	if pending == nil && recorded == here {
+		return nil, fmt.Errorf("-relocate: this data directory has not moved; it was last " +
 			"served on this computer. Drop -relocate: it would record this computer's own " +
 			"identity as departed")
 	}
-	departed, err := applyRelocation(dir, ledgerNode, recorded, here, pending)
+	intent, identityFile, err := establishRelocationAuthority(dir, ledgerNode, recorded, here, pending)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	slog.Warn("this board has moved to this computer; the computer it left keeps its agents "+
-		"under its own id and rejoins as a joined host", "departed", strings.Join(departed, ","))
-	return true, nil
+	return func() error {
+		departed, err := applyRelocation(dir, identityFile, intent)
+		if err != nil {
+			return err
+		}
+		slog.Warn("this board has moved to this computer; the computer it left keeps its agents "+
+			"under its own id and rejoins as a joined host", "departed", strings.Join(departed, ","))
+		return nil
+	}, nil
+}
+
+func prepareOrdinaryPlacement(dir, here, recorded string) (func() error, error) {
+	if here == "" || recorded == here {
+		return nil, nil
+	}
+	if recorded != "" {
+		return nil, boardForkRefusal(errMovedWithoutRelocate, "If the old computer is fenced (its "+
+			"daemon stopped, its service disabled, its directory moved aside) and the hub is "+
+			"moving here on purpose, start once with -relocate. Otherwise start the daemon on "+
+			"the computer this directory belongs to")
+	}
+	return func() error {
+		writeMachine(dir, here)
+		return nil
+	}, nil
 }
 
 // departureHostIDs captures the old computer's ids BEFORE any of its files
 // are removed. A pending relocation keeps this exact set across interruption.
-func departureHostIDs(dir, ledgerNode string) ([]string, error) {
+func departureHostIDs(dir, ledgerNode string, prior []string) ([]string, error) {
 	var departed []string
 	remembered, err := relocationIdentityFile(dir, supgang.NodeIDFile)
 	if err != nil {
@@ -199,11 +235,10 @@ func departureHostIDs(dir, ledgerNode string) ([]string, error) {
 	for _, id := range []string{remembered, host} {
 		departed = appendID(departed, id)
 	}
-	// Without Supgang the old computer served under the ledger's node id,
-	// which travels with the ledger and can never change. It is departed
-	// too, and checkHostIsNotDeparted requires this computer to have an
-	// identity of its own.
-	if remembered == "" {
+	// The initial hub can have rows under the ledger node even after
+	// adopting another identity. On later moves the ledger node travels
+	// with the ledger and can already belong to a departed computer.
+	if !slices.Contains(prior, ledgerNode) {
 		departed = appendID(departed, ledgerNode)
 	}
 	return departed, nil
@@ -220,9 +255,8 @@ func checkHostIsNotDeparted(eng *engine.Engine, dir string) error {
 		return nil
 	}
 	return fmt.Errorf("this computer has no host identity of its own yet: the only one "+
-		"available, %s, belongs to the computer this board moved from. Make this computer a "+
-		"Supgang member (or start once Supgang answers), so its agents are not mistaken "+
-		"for that computer's", eng.HostID())
+		"available, %s, belongs to the computer this board moved from. On this computer run "+
+		"dibs host bind --from <its-original-profile> before retrying dibd -relocate", eng.HostID())
 }
 
 // departedIDs lists the host ids recorded as departed in dir.

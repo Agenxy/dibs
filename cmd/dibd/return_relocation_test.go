@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenxy/dibs/internal/hostidentity"
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/supgang"
@@ -55,10 +57,16 @@ func localRelocationSupgang(t *testing.T, id string) {
 }
 
 func TestReturningHostNeedsFreshLocalIdentityNotItsDepartedLabel(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("owner-private host binding is required")
+	}
 	dir, a, b := returningBoard(t)
 	localRelocationSupgang(t, a)
 	if _, err := checkRelocation(dir, true, boardNode); err != nil {
 		t.Fatal(err)
+	}
+	if id, err := hostidentity.Bound(boardNode); err != nil || id != a {
+		t.Fatalf("live proof did not install the destination authority: %q %v", id, err)
 	}
 	eng := engineNamed(t)
 	identified, _ := identifyHost(eng, dir)
@@ -68,11 +76,58 @@ func TestReturningHostNeedsFreshLocalIdentityNotItsDepartedLabel(t *testing.T) {
 	if err := checkHostIsNotDeparted(eng, dir); err != nil {
 		t.Fatalf("freshly confirmed returning A was refused: %v", err)
 	}
-	if err := finishRelocation(dir, eng.HostID(), eng.NodeID()); err != nil {
+	if err := finishRelocation(dir, eng.HostID()); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(departedIDs(dir), a) || !slices.Contains(departedIDs(dir), b) {
 		t.Fatalf("return must reclaim only local A and depart B: %v", departedIDs(dir))
+	}
+}
+
+func TestRelocationDoesNotUseLiveProofWhenTheAuthorityIsUnreadable(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("owner-private host binding is required")
+	}
+	dir, a, _ := returningBoard(t)
+	localRelocationSupgang(t, a)
+	if err := hostidentity.Bind(boardNode, a, []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(paths.RunRegistryDir(), "machine-authority")
+	files, err := filepath.Glob(filepath.Join(store, "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("fixture authority file is missing: %v", err)
+	}
+	if err := os.WriteFile(files[0], []byte("damaged fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkRelocation(dir, true, boardNode); err == nil || !strings.Contains(err.Error(), "move it aside") {
+		t.Fatalf("damaged authority fell back to live Supgang: %v", err)
+	}
+	if pending, err := readPendingRelocation(dir); err != nil || pending != nil {
+		t.Fatalf("unreadable authority changed the board: %v", err)
+	}
+}
+
+func TestLiveRelocationLeavesBoardUntouchedWhenAuthorityCannotBeWritten(t *testing.T) {
+	dir, a, b := returningBoard(t)
+	localRelocationSupgang(t, a)
+	store := filepath.Join(paths.RunRegistryDir(), "machine-authority")
+	if err := os.MkdirAll(filepath.Join(store, ".lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nodePath := filepath.Join(dir, "node_id")
+	if err := os.WriteFile(nodePath, []byte(boardNode), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, apply, err := prepareBoardStartup(dir, true); err == nil || apply != nil {
+		t.Fatalf("live proof was allowed despite a failed authority publication: %v", err)
+	}
+	if pending, err := readPendingRelocation(dir); err != nil || pending != nil {
+		t.Fatalf("unrecordable authority wrote a relocation intent: %v", err)
+	}
+	if got := supgang.RememberedNodeID(dir); got != b {
+		t.Fatalf("failed preflight removed or changed the source host ID: %q", got)
 	}
 }
 
@@ -187,7 +242,7 @@ func TestRelocationWillNotClearMarkerIfIdentityChangesDuringStartup(t *testing.T
 	if _, err := checkRelocation(dir, true, boardNode); err != nil {
 		t.Fatal(err)
 	}
-	if err := finishRelocation(dir, strings.Repeat("c", 64), boardNode); err == nil {
+	if err := finishRelocation(dir, strings.Repeat("c", 64)); err == nil {
 		t.Fatal("identity changed after proof but relocation committed")
 	}
 	if pending, err := readPendingRelocation(dir); err != nil || pending == nil {

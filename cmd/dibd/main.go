@@ -38,6 +38,7 @@ import (
 	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/hostname"
 	"github.com/agenxy/dibs/internal/invites"
 	"github.com/agenxy/dibs/internal/ledger"
@@ -290,7 +291,7 @@ func run() error {
 		return err
 	}
 
-	nodeID, err := loadOrCreateNodeID(filepath.Join(*dir, "node_id"))
+	nodeID, finishPlacement, err := prepareBoardStartup(*dir, *opts.relocate)
 	if err != nil {
 		return err
 	}
@@ -406,14 +407,16 @@ func run() error {
 	eng.SetRestartWakeFile(filepath.Join(*dir, "wake-receipts.json"))
 	// SETTLED BEFORE SERVING. Nothing changes this identity afterwards; see
 	// keepAskingSupgang.
-	if _, err := checkRelocation(*dir, *opts.relocate, eng.NodeID()); err != nil {
-		return err
+	if finishPlacement != nil {
+		if err := finishPlacement(); err != nil {
+			return err
+		}
 	}
 	identified, adopted := identifyHost(eng, *dir)
 	if err := checkHostIsNotDeparted(eng, *dir); err != nil {
 		return err
 	}
-	if err := finishRelocation(*dir, eng.HostID(), eng.NodeID()); err != nil {
+	if err := finishRelocation(*dir, eng.HostID()); err != nil {
 		return err
 	}
 	folders := newFolderAccess()
@@ -1363,6 +1366,9 @@ func absent(path string) (bool, error) {
 // bring it back the first time somebody reinstalled.
 func identifyHost(eng *engine.Engine, dir string) (settled bool, adopted hostAdoption) {
 	eng.SetDepartedHosts(departedIDs(dir)...)
+	if authority, ok := identifyBoundHost(eng, dir); ok {
+		return true, authority
+	}
 	// A FLEET IDENTITY A BRIDGE WAS TOLD ABOUT MID-BOOT IS ADOPTED HERE.
 	// It was recorded in the pending file rather than taken up on the
 	// spot, because changing what a running machine answers to splits it
@@ -1417,6 +1423,31 @@ func identifyHost(eng *engine.Engine, dir string) (settled bool, adopted hostAdo
 	slog.Info("this computer is a Supgang member; its agents carry that identity",
 		"name", id.Name, "node", id.NodeID)
 	return true, adopted
+}
+
+func identifyBoundHost(eng *engine.Engine, dir string) (hostAdoption, bool) {
+	id, err := hostidentity.Preferred(eng.NodeID())
+	if err != nil {
+		slog.Warn("machine authority unavailable; the daemon is keeping its recorded host identity",
+			"err", err, "hint", "run dibs doctor and dibs host bind before relocating")
+		id = hostidentity.Retained(dir)
+		if id != "" {
+			return adoptIdentity(eng, dir, id), true
+		}
+		return hostAdoption{}, true
+	}
+	if id == "" {
+		return hostAdoption{}, false
+	}
+	if strings.TrimSpace(os.Getenv(hostidentity.HostOverride)) == "" {
+		if err := writeLines(filepath.Join(dir, "host_id"), []string{id}); err != nil {
+			slog.Warn("could not record the serving host identity for recovery", "err", err)
+		}
+	}
+	if pending := readTrimmed(filepath.Join(dir, supgang.PendingNodeIDFile)); pending != "" && pending != id {
+		slog.Warn("pending Supgang identity differs from the selected host authority", "host", id, "pending", pending)
+	}
+	return adoptIdentity(eng, dir, id), true
 }
 
 // hostAdoption is an identity change this daemon is about to make: the ids

@@ -96,10 +96,10 @@ promote**: a board that is down is recoverable, and a forked board is not.
    that adopted them would serve as that computer, reading its agents as
    local here. `-relocate` records those ids as departed instead, so the
    old computer's agents stay its own and it can rejoin as a joined host
-   under the same id (NETWORK.md §6). If the old computer had no Supgang,
-   its agents carry the ledger's node id, which travels with the ledger:
-   the new computer then needs an identity of its own (a Supgang member)
-   and the daemon refuses to serve until it has one. A container whose
+   under the same id (NETWORK.md §6). Agents may still carry the ledger's
+   node ID on the original hub. The destination proves its own HostID with
+   its machine-local binding. A fresh answer from a running local Supgang
+   can seed that binding if none exists. A container whose
    machine-id is regenerated on every recreation should set
    `DIBS_MACHINE_ID` to something stable, or each recreation reads as a move.
    If that address differs from the primary's, `dibd` issues a new leaf
@@ -184,11 +184,12 @@ fenced cut.** The order is:
 3. Move the returning computer's joined profile aside as a unit. Restore the
    **current** stopped board to the original path selected by its service pin.
    Adjust its configured listener address if necessary.
-4. Start this computer's own Supgang and check that it is running. A repeated
-   relocation, including a return to an earlier computer, requires a fresh
-   response from the local running Supgang. Remembered ids, copied `host_id`
-   files and the ledger node id are not proof. The first move still permits a
-   computer without Supgang; repeated moves and interrupted-move recovery do not.
+4. Verify that this computer has its machine-local binding for the board.
+   Before moving profiles, enroll each existing computer with
+   `dibs host bind --from <its-original-profile>`. A destination without an
+   existing profile or HostID can create one with
+   `dibs host bind --new-board <staged-stopped-copy>`. Keep the binding on
+   the computer that created it, outside the copied board and its backups.
 5. With the other hub still fenced, start once with:
 
 ```console
@@ -207,7 +208,7 @@ claims, then put the local service back into use. Do not run two writers.
 join fence below. It preserves the source host ids before any identity file is
 removed. A normal start, replay check, or `-unfence` refuses while this marker
 exists; it names the exact `dibd -relocate -dir …` recovery command. Keep the
-other hub fenced, make the local Supgang answer, and repeat that command. It
+other hub fenced, verify the local binding, and repeat that command. It
 also works when the machine fingerprint was already updated before the crash.
 The marker is cleared last, after identity settles and before serving or
 writing a ledger operation. An unreadable or malformed marker refuses; do not
