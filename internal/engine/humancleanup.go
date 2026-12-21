@@ -61,8 +61,10 @@ func (e *Engine) startHumanCleanup(ctx context.Context) {
 			withdraw = cleaner.WithdrawBanners
 		} else {
 			withdraw = func(string, []uint64) notify.Cleanup {
-				return notify.Cleanup{State: "unsupported", BestEffort: true,
-					Error: "configured notifier has no banner-only cleanup route"}
+				return notify.Cleanup{
+					State: "unsupported", BestEffort: true,
+					Error: "configured notifier has no banner-only cleanup route",
+				}
 			}
 		}
 	}
