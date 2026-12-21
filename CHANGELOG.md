@@ -24,6 +24,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Claude Desktop seat confirmed cold by a joined host gets its own contact
   alert for a pending ask when the existing cold group already sent its notice.
 
+- Release rehearsal allows a short window for GitHub to list newly uploaded
+  evidence and show its immutable public state before verifying the signed files.
+
 ## [0.0.35] - 2026-12-20
 
 ### Fixed
