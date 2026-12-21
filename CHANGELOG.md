@@ -22,15 +22,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A human answer that closes a request or question stays in memory while its
   relay reconnects. The relay retries before the request deadline and avoids
   prompting again while the answer is pending.
-
 - A relocated hub can return to its original computer without discarding the
   newer board. Repeated moves require fresh identity from that computer's
   running Supgang; copied identities never clear the departed-host guard.
   A durable pending-relocation marker blocks ordinary starts and unfencing
   until an interrupted move is completed safely with `-relocate`.
-- The native-registration regression probe counts distinct request inventory
-  budgets instead of treating scheduler delays as evidence of duplicate work;
-  an independent-budget fault control still fails the same assertion.
 
 ## [0.0.39] - 2026-12-21
 
