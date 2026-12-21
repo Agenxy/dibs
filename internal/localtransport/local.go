@@ -209,6 +209,11 @@ func privateFileInfo(path string, info os.FileInfo) error {
 // credentials must still use PrivateFile or ReadPrivateFile.
 func OwnedRegularFile(info os.FileInfo) bool { return info.Mode().IsRegular() && owned(info) }
 
+// OwnedDirectory checks type and kernel ownership of no-follow metadata only.
+// It proves no access restriction: callers still need the containing private
+// directory checked before treating retained public program copies as private.
+func OwnedDirectory(info os.FileInfo) bool { return info.IsDir() && owned(info) }
+
 func socketError(path string, err error) error {
 	return refuse(fmt.Errorf("local IPC at %s is unavailable or unsafe (%w): %s", path, err, MissingHint))
 }

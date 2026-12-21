@@ -16,6 +16,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   checks access and unauthenticated listeners against a pinned owner receipt.
 - `dibs doctor` audits private Dibs logs, state and credentials without
   repairing them; `--private-path` includes custom backups and monitor state.
+  Used profiles group findings by folder and cause with bounded examples;
+  protected retained program copies are summarized, not mistaken for exposed
+  credentials or charged against the private-state scan budget.
 
 ### Fixed
 

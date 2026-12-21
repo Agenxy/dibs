@@ -20,6 +20,7 @@ const (
 	omitted
 	operatorFile
 	softwareRollback
+	operatorArtifact
 )
 
 type fileClass struct {
@@ -135,12 +136,28 @@ func IsSoftwareRollback(name string) bool {
 	return ok && class.kind == softwareRollback
 }
 
+// IsOperatorArtifact names retained user copies of Dibs launchd configuration,
+// not private state. Other operator files, including logs and settings backups,
+// can contain credentials and must retain strict private-data checks.
+func IsOperatorArtifact(name string) bool {
+	class, ok := classification(name)
+	return ok && class.kind == operatorArtifact
+}
+
+func operatorPlistCopy(name string) bool {
+	return strings.HasPrefix(name, "org.agenxy.dibs.plist.") ||
+		strings.HasPrefix(name, "org.agenxy.dibs-bridge-") && strings.Contains(name, ".plist.")
+}
+
 func classification(name string) (fileClass, bool) {
 	if class, ok := dataFiles[name]; ok {
 		return class, true
 	}
 	if strings.HasPrefix(name, "rollback-") || strings.HasPrefix(name, ".rollback-") {
 		return fileClass{softwareRollback, "old binaries and release assets"}, true
+	}
+	if operatorPlistCopy(name) {
+		return fileClass{operatorArtifact, "operator-retained launchd configuration copy"}, true
 	}
 	for prefix, reason := range dataPrefixes {
 		if strings.HasPrefix(name, prefix) {
@@ -200,7 +217,7 @@ func InspectInventory(dir string, declared ...string) (Inventory, error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		if class, ok := classification(name); ok {
-			if class.kind == operatorFile {
+			if class.kind == operatorFile || class.kind == operatorArtifact {
 				result.Operator++
 			}
 			continue

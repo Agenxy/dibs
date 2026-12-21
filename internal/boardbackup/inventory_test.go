@@ -29,6 +29,30 @@ func TestBackupInventoryNamesOnly(t *testing.T) {
 	}
 }
 
+func TestOperatorPlistArtifactsDoNotReclassifyPrivateMaterial(t *testing.T) {
+	for _, name := range []string{"org.agenxy.dibs.plist.backup", "org.agenxy.dibs-bridge-abc.plist.bak"} {
+		if !IsOperatorArtifact(name) {
+			t.Fatal("operator plist artifact not shared with audit", name)
+		}
+	}
+	for _, name := range []string{
+		"org.agenxy.dibs.plist", "org.agenxy.dibs-other.plist.backup", "harness-session-nonces-v1.json",
+		"host.credential", "dibd-manual.log", "backup.log", "dibs.toml.bak-previous", ".nonces-12345", "backup.age",
+	} {
+		if IsOperatorArtifact(name) {
+			t.Fatal("private material became an operator warning", name)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "org.agenxy.dibs.plist.backup"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := InspectInventory(dir)
+	if err != nil || inventory.Operator != 1 || inventory.Unknown != 0 {
+		t.Fatal("backup and audit inventory disagree about operator artifact", inventory, err)
+	}
+}
+
 func TestBackupInventorySeparatesRollbackFromPrivateExclusions(t *testing.T) {
 	for _, name := range []string{"rollback", "rollback-0.0.40", ".rollback-1"} {
 		if !IsSoftwareRollback(name) {

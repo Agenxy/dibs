@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/agenxy/dibs/internal/localtransport"
+)
+
+func usedDoctorProfile(t *testing.T) string {
+	t.Helper()
+	if !localtransport.Supported() {
+		t.Skip("Unix file permission contract")
+	}
+	home := t.TempDir()
+	dir := filepath.Join(home, ".dibs")
+	for _, path := range []string{home, dir} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("DIBS_DIR", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	return dir
+}
+
+func usedDoctorFile(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("synthetic fixture only"), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func usedDoctorReport(t *testing.T) (doctorReport, string, error) {
+	t.Helper()
+	// The old audit can print more than a pipe buffer. Capture to a private
+	// file so measuring that noisy failure cannot deadlock the probe itself.
+	f, err := os.CreateTemp(t.TempDir(), "doctor-output-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	before := os.Stdout
+	os.Stdout = f
+	defer func() { os.Stdout = before }()
+	doctorErr := doctor([]string{"--json", "--ipc-preflight"})
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(body)
+	var report doctorReport
+	if jerr := json.Unmarshal([]byte(out), &report); jerr != nil {
+		t.Fatal("doctor did not return one JSON report", jerr)
+	}
+	return report, out, doctorErr
+}
+
+func TestDoctorUsedProfileKeepsOneCredentialProblemVisible(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	for _, name := range []string{"rollback", "rollback-previous", ".rollback-12345"} {
+		folder := filepath.Join(dir, name)
+		if err := os.Mkdir(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 32 {
+			usedDoctorFile(t, filepath.Join(folder, fmt.Sprintf("old-program-%03d", i)), 0o755)
+		}
+	}
+	usedDoctorFile(t, filepath.Join(dir, ".nonces-12345"), 0o600)
+	usedDoctorFile(t, filepath.Join(dir, "org.agenxy.dibs.plist.backup"), 0o644)
+	credential := filepath.Join(dir, "harness-session-nonces-v1.json")
+	usedDoctorFile(t, credential, 0o644)
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Healthy || report.Problems != 1 {
+		t.Fatalf("used profile must have exactly the real credential problem: problems=%d healthy=%v err=%v",
+			report.Problems, report.Healthy, err)
+	}
+	if !strings.Contains(out, credential) || report.Warnings == 0 {
+		t.Fatal("credential or operator-file warning disappeared")
+	}
+	info, statErr := os.Stat(credential)
+	if statErr != nil || info.Mode().Perm() != 0o644 {
+		t.Fatal("read-only diagnosis changed credential mode")
+	}
+}
+
+func TestDoctorProgramCopiesDoNotExhaustPrivateStateBudget(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	folder := filepath.Join(dir, "rollback")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range privateAuditLimit + 32 {
+		usedDoctorFile(t, filepath.Join(folder, fmt.Sprintf("old-program-%04d", i)), 0o755)
+	}
+	report, out, err := usedDoctorReport(t)
+	if err != nil || !report.Healthy || report.Problems != 0 || strings.Contains(out, "INCOMPLETE") {
+		t.Fatalf("retained programs consumed state budget or became private-file problems: problems=%d healthy=%v err=%v",
+			report.Problems, report.Healthy, err)
+	}
+}
+
+func TestDoctorPrivateFindingsAreGroupedAndBounded(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	folder := filepath.Join(dir, "session-cache")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 32 {
+		usedDoctorFile(t, filepath.Join(folder, fmt.Sprintf("token-%03d", i)), 0o644)
+	}
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Problems != 1 || !strings.Contains(out, "32") || strings.Count(out, "token-") > 3 {
+		t.Fatalf("same folder/cause must produce one counted problem and <=3examples: problems=%d examples=%d err=%v",
+			report.Problems, strings.Count(out, "token-"), err)
+	}
+}
+
+func TestDoctorBackupOmissionsDoNotWaivePrivateDataRules(t *testing.T) {
+	for _, name := range []string{
+		"host.credential", "service.credential", "host-human.key", ".nonces-12345",
+		"dibd-manual.log", "dibs.toml.bak-previous", "saved-backup.age", "backup.log",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := usedDoctorProfile(t)
+			usedDoctorFile(t, filepath.Join(dir, name), 0o644)
+			report, out, err := usedDoctorReport(t)
+			if err == nil || report.Healthy || !strings.Contains(out, name) {
+				t.Fatal("backup omission or operator label waived a private-data check", name)
+			}
+		})
+	}
+}
+
+func TestDoctorProgramExceptionCannotHideLinkedOrExternalBackup(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	outside := filepath.Join(t.TempDir(), "rollback-saved-backup")
+	if err := os.Mkdir(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	usedDoctorFile(t, filepath.Join(outside, "credential"), 0o644)
+	if err := os.Symlink(outside, filepath.Join(dir, "rollback-linked")); err != nil {
+		t.Fatal(err)
+	}
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Healthy || !strings.Contains(out, "unsafe retained-program boundary") {
+		t.Fatal("linked program directory accepted")
+	}
+	out, err = captureStdout(t, func() error {
+		return doctor([]string{"--json", "--ipc-preflight", "--private-path", outside})
+	})
+	if err == nil || !strings.Contains(out, filepath.Join(outside, "credential")) {
+		t.Fatal("explicit external backup inherited the program-copy exception")
+	}
+}
+
+func TestDoctorProgramCopiesRequireAPrivateContainingProfile(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	folder := filepath.Join(dir, "rollback")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	usedDoctorFile(t, filepath.Join(folder, "old-program"), 0o755)
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Healthy || !strings.Contains(out, "unsafe retained-program boundary") {
+		t.Fatal("retained program exception accepted a reachable containing profile")
+	}
+}
+
+func TestDoctorCertificateModesAreReportedBeforeRepairAndCleanAfter(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	names := []string{"tls-ca.pem", "tls-join-cert.pem"}
+	for _, name := range names {
+		usedDoctorFile(t, filepath.Join(dir, name), 0o644)
+	}
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Problems != 1 {
+		t.Fatal("same-folder exposed certificate modes not grouped", report.Problems)
+	}
+	for _, name := range names {
+		if !strings.Contains(out, name) {
+			t.Fatal("certificate not reported before serving mode repair", name)
+		}
+		if err := os.Chmod(filepath.Join(dir, name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, _, err = usedDoctorReport(t)
+	if err != nil || !report.Healthy || report.Problems != 0 {
+		t.Fatal("private certificate modes still diagnosed", report.Problems, err)
+	}
+}
+
+func TestDoctorBackupLogsRequireOneLinkEvenAtPrivateMode(t *testing.T) {
+	for _, name := range []string{"backup.log", "backup.fallback-12345.log"} {
+		t.Run(name, func(t *testing.T) {
+			dir := usedDoctorProfile(t)
+			outside := filepath.Join(t.TempDir(), "retained-log")
+			usedDoctorFile(t, outside, 0o600)
+			if err := os.Link(outside, filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+			report, out, err := usedDoctorReport(t)
+			if err == nil || report.Healthy || !strings.Contains(out, "one link") {
+				t.Fatal("scheduled backup log bypassed one-link privacy rule")
+			}
+		})
+	}
+}

@@ -270,7 +270,15 @@ changing their modes or stripping ACLs. It audits the selected profile,
 default/joined profiles, service settings and the current project's Dibs
 monitor state. Add custom monitor/credential paths or backup archives with
 repeatable `--private-path <absolute-private-Dibs-path>`. The metadata scan
-stops at 4096 entries and reports INCOMPLETE, not healthy, if more remain.
+groups problems by cause and folder, with counts and at most three examples.
+Retained software rollback directories use the backup inventory: their
+top-level owner/type and private parent are checked, and their public program
+contents are summarized without consuming the private-state scan budget.
+An operator-retained Dibs `.plist` copy is a warning, not active private state.
+Credentials, nonce staging, logs, settings backups and actual backup archives
+remain strict, including items omitted from a live-board backup. External
+`--private-path` trees never inherit the software exception. The private-state
+scan stops at 4096 entries and reports INCOMPLETE, not healthy, if more remain.
 This is a private-data audit, not a scan of arbitrary home files or a claim
 that unlisted exports are safe.
 
