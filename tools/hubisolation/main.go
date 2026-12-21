@@ -79,15 +79,9 @@ func run(args []string, out io.Writer) int {
 		User: *limitedUser, UID: *uid, Primary: *primary, Join: *join, PrimaryTLS: *primaryTLS,
 		Targets: []auditTarget{{"board directory", *board, true}, {"ledger key", *key, false}},
 	}
-	for i, path := range credentials {
-		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("saved credential %d", i+1), path, false})
-	}
-	for i, path := range directories {
-		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("private directory %d", i+1), path, true})
-	}
-	for i, path := range transcripts {
-		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("transcript directory %d", i+1), path, true})
-	}
+	plan.Targets = appendAuditTargets(plan.Targets, "saved credential", credentials, false)
+	plan.Targets = appendAuditTargets(plan.Targets, "private directory", directories, true)
+	plan.Targets = appendAuditTargets(plan.Targets, "transcript directory", transcripts, true)
 	if err := plan.bindCA(*ca); err != nil {
 		_, _ = fmt.Fprintln(out, "FAIL setup: invalid path list or public CA")
 		return 2
@@ -100,6 +94,13 @@ func run(args []string, out io.Writer) int {
 		return 2
 	}
 	return limitedAudit(out, plan, *receiptPath, *receiptHash, *ca)
+}
+
+func appendAuditTargets(targets []auditTarget, label string, paths []string, directory bool) []auditTarget {
+	for i, path := range paths {
+		targets = append(targets, auditTarget{fmt.Sprintf("%s %d", label, i+1), path, directory})
+	}
+	return targets
 }
 
 func limitedAudit(out io.Writer, plan auditPlan, receiptPath, receiptHash, ca string) int {
