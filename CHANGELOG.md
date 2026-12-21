@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.38] - 2026-12-20
+
 ### Fixed
 
 - Enrolling a remote machine no longer silences approval requests on the hub's
@@ -77,7 +79,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   host bridge, with no separate relay enrollment, admin password or Touch ID.
   Device checks are silent; signed approvals, host-revocation fences and
   first-answer-wins remain. The enrollment-based hub-screen suppression in this
-  version was incorrect for a person's own desktop hub; corrected under Unreleased.
+  version was incorrect for a person's own desktop hub; corrected in 0.0.38.
   As on the board's own machine, processes sharing the person's OS account
   are trusted as that device; this adds no same-account process isolation.
 
