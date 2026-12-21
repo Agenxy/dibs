@@ -19,6 +19,7 @@ const (
 	filteredNonces
 	omitted
 	operatorFile
+	softwareRollback
 )
 
 type fileClass struct {
@@ -102,7 +103,7 @@ var dataFiles = map[string]fileClass{
 
 	".nonces-scoped-pending": {omitted, "in-flight credential replacement"},
 	".nonces-legacy-pending": {omitted, "in-flight credential replacement"},
-	"rollback":               {omitted, "old binaries and release assets"},
+	"rollback":               {softwareRollback, "old binaries and release assets"},
 }
 
 var operatorPrefixes = []string{"dibs.toml.bak-", "solis-forward."}
@@ -111,12 +112,13 @@ var dataPrefixes = map[string]string{
 	"notification-receipt-": "private temporary reply socket directory",
 	".client-drift-":        "in-flight client drift receipt replacement",
 	".guest-release-":       "in-flight release cache replacement",
-	"rollback-":             "old binaries and release assets",
-	".rollback-":            "old binaries and release assets",
 	".ledger-":              "in-flight ledger replacement",
 	".snapshot-":            "in-flight snapshot replacement",
 	".dibs-age-":            "in-flight encrypted output",
 	".dibs-verified-":       "legacy in-flight backup verification",
+	"dibd.fallback-":        "private daemon fallback log",
+	"host-bridge.fallback-": "private host bridge fallback log",
+	"backup.fallback-":      "private daily backup supervisor fallback log",
 	".backup-record-":       "private configuration publication temporary",
 	".dibs-restore-":        "in-flight restore staging",
 	".relocation-":          "in-flight relocation metadata",
@@ -125,9 +127,20 @@ var dataPrefixes = map[string]string{
 	"dibs.toml.before-":     "old local settings",
 }
 
+// IsSoftwareRollback reports whether a top-level basename names retained
+// program copies. Other backup exclusions can contain sensitive data and
+// should not be skipped by a private-data audit.
+func IsSoftwareRollback(name string) bool {
+	class, ok := classification(name)
+	return ok && class.kind == softwareRollback
+}
+
 func classification(name string) (fileClass, bool) {
 	if class, ok := dataFiles[name]; ok {
 		return class, true
+	}
+	if strings.HasPrefix(name, "rollback-") || strings.HasPrefix(name, ".rollback-") {
+		return fileClass{softwareRollback, "old binaries and release assets"}, true
 	}
 	for prefix, reason := range dataPrefixes {
 		if strings.HasPrefix(name, prefix) {

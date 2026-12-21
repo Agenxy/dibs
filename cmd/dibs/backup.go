@@ -18,6 +18,7 @@ import (
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/privatelog"
 )
 
 const backupUsage = "usage: dibs backup machine-id | signing-key | keygen | export | restore | " +
@@ -184,7 +185,11 @@ func backupRun(ctx context.Context, args []string) error {
 	if fs.NArg() != 0 {
 		return errors.New("usage: dibs backup run [--scheduled]")
 	}
-	status, err := boardbackup.RunBackup(ctx, paths.DataDir(), *scheduled)
+	dir := paths.DataDir()
+	if *scheduled && os.Getenv("DIBS_SERVICE_LOG") == "1" {
+		privatelog.Configure(dir, "backup.log")
+	}
+	status, err := boardbackup.RunBackup(ctx, dir, *scheduled)
 	if err != nil {
 		return err
 	}

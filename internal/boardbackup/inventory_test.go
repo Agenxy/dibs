@@ -29,6 +29,19 @@ func TestBackupInventoryNamesOnly(t *testing.T) {
 	}
 }
 
+func TestBackupInventorySeparatesRollbackFromPrivateExclusions(t *testing.T) {
+	for _, name := range []string{"rollback", "rollback-0.0.40", ".rollback-1"} {
+		if !IsSoftwareRollback(name) {
+			t.Errorf("software rollback is not classified: %s", name)
+		}
+	}
+	for _, name := range []string{"out", "host.credential", "acme-cache", "backup.log", ".backup-work", "private-unknown"} {
+		if IsSoftwareRollback(name) {
+			t.Errorf("private or unknown entry mistaken for software rollback: %s", name)
+		}
+	}
+}
+
 func TestFilterNoncesRetainsLiveMailboxAndScopedChoice(t *testing.T) {
 	input := `{"dir:v1:x\u0000session:v1:s\u0000choice":"kept","scope:v1:session:v1:s":"use","owner:v1:x":"session:v1:s",
 	"dir:v1:y\u0000session:v1:t":"expired","scope:v1:session:v1:t":"old","owner:v1:y":"session:v1:t","legacy":"kept"}`

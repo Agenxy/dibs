@@ -52,7 +52,9 @@ counts unclassified top-level entries and includes a short sample of names.
    ```
 
    Use `--port` if the receiver uses a separate SSH port. The daily job starts
-   at 03:30 local time by default. It uses a user LaunchAgent or a persistent
+   at 03:30 local time by default. Run the installer again with `--hour` and
+   `--minute` to change it. The previous generated unit is kept as `.replaced`.
+   The job uses a user LaunchAgent or a persistent
    systemd user timer and makes no agent wake calls. On macOS the account
    needs a logged-in user session. On Linux the timer needs an active user
    manager. [Apple launchd scheduling](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html) [systemd timer behavior](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
@@ -66,8 +68,8 @@ enrolled hub already stored a verified copy that UTC day. The receiver keeps
 the newest copy for each of the latest 30 successful UTC days, plus up to two
 extra copies on the newest day. Additional runs leave the older dates intact.
 `dibs doctor` reports a missing backup, the latest failure, or a verified cut
-older than 36 hours. Check the user's journal on Linux or `backup.log` in the
-board directory on macOS after a failed scheduled run.
+older than 36 hours. Check the private `backup.log` in the board directory after a failed scheduled
+run.
 
 One observed board's snapshot, ledger and referenced blob directories total
 about 25 MB. That is roughly 25 MB sent daily and up to 800 MB for 32 copies,
@@ -101,5 +103,7 @@ its directory aside and record the fence before starting the replacement with
 copy of the fenced source directory. It writes a join marker into that copy.
 
 A promoted hub needs its own backup enrollment and signing key before its
-daily job can run. Configure the job on the promoted hub. Keep the prior public enrollment with the recovery key for any
-retained archive made by the previous signer.
+daily job can run. Set up a separate archive folder for the promoted hub
+so its move-day uploads cannot prune the old hub's final copy. Configure the
+job on the promoted hub. Keep the prior public enrollment with the recovery
+key for any retained archive made by the previous signer.
