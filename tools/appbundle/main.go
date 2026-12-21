@@ -61,7 +61,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <dict>
   <key>CFBundleName</key><string>Dibs</string>
   <key>CFBundleDisplayName</key><string>Dibs</string>
-  <key>CFBundleIdentifier</key><string>org.agenxy.dibs</string>
+  <key>CFBundleIdentifier</key><string>%s</string>
   <key>CFBundleExecutable</key><string>dibs-notify</string>
   <key>CFBundleIconFile</key><string>Dibs</string>
   <key>ATSApplicationFontsPath</key><string>Fonts</string>
@@ -89,8 +89,8 @@ func main() {
 }
 
 func run() error {
-	if daemon := flagValue("-embed-daemon", ""); daemon != "" {
-		return embedReleaseDaemon(flagValue("-o", "Dibs.app"), daemon, flagValue("-presence", "dibs-presence"))
+	if handled, err := runDistributionMode(); handled {
+		return err
 	}
 	if runtime.GOOS != "darwin" {
 		return fmt.Errorf("the app bundle is macOS only; nothing to build on %s", runtime.GOOS)
@@ -194,7 +194,7 @@ func buildNotifier(out, work, src string) error {
 }
 
 func finishBundle(out, version string) error {
-	body := fmt.Sprintf(plist, version, version)
+	body := fmt.Sprintf(plist, bundleIdentity(out), version, version)
 	if err := os.WriteFile(filepath.Join(out, "Contents", "Info.plist"), []byte(body), 0o600); err != nil {
 		return err
 	}

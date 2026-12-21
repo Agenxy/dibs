@@ -243,8 +243,21 @@ need one fresh Desktop/Documents/Downloads grant; the command requests reads
 once, and `dibs doctor` reports the measured result. Requested is not granted.
 Changing between source and release signing identities can also need a fresh grant.
 
+Source and cask copies share one macOS service identity. Configure or upgrade
+explicitly selects the owning installed app and records it outside the signed
+bundle. Other copies' doctor commands report that owner without querying
+ServiceManagement. Ordinary build outputs are isolated previews, not service
+owners; install/release entry points deliberately select the production identity.
+If the board is down and doctor reports a failed service spawn, run
+`dibs configure --service` from the intended installed copy, then doctor again.
+See [macOS service ownership and recovery](MACOS-APP-SERVICE.md#service-ownership-and-scratch-safety-869)
+for the removal checks and the limits of prompt-free registration diagnosis.
+
 Before removing the installed app, run `dibs configure --service --remove` to
 unregister its background service. This keeps the board and its directory pin.
+Removal refuses another existing owner before stopping the board. A restored
+copy can adopt absent ownership or a missing former app; its owner receipt is
+cleared only after confirmed job removal.
 If you already removed the Homebrew app, restore it with
 `brew install --cask agenxy/tap/dibs`, run the removal command, then
 `brew uninstall --cask dibs`. Restoration briefly starts the service. A leftover

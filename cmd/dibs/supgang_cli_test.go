@@ -56,9 +56,13 @@ func TestMain(m *testing.M) {
 		if len(os.Args) == 2 && os.Args[1] == "--app-service-registry" {
 			os.Exit(appServiceRegistryFixture())
 		}
-		if len(os.Args) != 6 || os.Args[1] != "-check" || os.Args[2] != "-dir" ||
-			os.Args[3] != os.Getenv("DIBS_DIR") || os.Args[4] != "-addr" ||
-			strings.TrimPrefix(os.Args[5], "http://") != os.Getenv("DIBS_TEST_APP_SERVICE_ADDR") {
+		// With no registered daemon, production preflight uses the fixture's
+		// config address rather than adding the live registry's -addr override.
+		addressOK := len(os.Args) == 4
+		if len(os.Args) == 6 {
+			addressOK = os.Args[4] == "-addr" && strings.TrimPrefix(os.Args[5], "http://") == os.Getenv("DIBS_TEST_APP_SERVICE_ADDR")
+		}
+		if !addressOK || os.Args[1] != "-check" || os.Args[2] != "-dir" || os.Args[3] != os.Getenv("DIBS_DIR") {
 			_, _ = os.Stderr.WriteString("fixture preflight received unexpected argv: " + strings.Join(os.Args, " "))
 			os.Exit(19)
 		}

@@ -56,24 +56,9 @@ func TestTaskInstallKeepsTheComputedStampBeforeReplacingAnything(t *testing.T) {
 		t.Fatal(err)
 	}
 	clone, dest := filepath.Join(scratch, "repo"), filepath.Join(scratch, "installed")
-	if runtime.GOOS == "darwin" {
-		// Normal install registers its notifier bundle. Unregister only this
-		// test's exact bundle before TempDir removes it; never leave a deleted
-		// fixture as another Launch Services candidate for the live product.
-		t.Cleanup(func() {
-			app := filepath.Join(dest, "Dibs.app")
-			if _, err := os.Stat(app); os.IsNotExist(err) {
-				return
-			}
-			cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
-			defer done()
-			cmd := procexec.Command(cleanup,
-				"/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-u", app)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Errorf("unregister own fixture app: %v: %s", err, out)
-			}
-		})
-	}
+	// Both ServiceManagement and LaunchServices execution are overlaid below.
+	// A production-identity installer fixture must reach neither real registry,
+	// so there is no real application registration to clean up afterwards.
 	installCommand(t, ctx, root, nil, "git", "clone", "--quiet", "--no-local", ".", clone)
 	installCommand(t, ctx, clone, nil, "git", "checkout", "--quiet", "--detach", head)
 	// The runner is pinned by this clone's config, exactly as for a source

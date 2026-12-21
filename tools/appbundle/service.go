@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 const servicePlistName = "org.agenxy.dibs.daemon.plist"
@@ -28,15 +29,22 @@ const servicePlist = `<?xml version="1.0" encoding="UTF-8"?>
 `
 
 func writeAppService(out, daemon, presence string) error {
+	id := bundleIdentity(out)
 	plists := filepath.Join(out, "Contents", "Library", "LaunchAgents")
+	// This directory is generated build output, not an installed launchd job.
+	// Promotion must not leave the preview service beside the production one.
+	if err := os.RemoveAll(plists); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(plists, 0o750); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(plists, servicePlistName), []byte(servicePlist), 0o600); err != nil {
+	body := strings.ReplaceAll(servicePlist, "org.agenxy.dibs", id)
+	if err := os.WriteFile(filepath.Join(plists, id+".daemon.plist"), []byte(body), 0o600); err != nil {
 		return err
 	}
 	for _, artifact := range []struct{ src, name, id string }{
-		{daemon, "dibd", "org.agenxy.dibs.daemon"}, {presence, "dibs-presence", "org.agenxy.dibs.presence"},
+		{daemon, "dibd", id + ".daemon"}, {presence, "dibs-presence", id + ".presence"},
 	} {
 		if artifact.src == "" {
 			continue
@@ -76,6 +84,19 @@ func embedReleaseDaemon(out, daemon, presence string) error {
 		if _, fatErr := macho.NewFatFile(bytes.NewReader(body)); fatErr != nil {
 			return fmt.Errorf("%s is neither a Darwin image nor an ELF release target", daemon)
 		}
+	}
+	// Embedding is not an implicit promotion. In particular, a forgotten
+	// production flag must not leave a production Info.plist paired with a
+	// preview service manifest (or silently retain the production identity).
+	// #nosec G304,G703 -- fixed Info.plist in this build tool's selected app output.
+	metadata, err := os.ReadFile(filepath.Join(out, "Contents", "Info.plist"))
+	if err != nil {
+		return err
+	}
+	identityField := "<key>CFBundleIdentifier</key><string>" + bundleIdentity(out) + "</string>"
+	if !bytes.Contains(metadata, []byte(identityField)) {
+		return fmt.Errorf("existing bundle identity differs from selected build identity; " +
+			"state -production-identity true only at install/release entry points")
 	}
 	if err := writeAppService(out, daemon, presence); err != nil {
 		return err
