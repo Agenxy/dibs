@@ -121,6 +121,49 @@ func TestClaudeDesktopRelayThroughSend(t *testing.T) {
 	}
 }
 
+// Mail that would alert the person for an unreachable seat goes to an opted-in
+// relay first. A handoff once skipped the relay and alerted the person.
+func TestClaudeRelayCoversEveryContactEligibleMail(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, priority string
+		relayed              bool
+	}{
+		{"handoff", core.MsgHandoff, "", true},
+		{"high-priority notify", core.MsgNotify, "high", true},
+		{"ordinary notify", core.MsgNotify, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx, sender, _, _ := claudeRelayFixture(t)
+			res, err := e.Do(ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: sender, To: "target", MsgType: tc.kind,
+				RequestPriority: tc.priority, Body: "PRIVATE-SOURCE-MAIL", OpID: "contact-eligible",
+			})
+			if err != nil || res["ok"] != true {
+				t.Fatalf("send: %v / %v", res, err)
+			}
+			serial := res["msg_serial"].(uint64)
+			folded := replayed(t, ctx, e, e.led.(*memLedger))
+			episode := folded.ActiveClaudeRelay(folded.Agents["target"])
+			if !tc.relayed {
+				if episode != nil {
+					t.Fatalf("ordinary FYI reached the relay: %+v", episode)
+				}
+				return
+			}
+			if episode == nil || episode.SourceSerial != serial || episode.RelayAgent != "relay" {
+				t.Fatalf("contact-eligible mail was not relayed: %+v / %v", episode, res["delivery"])
+			}
+			want := fmt.Sprintf("Dibs: new %s from sender, message #%d.", tc.kind, serial)
+			if got := folded.Messages[episode.NoticeSerial].Body; got != want {
+				t.Fatalf("relay notice = %q, want %q", got, want)
+			}
+			if len(folded.Contacts) != 0 {
+				t.Fatalf("the person was alerted although a relay took it: %v", folded.Contacts)
+			}
+		})
+	}
+}
+
 func claudeRelayFixture(t *testing.T) (*Engine, context.Context, string, string, string) {
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
