@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `dibs doctor` warns when the local recovery cache passes 75% of its write
+  limit and reports when untracked entries can become eligible for cleanup.
+
 ### Fixed
 
 - Joined computers can receive and answer human requests through the hub's
