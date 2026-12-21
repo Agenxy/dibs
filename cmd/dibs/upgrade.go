@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/ui"
 )
@@ -1327,7 +1328,21 @@ func unitIsWritable(unit string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", unit, err)
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	// Private unit publication is atomic: a writable existing file alone is
+	// insufficient when its directory cannot create/rename the replacement.
+	probe, err := os.CreateTemp(filepath.Dir(unit), ".dibs-unit-preflight-*")
+	if err != nil {
+		return fmt.Errorf("unit parent cannot publish a private replacement: %w", err)
+	}
+	var privateErr error
+	if localtransport.Supported() {
+		privateErr = localtransport.PrivateFile(probe.Name(), false)
+	}
+	// #nosec G703 -- remove only the exact private probe created above.
+	return errors.Join(privateErr, probe.Close(), os.Remove(probe.Name()))
 }
 
 // checkArgs is what `dibd -check` is asked, separated so a test can read it.

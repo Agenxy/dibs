@@ -327,11 +327,12 @@ func writeLaunchAgent(daemon, dir string) error {
     <string>-dir</string>
     <string>` + xmlText(dir) + `</string>
   </array>
-` + plistEnvironment(unitEnv(nil)) + `  <key>RunAtLoad</key><true/>
+` + plistEnvironment(unitEnv(map[string]string{"DIBS_SERVICE_LOG": "1"})) + `  <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>
   <dict><key>SuccessfulExit</key><false/></dict>
-  <key>StandardOutPath</key><string>` + xmlText(logPath) + `</string>
-  <key>StandardErrorPath</key><string>` + xmlText(logPath) + `</string>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>/dev/null</string>
   <key>ProcessType</key><string>Interactive</string>
 </dict>
 </plist>
@@ -438,12 +439,11 @@ func writeUnit(target, body string) error {
 		// rewriting, because the alternative is a service pinned to a path that
 		// no longer exists.
 		if body, err := os.ReadFile(target); err == nil { // #nosec G304,G703
-			_ = os.WriteFile(target+".replaced", body, 0o600) // #nosec G306,G703
+			_ = atomicUnitFile(target+".replaced", body)
 		}
 	}
-	// #nosec G306,G703 -- a unit file the init system must be able to read, at a
-	// path built from HOME and a fixed filename.
-	return os.WriteFile(target, []byte(body), 0o644)
+	// The user-scoped manager reads as this user; no other account needs it.
+	return atomicUnitFile(target, []byte(body))
 }
 
 // unitPinning reports the service unit that names dir as a literal argument,

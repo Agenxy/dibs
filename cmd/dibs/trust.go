@@ -427,6 +427,11 @@ func recordTrust(dir, target, pin string) (*x509.Certificate, string, error) {
 		return nil, "", err
 	}
 	store := filepath.Join(dir, "trusted-certs.pem")
+	if localtransport.Supported() {
+		if err := localtransport.TightenPrivateFile(store); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, "", err
+		}
+	}
 	f, err := os.OpenFile(store, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304
 	if err != nil {
 		return nil, "", err

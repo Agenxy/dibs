@@ -47,6 +47,7 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/notify"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/privatelog"
 	"github.com/agenxy/dibs/internal/supgang"
 	"github.com/agenxy/dibs/internal/transfer"
 	xport "github.com/agenxy/dibs/internal/transport"
@@ -222,10 +223,11 @@ func run() error {
 		}
 		directoryTightening = prepared
 	}
-	if *opts.appService && !*check {
-		if err := appServiceLogs(*dir); err != nil {
-			return fmt.Errorf("app service log: %w", err)
-		}
+	if !*check && (*opts.appService || os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(*dir, "dibd.log")) {
+		appServiceLogs(*dir)
+	}
+	if !*check {
+		tightenStoredCertificates(*dir)
 	}
 	if directoryTightening != nil {
 		slog.Warn("tightened private data directory", "path", *dir,

@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -28,6 +29,7 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/privatelog"
 	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
@@ -82,6 +84,7 @@ func hostBridge(args []string) error {
 	if service {
 		return hostBridgeUnit()
 	}
+	configureBridgeLog()
 	if err := checkConfigReadable(); err != nil {
 		return err
 	}
@@ -108,6 +111,12 @@ func hostBridge(args []string) error {
 	b.observeCodexEpoch = joinedCodexEpochObserver(joined, routes["codex"])
 	slog.Info("host bridge attaching", "board", b.origin, "host", host, "harnesses", b.harnesses(), "antigravity", app)
 	return b.follow(ctx)
+}
+
+func configureBridgeLog() {
+	if os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(paths.DataDir(), "host-bridge.log") {
+		privatelog.Configure(paths.DataDir(), "host-bridge.log")
+	}
 }
 
 // localWakeRoutes is this machine's [wake.exec] table, keyed by lowercased

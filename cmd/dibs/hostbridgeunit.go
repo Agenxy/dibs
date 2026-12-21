@@ -55,7 +55,7 @@ func hostBridgeUnit() error {
 		return fmt.Errorf("DIBS_ADDR is not set: the unit must name the board this bridge joins, " +
 			"and that is the address `dibs mcp-config --board` printed beside DIBS_DIR")
 	}
-	env := map[string]string{"DIBS_ADDR": addr, "DIBS_DIR": dir}
+	env := bridgeServiceEnvironment(addr, dir)
 	kind, err := clientTransportIn(dir)
 	if err != nil {
 		return err
@@ -81,12 +81,25 @@ func hostBridgeUnit() error {
 	if err != nil {
 		return err
 	}
-	if err := writeUnit(target, body); err != nil {
+	unchanged, err := publishBridgeUnit(target, body, dir)
+	if err != nil {
 		return err
+	}
+	if unchanged {
+		fmt.Printf("nothing changed: current generated bridge unit; no reload was performed\n\n%s", load)
+		return nil
 	}
 	fmt.Printf("wrote %s\n\n%s", target, load)
 	sayWhenTheUnitComesBack()
 	return nil
+}
+
+func bridgeServiceEnvironment(addr, dir string) map[string]string {
+	env := map[string]string{"DIBS_ADDR": addr, "DIBS_DIR": dir}
+	if runtimeGOOS() == "darwin" {
+		env["DIBS_SERVICE_LOG"] = "1"
+	}
+	return env
 }
 
 // A joined bridge may serve the person even with no agent wake routes.
@@ -196,13 +209,15 @@ func bridgeUnit(goos, bin, dir string, env map[string]string) (target, body, loa
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>
   <dict><key>SuccessfulExit</key><false/></dict>
-  <key>StandardOutPath</key><string>` + xmlText(logPath) + `</string>
-  <key>StandardErrorPath</key><string>` + xmlText(logPath) + `</string>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>/dev/null</string>
   <key>ProcessType</key><string>Background</string>
 </dict>
 </plist>
 `
-		load = "Load it:\n  launchctl load -w " + shellArg(target) + "\n\n" +
+		load = "If already loaded, unload it before loading the refreshed file:\n  launchctl unload -w " + shellArg(target) +
+			"\nThen load it (neither command was run here):\n  launchctl load -w " + shellArg(target) + "\n\n" +
 			"KeepAlive restarts it on a crash and after the hub refused the stream, with\n" +
 			"launchd's own pause between tries; `launchctl unload -w` stops it for good.\n" +
 			"Logs: " + logPath + "\n"
