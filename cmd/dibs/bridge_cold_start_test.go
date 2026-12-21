@@ -47,10 +47,7 @@ func TestBridgeColdStartRecoversWithoutHarnessRestart(t *testing.T) {
 func buildProductionBridge(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "dibs")
-	if out, err := procexec.Command(t.Context(), "go", "build",
-		"-ldflags=-X github.com/agenxy/dibs/internal/build.Version="+build.Version, "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build production bridge: %v\n%s", err, out)
-	}
+	buildCLIFixture(t, bin, ".", "-ldflags=-X github.com/agenxy/dibs/internal/build.Version="+build.Version)
 	return bin
 }
 

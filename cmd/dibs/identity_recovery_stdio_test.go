@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,9 +29,14 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/procinfo"
 )
 
 func TestIdentityRecoveryBridgeProcess(t *testing.T) {
+	if os.Getenv("DIBS_TEST_CREDENTIAL_HOOK") == "1" {
+		hookPrincipal()
+		os.Exit(0)
+	}
 	if nonce := os.Getenv("DIBS_TEST_CACHE_WRITE_NONCE"); nonce != "" {
 		rememberNonce(os.Getenv("DIBS_TEST_CACHE_PROJECT"), "worker", nonce)
 		return
@@ -71,6 +77,11 @@ func newRecoveryStdioWithPin(t *testing.T, pin string) *recoveryStdio {
 }
 
 func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryStdio {
+	t.Helper()
+	return newRecoveryStdioMode(t, pin, bridgeBuild, false)
+}
+
+func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *recoveryStdio {
 	t.Helper()
 	dir := cliIPCProfile(t)
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
@@ -146,7 +157,8 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 			t.Error(err)
 		}
 	})
-	for name, body := range map[string]string{"local.secret": strings.Repeat("a", 64), "dibs.toml": "[wake]\nsockets = false\n"} {
+	config := "addr = " + strconv.Quote(strings.TrimPrefix(srv.URL, "http://")) + "\n[wake]\nsockets = false\n"
+	for name, body := range map[string]string{"local.secret": strings.Repeat("a", 64), "node_id": "recovery-host\n", "dibs.toml": config} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +166,12 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 	childCtx, stop := context.WithCancel(context.Background())
 	cmd := procexec.Command(childCtx, os.Args[0], "-test.run=^TestIdentityRecoveryBridgeProcess$")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_ADDR=" + strings.TrimPrefix(srv.URL, "http://"), "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
+	if managed {
+		writeCustodySession(t, dir, recoveryFixtureThread)
+		f.thread = ""
+		cmd.Env = append(cmd.Env, managedBridgeEnv+"=1")
+	}
 	if root := os.Getenv("DIBS_CODEX_PLUGIN_ROOT"); root != "" {
 		cmd.Env = append(cmd.Env, "DIBS_CODEX_PLUGIN_ROOT="+root)
 	}
@@ -189,7 +206,15 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 			t.Fatal(err)
 		}
 		read := make(chan []byte, 1)
-		go func() { b, _ := reader.ReadBytes('\n'); read <- b }()
+		go func() {
+			for {
+				b, _ := reader.ReadBytes('\n')
+				if !managed || methodOf(b) != "notifications/tools/list_changed" {
+					read <- b
+					return
+				}
+			}
+		}()
 		select {
 		case b := <-read:
 			return b
@@ -203,6 +228,23 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 		return recoveryStdioResult(t, f.exchange("tools/call", map[string]any{"name": name, "arguments": args}))
 	}
 	return f
+}
+
+func writeCustodySession(t *testing.T, home, session string) string {
+	t.Helper()
+	parent, err := procinfo.Inspect(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{
+		"pid": parent.PID, "procStart": procinfo.Stamp(parent.Start), "sessionId": session,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".claude", "sessions", strconv.Itoa(parent.PID)+".json")
+	writeJoinFixture(t, path, string(body))
+	return path
 }
 
 // One real stdio bridge can relay calls from different harness threads. The

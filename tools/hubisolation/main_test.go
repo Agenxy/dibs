@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,51 @@ func TestReadableTargetsAndMissingTargetsFail(t *testing.T) {
 	}
 	if deniedRead("unknown", errors.New("unknown")).pass {
 		t.Fatal("unknown read passed")
+	}
+}
+
+func TestDirectorySearchPermissionCannotPassAsReadDenial(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses DAC; production limited UID admission refuses root")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if got := readCheck("searchable private directory", dir, true); got.pass {
+		t.Fatal("directory can be entered but denial of listing passed isolation", got)
+	}
+}
+
+func TestDeniedDirectoryFlagEntersOwnerAuditAndReceiptBinding(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	credential := filepath.Join(dir, "credential")
+	if err := os.WriteFile(credential, []byte("synthetic private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	ca := filepath.Join(dir, "public-ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{
+		"--phase", "invalid-phase", "--limited-user", "fixture", "--expected-uid", "12345",
+		"--board-dir", dir, "--key", credential, "--credential", credential,
+		"--ca", ca, "--receipt", filepath.Join(dir, "receipt.json"), "--denied-dir", dir,
+	}
+	var out bytes.Buffer
+	if run(args, &out) != 2 || !strings.Contains(out.String(), "phase must be owner or limited") {
+		t.Fatal("valid denied directory did not reach the normal parsed-plan path", out.String())
+	}
+	args[len(args)-1] = "relative-transcripts"
+	out.Reset()
+	if run(args, &out) != 2 || !strings.Contains(out.String(), "invalid path list") {
+		t.Fatal("denied directory never entered the canonical receipt-bound target plan", out.String())
 	}
 }
 

@@ -12,15 +12,12 @@ import (
 	"testing"
 
 	"github.com/agenxy/dibs/internal/plugins"
-	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestReadOnlyCodexHookReportVerifiesSourceWithoutTrusting(t *testing.T) {
 	home := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "codex")
-	if out, err := procexec.Command(t.Context(), "go", "build", "-o", bin, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("fixture build: %v %s", err, out)
-	}
+	buildCLIFixture(t, bin, "./testdata/codexplugin")
 	plugin, ok := plugins.For("codex")
 	if !ok {
 		t.Fatal("missing shipped plugin")

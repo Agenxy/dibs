@@ -26,7 +26,11 @@ func asBrokerHelper() {
 	pendingA := ""
 	output := json.NewEncoder(os.Stdout)
 	emit := func(e brokerEvent) { e.Version = 1; _ = output.Encode(e) }
-	emit(brokerEvent{Event: "ready", Reply: 1})
+	systemNotices := 1
+	if os.Getenv("DIBS_TEST_LEGACY_BROKER") == "1" {
+		systemNotices = 0
+	}
+	emit(brokerEvent{Event: "ready", Reply: 1, SystemNotices: systemNotices})
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 4096), brokerFrameLimit+1)
 	for scanner.Scan() {
@@ -48,6 +52,12 @@ func asBrokerHelper() {
 		}
 		if frame.Type != "post" {
 			os.Exit(3)
+		}
+		if path := os.Getenv("DIBS_TEST_OUTAGE_CAPTURE"); path != "" {
+			body, _ := json.Marshal(frame)
+			if err := os.WriteFile(path, body, 0o600); err != nil {
+				os.Exit(3)
+			}
 		}
 		if os.Getenv("DIBS_TEST_DETAIL_DRIVER") == "1" {
 			capture := struct {

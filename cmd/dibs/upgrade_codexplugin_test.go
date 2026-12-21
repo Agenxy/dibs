@@ -22,9 +22,7 @@ import (
 
 func TestUpgradePluginFailureIsDiagnosedAndDoesNotBlock(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "codex-fixture")
-	if out, err := exec.Command("go", "build", "-o", bin, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("build fixture: %v %s", err, out)
-	}
+	buildCLIFixture(t, bin, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(bin, "--version"))
 	oldDiscovery := codexPluginExecutable
 	t.Cleanup(func() { codexPluginExecutable = oldDiscovery })
@@ -159,9 +157,7 @@ func currentDaemonUpgradePluginFixture(t *testing.T) (*exec.Cmd, string) {
 	}
 	testexec.PrepareExecutable(t, exec.Command(filepath.Join(binDir, "dibd"+suffix), "--dibs-test-prepare"))
 	codex := filepath.Join(binDir, "codex-fixture"+suffix)
-	if out, err := exec.Command("go", "build", "-o", codex, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("build fixture: %v %s", err, out)
-	}
+	buildCLIFixture(t, codex, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(codex, "--version"))
 	home := filepath.Join(root, "codex-home")
 	oldRoot := filepath.Join(home, "plugins", "cache", "dibs", "dibs", "0.0.9")

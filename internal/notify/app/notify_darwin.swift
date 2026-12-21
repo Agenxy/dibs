@@ -247,6 +247,11 @@ func validMessageID(_ id: String) -> Bool {
              options: .regularExpression) != nil
 }
 
+func validSystemNoticeID(_ id: String) -> Bool {
+    id.range(of: #"^dibs\.system\.outage\.[a-f0-9]{64}$"#,
+             options: .regularExpression) != nil
+}
+
 if args.count == 1, args[0].hasPrefix("--message-delivered=") {
     let id = String(args[0].dropFirst("--message-delivered=".count))
     guard validMessageID(id) else { exit(2) }
@@ -658,6 +663,7 @@ func brokerLockStatus() -> [String: Any] {
 final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate {
     let centre: UNUserNotificationCenter
     var entries = [String: BrokerEntry]()
+    var systemNoticeIDs = Set<String>()
     var windows = [String: HumanPromptWindow]()
     let lockFD: Int32
     var caller: DispatchSourceProcess?
@@ -669,7 +675,7 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
     func emit(_ event: String, id: String = "", action: String? = nil,
               receipt: [String: Any]? = nil, error: String? = nil, view: [String: Any]? = nil) {
         var value: [String: Any] = ["v": 1, "event": event, "id": id]
-        if event == "ready" { value["reply"] = 1 }
+        if event == "ready" { value["reply"] = 1; value["systemNotices"] = 1 }
         if let action { value["action"] = action }
         if let receipt { value["receipt"] = receipt }
         if let view { value["view"] = view }
@@ -690,7 +696,7 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
                                                       queue: .global(qos: .utility))
         source.setEventHandler { exit(1) }; source.resume(); caller = source
         if getppid() != parent { exit(1) }
-        emit("ready", view: ["reply": 1])
+        emit("ready", view: ["reply": 1, "systemNotices": 1])
         DispatchQueue.global(qos: .utility).async {
             var buffer = Data()
             while true {
@@ -711,19 +717,37 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
     func command(_ line: Data) {
         guard let value = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               value["v"] as? Int == 1, let type = value["type"] as? String,
-              let id = value["id"] as? String, validMessageID(id) else {
+              let id = value["id"] as? String, validMessageID(id) || validSystemNoticeID(id) else {
             emit("protocol_error", error: "invalid v1 notification command"); return
+        }
+        #if DIBS_BROKER_FIXTURE
+        if type == "fixture_system_click", validSystemNoticeID(id) {
+            let content = UNMutableNotificationContent()
+            content.title = "Dibs is unreachable"
+            content.body = "Agents on this Mac can't send or receive messages. They will reconnect on their own when Dibs is back."
+            response(id: id, action: UNNotificationDefaultActionIdentifier, content: content)
+            emit("fixture_system_click_done", id: id,
+                 view: ["windows": windows.count, "nativeWindows": nativeHumanWindows.count]); return
+        }
+        #endif
+        if validSystemNoticeID(id) {
+            let allowed: Set<String> = ["v", "type", "id", "title", "excerpt"]
+            guard (type == "post" || type == "withdraw-banner"), Set(value.keys).isSubset(of: allowed) else {
+                emit("failed", id: id, error: "system notices are passive and cannot collect replies"); return
+            }
         }
         if type == "cancel" { remove(id, removeBanner: true); return }
         // Additive command: an older broker refuses it without cancelling a
         // live reply window. The remote notice still proceeds in that case.
         if type == "withdraw-banner" {
+            systemNoticeIDs.remove(id)
             entries[id]?.bannerWithdrawn = true
             #if !DIBS_BROKER_FIXTURE
             centre.removeDeliveredNotifications(withIdentifiers: [id])
             #endif
             return
         }
+        if validSystemNoticeID(id) { postSystemNotice(value, id: id); return }
         #if DIBS_BROKER_FIXTURE
         if type == "fixture_reopen", let dir = ProcessInfo.processInfo.environment["DIBS_BROKER_POSTED_DIR"],
            let bytes = try? Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent(id + ".plist")),
@@ -867,6 +891,44 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
             }
         }
     }
+    func postSystemNotice(_ value: [String: Any], id: String) {
+        guard value["type"] as? String == "post", let title = value["title"] as? String,
+              let body = value["excerpt"] as? String, title.utf8.count <= 128, body.utf8.count <= 1024,
+              !systemNoticeIDs.contains(id), systemNoticeIDs.count < 64 else {
+            emit("failed", id: id, error: "invalid, duplicate or over-capacity passive system notice"); return
+        }
+        systemNoticeIDs.insert(id)
+        #if DIBS_BROKER_FIXTURE
+        emit("posted", id: id, receipt: ["state": "posted", "interruption_level": "active"]); return
+        #endif
+        // A system-status banner never asks for OS authorization. Probe and
+        // posting are both passive, even if permission changed after Go's probe.
+        centre.getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                guard self.systemNoticeIDs.contains(id) else { return }
+                guard (settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional),
+                      settings.alertSetting == .enabled else {
+                    self.systemNoticeIDs.remove(id)
+                    self.emit("failed", id: id, error: "existing native notification authorization unavailable"); return
+                }
+                let content = UNMutableNotificationContent()
+                content.title = title; content.body = body
+                self.centre.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+                    DispatchQueue.main.async {
+                        if !self.systemNoticeIDs.contains(id) {
+                            self.centre.removeDeliveredNotifications(withIdentifiers: [id]); return
+                        }
+                        if let error {
+                            self.systemNoticeIDs.remove(id)
+                            self.emit("failed", id: id, error: "native system notice failed: \(error)"); return
+                        }
+                        self.emit("posted", id: id, receipt: ["state": "posted", "settings": notificationSettings(settings),
+                                  "interruption_level": "active", "requested_interruption_level": "active"])
+                    }
+                }
+            }
+        }
+    }
     func post(_ entry: BrokerEntry, settings: [String: Any]?) {
         guard entries[entry.id] === entry, !entry.beganPosting else { return }
         entry.beganPosting = true
@@ -952,6 +1014,9 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
         }
     }
     func response(id: String, action: String, content: UNNotificationContent?) {
+        // Status notices have no mail, reading or answer route, even after
+        // restart when this process no longer remembers the posted identifier.
+        if validSystemNoticeID(id) { return }
         if let entry = entries[id] {
             if (action == UNNotificationDefaultActionIdentifier || action == "Reply…"), entry.profile != nil,
                openNativeHumanMessage(id: id, profile: entry.profile, title: entry.title, detail: entry.detail) { return }
@@ -1088,6 +1153,9 @@ final class Handler: NSObject, UNUserNotificationCenterDelegate {
 
     func receive(identifier: String, action: String, content: UNNotificationContent? = nil,
                  completion h: @escaping () -> Void) {
+        // The OS may relaunch the bundle to deliver a click. Acknowledge it
+        // without opening any window/app or attempting a board interaction.
+        if validSystemNoticeID(identifier) { h(); return }
         let own = !coldLaunch && identifier == notificationID
         guard own || content != nil else { h(); return }
         if action == UNNotificationDismissActionIdentifier {
@@ -1236,6 +1304,19 @@ if brokerLaunch {
 }
 if coldLaunch {
     #if DIBS_READING_FIXTURE
+    if askFixture, let id = askEnvironment["DIBS_SYSTEM_CLICK_FIXTURE"] {
+        let content = UNMutableNotificationContent()
+        content.title = "Dibs is unreachable"
+        content.body = "Agents on this Mac can't send or receive messages. They will reconnect on their own when Dibs is back."
+        var completed = false
+        handler.receive(identifier: id, action: UNNotificationDefaultActionIdentifier,
+                        content: content, completion: { completed = true })
+        DispatchQueue.main.async {
+            let observation: [String: Any] = ["completed": completed, "reading": handler.reading]
+            FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: observation) + Data([10]))
+            exit(0)
+        }
+    }
     if askFixture, let path = askEnvironment["DIBS_READING_POSTED"] {
         let bytes = try! Data(contentsOf: URL(fileURLWithPath: path))
         let saved = try! PropertyListSerialization.propertyList(from: bytes, format: nil) as! [String: Any]

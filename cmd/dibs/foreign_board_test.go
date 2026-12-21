@@ -28,16 +28,14 @@ import (
 // Two actual boards and the shipped CLI: the original bug was the command's
 // diagnosis of another HOME's daemon, not its HTTP decoder in isolation.
 func TestCLIDistinguishesForeignBoardFromChangedSecret(t *testing.T) {
+	t.Parallel() // private daemon profiles, reserved ports and child environments
 	bin := t.TempDir()
 	cli, daemon := filepath.Join(bin, "dibs"), filepath.Join(bin, "dibd")
 	if runtime.GOOS == "windows" {
 		cli, daemon = cli+".exe", daemon+".exe"
 	}
 	for _, build := range []struct{ path, source string }{{cli, "."}, {daemon, "../dibd"}} {
-		cmd := procexec.Command(t.Context(), "go", "build", "-o", build.path, build.source)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build command fixture: %v %s", err, out)
-		}
+		buildCLIFixture(t, build.path, build.source)
 		prepare := exec.Command(build.path, "--help")
 		prepare.Env = diagnosticFixtureEnv(t.TempDir(), "", "")
 		testexec.PrepareExecutable(t, prepare)

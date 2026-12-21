@@ -1,0 +1,430 @@
+{
+  "Interfaces": [
+    {
+      "Index": 1,
+      "Name": "lo0",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": true,
+      "PointPeer": false,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 2,
+      "Name": "gif0",
+      "Kind": "unknown",
+      "Up": false,
+      "Running": false,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 3,
+      "Name": "stf0",
+      "Kind": "unknown",
+      "Up": false,
+      "Running": false,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 4,
+      "Name": "anpi2",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 5,
+      "Name": "anpi0",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 6,
+      "Name": "anpi1",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 7,
+      "Name": "en4",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 8,
+      "Name": "en5",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 9,
+      "Name": "en7",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 10,
+      "Name": "en1",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 11,
+      "Name": "en2",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 12,
+      "Name": "en3",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 15,
+      "Name": "bridge0",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 13,
+      "Name": "ap1",
+      "Kind": "ethernet",
+      "Up": false,
+      "Running": false,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": false,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 14,
+      "Name": "en0",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": true,
+      "IPv4": true,
+      "IPv6": true
+    },
+    {
+      "Index": 16,
+      "Name": "awdl0",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 17,
+      "Name": "llw0",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 18,
+      "Name": "utun0",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 19,
+      "Name": "utun1",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 20,
+      "Name": "nan0",
+      "Kind": "ethernet",
+      "Up": false,
+      "Running": false,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 21,
+      "Name": "utun2",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 22,
+      "Name": "utun3",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 23,
+      "Name": "utun4",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 24,
+      "Name": "utun5",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 25,
+      "Name": "utun6",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 26,
+      "Name": "utun7",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 27,
+      "Name": "utun8",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    },
+    {
+      "Index": 28,
+      "Name": "utun9",
+      "Kind": "unknown",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": true,
+      "HasAddress": true,
+      "IPv4": false,
+      "IPv6": false
+    }
+  ],
+  "Routes": [
+    {
+      "Index": 14,
+      "Family": 4,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 18,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 19,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 21,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 22,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 23,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 24,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 25,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 26,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 27,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    },
+    {
+      "Index": 28,
+      "Family": 6,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    }
+  ]
+}

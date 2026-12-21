@@ -171,6 +171,7 @@ func (c *surfaceCompletion) flush(ctx context.Context, client *http.Client, url,
 }
 
 func postBridgeSurface(ctx context.Context, client *http.Client, url, secret, token, surface string) error {
+	ctx = fenceBackgroundCredential(ctx, token)
 	ctx, cancel := context.WithTimeout(ctx, startupGrace)
 	defer cancel()
 	line, err := json.Marshal(map[string]any{

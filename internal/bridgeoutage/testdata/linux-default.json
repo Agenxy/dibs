@@ -1,0 +1,26 @@
+{
+  "Interfaces": [
+    {
+      "Index": 2,
+      "Name": "eth0",
+      "Kind": "ethernet",
+      "Up": true,
+      "Running": true,
+      "Loopback": false,
+      "PointPeer": false,
+      "HasAddress": true,
+      "IPv4": true,
+      "IPv6": false
+    }
+  ],
+  "Routes": [
+    {
+      "Index": 2,
+      "Family": 4,
+      "Up": true,
+      "Reject": false,
+      "Default": true,
+      "Gateway": true
+    }
+  ]
+}

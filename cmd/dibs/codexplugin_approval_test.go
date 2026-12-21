@@ -24,9 +24,7 @@ func TestPluginApprovalProbeReadsTheInstallerHome(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-o", bin, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("fixture: %v %s", err, out)
-	}
+	buildCLIFixture(t, bin, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(bin, "--version"))
 	processHome, installedHome := t.TempDir(), t.TempDir()
 	t.Setenv("CODEX_HOME", processHome)
@@ -50,9 +48,7 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-o", bin, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("fixture: %v %s", err, out)
-	}
+	buildCLIFixture(t, bin, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(bin, "--version"))
 	t.Setenv("DIBS_TEST_APPROVAL_REFRESH", "1")
 	for _, tc := range []struct {

@@ -114,6 +114,16 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "mcp__plugin_dibs_dibs__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "out=$(dibs hook-principal 2>/dev/null) && case \"$out\" in \"{\"*) printf %s \"$out\";; esac; exit 0",
+            "timeout": 2
+          }
+        ]
+      },
+      {
         "matcher": "Bash|shell",
         "hooks": [
           {

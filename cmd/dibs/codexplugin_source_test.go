@@ -21,6 +21,7 @@ import (
 // installer fixture. A current verified cache must not hide a conflicting
 // persisted source: the next real Codex sync would replace that cache again.
 func TestCodexPluginSourceChoiceThroughCommands(t *testing.T) {
+	t.Parallel() // the conflict and doctor run in private command environments
 	bin := t.TempDir()
 	suffix := ""
 	if runtime.GOOS == "windows" {
@@ -28,9 +29,7 @@ func TestCodexPluginSourceChoiceThroughCommands(t *testing.T) {
 	}
 	dibs, codex := filepath.Join(bin, "dibs"+suffix), filepath.Join(bin, "codex"+suffix)
 	for _, build := range []struct{ output, source string }{{dibs, "."}, {codex, "./testdata/codexplugin"}} {
-		if out, err := exec.Command("go", "build", "-o", build.output, build.source).CombinedOutput(); err != nil {
-			t.Fatalf("setup build: %v %s", err, out)
-		}
+		buildCLIFixture(t, build.output, build.source)
 		testexec.PrepareExecutable(t, exec.Command(build.output, "--version"))
 	}
 	for _, stale := range []bool{false, true} {

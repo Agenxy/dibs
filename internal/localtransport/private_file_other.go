@@ -14,3 +14,9 @@ import (
 // ownership/mode/ACL qualification is claimed on this platform.
 func ReadPrivateFile(path string) ([]byte, error) { return os.ReadFile(path) }
 func TightenPrivateFile(string) error             { return errors.New(UnsupportedHint) }
+
+// OpenPrivateLock is unavailable without supported no-follow metadata checks.
+func OpenPrivateLock(string) (*os.File, error) { return nil, errors.New(UnsupportedHint) }
+
+// ReadPrivateSingleFile is unavailable without private single-file checks.
+func ReadPrivateSingleFile(string) ([]byte, error) { return nil, errors.New(UnsupportedHint) }

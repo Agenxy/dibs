@@ -233,6 +233,13 @@ func (s *Server) serveResourceSubscription(
 // carries and what a [wake.exec] entry substitutes. See engine/hostwake.go.
 const WakeURI = "dibs://wake"
 
+// WakeKeepaliveMetaKey explicitly describes this stream's activity contract.
+// A new bridge must not infer a timeout from a release number: older hubs may
+// carry no promise, and a quiet legacy stream must remain attached.
+const WakeKeepaliveMetaKey = "com.dibs/wake_keepalive_ms"
+
+const wakeKeepalive = 25 * time.Second
+
 // WakeHarnessesMetaKey is, on a dibs://wake listen, the harnesses the bridge's
 // own [wake.exec] table can start, lowercased. A remote agent whose harness is
 // not in its host's list has no route, and doctor says so there.
@@ -328,7 +335,10 @@ func (s *Server) serveWakeSubscription(w http.ResponseWriter, r *http.Request, r
 	stream := sseStream{w: w, fl: flusher}
 	if !stream.send(notification("notifications/subscriptions/acknowledged", map[string]any{
 		"notifications": map[string]any{"resourceSubscriptions": []string{WakeURI}},
-		"_meta":         map[string]any{HostMetaKey: host, WakeHarnessesMetaKey: harnesses},
+		"_meta": map[string]any{
+			HostMetaKey: host, WakeHarnessesMetaKey: harnesses,
+			WakeKeepaliveMetaKey: wakeKeepalive.Milliseconds(),
+		},
 	}, req.ID)) {
 		return
 	}
@@ -376,7 +386,7 @@ func pumpWake(ctx context.Context, stream sseStream, reqs <-chan engine.WakeRequ
 		principal, _ := engine.HostPrincipalFrom(ctx)
 		slog.Debug("wake stream ended", "host", principal.HostID, "reason", reason)
 	}()
-	keepalive := time.NewTicker(25 * time.Second)
+	keepalive := time.NewTicker(wakeKeepalive)
 	defer keepalive.Stop()
 	for {
 		select {

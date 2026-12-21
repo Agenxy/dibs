@@ -58,10 +58,11 @@ func (s *State) ActiveClaudeRelay(target *Agent) *ClaudeRelayEpisode {
 	return episode
 }
 
-// RelayableClaudeAsk reports whether the original mail still needs a wake.
+// RelayableClaudeAsk reports whether the original mail still needs a wake. It
+// covers all mail that would otherwise alert the person: a kind missing here
+// reaches them although a relay seat could have taken it.
 func (m *Message) RelayableClaudeAsk() bool {
-	return m != nil && m.State == MsgStatePending && !m.Consumed && m.ContactEligible() &&
-		(m.Type == MsgQuestion || m.Type == MsgRequest)
+	return m != nil && m.State == MsgStatePending && !m.Consumed && m.ContactEligible()
 }
 
 func (s *State) admitClaudeRelay(op *Op) error {
