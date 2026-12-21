@@ -146,6 +146,7 @@ func TestPendingRelocationBlocksEveryOrdinaryStartupAndUnfence(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"hub-or-standby": func() error { return prepareBoardDirectory(dir, false, false) },
 		"replay-check":   func() error { return prepareBoardDirectory(dir, true, false) },
+		"check-relocate": func() error { return prepareBoardDirectory(dir, true, true) },
 		"under-lock":     func() error { return checkBoardServingMode(dir, false) },
 		"unfence":        func() error { return unfenceBoard(opts) },
 	} {

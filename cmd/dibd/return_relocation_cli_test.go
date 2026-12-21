@@ -52,7 +52,7 @@ func TestRelocationRecoversAfterEveryFilesystemCrashPoint(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(dir, "node_id"), []byte(boardNode+"\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "node_id"), []byte(boardNode), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			env := relocationCLIEnv(t, dir, helper, a)
@@ -70,7 +70,7 @@ func TestRelocationRecoversAfterEveryFilesystemCrashPoint(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, mode := range [][]string{nil, {"-check"}, {"-unfence"}} {
+				for _, mode := range [][]string{nil, {"-check"}, {"-check", "-relocate"}, {"-unfence"}} {
 					refused := runRelocationCLI(t, binary, dir, env, "", mode...)
 					if refused.code == 0 || !strings.Contains(refused.log, "dibd -relocate -dir") {
 						t.Fatalf("pending transaction served or lost its correction in %v: %d\n%s", mode, refused.code, refused.log)

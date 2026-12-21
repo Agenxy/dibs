@@ -71,7 +71,7 @@ func prepareBoardDirectory(dir string, check, relocate bool) error {
 			return err
 		}
 	}
-	if err := checkPendingRelocationStart(dir, relocate); err != nil {
+	if err := checkPendingRelocationStart(dir, relocate && !check); err != nil {
 		return err
 	}
 	return checkFencedBoard(dir)
