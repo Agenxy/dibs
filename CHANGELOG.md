@@ -36,6 +36,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Local lint tasks wait for another runner while retaining the shared lock and
+  all configured checks, instead of failing admission during concurrent work.
 - `dibs doctor` reports unreadable local outage history without deleting or
   repairing it; coordination continues while unknown alert history suppresses
   a notice.

@@ -547,7 +547,9 @@ tasks:
   lint:
     desc: golangci-lint v2, zero warnings
     cmds:
-      - golangci-lint run
+      # Other agents/repos share the linter's file lock. Wait for that owner;
+      # retain serialization and every check instead of refusing admission.
+      - golangci-lint run --allow-serial-runners
 
   fmt:
     desc: Format (gofumpt via golangci-lint)
