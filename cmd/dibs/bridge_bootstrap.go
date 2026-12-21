@@ -94,11 +94,9 @@ func (b *bridgeBootstrap) writeBootstrap(line, reply []byte, saw func([]byte, []
 // returned is NOT a fallback: the ordinary reply reader preserves that error.
 func (b *bridgeBootstrap) exchange(client *http.Client, req *http.Request, line []byte) (*http.Response, error) {
 	if !startupRequest(line) {
-		resp, err := doWithRestartGrace(client, req, line)
-		if dialFailed(err) && bootstrapAllowed() {
-			b.beginOffline()
-		}
-		return resp, err
+		// An established/inline caller did not receive provisional opening
+		// metadata. Preserve its ordinary retry and immediate next-call recovery.
+		return doWithRestartGrace(client, req, line)
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), bootstrapDeadline)
 	resp, err := client.Do(req.WithContext(ctx))
