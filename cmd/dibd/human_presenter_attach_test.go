@@ -7,11 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/humanask"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/notify"
 )
 
@@ -128,5 +133,116 @@ func TestHumanPresenterFirstJoinedAttachRoutesDeniedAndLocalAsks(t *testing.T) {
 				t.Fatalf("second answer settled again: HTTP%d", code)
 			}
 		})
+	}
+}
+
+// Reopen a real encrypted ledger without any new mail dispatch in this run.
+// The unavailable native boundary is fake; the first authenticated HTTPS
+// attachment is what must allocate its previously absent delivery projection.
+func coldPresenterEngine(t *testing.T, dir string) (*engine.Engine, context.Context, func()) {
+	t.Helper()
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := ledger.Open(filepath.Join(dir, "ledger.jsonl"), "cold-presenter", box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := core.NewState("cold-presenter", core.DefaultLimits())
+	if _, err := journal.Replay(state); err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New(state, journal, nil)
+	e.SetHumanNotifier(&attachScreen{}) // no usable local screen, no real OS calls
+	if err := e.SetHumanPostingStore(dir); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	go e.Run(ctx)
+	stop := sync.OnceFunc(func() {
+		cancel()
+		<-e.Done()
+		if err := journal.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(stop)
+	return e, ctx, stop
+}
+
+func TestHumanPresenterColdFirstAttachWithoutReceipts(t *testing.T) {
+	for _, kind := range []string{"ask", "contact"} {
+		for _, file := range []string{"missing", "unreadable", "foreign-epoch"} {
+			t.Run(kind+"-"+file, func(t *testing.T) {
+				dir := t.TempDir()
+				e, ctx, stop := coldPresenterEngine(t, dir)
+				human, _, err := e.HumanAgent(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reg, err := e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "cold-sender", Nonce: "cold-sender"})
+				if err != nil || reg["token"] == nil {
+					t.Fatalf("register: %v %v", reg, err)
+				}
+				to := human
+				if kind == "contact" {
+					worker, err := e.Do(ctx, &core.Op{
+						Kind: core.OpRegister, Name: "cold-worker", Nonce: "cold-worker", AgentKind: core.KindPersistent,
+						PID: 424242, SessionID: "cold-fixture-session", Agent: &core.AgentInfo{Harness: "fixture terminal"},
+					})
+					if err != nil || worker["token"] == nil {
+						t.Fatalf("worker: %v %v", worker, err)
+					}
+					if _, err := e.Do(ctx, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"cold-worker"}}); err != nil {
+						t.Fatal(err)
+					}
+					to = "cold-worker"
+				}
+				sent, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: reg["token"].(string), To: to, MsgType: core.MsgRequest, Body: "cold fixture request"})
+				if err != nil || sent["msg_serial"] == nil {
+					t.Fatalf("send: %v %v", sent, err)
+				}
+				if kind == "contact" {
+					// Seed the accepted durable contact op, as an older daemon left
+					// it. Fresh registration's automatic contact grace is irrelevant
+					// to the cold first-attach path under test.
+					if _, err := e.Do(ctx, &core.Op{Kind: core.OpContactEscalate, MsgSerial: sent["msg_serial"].(uint64)}); err != nil {
+						t.Fatal("record fixture contact:", err)
+					}
+				}
+				pending, err := e.PendingForHuman(ctx)
+				if err != nil || len(pending) != 1 {
+					t.Fatalf("fixture did not create one pending %s: %v %v", kind, pending, err)
+				}
+				want := pending[0].Serial
+				if kind == "contact" && pending[0].Contact == nil {
+					t.Fatal("fixture did not create a contact")
+				}
+				stop()
+				path := filepath.Join(dir, "human-posting-receipts.json")
+				switch file {
+				case "missing":
+					if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				case "unreadable":
+					if err := os.WriteFile(path, []byte("not-json"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				case "foreign-epoch":
+					if err := os.WriteFile(path, []byte(`{"node":"another-board","through":0,"posted":{}}`), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				restored, ctx2, _ := coldPresenterEngine(t, dir)
+				h := joinedHumanHarnessOnEngine(t, restored)
+				enrollHostHuman(t, h)
+				feed := h.attach(ctx2, h.session())
+				if n := next(t, feed); n.Serial != want || (kind == "contact" && n.Contact == nil) {
+					t.Fatalf("cold first attach lost %s: %+v", kind, n)
+				}
+			})
+		}
 	}
 }

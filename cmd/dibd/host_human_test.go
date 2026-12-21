@@ -37,6 +37,11 @@ func joinedHumanHarness(t *testing.T, screens ...engine.HumanNotifier) *relayHar
 		screen = screens[0]
 	}
 	e, _ := testEngine(t, screen)
+	return joinedHumanHarnessOnEngine(t, e)
+}
+
+func joinedHumanHarnessOnEngine(t *testing.T, e *engine.Engine) *relayHarness {
+	t.Helper()
 	dir := t.TempDir()
 	g := newAuthGate("board-secret", filepath.Join(dir, "admin.hash"), "127.0.0.1:4777")
 	g.hostCredentials = e

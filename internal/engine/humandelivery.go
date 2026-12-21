@@ -147,6 +147,9 @@ func (e *Engine) localHumanPresentationPending(serial uint64) bool {
 // route first also fences a late local posting receipt into banner-only cleanup.
 func (e *Engine) handoverHumanToRelay(serial uint64) {
 	e.humanDelivery.mu.Lock()
+	if e.humanDelivery.bySerial == nil {
+		e.humanDelivery.bySerial = map[uint64]humanDelivery{}
+	}
 	d := e.humanDelivery.bySerial[serial]
 	local := d.Route == "desktop" && (d.Posted || d.State == "pending")
 	d.Route, d.RelayCount = "relay", e.HumanRelays()
