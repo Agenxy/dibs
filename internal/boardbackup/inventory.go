@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package boardbackup
+
+import (
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type fileKind uint8
+
+const (
+	control fileKind = iota + 1
+	ledgerFile
+	retainedBlobs
+	filteredNonces
+	omitted
+)
+
+type fileClass struct {
+	kind   fileKind
+	reason string
+}
+
+// dataFiles is the backup inventory at the data-directory root. Derived
+// copies are excluded, even when their underlying data is durable elsewhere.
+var dataFiles = map[string]fileClass{
+	"ledger.jsonl":                   {ledgerFile, "committed ledger prefix"},
+	"snapshot.dibs":                  {ledgerFile, "boot replay anchor"},
+	"blobs":                          {retainedBlobs, "only objects in the cut's retained registry"},
+	"node_id":                        {control, "board identity"},
+	"key":                            {control, "board data encryption key"},
+	"local.secret":                   {control, "local board authentication"},
+	"dibs.toml":                      {control, "board settings"},
+	"overrides.json":                 {control, "operator overrides"},
+	"admin.hash":                     {control, "administrator verifier"},
+	"invites.json":                   {control, "invitation state"},
+	"roles.pinned":                   {control, "manual role pin"},
+	"coordinator.claim":              {control, "coordinator claim authority"},
+	"tls-ca.pem":                     {control, "board TLS trust root"},
+	"tls-ca-key.pem":                 {control, "board TLS issuer key"},
+	"tls-cert.pem":                   {control, "board TLS leaf"},
+	"tls-key.pem":                    {control, "board TLS leaf key"},
+	"tls-join-cert.pem":              {control, "joined-host leaf"},
+	"tls-join-key.pem":               {control, "joined-host leaf key"},
+	"guest-ca.pem":                   {control, "guest trust root"},
+	"guest-ca-key.pem":               {control, "guest issuer key"},
+	"machine":                        {control, "source identity for relocation"},
+	"host_id":                        {control, "source host binding"},
+	"supgang_node_id":                {control, "source host binding"},
+	"supgang_node_id.pending":        {control, "pending host identity evidence"},
+	"departed_host_ids":              {control, "departed host fences"},
+	"reattach-hints.json":            {control, "recovery hints"},
+	"scorer-advisories.json":         {control, "existing advisory receipts"},
+	"wake-receipts.json":             {control, "accepted wake receipts"},
+	"human-posting-receipts.json":    {control, "accepted human notification receipts"},
+	"human-posting-epoch.json":       {control, "human notification recovery epoch"},
+	"human-keys.json":                {control, "enrolled human presenters"},
+	"harness-session-nonces-v1.json": {filteredNonces, "live mailbox recovery and corresponding scoped ownership"},
+	"harness-nonces.json":            {filteredNonces, "live mailbox recovery on legacy bridges"},
+	"lock":                           {omitted, "running process lock"},
+	"dibd.sock":                      {omitted, "running process socket"},
+	"dibd.log":                       {omitted, "regenerable log"},
+	"host-bridge.log":                {omitted, "regenerable log"},
+	"out":                            {omitted, "materialized plaintext copies"},
+	"acme-cache":                     {omitted, "issuer cache can be recreated on the destination"},
+	"queued-wakes":                   {omitted, "host app queue markers"},
+	"app-opens":                      {omitted, "host app observations"},
+	"background-pair.lock":           {omitted, "transient host lock"},
+	"client-version-notices":         {omitted, "regenerable local warning status"},
+	"ipc-directory-tightening.json":  {omitted, "local directory adjustment notice"},
+	"host-human.key":                 {omitted, "private key for this machine's presenter"},
+	"trusted-certs.pem":              {omitted, "client-side trust cache"},
+	"host.credential":                {omitted, "client-side host authentication"},
+	"service.credential":             {omitted, "client-side service authentication"},
+	"relocated-hub.json":             {omitted, "fenced source, never captured from a running hub"},
+	"relocation-pending.json":        {omitted, "incomplete relocation, never captured from a running hub"},
+	"backup-manifest.json":           {omitted, "regenerated from the new capture"},
+	"backup-restore.json":            {omitted, "cold restore marker, never captured from a running hub"},
+	"backup-recipient.json":          {omitted, "enrollment belongs to the active hub"},
+	"backup-config.json":             {omitted, "job configuration belongs to the active hub"},
+	"backup-status.json":             {omitted, "job health belongs to the active hub"},
+	"backup-recovery.agekey":         {omitted, "key custody must stay on a third computer"},
+	".backup-record-":                {omitted, "private configuration publication temporary"},
+	".backup-run.lock":               {omitted, "backup scheduler lock"},
+	".backup-work":                   {omitted, "private temporary daily spool"},
+
+	".nonces-scoped-pending": {omitted, "in-flight credential replacement"},
+	".nonces-legacy-pending": {omitted, "in-flight credential replacement"},
+	"rollback":               {omitted, "old binaries and release assets"},
+}
+
+var dataPrefixes = map[string]string{
+	"rollback-":         "old binaries and release assets",
+	".rollback-":        "old binaries and release assets",
+	".ledger-":          "in-flight ledger replacement",
+	".snapshot-":        "in-flight snapshot replacement",
+	".dibs-age-":        "in-flight encrypted output",
+	".dibs-verified-":   "in-flight backup verification",
+	".backup-record-":   "private configuration publication temporary",
+	".dibs-restore-":    "in-flight restore staging",
+	".relocation-":      "in-flight relocation metadata",
+	".relocated-hub-":   "in-flight relocation metadata",
+	".service-":         "in-flight local service metadata",
+	"dibs.toml.before-": "old local settings",
+}
+
+func classification(name string) (fileClass, bool) {
+	if class, ok := dataFiles[name]; ok {
+		return class, true
+	}
+	for prefix, reason := range dataPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return fileClass{omitted, reason}, true
+		}
+	}
+	if NumericTemp(name, ".backup-stage-") {
+		return fileClass{omitted, "private in-flight backup staging"}, true
+	}
+	if NumericTemp(name, ".nonces-") {
+		return fileClass{omitted, "abandoned credential staging"}, true
+	}
+	for suffix, reason := range map[string]string{".lock": "writer lock", ".tmp": "in-flight replacement"} {
+		base, ok := strings.CutSuffix(name, suffix)
+		if _, known := dataFiles[base]; ok && known {
+			return fileClass{omitted, reason}, true
+		}
+	}
+	if name == "harness-nonces.json.scope.lock" {
+		return fileClass{omitted, "credential writer lock"}, true
+	}
+	return fileClass{}, false
+}
+
+// NumericTemp identifies one numeric os.CreateTemp/os.MkdirTemp filename.
+func NumericTemp(name, prefix string) bool {
+	suffix, ok := strings.CutPrefix(name, prefix)
+	if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+		return false
+	}
+	_, err := strconv.ParseUint(suffix, 10, 64)
+	return err == nil
+}
+
+// UnknownNames lists only the names of unclassified directory entries.
+func UnknownNames(dir string, declared ...string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var unknown []string
+	for _, entry := range entries {
+		if _, ok := classification(entry.Name()); !ok && !slices.Contains(declared, entry.Name()) {
+			unknown = append(unknown, entry.Name())
+		}
+	}
+	return unknown, nil
+}

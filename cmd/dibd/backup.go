@@ -26,6 +26,7 @@ func localBackupHandler(
 	ctx context.Context, dir string, cfg Config, eng *engine.Engine,
 	led *ledger.Ledger, bs *blobstore.Store, next http.Handler,
 ) http.Handler {
+	cleanupBackupStages(dir)
 	h := backupCaptureHandler{ctx: ctx, dir: dir, eng: eng, led: led, blobs: bs}
 	h.extra, h.configErr = backupTLSFiles(dir, cfg)
 	mux := http.NewServeMux()
@@ -135,7 +136,7 @@ func (h *backupCaptureHandler) stage(ctx context.Context, dir string) (*boardbac
 		return cut.Open(root, h.led, node, serial, limits, h.extra)
 	})
 	if err == nil {
-		err = cut.Stage(ctx, dir)
+		err = h.stageWithSpace(ctx, cut, dir)
 	}
 	if err != nil {
 		cut.Close()
@@ -143,4 +144,44 @@ func (h *backupCaptureHandler) stage(ctx context.Context, dir string) (*boardbac
 		return nil, err
 	}
 	return cut, nil
+}
+
+func (h *backupCaptureHandler) stageWithSpace(ctx context.Context, cut *boardbackup.Capture, dir string) error {
+	need, err := cut.RequiredSpace()
+	if err != nil {
+		return err
+	}
+	free, err := h.blobs.FreeBytes()
+	if err != nil {
+		return fmt.Errorf("check disk space for backup staging: %w", err)
+	}
+	if free < need {
+		return fmt.Errorf("insufficient free disk for backup staging: need %d bytes, have %d", need, free)
+	}
+	return cut.Stage(ctx, dir)
+}
+
+// Called at startup with the board directory lock held, before the local
+// route can accept a capture. An in-progress stage can only be from this run.
+func cleanupBackupStages(dir string) {
+	if !localtransport.Supported() {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !boardbackup.NumericTemp(entry.Name(), ".backup-stage-") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		info, err := entry.Info()
+		if err != nil || info.Mode().Perm() != 0o700 || localtransport.CheckDir(path, false) != nil {
+			continue
+		}
+		if err := os.RemoveAll(path); err != nil {
+			slog.Warn("could not remove abandoned private backup staging", "name", entry.Name(), "error", err)
+		}
+	}
 }

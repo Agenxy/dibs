@@ -41,19 +41,7 @@ type Manifest struct {
 	Head    string      `json:"head"`
 	At      time.Time   `json:"at"`
 	Limits  core.Limits `json:"limits"`
-}
-
-// These files hold board state or controls. Generic scratch files, binaries,
-// logs, materializations and client-side credentials are deliberately absent.
-var controlFiles = []string{
-	"node_id", "key", "local.secret", "dibs.toml", "overrides.json",
-	"admin.hash", "invites.json", "roles.pinned", "coordinator.claim",
-	"tls-ca.pem", "tls-ca-key.pem", "tls-cert.pem", "tls-key.pem",
-	"tls-join-cert.pem", "tls-join-key.pem", "guest-ca.pem", "guest-ca-key.pem",
-	"machine", "host_id", "supgang_node_id", "supgang_node_id.pending",
-	"departed_host_ids", "reattach-hints.json", "scorer-advisories.json",
-	"wake-receipts.json", "human-posting-receipts.json", "human-posting-epoch.json",
-	"human-keys.json",
+	Unknown []string    `json:"unknown_top_level,omitempty"`
 }
 
 type archiveFile struct {
@@ -69,6 +57,7 @@ type Capture struct {
 	mu       sync.Mutex
 	root     *os.Root
 	files    []archiveFile
+	declared []string
 	closed   bool
 	Manifest Manifest
 	Pause    time.Duration
@@ -87,6 +76,7 @@ func (c *Capture) Open(
 	start := time.Now()
 	defer func() { c.Pause = time.Since(start) }()
 	c.root = root
+	c.declared = extra
 	if err := c.openFile(ledgerName, true, false); err != nil {
 		return err
 	}
@@ -99,21 +89,31 @@ func (c *Capture) Open(
 	if err := c.openFile(ledger.SnapshotName, anchored, false); err != nil {
 		return err
 	}
-	for _, name := range controlFiles {
-		required := name == "node_id" || name == "key" || name == "local.secret"
+	if err := c.openControls(extra); err != nil {
+		return err
+	}
+	c.Manifest = Manifest{Version: 1, Node: node, Serial: serial, Head: led.HeadHash(), At: start.UTC(), Limits: limits}
+	return nil
+}
+
+func (c *Capture) openControls(extra []string) error {
+	for name, class := range dataFiles {
+		if class.kind != control && class.kind != filteredNonces {
+			continue
+		}
+		required := name == "node_id" || name == "key" || name == "local.secret" || slices.Contains(extra, name)
 		if err := c.openFile(name, required, true); err != nil {
 			return err
 		}
 	}
 	for _, name := range extra {
-		if slices.Contains(controlFiles, name) {
+		if _, known := dataFiles[name]; known {
 			continue
 		}
 		if err := c.openFile(name, true, true); err != nil {
 			return err
 		}
 	}
-	c.Manifest = Manifest{Version: 1, Node: node, Serial: serial, Head: led.HeadHash(), At: start.UTC(), Limits: limits}
 	return nil
 }
 
@@ -125,7 +125,11 @@ func (c *Capture) openFile(name string, required, small bool) error {
 		}
 		return fmt.Errorf("capture %s: %w", name, err)
 	}
-	if small && info.Size() > maxControlBytes {
+	limit := int64(maxControlBytes)
+	if dataFiles[name].kind == filteredNonces {
+		limit = nonceLimit
+	}
+	if small && info.Size() > limit {
 		_ = f.Close()
 		return fmt.Errorf("backup control file %s exceeds the size limit", name)
 	}
@@ -168,10 +172,38 @@ func (c *Capture) Close() {
 	}
 }
 
+// RequiredSpace estimates staging bytes outside the writer. Blob ciphertext
+// may include orphans, and the input nonce sizes bound the filtered output.
+func (c *Capture) RequiredSpace() (uint64, error) {
+	var total uint64 = 1 << 20 // manifest and filesystem metadata
+	for _, file := range c.files {
+		total += uint64(file.size)
+	}
+	err := fs.WalkDir(c.root.FS(), "blobs", func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err == nil && info.Mode().IsRegular() {
+			total += uint64(info.Size())
+		}
+		return err
+	})
+	return total, err
+}
+
 // Stage copies the captured prefix to a private directory, replays it, copies
 // only the replayed blob set and verifies it before any archive is sent.
 func (c *Capture) Stage(ctx context.Context, stage string) error {
+	var err error
+	c.Manifest.Unknown, err = UnknownNames(c.root.Name(), c.declared...)
+	if err != nil {
+		return err
+	}
 	for _, file := range c.files {
+		if dataFiles[file.name].kind == filteredNonces {
+			continue
+		}
 		if err := copyCaptured(ctx, stage, file); err != nil {
 			return fmt.Errorf("stage %s: %w", file.name, err)
 		}
@@ -179,6 +211,13 @@ func (c *Capture) Stage(ctx context.Context, stage string) error {
 	state, box, err := Replay(stage, c.Manifest)
 	if err != nil {
 		return err
+	}
+	for _, file := range c.files {
+		if dataFiles[file.name].kind == filteredNonces {
+			if err := stageNonces(ctx, stage, file, state); err != nil {
+				return fmt.Errorf("stage live recovery cache %s: %w", file.name, err)
+			}
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(state.Blobs)) {
 		if err := c.stageBlob(ctx, stage, id); err != nil {
