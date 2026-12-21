@@ -35,6 +35,9 @@ func TestAppReconnectFencesAnEarlierCommandsReceipt(t *testing.T) {
 		return r
 	}
 	do(&core.Op{Kind: core.OpRegister, Name: "worker", SessionID: "01a0696b-8446-7821-a992-9dc7f6a43a28", Agent: &core.AgentInfo{Harness: "Codex", Surface: harnessenv.ChatGPTApp}})
+	if err := e.AppReconnected(ctx, "fixture-host", harnessenv.AppIncarnation{PID: 4241, Start: "original-generation"}); err != nil {
+		t.Fatal("setup original app:", err)
+	}
 	sender := do(&core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
 	mail := do(&core.Op{Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgQuestion, Body: "must survive app restart"})
 	if _, ok := mail["msg_serial"].(uint64); !ok {

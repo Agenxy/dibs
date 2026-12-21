@@ -353,9 +353,10 @@ func (e *Engine) rearmDeferredWakes() int {
 	if e.state == nil {
 		return 0
 	}
+	now := time.Now()
 	n := 0
 	for id, l := range e.state.Agents {
-		if l.Retired() || !e.hasBlockingMail(id) {
+		if !e.hasBlockingMail(id) || !e.restartWakeOwed(l, now) {
 			continue
 		}
 		e.retryWakeDecision(id)

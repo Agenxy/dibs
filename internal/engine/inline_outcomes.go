@@ -157,6 +157,15 @@ func (e *Engine) pullUpdates(l *core.Agent, now time.Time) ([]string, error) {
 	if err := e.consumeContactNotices(l.ID, contacts, now); err != nil {
 		return nil, err
 	}
+	if e.restartWakes.saves != nil {
+		var shown []string
+		for _, n := range e.takeNotices(l.ID) {
+			if !n.ReadParent && n.Blocking {
+				shown = append(shown, "notice:"+noticeKey(l.ID, n.Serial))
+			}
+		}
+		e.rememberRestartWake(l, shown)
+	}
 	for i := range e.notices[l.ID] {
 		n := &e.notices[l.ID][i]
 		if senderWakeNotice(*n) && !e.noticeObsolete(l.ID, *n) {

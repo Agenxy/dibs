@@ -80,7 +80,7 @@ func (e *Engine) pruneSocketWritten() {
 	// was run on every tick and rebuilt every retained item of every row to
 	// do it, which was most of an idle daemon's CPU.
 	now := time.Now()
-	if len(e.socketWritten)+len(e.commandWritten)+len(e.nativeUnknown) == 0 ||
+	if len(e.socketWritten)+len(e.commandWritten)+len(e.nativeUnknown)+len(e.restartWakes.items) == 0 ||
 		now.Sub(e.writtenPrunedAt) < writtenPruneEvery {
 		e.pruneCommandEpochs()
 		return
@@ -94,22 +94,30 @@ func (e *Engine) pruneSocketWritten() {
 		for _, m := range e.state.Inbox(id) {
 			live["mail:"+noticeKey(id, m.Serial)] = true
 		}
-		for _, n := range e.takeNotices(id) {
-			live["notice:"+noticeKey(id, n.Serial)] = true
-		}
-		for _, group := range e.outcomeGroups(id) {
-			for _, unit := range group.units {
-				live["notice:"+noticeKey(id, unit.serial)] = true
-			}
-		}
+		e.keepLiveNoticeReceipts(id, live)
 		for _, a := range e.state.Unacked(id) {
 			live["announcement:"+id+"\x00"+strconv.FormatUint(a.Serial, 10)] = true
 		}
 	}
 	e.pruneCommandWritten(live)
+	e.pruneRestartWakes(live)
 	for key := range e.socketWritten {
 		if !live[key] {
 			delete(e.socketWritten, key)
+		}
+	}
+}
+
+func (e *Engine) keepLiveNoticeReceipts(agent string, live map[string]bool) {
+	for _, n := range e.takeNotices(agent) {
+		live["notice:"+noticeKey(agent, n.Serial)] = true
+		if len(e.restartWakes.items) > 0 {
+			live[restartNoticeKey(agent, n)] = true
+		}
+	}
+	for _, group := range e.outcomeGroups(agent) {
+		for _, unit := range group.units {
+			live["notice:"+noticeKey(agent, unit.serial)] = true
 		}
 	}
 }

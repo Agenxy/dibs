@@ -283,10 +283,12 @@ is separate from model presentation: held peer messages retain their Stop
 fallback, and no socket write proves acceptance. Successful commands also record
 the exact original item keys captured before
 execution, so an exit recheck cannot repeat the same question and new mail remains
-eligible. Those receipts consume neither raw mail nor Stop presentation. These
-derived item receipts
-are bounded by retained coordination and reset on daemon restart. An observed
-app incarnation change invalidates that receiving app's command receipts,
+eligible. Those receipts consume neither raw mail nor Stop presentation. The
+in-process transport receipts reset on daemon restart. The startup recovery
+pass retains the exact accepted or presented items in derived memory beside
+the ledger, scoped to the receiving incarnation and session. Unaccepted
+attempts and unconfirmed socket writes remain eligible for restart recovery.
+An observed app incarnation change invalidates that app's command receipts,
 re-offering outstanding items once while fencing late old-command completions.
 Dibs-generated progress, queue updates, ordinary approvals and accepted reviews
 wait for SessionStart, an authenticated pull or the next actionable digest.

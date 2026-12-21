@@ -176,6 +176,9 @@ func TestNativeAppUnknownReoffersOnceOnNewAppIncarnation(t *testing.T) {
 	t.Setenv("DIBS_DIR", t.TempDir())
 	s := testcodexipc.Start(t, "disconnect", nil)
 	e, ctx, _, sender := nativeAppEngine(t)
+	if err := e.AppReconnected(ctx, e.HostID(), harnessenv.AppIncarnation{PID: 4241, Start: "original-fixture-app"}); err != nil {
+		t.Fatal("setup original app:", err)
+	}
 	nativeAppSend(t, e, ctx, sender)
 	awaitNative(t, s, 1)
 	waitWakeDone(t, e, "worker")

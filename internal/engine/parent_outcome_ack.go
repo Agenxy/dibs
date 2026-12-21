@@ -63,7 +63,7 @@ func parentOutcomeAckTarget(actor *core.Agent, m *core.Message) (sender, handled
 	if m == nil || (m.Type != core.MsgRequest && m.Type != core.MsgQuestion) {
 		return false, false
 	}
-	if m.To == actor.ID && !m.Consumed && m.State == core.MsgStateExpiredSilent {
+	if m.To == actor.ID && core.IsExpiryEvent("message."+m.State) && (!m.Consumed || m.From != actor.ID) {
 		return false, false // let the recipient consume the expired envelope
 	}
 	if m.From == m.To && !m.Terminal() {

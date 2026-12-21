@@ -7,11 +7,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Acknowledging an expired request clears it for the recipient. Board restarts
+  recover unsent wakes and skip notices already presented or accepted by a wake route.
+
 - A stdio session opened while its board is starting stays connected: discovery
   and tool listing can use the bridge's compiled catalog after a missing listener
   or five seconds without a response. While bootstrapped, calls fail promptly,
-  without being sent or queued. Read-only recovery backs off, follows board-address changes and
-  ends with the session; the original subscriptions recover too. Answered-board
+  without being sent or queued. Read-only recovery backs off, follows board-address
+  changes and ends with the session; the original subscriptions recover too. Answered-board
   credential, TLS, unsafe-IPC and protocol refusals remain specific errors.
   A changed board catalog triggers the standard refresh notification; the next
   discovery returns the board's instructions, without claiming a push update to

@@ -124,9 +124,10 @@ type Engine struct {
 	antigravityHubEpoch     string
 	antigravityWatchStarted bool
 	commandWritten          map[string]bool // per original command item, derived and writer-owned
+	restartWakes            restartWakeMemory
 	nativeUnknown           map[string]bool // unconfirmed input in this receiving incarnation
 	socketWritten           map[string]bool // per original item; not a receiver acceptance receipt
-	writtenPrunedAt         time.Time       // last full prune of the three receipt maps above
+	writtenPrunedAt         time.Time       // last full prune of the delivery receipt maps above
 	wakeBursts              map[string]*wakeBurst
 	wakeContext             context.Context
 	noticePresented         map[string]time.Time
@@ -213,8 +214,9 @@ type Engine struct {
 	// hostID is WHICH COMPUTER this daemon runs on, as the fleet's address
 	// plane names it (Supgang's node id) when that is known; "" means the
 	// ledger's own node id stands in. See HostID.
-	hostID        string
-	appReconnects map[string]time.Time // derived app process incarnations, writer-owned
+	hostID               string
+	appReconnects        map[string]time.Time // derived app process incarnations, writer-owned
+	latestAppReconnectAt time.Time            // writer admission order
 	// Operator defaults; ledgered coordinator overrides live in core.State.
 	restartResumeDefault    time.Duration
 	restartIntervalDefault  time.Duration
