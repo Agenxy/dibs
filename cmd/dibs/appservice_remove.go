@@ -37,11 +37,26 @@ func removeAppService() error {
 	if old != nil && filepath.Clean(old.dir) != filepath.Clean(dir) {
 		return fmt.Errorf("legacy service belongs to %s, not %s; it was left untouched", old.dir, dir)
 	}
+	if err := selectRemovalOwner(app); err != nil {
+		return err
+	}
 	if err := stopDaemon(dir); err != nil {
 		return err
 	}
 	if err := unregisterAppService(app); err != nil {
 		return err
+	}
+	if err := finishAppServiceRemoval(app, legacy, old); err != nil {
+		return err
+	}
+	fmt.Println("Dibs background service is unregistered. The board and its directory pin were kept.")
+	return nil
+}
+
+func finishAppServiceRemoval(app, legacy string, old *appServicePlan) error {
+	if job := observeAppServiceLaunch(); !job.known || !job.absent {
+		return errors.New("service removal is unconfirmed; the owner receipt was kept; " +
+			"run dibs doctor, then dibs configure --service to repair before removing it again")
 	}
 	if old != nil {
 		if err := unloadLegacyAppService(); err != nil {
@@ -52,8 +67,7 @@ func removeAppService() error {
 			return err
 		}
 	}
-	fmt.Println("Dibs background service is unregistered. The board and its directory pin were kept.")
-	return nil
+	return clearServiceOwner(app)
 }
 
 func appRemovalDirectory() (string, error) {

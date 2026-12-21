@@ -28,6 +28,9 @@ func coherentArchiveIdentity(archive string, have map[string]entry) error {
 	if err != nil {
 		return fmt.Errorf("%s: notifier bundle identity: %w", archive, err)
 	}
+	if bundleID != "org.agenxy.dibs" {
+		return fmt.Errorf("%s: only the production bundle identity org.agenxy.dibs may ship, got %q", archive, bundleID)
+	}
 	helperID, err := signedIdentifier(archive, notifierExecutable, helper.body)
 	if err != nil {
 		return err

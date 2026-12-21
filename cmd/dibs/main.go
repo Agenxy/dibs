@@ -1914,6 +1914,11 @@ func reachErr(err error) error {
 	// over the old wording cannot turn this line into a call to the function it
 	// is inside, which is how this recursed to a stack overflow twice while
 	// being written.
+	if dialFailed(err) {
+		if hint := appServiceReachHint(); hint != "" {
+			return fmt.Errorf("%w\n\n%s", err, hint)
+		}
+	}
 	return fmt.Errorf(notRunningFmt, err)
 }
 

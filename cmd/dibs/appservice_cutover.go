@@ -28,17 +28,22 @@ type appCutover struct {
 }
 
 func (p *plan) cutoverAppService() (failure error) {
+	// Validate the candidate and board pin before changing even our own owner
+	// receipt. A non-owner preflight never calls ServiceManagement.
+	if err := p.app.preflight(); err != nil {
+		return err
+	}
+	if err := selectServiceOwner(p.app.app); err != nil {
+		return err
+	}
 	if err := p.app.preflight(); err != nil {
 		return err
 	}
 	if err := p.appStartupMatches(); err != nil {
 		return err
 	}
-	// Enabled registration does not make the serving process its job. Keep
-	// manual recovery when a positive native observation identifies a different
-	// owner (including the failed-registration plus manual-fallback state).
-	if job := observeAppServiceLaunch(); p.running.pid > 0 && job.known && !job.owns(p.running.pid) {
-		p.app.previousManual = true
+	if err := p.classifyAppCutoverJob(); err != nil {
+		return err
 	}
 	if err := checkServicePinWritable(); err != nil {
 		return err
@@ -63,6 +68,24 @@ func (p *plan) cutoverAppService() (failure error) {
 		}
 	}()
 	return tx.run()
+}
+
+func (p *plan) classifyAppCutoverJob() error {
+	// Every entry point reaches cutover: upgrade and task install must repair
+	// a collected BTM record too, not only configure's initial planning path.
+	job := observeAppServiceLaunch()
+	if p.app.needsRegistration && !job.known {
+		return errors.New("cannot inspect the Dibs job before cutover; run dibs doctor; nothing was stopped")
+	}
+	p.app.staleJob = p.app.needsRegistration && job.known && !job.absent && job.pid == 0 &&
+		(job.state == "spawn failed" || job.state == "not running")
+	// Enabled registration does not make the serving process its job. Keep
+	// manual recovery when a positive native observation identifies a different
+	// owner (including the failed-registration plus manual-fallback state).
+	if p.running.pid > 0 && job.known && !job.owns(p.running.pid) {
+		p.app.previousManual = true
+	}
+	return nil
 }
 
 func (tx *appCutover) run() error {
@@ -109,6 +132,9 @@ func (tx *appCutover) removePreviousSupervisor() error {
 		return nil
 	}
 	tx.touchedApp = true
+	if tx.p.app.staleJob {
+		return tx.p.app.removeStaleJob()
+	}
 	return unregisterAppService(tx.p.app.app)
 }
 

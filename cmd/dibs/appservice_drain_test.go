@@ -12,6 +12,11 @@ import (
 
 func TestAppServiceIncompleteOutputIsUnknown(t *testing.T) {
 	t.Run("service status", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		app := t.TempDir()
+		if err := selectServiceOwner(app); err != nil {
+			t.Fatal(err)
+		}
 		previous := executeAppServiceCommand
 		t.Cleanup(func() { executeAppServiceCommand = previous })
 		executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte, error) {
@@ -20,7 +25,7 @@ func TestAppServiceIncompleteOutputIsUnknown(t *testing.T) {
 			}
 			return []byte(`{"status":"enabled"}`), exec.ErrWaitDelay
 		}
-		_, err := appServiceCall(t.TempDir(), "status")
+		_, err := appServiceCall(app, "status")
 		if !errors.Is(err, exec.ErrWaitDelay) || !strings.Contains(err.Error(), "incomplete output from dibs-notify") {
 			t.Fatalf("incomplete service reply became a tool verdict: %v", err)
 		}

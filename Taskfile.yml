@@ -26,6 +26,7 @@ tasks:
       - internal/notify/app/fonts/*
       - tools/appbundle/main.go
       - tools/appbundle/service.go
+      - tools/appbundle/identity.go
       - bin/dibd
       - bin/dibs-presence
     generates:
@@ -204,9 +205,13 @@ tasks:
     # presents as a notifier that posts nothing and reports "cannot notify".
     platforms: [darwin]
     internal: true
+    vars:
+      SIGNER:
+        sh: go run ./tools/signid
     cmds:
       - cp -R bin/Dibs.app {{.DEST}}/
-      - /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f {{.DEST}}/Dibs.app
+      - DIBS_CODESIGN_IDENTITY='{{.SIGNER}}' go run ./tools/appbundle -finalize-install true -production-identity true -o {{.DEST}}/Dibs.app -daemon {{.DEST}}/dibd -presence {{.DEST}}/dibs-presence -version {{.VERSION | default "0.0.0"}}
+      - go run ./tools/appbundle -register-install true -o {{.DEST}}/Dibs.app
 
   install:presence:
     # Beside the daemon, because humanauth looks beside its own executable rather

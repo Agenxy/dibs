@@ -105,6 +105,11 @@ func newAppServiceTestFixture(t *testing.T) *appServiceTestFixture {
 		t.Skip("native signed app fixture")
 	}
 	f := &appServiceTestFixture{home: cliIPCProfile(t)}
+	reader := readAppServiceJob
+	t.Cleanup(func() { readAppServiceJob = reader })
+	// Native inspection is an external boundary, like registration itself.
+	// A fixture may not read the developer's production job by accident.
+	readAppServiceJob = func() ([]byte, error) { return nil, errAppServiceNotLoaded }
 	f.dir = filepath.Join(f.home, "board")
 	f.root = filepath.Join(f.home, "bin", "dibd")
 	f.app = filepath.Join(filepath.Dir(f.root), "Dibs.app")
@@ -136,6 +141,9 @@ func newAppServiceTestFixture(t *testing.T) *appServiceTestFixture {
 		}
 	}
 	t.Setenv("HOME", f.home)
+	if err := selectServiceOwner(f.app); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CODEX_HOME", filepath.Join(f.home, ".codex"))
 	t.Setenv("DIBS_DIR", f.dir)
 	t.Setenv("PATH", filepath.Dir(f.root)+":/usr/bin:/bin")
@@ -292,6 +300,21 @@ func TestConfigureMovesALiveManualBoardAndRecoversItsMode(t *testing.T) {
 
 func TestAppMigrationDryRunCreatesNoServicePinDirectory(t *testing.T) {
 	f := newAppServiceTestFixture(t)
+	// Model an existing install from before explicit owner receipts. A dry
+	// run must neither adopt the app nor query ServiceManagement without it.
+	owner, err := serviceOwnerFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Dir(owner)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.trace, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	live := f.liveManual(t)
 	f.legacy(t, "/bin:/usr/bin")
 	pin, err := paths.ServiceConfigPath()
