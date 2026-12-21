@@ -88,8 +88,9 @@ func main() {
 	path := flag.String("cask", "dist/homebrew/Casks/dibs.rb", "actual generated cask to inspect (no install)")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := run(ctx, *path); err != nil {
+	err := run(ctx, *path)
+	cancel()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "caskcheck:", err)
 		os.Exit(1)
 	}
