@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Acknowledging an expired request clears it for the recipient. Board restarts
+  recover unsent wakes and skip notices already presented or accepted by a wake route.
+
+## [0.0.38] - 2026-12-20
+
+### Fixed
+
 - Enrolling a remote machine no longer silences approval requests on the hub's
   own usable notifier. Joined presenters still come first; with neither route,
   asks and unposted high-priority/contact alerts remain pending. Late attachment
@@ -18,9 +25,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   High-priority notifies recover only from explicit unavailable records, so old
   already-shown alerts without historical posting records stay quiet.
   Posting receipts confirm OS acceptance, not that the person saw the notice.
-
-- Acknowledging an expired request clears it for the recipient. Board restarts
-  recover unsent wakes and skip notices already presented or accepted by a wake route.
 
 ## [0.0.37] - 2026-12-20
 
@@ -80,7 +84,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   host bridge, with no separate relay enrollment, admin password or Touch ID.
   Device checks are silent; signed approvals, host-revocation fences and
   first-answer-wins remain. The enrollment-based hub-screen suppression in this
-  version was incorrect for a person's own desktop hub; corrected under Unreleased.
+  version was incorrect for a person's own desktop hub; corrected in 0.0.38.
   As on the board's own machine, processes sharing the person's OS account
   are trusted as that device; this adds no same-account process isolation.
 
