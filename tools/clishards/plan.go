@@ -14,6 +14,7 @@ type shard struct {
 }
 
 // Ordinary Go1.27.5 Mac race timings at037efc13,2026-12-21 (703.107s).
+// Credential-custody weights are from focused Pro race run35c92335 that day.
 // Parallel descendants' durations are included because shards use parallel=1.
 // These are scheduling estimates, never a substitute for observed completion.
 // Unmeasured tests receive one second in makePlan.
@@ -27,6 +28,7 @@ var recordedWeights = map[string]float64{
 	"TestConfigureAppServiceLaunchOutcome":                             25.84,
 	"TestHostHumanWorkerSurvivesOpeningFailures":                       20.23,
 	"TestHostBridgeReportsCommandAmbiguityWithoutRetry":                22.28,
+	"TestCustodyResumesSameMailboxAcrossVerifiedTransportChanges":      20.93,
 	"TestHostHumanReenrollsAfterHostReissue":                           16.72,
 	"TestFirstBridgeRegisterOnlyInventoriesAncestry":                   15.69,
 	"TestReconnectReceiptSurvivesOneInventoryTimeout":                  13.06,
@@ -43,6 +45,8 @@ var recordedWeights = map[string]float64{
 	"TestMailWakesTheSession":                                          7.64,
 	"TestWake835ActualJoinRestart":                                     7.41,
 	"TestProductionFlappingCoalescesUntilFiveStableHealthyMinutes":     7.20,
+	"TestManagedCredentialLaneFollowsNativeSidecarAcrossTurns":         1.73,
+	"TestManagedCredentialStdioPreservesOwnMailboxAndExplicitChild":    1.06,
 }
 
 // These cases inspect host resources rather than only their private files.

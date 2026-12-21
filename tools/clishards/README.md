@@ -15,7 +15,8 @@ Taskfile's ordinary and release gates and the hosted Linux job use these same
 entry points. The Mac hosted job continues to run `task ci`.
 
 Weights are scheduling estimates from a recorded passing Go 1.27.5 Mac CLI
-race run at `037efc13` (703.107 seconds); parallel descendants' waits are
+race run at `037efc13` (703.107 seconds), plus credential-custody timings from
+the Pro's focused race run at `35c92335`. Parallel descendants' waits are
 included because workers now run serially. Unknown/new tests have a one-second
 default weight. Neither a weight nor a successful process exit proves coverage:
 the plan must partition the compiled inventory exactly once, and each listed
