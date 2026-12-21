@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/supgang"
 )
@@ -253,6 +254,9 @@ func finishRelocation(dir, host, ledgerNode string) error {
 		}
 	}
 	relocationCheckpoint("identity-settled")
+	if err := boardbackup.FinishRestore(dir); err != nil {
+		return relocationRecoveryError(dir, err)
+	}
 	if err := removeRelocationFile(dir, relocationPendingFile); err != nil {
 		return relocationRecoveryError(dir, err)
 	}

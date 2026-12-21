@@ -22,6 +22,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/machineid"
 )
 
 func TestLiveBackupCapturesCommittedPrefixOverOwnerIPC(t *testing.T) {
@@ -190,4 +191,81 @@ func backupToolCall(ctx context.Context, client *http.Client, url, name string, 
 	var decoded map[string]any
 	err = json.Unmarshal([]byte(result.Result.Content[0].Text), &decoded)
 	return decoded, err
+}
+
+func TestEncryptedBackupRestoresColdAndRefusesWrongDigest(t *testing.T) {
+	dir := qShortDir(t)
+	addr, stop := qStartBoard(t, dir)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil)}
+	const liveNonce = "restored-live-recovery-fixture"
+	worker := backupFixtureTool(t, ctx, client, "http://"+addr, "register", map[string]any{
+		"name": "restore-worker", "nonce": liveNonce,
+	})
+	for _, name := range []string{"harness-nonces.json", "harness-session-nonces-v1.json"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"live":"`+liveNonce+`","old":"expired-private"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	custody := filepath.Join(t.TempDir(), "custody")
+	hub := machineid.Fingerprint()
+	storage := strings.Repeat("b", 32)
+	if err := boardbackup.MakeRecoveryKey(custody, hub, storage); err == nil {
+		t.Fatal("the hub could mint its own recovery private key")
+	}
+	prior := os.Getenv(machineid.EnvOverride)
+	t.Setenv(machineid.EnvOverride, "backup-test-third-computer")
+	if err := boardbackup.MakeRecoveryKey(custody, hub, storage); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(machineid.EnvOverride, prior)
+	enrollment, err := boardbackup.ReadEnrollment(filepath.Join(custody, boardbackup.EnrollmentFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "board.age")
+	receipt, err := boardbackup.Export(ctx, dir, archive, enrollment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop()
+
+	recovery := filepath.Join(custody, boardbackup.RecoveryIdentityFile)
+	target := filepath.Join(t.TempDir(), "restore")
+	if _, err := boardbackup.Restore(ctx, archive, recovery, strings.Repeat("a", 64), target); err == nil {
+		t.Fatal("restore accepted a digest different from the verified receipt")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("a failed restore exposed a board directory")
+	}
+	cut, err := boardbackup.Restore(ctx, archive, recovery, receipt.SHA256, target)
+	if err != nil || cut.Head != receipt.Cut.Head || cut.Serial != receipt.Cut.Serial {
+		t.Fatalf("restore did not reproduce the verified cut: %+v %v", cut, err)
+	}
+	if err := prepareBoardDirectory(target, false, false); err == nil || !strings.Contains(err.Error(), "-relocate") {
+		t.Fatalf("restored directory did not stay cold: %v", err)
+	}
+	if err := prepareBoardDirectory(target, false, true); err != nil {
+		t.Fatalf("restored directory refused relocation preflight: %v", err)
+	}
+	state, _, err := boardbackup.Replay(target, cut)
+	if err != nil || state.AgentByToken(worker["token"].(string)) == nil {
+		t.Fatalf("could not recover the original credential: %v", err)
+	}
+	for _, name := range []string{"harness-nonces.json", "harness-session-nonces-v1.json"} {
+		cache, err := os.ReadFile(filepath.Join(target, name))
+		if err != nil || !bytes.Contains(cache, []byte(liveNonce)) || bytes.Contains(cache, []byte("expired-private")) {
+			t.Fatalf("restored cache %s must contain only the live credential: %v", name, err)
+		}
+	}
+	if state.AgentByToken(worker["token"].(string)).Nonce != liveNonce {
+		t.Fatal("the restored harness nonce does not match the mailbox")
+	}
+	if err := boardbackup.CheckRestoreCut(target, cut.Node, cut.Serial+1, cut.Head); err == nil {
+		t.Fatal("promotion accepted a replay beyond the verified cut")
+	}
+	if _, err := boardbackup.Restore(ctx, archive, recovery, receipt.SHA256, target); err == nil {
+		t.Fatal("restore overwrote an existing directory")
+	}
 }

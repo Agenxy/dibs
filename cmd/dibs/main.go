@@ -73,6 +73,7 @@ agent-safe (agent-scoped or public, fine to run from any agent):
                            or pass --pin <hex> to verify a known board key)
   dibs fingerprint        print this daemon's certificate fingerprint and key pin
                            (--join: print the pin for a joined-host TCP forward)
+  dibs backup            capture, encrypt and restore board backups
   dibs doctor             find what is quietly broken: stale harness secrets,
                            matching that is off or still indexing, a ledger that
                            will not replay. Names the fix, not just the fault
@@ -229,6 +230,8 @@ func cliMain() {
 		err = trustCmd(os.Args[2:])
 	case "fingerprint":
 		err = fingerprintCmd(os.Args[2:])
+	case "backup":
+		err = backupCmd(os.Args[2:])
 	case "doctor":
 		err = doctor(os.Args[2:])
 	case "desktop-approvals":
@@ -394,7 +397,7 @@ func parseFlagsUsage(fs *flag.FlagSet, args []string, synopsis string) error {
 var commands = []string{
 	"register", "send",
 	"put", "get",
-	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor",
+	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor", "backup",
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
 	"web", "admin", "invite", "host", "service", "link",
 	"desktop-approvals", "antigravity-plugin",

@@ -63,6 +63,9 @@ func unpackMember(root *os.Root, src io.Reader, entry *tar.Header, left int64) e
 		return err
 	}
 	_, err = io.CopyN(out, src, entry.Size)
+	if err == nil {
+		err = out.Sync()
+	}
 	return errors.Join(err, out.Close())
 }
 

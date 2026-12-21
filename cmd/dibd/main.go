@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/boardconfig"
 
 	"github.com/agenxy/dibs/internal/appfirewall"
@@ -357,6 +358,9 @@ func run() error {
 			"                          applies, archives the original beside it, and\n"+
 			"                          shows you what it would discard before doing it)",
 			err, filepath.Join(*dir, "ledger.jsonl"))
+	}
+	if err := boardbackup.CheckRestoreCut(*dir, nodeID, st.Serial, led.HeadHash()); err != nil {
+		return err
 	}
 	head := led.HeadHash()
 	if len(head) > 12 {
