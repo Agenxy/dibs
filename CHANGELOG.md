@@ -5,6 +5,24 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A hub move/return/recovery runbook and a two-part CI-account isolation probe:
+  the owner verifies paths and account policy, then the actual limited job
+  checks access and unauthenticated listeners against a pinned owner receipt.
+- `dibs doctor` audits private Dibs logs, state and credentials without
+  repairing them; `--private-path` includes custom backups and monitor state.
+
+### Fixed
+
+- macOS service logs are owner-only, including existing ordinary 0644 logs.
+  Unsafe log objects are left untouched; a fresh private fallback or discarded
+  diagnostics keeps logging failures from stopping coordination. Independent
+  crash output preserves panic traces in the safe log.
+- Generated macOS bridge units can refresh their logging policy without
+  retargeting their recorded board, data directory or binary. Hand edits
+  refuse, the old unit is backed up privately, and reload remains explicit.
+
 ## [0.0.40] - 2026-12-21
 
 ### Added

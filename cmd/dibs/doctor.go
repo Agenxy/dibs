@@ -57,12 +57,16 @@ func doctor(args []string) error {
 		"check local IPC directory ownership, modes and credential-file metadata without contacting a daemon")
 	requestFolders := fs.Bool("request-folder-access", false, "ask the local daemon to attempt ungranted "+
 		"protected-folder reads once; requested is not granted")
+	var privatePaths doctorPrivatePaths
+	fs.Var(&privatePaths, "private-path",
+		"additional private Dibs backup/monitor/credential file or directory to audit; repeat")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	d := &diagnosis{
 		json: *asJSON, ipcPreflight: *ipcPreflight,
 		requestFolders: *requestFolders || (!*asJSON && interactive()),
+		privatePaths:   privatePaths,
 	}
 	if *links && (*ipcPreflight || *requestFolders) {
 		return fmt.Errorf("use dibs doctor --links separately from IPC and folder-access checks")
@@ -117,6 +121,7 @@ type doctorCheck struct {
 // document cannot carry a different diagnosis from the prose: formatting
 // twice is how they drift.
 type diagnosis struct {
+	privatePaths   []string
 	dataDir        string
 	requestFolders bool
 	json           bool

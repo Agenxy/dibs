@@ -50,6 +50,10 @@ func TestActualBundleBuildCarriesItsServiceAndFinalReleaseImage(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(out)) != "Contents/MacOS/dibd" {
 		t.Fatalf("service does not name bundled daemon: %v %s", err, out)
 	}
+	out, err = exec.Command("/usr/bin/plutil", "-extract", "Umask", "raw", "-o", "-", plist).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "63" {
+		t.Fatalf("actual built service lacks the private process umask: %v %s", err, out)
+	}
 	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", "--deep", app).CombinedOutput(); err != nil {
 		t.Fatalf("actual bundled signature: %v %s", err, out)
 	}

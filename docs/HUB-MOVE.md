@@ -13,6 +13,11 @@ board. A separate limited CI account does **not** isolate it from a job with
 admin/root rights. Audit all runners, scheduled jobs and their cached sudo
 authority, not just the default CI runner.
 
+The isolation probe, expanded private-data audit and nonfatal private service
+logging are **candidate additions after that baseline**. Qualify the exact
+candidate that contains them; an installed 0.0.40 alone does not provide these
+new gates. The commands below do not authorize installing an unreviewed build.
+
 This baseline does not provide an automatic verified daily backup, a
 Supgang-free repeated relocation, or a local board-down banner. Those are
 separate work. Do not interpret this runbook as their delivery.
@@ -388,7 +393,11 @@ when its decrypting key travels in the same archive.
 The proposed daily contract retains seven verified ciphertext archives,
 encrypted to an operator offline recovery key plus a one-run verification
 recipient. Long-lived private recovery keys and a separately protected spare
-stay outside both computers. Capture pins a committed cut, snapshot and exact
+stay outside both computers; recovery-key custody needs a third computer or
+separately protected offline custody, not a file on either member of the pair.
+Transfer uses SSH with a restricted forced command under an existing receiver
+account. A checksum of the receiver-synced ciphertext confirms transfer, rather
+than reading the whole archive back over the network. Capture pins a committed cut, snapshot and exact
 ledger prefix, retained blobs and guarded durable control files; copying,
 strict replay, encryption and transfer run off the writer. This contract is
 **not an available command at this baseline**. Require an actual recovery-key

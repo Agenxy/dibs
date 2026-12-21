@@ -25,6 +25,7 @@ const servicePlist = `<?xml version="1.0" encoding="UTF-8"?>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ProcessType</key><string>Interactive</string>
+<key>Umask</key><integer>63</integer>
 </dict></plist>
 `
 

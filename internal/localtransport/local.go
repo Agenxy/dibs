@@ -197,12 +197,17 @@ func PrivateFile(path string, missing bool) error {
 }
 
 func privateFileInfo(path string, info os.FileInfo) error {
-	if !info.Mode().IsRegular() || !owned(info) || info.Mode().Perm()&0o077 != 0 {
+	if !OwnedRegularFile(info) || info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("credential file %s must be a regular file owned by this user with mode 0600; "+
 			"inspect its provenance before using it; %s", path, credentialRepair(path))
 	}
 	return nil
 }
+
+// OwnedRegularFile checks only type and kernel ownership, not modes or ACLs.
+// A generated public unit can be inspected before privately republishing it;
+// credentials must still use PrivateFile or ReadPrivateFile.
+func OwnedRegularFile(info os.FileInfo) bool { return info.Mode().IsRegular() && owned(info) }
 
 func socketError(path string, err error) error {
 	return refuse(fmt.Errorf("local IPC at %s is unavailable or unsafe (%w): %s", path, err, MissingHint))

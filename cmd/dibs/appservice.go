@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/agenxy/dibs/internal/machoidentity"
@@ -129,7 +131,7 @@ func parseLegacyAppSettings(file string, body []byte, fields map[string]any) (*a
 	allowed := map[string]bool{
 		"Label": true, "ProgramArguments": true, "EnvironmentVariables": true,
 		"RunAtLoad": true, "KeepAlive": true, "StandardOutPath": true,
-		"StandardErrorPath": true, "ProcessType": true,
+		"StandardErrorPath": true, "ProcessType": true, "Umask": true,
 	}
 	for key := range fields {
 		if !allowed[key] {
@@ -173,6 +175,9 @@ func legacyServiceDirectory(fields map[string]any) (string, error) {
 }
 
 func validateLegacyAppPolicy(fields map[string]any, dir string) error {
+	if v, exists := fields["Umask"]; exists && v != int64(63) {
+		return fmt.Errorf("unsupported legacy Umask=%v", v)
+	}
 	for key, want := range map[string]any{"RunAtLoad": true, "KeepAlive": map[string]any{"SuccessfulExit": false}} {
 		if v, exists := fields[key]; exists && !reflect.DeepEqual(v, want) {
 			return fmt.Errorf("unsupported legacy %s=%v; the app service uses %v, so nothing has been stopped", key, v, want)
@@ -182,7 +187,7 @@ func validateLegacyAppPolicy(fields map[string]any, dir string) error {
 		return fmt.Errorf("unsupported legacy ProcessType=%v", v)
 	}
 	for _, key := range []string{"StandardOutPath", "StandardErrorPath"} {
-		if v, exists := fields[key]; exists && v != filepath.Join(dir, "dibd.log") {
+		if v, exists := fields[key]; exists && v != filepath.Join(dir, "dibd.log") && v != os.DevNull {
 			return fmt.Errorf("unsupported legacy %s=%v; Dibs.app writes %s/dibd.log", key, v, dir)
 		}
 	}
@@ -196,6 +201,9 @@ func (p *appServicePlan) readLegacyEnvironment(fields map[string]any) error {
 			return errors.New("legacy EnvironmentVariables must be a dictionary")
 		}
 		for key, value := range env {
+			if key == "DIBS_SERVICE_LOG" && value == "1" {
+				continue
+			}
 			if key != "PATH" {
 				return fmt.Errorf("unsupported legacy environment %s; move it into supported Dibs "+
 					"configuration before retrying; the legacy job is untouched", key)
@@ -215,6 +223,8 @@ func servicePlistValue(n *policyElement) (any, error) {
 		return nil, errors.New("missing service plist")
 	}
 	switch n.name {
+	case "integer":
+		return strconv.ParseInt(strings.TrimSpace(n.text), 10, 64)
 	case "plist":
 		if len(n.children) == 1 {
 			return servicePlistValue(n.children[0])

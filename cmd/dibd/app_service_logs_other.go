@@ -5,4 +5,4 @@
 
 package main
 
-func appServiceLogs(string) error { return nil }
+func appServiceLogs(string) {}

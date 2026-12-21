@@ -253,6 +253,45 @@ If the board is down and doctor reports a failed service spawn, run
 See [macOS service ownership and recovery](MACOS-APP-SERVICE.md#service-ownership-and-scratch-safety-869)
 for the removal checks and the limits of prompt-free registration diagnosis.
 
+### Private service diagnostics
+
+The macOS daemon and service-managed host bridge open their own logs instead
+of asking launchd to open data paths. New and existing ordinary logs are made
+0600 through a verified owner descriptor. A symlink, hard link, foreign owner
+or unsafe ACL is never repaired or written: the process uses a fresh private
+`dibd.fallback-*.log` or `host-bridge.fallback-*.log` beside it when possible.
+If no safe log can be opened it still serves, with diagnostics discarded.
+Logging is not permission to take the board down. stderr and the Go runtime's
+independent [crash output](https://pkg.go.dev/runtime/debug#SetCrashOutput)
+point at the safe file, so panic traces survive too.
+
+`dibs doctor` reports exposed private data and unsafe old log paths without
+changing their modes or stripping ACLs. It audits the selected profile,
+default/joined profiles, service settings and the current project's Dibs
+monitor state. Add custom monitor/credential paths or backup archives with
+repeatable `--private-path <absolute-private-Dibs-path>`. The metadata scan
+stops at 4096 entries and reports INCOMPLETE, not healthy, if more remain.
+This is a private-data audit, not a scan of arbitrary home files or a claim
+that unlisted exports are safe.
+
+Old loaded jobs keep their old launchd settings until explicitly refreshed
+and loaded. For the daemon, run `dibs configure --service`. For the host
+bridge, use its joined profile's environment with `dibs host-bridge --service`,
+then follow the printed unload/load instructions. Only an exact generated
+Mac bridge unit can refresh; its recorded binary, board and data directory
+are preserved, a private `.replaced` copy is kept, and hand edits refuse.
+A current generated unit says nothing changed. No bridge job reloads itself.
+An old unit whose unusable log path prevents spawn cannot be repaired by code
+that never starts; doctor identifies the unit and its refresh/load steps.
+
+Errors before the safe log is open may have no file trace. Diagnose the same
+profile without starting another writer using `dibd -check -dir <data-dir>`.
+For an executable/launchd spawn failure, inspect `launchctl print` for the
+owner's job and macOS unified logs (`log show`) as described in the service
+recovery document. A quiet/missing log is not a startup-success receipt.
+
+### Removing the background service
+
 Before removing the installed app, run `dibs configure --service --remove` to
 unregister its background service. This keeps the board and its directory pin.
 Removal refuses another existing owner before stopping the board. A restored
@@ -263,6 +302,8 @@ If you already removed the Homebrew app, restore it with
 `brew uninstall --cask dibs`. Restoration briefly starts the service. A leftover
 background row can be switched off in the same Settings pane; doctor detects
 an enabled registration whose app program is missing.
+
+### Linux service
 
 **Linux (systemd user unit)**:
 
