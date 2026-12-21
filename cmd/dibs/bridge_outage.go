@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -177,26 +176,7 @@ func outageTrustKeys(body []byte) ([]string, error) {
 }
 
 func localNetworkAvailable() bool {
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return false
-	}
-	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addresses, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, address := range addresses {
-			ip, _, err := net.ParseCIDR(address.String())
-			if err == nil && !ip.IsUnspecified() && !ip.IsLoopback() {
-				return true
-			}
-		}
-	}
-	return false
+	return bridgeoutage.NetworkAvailable()
 }
 
 func (m *bridgeOutage) observe(event bridgeoutage.Event) {

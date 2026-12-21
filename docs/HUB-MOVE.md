@@ -369,9 +369,18 @@ receive messages. They will reconnect on their own when Dibs is back."
 Linux says "this computer". This is a local connection observation, not proof
 that the hub died. Existing OS notification authorization is required: no
 permission dialog, window, app opening, service repair or agent wake is attempted.
+Clicking this status notice has no reading, reply or app-opening action, even
+after its broker restarts. If macOS relaunches the bundle to deliver that click,
+the cold delegate only acknowledges it; it opens no window.
 
-Detected sleep, invalid clocks and an absent usable local network interface discard
-pending grace; later failures start fresh grace. A short planned restart uses
+Detected sleep, invalid clocks and absent eligible default routing discard
+pending grace; later failures start fresh grace. Online eligibility requires
+a usable IPv4 or IPv6 default route through an UP/RUNNING direct Ethernet/Wi-Fi
+interface with a usable address of that family, not loopback, a tunnel or a VM
+bridge. Unknown kinds, unreadable local routing state and a LAN without a
+default gateway suppress the alert. This is a conservative local-route test,
+not proof that the Internet works. It reads native OS state only, without
+packets or a subprocess in the retry path. A short planned restart uses
 the same five-minute grace; `dibs stop` has no new suppression semantics. A
 long planned outage can therefore alert. A quiet legacy hub is not disconnected
 merely for silence: the 90-awake-second watchdog is enabled only by an explicit

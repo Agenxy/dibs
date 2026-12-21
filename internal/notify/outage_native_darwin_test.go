@@ -4,6 +4,7 @@
 package notify
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -35,12 +36,27 @@ func TestNativePassiveOutageNotice(t *testing.T) {
 		t.Fatalf("production Swift typecheck: %v %s", err, out)
 	}
 	binary := filepath.Join(macos, "dibs-notify")
-	if out, err := procexec.Command(ctx, "swiftc", "-D", "DIBS_BROKER_FIXTURE", "-o", binary, source).CombinedOutput(); err != nil {
+	if out, err := procexec.Command(ctx, "swiftc", "-D", "DIBS_BROKER_FIXTURE", "-D", "DIBS_READING_FIXTURE", "-o", binary, source).CombinedOutput(); err != nil {
 		t.Fatalf("fixture Swift build: %v %s", err, out)
 	}
 	if out, err := procexec.Command(ctx, binary, "--broker-fixture-capability").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "broker-fixture-v1" {
 		t.Fatal("safe fixture entry unavailable", string(out), err)
 	}
+	id := "dibs.system.outage." + strings.Repeat("a", 64)
+	t.Run("fresh-process-cold-delegate", func(t *testing.T) {
+		window := filepath.Join(dir, "forbidden-reading-window.json")
+		cold := procexec.Command(ctx, binary)
+		cold.Env = append(os.Environ(), "HOME="+dir, "DIBS_DIR="+dir,
+			"DIBS_READING_FIXTURE=1", "DIBS_SYSTEM_CLICK_FIXTURE="+id, "DIBS_READING_WINDOW="+window)
+		out, err := cold.Output()
+		var observation struct{ Completed, Reading bool }
+		if _, statErr := os.Lstat(window); !os.IsNotExist(statErr) {
+			t.Fatal("cold system click constructed a reading window", statErr)
+		}
+		if err != nil || json.Unmarshal(out, &observation) != nil || !observation.Completed || observation.Reading {
+			t.Fatal("cold system click entered reading/app path", string(out), err)
+		}
+	})
 	cmd := procexec.Command(ctx, binary, "--broker")
 	cmd.Env = append(os.Environ(), "HOME="+dir, "DIBS_DIR="+dir, "DIBS_BROKER_FIXTURE_DIR="+dir)
 	input, err := cmd.StdinPipe()
@@ -54,7 +70,13 @@ func TestNativePassiveOutageNotice(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = input.Close(); _ = cmd.Wait() }()
+	finished := false
+	defer func() {
+		if !finished {
+			_ = input.Close()
+			_ = cmd.Wait()
+		}
+	}()
 	decoder := json.NewDecoder(output)
 	read := func(event, id string) brokerEvent {
 		t.Helper()
@@ -74,7 +96,6 @@ func TestNativePassiveOutageNotice(t *testing.T) {
 	if ready := read("ready", ""); ready.SystemNotices != 1 {
 		t.Fatal("shipped native capability missing", ready)
 	}
-	id := "dibs.system.outage." + strings.Repeat("a", 64)
 	post := func() {
 		write(map[string]any{"type": "post", "id": id, "title": OutageTitle, "excerpt": OutageBody})
 		if frame := read("posted", id); frame.Receipt.InterruptionLevel != "active" {
@@ -82,6 +103,10 @@ func TestNativePassiveOutageNotice(t *testing.T) {
 		}
 	}
 	post()
+	write(map[string]any{"type": "fixture_system_click", "id": id})
+	// The unpatched response() emits a reading event instead of this ordered
+	// completion; the fixture never shows that window on the real desktop.
+	read("fixture_system_click_done", id)
 	for _, field := range []string{"buttons", "detail", "replyKind", "choices", "timeSensitive", "profile"} {
 		write(map[string]any{"type": "post", "id": id, "title": OutageTitle, "excerpt": OutageBody, field: "not allowed"})
 		read("failed", id)
@@ -89,4 +114,31 @@ func TestNativePassiveOutageNotice(t *testing.T) {
 	write(map[string]any{"type": "withdraw-banner", "id": id})
 	post() // ordered proof of cleanup, not a false OS-removal receipt
 	write(map[string]any{"type": "withdraw-banner", "id": id})
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal("original fixture broker did not exit cleanly", err)
+	}
+	finished = true
+	t.Run("fresh-broker-forgets-id", func(t *testing.T) {
+		fresh := procexec.Command(ctx, binary, "--broker")
+		fresh.Env = cmd.Env
+		frame, err := json.Marshal(map[string]any{"v": 1, "type": "fixture_system_click", "id": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh.Stdin = bytes.NewReader(append(frame, '\n'))
+		out, err := fresh.Output()
+		if err != nil {
+			t.Fatal("fresh fixture broker failed", string(out), err)
+		}
+		decode := json.NewDecoder(bytes.NewReader(out))
+		for _, want := range []string{"ready", "fixture_system_click_done"} {
+			var event brokerEvent
+			if err := decode.Decode(&event); err != nil || event.Event != want {
+				t.Fatal("broker without remembered id opened reading/app route", event, err)
+			}
+		}
+	})
 }

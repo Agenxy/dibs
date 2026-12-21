@@ -11,7 +11,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   minutes of sustained connection failure, using the existing wake stream.
   Sleep/offline intervals reset grace; persisted attempts and stable recovery
   coalesce flapping and restarts. No permission prompt, repair, app opening or
-  agent wake is added; OS acceptance is not screen visibility.
+  agent wake is added; clicks remain passive after broker/app restart. Local
+  native default-route eligibility excludes tunnels and VM bridges; unreadable
+  routing state or LAN-only/no gateway suppresses alerts. OS acceptance is not
+  screen visibility.
 - The CI-account isolation probe requires explicit denied directories as well
   as files, including the owner's home and harness transcript directories.
   A directory that can be searched but not listed correctly fails isolation.

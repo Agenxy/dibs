@@ -720,6 +720,16 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
               let id = value["id"] as? String, validMessageID(id) || validSystemNoticeID(id) else {
             emit("protocol_error", error: "invalid v1 notification command"); return
         }
+        #if DIBS_BROKER_FIXTURE
+        if type == "fixture_system_click", validSystemNoticeID(id) {
+            let content = UNMutableNotificationContent()
+            content.title = "Dibs is unreachable"
+            content.body = "Agents on this Mac can't send or receive messages. They will reconnect on their own when Dibs is back."
+            response(id: id, action: UNNotificationDefaultActionIdentifier, content: content)
+            emit("fixture_system_click_done", id: id,
+                 view: ["windows": windows.count, "nativeWindows": nativeHumanWindows.count]); return
+        }
+        #endif
         if validSystemNoticeID(id) {
             let allowed: Set<String> = ["v", "type", "id", "title", "excerpt"]
             guard (type == "post" || type == "withdraw-banner"), Set(value.keys).isSubset(of: allowed) else {
@@ -1004,6 +1014,9 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
         }
     }
     func response(id: String, action: String, content: UNNotificationContent?) {
+        // Status notices have no mail, reading or answer route, even after
+        // restart when this process no longer remembers the posted identifier.
+        if validSystemNoticeID(id) { return }
         if let entry = entries[id] {
             if (action == UNNotificationDefaultActionIdentifier || action == "Reply…"), entry.profile != nil,
                openNativeHumanMessage(id: id, profile: entry.profile, title: entry.title, detail: entry.detail) { return }
@@ -1140,6 +1153,9 @@ final class Handler: NSObject, UNUserNotificationCenterDelegate {
 
     func receive(identifier: String, action: String, content: UNNotificationContent? = nil,
                  completion h: @escaping () -> Void) {
+        // The OS may relaunch the bundle to deliver a click. Acknowledge it
+        // without opening any window/app or attempting a board interaction.
+        if validSystemNoticeID(identifier) { h(); return }
         let own = !coldLaunch && identifier == notificationID
         guard own || content != nil else { h(); return }
         if action == UNNotificationDismissActionIdentifier {
@@ -1288,6 +1304,19 @@ if brokerLaunch {
 }
 if coldLaunch {
     #if DIBS_READING_FIXTURE
+    if askFixture, let id = askEnvironment["DIBS_SYSTEM_CLICK_FIXTURE"] {
+        let content = UNMutableNotificationContent()
+        content.title = "Dibs is unreachable"
+        content.body = "Agents on this Mac can't send or receive messages. They will reconnect on their own when Dibs is back."
+        var completed = false
+        handler.receive(identifier: id, action: UNNotificationDefaultActionIdentifier,
+                        content: content, completion: { completed = true })
+        DispatchQueue.main.async {
+            let observation: [String: Any] = ["completed": completed, "reading": handler.reading]
+            FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: observation) + Data([10]))
+            exit(0)
+        }
+    }
     if askFixture, let path = askEnvironment["DIBS_READING_POSTED"] {
         let bytes = try! Data(contentsOf: URL(fileURLWithPath: path))
         let saved = try! PropertyListSerialization.propertyList(from: bytes, format: nil) as! [String: Any]
