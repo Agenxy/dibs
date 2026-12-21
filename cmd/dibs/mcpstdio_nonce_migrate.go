@@ -30,9 +30,9 @@ func lockScopedNonceStore(path string) (func(), error) {
 	for {
 		if err = paths.LockExclusive(f, false); err == nil {
 			release := func() { paths.Unlock(f); _ = f.Close() }
-			if err := os.Remove(filepath.Join(filepath.Dir(path), scopedNoncePending)); err != nil && !os.IsNotExist(err) {
+			if err := recoverNonceWrites(filepath.Dir(path)); err != nil {
 				release()
-				return nil, fmt.Errorf("cannot clear an interrupted scoped recovery cache write: %w", err)
+				return nil, err
 			}
 			return release, nil
 		}

@@ -59,6 +59,7 @@ const (
 	// Scoped transactions hold a kernel lock, so one fixed scratch name is
 	// sufficient. The next lock holder removes it if a writer was interrupted.
 	scopedNoncePending = ".nonces-scoped-pending"
+	legacyNoncePending = ".nonces-legacy-pending"
 	// Allow existing recovery material to remain readable. New writes after
 	// compaction must fit this budget without discarding protected credentials.
 	scopedNonceWriteBudget = 160 << 20
@@ -122,11 +123,7 @@ func maintainAcceptedNonceScope(name string) {
 		}
 	}
 	updateNonceStore(name, func(all map[string]string) bool {
-		if !maintainNonceScopes(all, name, now, inventory) {
-			return false
-		}
-		removeAbandonedNonceWrites(filepath.Dir(nonceStorePath(name)), now)
-		return true
+		return maintainNonceScopes(all, name, now, inventory)
 	})
 }
 
@@ -238,11 +235,12 @@ func writeNonces(path string, all map[string]string) error {
 }
 
 func createNonceTemp(dir string, scoped bool) (*os.File, error) {
+	name := legacyNoncePending
 	if scoped {
-		// #nosec G304 -- the scoped store's fixed name, under its kernel lock.
-		return os.OpenFile(filepath.Join(dir, scopedNoncePending), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		name = scopedNoncePending
 	}
-	return os.CreateTemp(dir, ".nonces-*")
+	// #nosec G304 -- both named scratch files are under the shared kernel lock.
+	return os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 }
 
 // lockNonces serialises the read-modify-write above across bridge processes.
