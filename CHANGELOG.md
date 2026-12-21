@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.40] - 2026-12-21
+
 ### Added
 
 - `dibs doctor` warns when the local recovery cache passes 75% of its write
