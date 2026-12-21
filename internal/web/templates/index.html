@@ -211,7 +211,8 @@ async function loadDesktopApproval() {
       const inventory = await response.json()
       const output = document.getElementById("agent-credential-state")
       const names = inventory.explicit_names.join(", ")
-      output.textContent = `${inventory.explicit_count} agents with explicit or unconfirmed credentials${names ? " · " + names : ""}`
+      const remaining = inventory.explicit_remaining > 0 ? ` (+${inventory.explicit_remaining} more)` : ""
+      output.textContent = `${inventory.explicit_count} agents with explicit or unconfirmed credentials${names ? " · " + names : ""}${remaining}`
       output.hidden = false
     }
   } catch { /* An unkeyed page must not expose an acting control. */ }

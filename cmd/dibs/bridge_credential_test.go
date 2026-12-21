@@ -348,4 +348,37 @@ func TestManagedRegistrationKeepsAStoredScopedMailbox(t *testing.T) {
 	if fork["rpc_error"] == nil || fork["token"] != nil {
 		t.Fatal("unstamped recovery candidates exposed the managed mailbox")
 	}
+	proveRotatedBridgeAcceptsRememberedCredentials(t, f, folder, lane, name, fixtureNonce, prior)
+}
+
+func proveRotatedBridgeAcceptsRememberedCredentials(
+	t *testing.T, f *recoveryStdio, folder string, lane principalLane, name, nonce string, prior map[string]any,
+) {
+	t.Helper()
+	verified := func(tool string, args map[string]any) map[string]any {
+		t.Helper()
+		if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, tool, "", args, time.Now())) == 0 {
+			t.Fatal("could not stamp the rotated session's call")
+		}
+		return f.call(tool, args)
+	}
+	staleToken := verified("check_in", map[string]any{"token": prior["token"]})
+	hint, err := json.Marshal(staleToken)
+	if err != nil || staleToken["rpc_error"] == nil || !bytes.Contains(hint, []byte("omit token")) ||
+		bytes.Contains(hint, []byte("E_BAD_TOKEN")) {
+		t.Fatal("a rotated session with a remembered token did not receive the omit-token hint")
+	}
+	for _, test := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"register", map[string]any{"name": name, "nonce": nonce}},
+		{"resume", map[string]any{"nonce": nonce}},
+	} {
+		result := verified(test.tool, test.args)
+		if result["agent_id"] != prior["agent_id"] || result["credential_mode"] != "bridge" ||
+			result["token"] != nil || result["nonce"] != nil {
+			t.Fatalf("%s with the retired nonce did not preserve the rotated mailbox", test.tool)
+		}
+	}
 }

@@ -267,6 +267,11 @@ func (c bridgeCredentialCall) secondarySession(name string) string {
 	return "claude-child:" + fmtNonceDigest(c.session+"\x00"+name)
 }
 
+func (r bridgeCredential) ownsRecoveryNonce(nonce string) bool {
+	return sameBridgeCredential(nonce, r.Nonce) ||
+		nonce != "" && r.RetiredNonceDigest == fmtNonceDigest(nonce)
+}
+
 func sameBridgeCredential(a, b string) bool {
 	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
@@ -419,17 +424,13 @@ func (in bridgeCredentialInput) usesManagedCredential(record bridgeCredential) b
 }
 
 func (in bridgeCredentialInput) usesManagedRecovery(record bridgeCredential) bool {
-	isManagedNonce := func(nonce string) bool {
-		return sameBridgeCredential(nonce, record.Nonce) ||
-			nonce != "" && record.RetiredNonceDigest == fmtNonceDigest(nonce)
-	}
 	nonce, _ := credentialArgument(in.args, "nonce")
-	if isManagedNonce(nonce) {
+	if record.ownsRecoveryNonce(nonce) {
 		return true
 	}
 	candidates, _ := in.args["recovery_nonces"].([]any)
 	for _, candidate := range candidates {
-		if nonce, ok := candidate.(string); ok && isManagedNonce(nonce) {
+		if nonce, ok := candidate.(string); ok && record.ownsRecoveryNonce(nonce) {
 			return true
 		}
 	}

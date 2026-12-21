@@ -19,5 +19,8 @@ func (d *diagnosis) checkAgentCredentialInventory() {
 	if len(inventory.ExplicitNames) > 0 {
 		summary += " · " + strings.Join(inventory.ExplicitNames, ", ")
 	}
+	if inventory.ExplicitRemaining > 0 {
+		summary += fmt.Sprintf(" (+%d more)", inventory.ExplicitRemaining)
+	}
 	d.note(summary)
 }

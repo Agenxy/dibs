@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -110,9 +111,20 @@ func TestCredentialRotationThroughTheJoinedListener(t *testing.T) {
 
 func TestAgentCredentialInventoryShowsOnlyExplicitNames(t *testing.T) {
 	f := newCloudFixture(t)
-	explicit := f.tool(false, "register", map[string]any{"name": "explicit-fixture", "nonce": "explicit-fixture-recovery"})
-	if explicit["token"] == nil {
-		t.Fatal("explicit fixture did not register")
+	for i := 9; i >= 0; i-- {
+		name := fmt.Sprintf("explicit-fixture-%02d", i)
+		explicit := f.tool(false, "register", map[string]any{"name": name, "nonce": name + "-recovery"})
+		if explicit["token"] == nil {
+			t.Fatal("explicit fixture did not register")
+		}
+	}
+	closed := f.tool(false, "register", map[string]any{"name": "closed-fixture", "nonce": "closed-fixture-recovery"})
+	if closed["token"] == nil {
+		t.Fatal("closing fixture did not register")
+	}
+	f.tool(false, "check_in", map[string]any{"token": closed["token"]})
+	if got := f.tool(false, "sign_off", map[string]any{"token": closed["token"]}); got["ok"] != true {
+		t.Fatal("closing fixture did not sign off")
 	}
 	status, reply := f.post(f.private, "/mcp", map[string]string{
 		"X-Dibs-Local": "board-secret", mcp.BridgeCredentialCustodyHeader: "1",
@@ -137,9 +149,14 @@ func TestAgentCredentialInventoryShowsOnlyExplicitNames(t *testing.T) {
 		var inventory map[string]any
 		err = json.NewDecoder(resp.Body).Decode(&inventory)
 		names, _ := inventory["explicit_names"].([]any)
-		if err != nil || resp.StatusCode != http.StatusOK || inventory["explicit_count"] != float64(1) ||
-			len(names) != 1 || names[0] != "explicit-fixture" || len(inventory) != 2 {
-			t.Fatalf("%s did not give just the explicit count and names", path)
+		if err != nil || resp.StatusCode != http.StatusOK || inventory["explicit_count"] != float64(10) ||
+			inventory["explicit_remaining"] != float64(2) || len(names) != 8 || len(inventory) != 3 {
+			t.Fatalf("%s did not give the explicit count, eight names and two remaining", path)
+		}
+		for i, name := range names {
+			if name != fmt.Sprintf("explicit-fixture-%02d", i) {
+				t.Fatalf("%s did not give the first eight explicit names in order", path)
+			}
 		}
 	}
 }

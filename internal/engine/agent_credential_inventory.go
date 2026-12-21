@@ -11,11 +11,14 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
+const credentialInventoryNameLimit = 8
+
 // CredentialInventory contains names and counts only. Older rows lack
 // bridge custody evidence and remain in the explicit-or-unconfirmed list.
 type CredentialInventory struct {
-	ExplicitCount int      `json:"explicit_count"`
-	ExplicitNames []string `json:"explicit_names"`
+	ExplicitCount     int      `json:"explicit_count"`
+	ExplicitNames     []string `json:"explicit_names"`
+	ExplicitRemaining int      `json:"explicit_remaining"`
 }
 
 func (e *Engine) rotateOwnCredentials(op *core.Op, now time.Time) (core.Result, error) {
@@ -33,12 +36,15 @@ func (e *Engine) AgentCredentialInventory(ctx context.Context) (CredentialInvent
 	result, err := e.query(ctx, func() core.Result {
 		names := []string{}
 		for _, agent := range e.state.Agents {
-			if agent.Status != core.StatusClosed && !agent.BridgeCredentialCustody && !e.isTheHuman(agent.ID) {
+			if !agent.Gone() && !agent.BridgeCredentialCustody && !e.isTheHuman(agent.ID) {
 				names = append(names, agent.Name)
 			}
 		}
 		slices.Sort(names)
-		return core.Result{"inventory": CredentialInventory{ExplicitCount: len(names), ExplicitNames: names}}
+		shown := min(len(names), credentialInventoryNameLimit)
+		return core.Result{"inventory": CredentialInventory{
+			ExplicitCount: len(names), ExplicitNames: names[:shown], ExplicitRemaining: len(names) - shown,
+		}}
 	})
 	if err != nil {
 		return CredentialInventory{}, err
