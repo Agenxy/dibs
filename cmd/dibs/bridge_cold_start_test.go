@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
@@ -30,10 +31,7 @@ import (
 // misses the harness timeout. This is the production CLI, on private pipes,
 // with no live profile, harness lineage, service or notification contact.
 func TestBridgeColdStartRecoversWithoutHarnessRestart(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "dibs")
-	if out, err := procexec.Command(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build production bridge: %v\n%s", err, out)
-	}
+	bin := buildProductionBridge(t)
 	for _, method := range []string{"server/discover", "initialize"} {
 		for _, outage := range []string{"missing-socket", "silent-listener", "late-reply"} {
 			t.Run(method+"/"+outage, func(t *testing.T) {
@@ -41,6 +39,19 @@ func TestBridgeColdStartRecoversWithoutHarnessRestart(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The bridge carries this test binary's own version, as an installed pair does.
+// Unstamped, a release-stamped run reads it as an outdated client, and the
+// daemon appends its upgrade notice to the instructions under test.
+func buildProductionBridge(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "dibs")
+	if out, err := procexec.Command(t.Context(), "go", "build",
+		"-ldflags=-X github.com/agenxy/dibs/internal/build.Version="+build.Version, "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build production bridge: %v\n%s", err, out)
+	}
+	return bin
 }
 
 func coldStartRecovery(t *testing.T, bin, method, outage string) {

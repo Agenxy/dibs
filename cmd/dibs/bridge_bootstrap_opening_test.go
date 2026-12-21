@@ -16,15 +16,11 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/mcp"
-	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
 )
 
 func TestBootstrapOpeningMetadataAndDoctorEvidence(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "dibs")
-	if out, err := procexec.Command(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build real bridge: %v %s", err, out)
-	}
+	bin := buildProductionBridge(t)
 	for _, method := range []string{"server/discover", "initialize"} {
 		for _, what := range []string{"opening-metadata", "served-catalog"} {
 			t.Run(method+"/"+what, func(t *testing.T) {

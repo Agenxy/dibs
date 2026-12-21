@@ -17,15 +17,11 @@ import (
 
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/mcp"
-	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
 )
 
 func TestBridgeBootstrapPreservesSpecificRefusals(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "dibs")
-	if out, err := procexec.Command(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build production bridge: %v %s", err, out)
-	}
+	bin := buildProductionBridge(t)
 	for _, method := range []string{"server/discover", "initialize"} {
 		for _, refusal := range []string{"credential", "protocol", "unsafe-socket", "untrusted-tls", "headers-then-stall", "truncated-rpc"} {
 			t.Run(method+"/"+refusal, func(t *testing.T) {
@@ -96,10 +92,7 @@ func TestBridgeBootstrapPreservesSpecificRefusals(t *testing.T) {
 }
 
 func TestBridgeBoardAppearsDuringOpening(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "dibs")
-	if out, err := procexec.Command(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build production bridge: %v %s", err, out)
-	}
+	bin := buildProductionBridge(t)
 	for _, method := range []string{"server/discover", "initialize"} {
 		t.Run(method, func(t *testing.T) {
 			dir := cliIPCProfile(t)
