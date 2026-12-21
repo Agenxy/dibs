@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -94,15 +95,20 @@ var nonceTempSweeps sync.Map
 func recoverNonceWrites(dir string) error {
 	for _, name := range []string{scopedNoncePending, legacyNoncePending} {
 		path := filepath.Join(dir, name)
-		if err := localtransport.PrivateFile(path, false); err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
 			return err
+		}
+		if info.IsDir() {
+			return fmt.Errorf("interrupted nonce cache pathname %s is a directory; move it aside", name)
 		}
 		if err := os.Remove(path); err != nil {
 			return err
 		}
+		slog.Debug("removed an interrupted nonce cache entry", "name", name)
 	}
 	now := time.Now()
 	if last, ok := nonceTempSweeps.Load(dir); !ok || now.Sub(last.(time.Time)) >= nonceScopeSweepEvery {

@@ -80,3 +80,30 @@ func TestAgedLegacyNonceSweepLeavesLiveAndForeignNames(t *testing.T) {
 		}
 	}
 }
+
+func TestNonceWriteRecoveryUnlinksOddPendingEntries(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, nonceStore)
+	if err := os.WriteFile(cache, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cache, filepath.Join(dir, scopedNoncePending)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, legacyNoncePending), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockScopedNonceStore(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	for _, pending := range []string{scopedNoncePending, legacyNoncePending} {
+		if _, err := os.Lstat(filepath.Join(dir, pending)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected pending entry after recovery: %v", err)
+		}
+	}
+	if data, err := os.ReadFile(cache); err != nil || string(data) != "{}" {
+		t.Fatal("recovery touched the authoritative credential file")
+	}
+}
