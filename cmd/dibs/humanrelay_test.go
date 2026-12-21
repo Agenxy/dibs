@@ -4,8 +4,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -168,6 +170,50 @@ func TestTheRelayWillNotSignForAnotherBoard(t *testing.T) {
 	}
 	if len(board.answers) != 0 {
 		t.Errorf("an answer went to the impostor: %v", board.answers)
+	}
+}
+
+func TestRelayNeverResendsAnOrdinaryAnswerToAnotherNode(t *testing.T) {
+	r := newRelay("https://relay-fixture.invalid", relayState{Key: "fixture-key", Node: "original"}, nil, nil)
+	r.session, r.retry = "fixture-session", time.Millisecond
+	var posts, checks int
+	r.client = &http.Client{Transport: guestRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/api/human/answer":
+			posts++
+			return nil, io.ErrUnexpectedEOF
+		case "/api/human/challenge":
+			checks++
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"node":"different","nonce":"fixture"}`)),
+			}, nil
+		default:
+			t.Fatalf("unexpected request path %s", req.URL.Path)
+			return nil, nil
+		}
+	})}
+	notice := engine.HumanNotice{Serial: 8, Deadline: time.Now().Add(time.Second)}
+	if r.sendAnswer(notice, humanask.Answer{Disposition: "answer"}) || posts != 1 || checks != 1 {
+		t.Fatalf("relay did not stop at the different node: answer posts=%d, node checks=%d", posts, checks)
+	}
+}
+
+func TestRelayAnswerDoesNotSendAfterDeadlineOrShutdown(t *testing.T) {
+	r := newRelay("https://relay-fixture.invalid", relayState{Key: "fixture-key", Node: "original"}, nil, nil)
+	r.client = &http.Client{Transport: guestRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		t.Errorf("relay tried %s after its deadline or shutdown", req.URL.Path)
+		return nil, io.ErrUnexpectedEOF
+	})}
+	answer := humanask.Answer{Disposition: "answer"}
+	if r.sendAnswer(engine.HumanNotice{Serial: 9, Deadline: time.Now().Add(-time.Second)}, answer) {
+		t.Fatal("expired answer was reported settled")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	r.ctx = ctx
+	cancel()
+	if r.sendAnswer(engine.HumanNotice{Serial: 10, Deadline: time.Now().Add(time.Second)}, answer) {
+		t.Fatal("answer after relay shutdown was reported settled")
 	}
 }
 

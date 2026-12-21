@@ -421,3 +421,46 @@ func TestDormantExpiryAckClearsReceiptAcrossRestart(t *testing.T) {
 	e, ctx, _ = b.start(t, quiet)
 	assertInbox(false)
 }
+
+func TestRestartWakeReceiptCannotCoverAnotherSessionOrMailbox(t *testing.T) {
+	now := time.Now()
+	state := core.NewState("fixture", core.DefaultLimits())
+	apply := func(op *core.Op) core.Result {
+		t.Helper()
+		result, _, err := state.Apply(op, now)
+		if err != nil {
+			t.Fatalf("setup %s: %v", op.Kind, err)
+		}
+		return result
+	}
+	apply(&core.Op{
+		Kind: core.OpRegister, Name: "worker", NewToken: "worker-token", SessionID: testcodexipc.Thread,
+		Agent: &core.AgentInfo{Harness: "Codex", Surface: harnessenv.ChatGPTApp, HostID: "joined"},
+	})
+	sender := apply(&core.Op{Kind: core.OpRegister, Name: "sender", NewToken: "sender-token"})["token"].(string)
+	serial := apply(&core.Op{
+		Kind: core.OpSendMessage, Token: sender, To: "worker",
+		MsgType: core.MsgQuestion, Body: "still needs an answer",
+	})["msg_serial"].(uint64)
+	e := New(state, &memLedger{}, deadProber{})
+	worker := state.Agents["worker"]
+	key := "mail:" + noticeKey(worker.ID, serial)
+	fence := restartWakeFence{Created: worker.CreatedSerial, Session: socketSessionKey(worker)}
+	for _, tc := range []struct {
+		name  string
+		fence restartWakeFence
+		want  bool
+	}{
+		{"matching", fence, false},
+		{"other session", restartWakeFence{Created: fence.Created, Session: "joined\x00previous-session"}, true},
+		{"previous mailbox", restartWakeFence{Created: fence.Created + 1, Session: fence.Session}, true},
+		{"unconfirmed", restartWakeFence{}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e.restartWakes.items = map[string]restartWakeFence{key: tc.fence}
+			if got := e.restartWakeOwed(worker, now); got != tc.want {
+				t.Fatalf("wake owed=%v, want %v for %s", got, tc.want, tc.name)
+			}
+		})
+	}
+}

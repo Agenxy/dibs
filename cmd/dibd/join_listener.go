@@ -19,7 +19,7 @@ import (
 )
 
 func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng *engine.Engine,
-	taskKey string, stop context.CancelFunc,
+	taskKey string, human *humanAPI, stop context.CancelFunc,
 ) (<-chan error, func(), error) {
 	if cfg.Addr == "" {
 		return nil, func() {}, nil
@@ -43,7 +43,7 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 		return nil, nil, fmt.Errorf("join listener: %w; select a free [join] addr", err)
 	}
 	srv := &http.Server{
-		Handler: joinedOnlyHandler(eng, taskKey), TLSConfig: xport.BoardTLSConfig(nil),
+		Handler: joinedOnlyHandler(eng, taskKey, human), TLSConfig: xport.BoardTLSConfig(nil),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 	}
@@ -59,13 +59,16 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 	return failure, func() { _ = srv.Close(); _ = ln.Close() }, nil
 }
 
-func joinedOnlyHandler(eng *engine.Engine, taskKey string) http.Handler {
+func joinedOnlyHandler(eng *engine.Engine, taskKey string, human *humanAPI) http.Handler {
 	mux := http.NewServeMux()
 	server := mcp.New(eng)
 	server.SetTaskKey(taskKey)
 	mux.Handle("/mcp", server)
 	registerWakeAPI(mux, eng, "")
 	registerHostIdentityAPI(mux, eng.NodeID())
+	// Keep the challenges, sessions, streams and answer claims used by the
+	// main listener. A listener never owns a separate relay identity.
+	human.registerJoinedRoutes(mux)
 	gate := authGate{hostCredentials: eng}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {

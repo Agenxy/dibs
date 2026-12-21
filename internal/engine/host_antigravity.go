@@ -170,9 +170,7 @@ func (e *Engine) completeJoinedAntigravityCheck(p core.HostPrincipal, result Wak
 		slog.Warn("could not record joined Antigravity proof", "agent", l.ID, "err", err)
 		return false
 	}
-	if e.hasBlockingMail(l.ID) {
-		e.retryWakeDecision(l.ID)
-	}
+	e.rearmBlockingWake(l, time.Now())
 	return true
 }
 

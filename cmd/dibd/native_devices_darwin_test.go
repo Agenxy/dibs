@@ -72,7 +72,7 @@ func newDeviceHarness(t *testing.T) *deviceHarness {
 	t.Cleanup(func() { _ = local.Close() })
 	return &deviceHarness{
 		t:      t,
-		relay:  &relayHarness{t: t, eng: eng, srv: srv},
+		relay:  &relayHarness{t: t, eng: eng, url: srv.URL, client: srv.Client()},
 		native: native,
 		local:  &http.Client{Transport: localtransport.RoundTripper(sock, localtransport.Local, nil), Timeout: 5 * time.Second},
 		node:   eng.NodeID(),

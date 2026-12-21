@@ -164,7 +164,7 @@ func (e *Engine) pullUpdates(l *core.Agent, now time.Time) ([]string, error) {
 				shown = append(shown, "notice:"+noticeKey(l.ID, n.Serial))
 			}
 		}
-		e.rememberRestartWake(l, shown)
+		e.rememberRestartWake(l, shown, "")
 	}
 	for i := range e.notices[l.ID] {
 		n := &e.notices[l.ID][i]

@@ -69,6 +69,7 @@ func (e *Engine) Run(ctx context.Context) {
 			}
 			e.scanJoinedClaude(time.Now())
 			e.scanColdClaude()
+			e.scanJoinedCodexEpochs()
 		case req := <-e.ops:
 			e.serveRequest(req)
 		case now := <-tick.C:

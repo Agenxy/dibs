@@ -203,7 +203,7 @@ func run() error {
 	if *opts.unfence {
 		return unfenceBoard(opts)
 	}
-	if err := prepareBoardDirectory(*dir, *check); err != nil {
+	if err := prepareBoardDirectory(*dir, *check, *opts.relocate); err != nil {
 		return err
 	}
 	cfg, err := loadConfigWithPublicFlags(*dir, opts, flag.CommandLine)
@@ -274,7 +274,7 @@ func run() error {
 		return err
 	}
 	defer release()
-	if err := checkBoardServingMode(*dir); err != nil {
+	if err := checkBoardServingMode(*dir, *opts.relocate); err != nil {
 		return err
 	}
 
@@ -396,6 +396,9 @@ func run() error {
 	}
 	identified, adopted := identifyHost(eng, *dir)
 	if err := checkHostIsNotDeparted(eng, *dir); err != nil {
+		return err
+	}
+	if err := finishRelocation(*dir, eng.HostID(), eng.NodeID()); err != nil {
 		return err
 	}
 	folders := newFolderAccess()
@@ -697,7 +700,7 @@ func run() error {
 		return err
 	}
 	defer closeLocal()
-	joinFailure, closeJoin, err := startJoin(ctx, cfg.Join, *dir, eng, secret, stop)
+	joinFailure, closeJoin, err := startJoin(ctx, cfg.Join, *dir, eng, secret, human, stop)
 	if err != nil {
 		_ = ln.Close()
 		return err

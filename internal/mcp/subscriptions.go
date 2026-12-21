@@ -277,6 +277,9 @@ const CodexObservationMetaKey = "com.dibs/codex_turn_observation"
 // CodexStartupObservationMetaKey opts a joined bridge into recent rollout snapshots.
 const CodexStartupObservationMetaKey = "com.dibs/codex_startup_observation"
 
+// CodexAppEpochMetaKey opts a joined bridge into read-only process observations.
+const CodexAppEpochMetaKey = "com.dibs/codex_app_epoch"
+
 // serveWakeSubscription holds one stream open for one host's bridge and
 // pushes each wake request the hub decides on for that host as a
 // resources/updated notification whose _meta is the request. The bridge runs
@@ -300,9 +303,11 @@ func (s *Server) serveWakeSubscription(w http.ResponseWriter, r *http.Request, r
 	claude, _ := p.Meta[ClaudeObservationMetaKey].(bool)
 	codex, _ := p.Meta[CodexObservationMetaKey].(bool)
 	codexStartup, _ := p.Meta[CodexStartupObservationMetaKey].(bool)
+	codexEpoch, _ := p.Meta[CodexAppEpochMetaKey].(bool)
 	reqs, release, err := s.eng.AttachHostBridgeCapabilities(
 		host, harnesses, wakeCooldownsIn(p.Meta), awayOpenIn(p.Meta),
-		native, nativeOnly, backgroundOnly, scoped && antigravity, scoped && claude, scoped && codex, scoped && codexStartup)
+		native, nativeOnly, backgroundOnly, scoped && antigravity, scoped && claude,
+		scoped && codex, scoped && codexStartup, scoped && codexEpoch)
 	if err != nil {
 		writeRPC(w, http.StatusBadRequest, req.ID, nil, &rpcError{
 			Code: -32602, Message: WakeURI + " subscription requires the bridge's host in _meta['" + HostMetaKey + "']",

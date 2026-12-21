@@ -119,6 +119,7 @@ func (d *diagnosis) run(verbose bool) error {
 	d.prose(ui.Bold("dibs doctor") + ui.Dim(": data dir "+ui.Path(dir)) + "\n")
 
 	d.checkInheritedDirectory(inherited)
+	d.checkRecoveryCache()
 
 	joined, err := joinedHostProfile(dir)
 	if err != nil {

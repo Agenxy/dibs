@@ -32,17 +32,27 @@ func (g *authGate) serveJoinedHost(next http.Handler, w http.ResponseWriter, r *
 	defer release()
 	// Do not fall through to local auth, including when the sender also
 	// supplies a cookie or a local credential.
-	switch r.Method + " " + r.URL.Path {
-	case "POST /mcp", "POST /api/wake-result", "POST /api/wake-owed", "GET /api/hosts",
-		"GET " + hostauth.IdentityPath,
-		"POST /api/human/host-enroll", "POST /api/human/challenge", "POST /api/human/session",
-		"GET /api/human/stream", "POST /api/human/answer", "POST /api/human/delivery":
+	if joinedHostRouteAllowed(r.Method + " " + r.URL.Path) {
 		next.ServeHTTP(w, r.WithContext(ctx))
-	default:
+	} else {
 		publicError(w, http.StatusForbidden, "E_HOST_SCOPE", "this route is outside joined-host authority",
 			"use agent-scoped MCP tools; ask the hub operator for local or admin actions")
 	}
 	return true
+}
+
+var joinedHostRoutes = [...]string{
+	"POST /mcp", "POST /api/wake-result", "POST /api/wake-owed", "GET /api/hosts", "GET " + hostauth.IdentityPath,
+}
+
+func joinedHostRouteAllowed(pattern string) bool {
+	for _, route := range joinedHostRoutes {
+		if route == pattern {
+			return true
+		}
+	}
+	_, ok := joinedHumanRoutes[pattern]
+	return ok
 }
 
 func registerHostIdentityAPI(mux *http.ServeMux, nodeID string) {

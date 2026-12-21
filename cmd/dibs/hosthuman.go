@@ -19,6 +19,8 @@ import (
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
+const hostHumanEnrollPath = "/api/human/host-enroll"
+
 // bridgeHumanUI replaces only local device/UI boundaries in fixtures. The
 // host attachment, relay protocol and signed answer path remain production.
 type bridgeHumanUI struct {
@@ -125,7 +127,7 @@ func (b *wakeBridge) enrollHuman(ctx context.Context, key signer) (relayState, e
 		return relayState{}, err
 	}
 	var out struct{ Key, Node string }
-	_, err = postJSONContext(ctx, b.client, b.origin+"/api/human/host-enroll",
+	_, err = postJSONContext(ctx, b.client, b.origin+hostHumanEnrollPath,
 		map[string]string{"X-Dibs-Local": b.secret}, map[string]string{"public_key": pub}, &out)
 	if err == nil && (out.Key == "" || out.Node == "") {
 		err = fmt.Errorf("host relay enrollment returned no key or node")
