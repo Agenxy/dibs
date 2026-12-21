@@ -183,12 +183,7 @@ func (d *diagnosis) auditPrivateEntry(
 	if entry.Type()&os.ModeSocket != 0 && entry.Name() == "dibd.sock" {
 		return
 	}
-	err := localtransport.PrivateFile(path, false)
-	if isPrivateServiceLog(entry.Name()) {
-		err = localtransport.PrivateLog(path)
-	} else if entry.IsDir() {
-		err = localtransport.CheckDir(path, false)
-	}
+	err := d.checkPrivateEntry(root, path, entry)
 	if err != nil {
 		if d.willTightenSelectedIPC(root, path, entry) {
 			return
@@ -196,6 +191,24 @@ func (d *diagnosis) auditPrivateEntry(
 		findings.add("problem", folder, privateFindingCause(entry, err), path)
 	} else if strings.Contains(entry.Name(), ".fallback-") && isPrivateServiceLog(entry.Name()) {
 		d.note("private service fallback log: " + path)
+	}
+}
+
+func (d *diagnosis) checkPrivateEntry(root privateAuditRoot, path string, entry fs.DirEntry) error {
+	switch {
+	case root.profile && path == filepath.Join(root.path, "dibs.toml"):
+		needsTightening, err := localtransport.InspectProfileConfig(root.path)
+		if needsTightening {
+			d.warn("profile configuration has non-owner permission bits: "+path,
+				"run chmod 600 "+shellArg(path))
+		}
+		return err
+	case isPrivateServiceLog(entry.Name()):
+		return localtransport.PrivateLog(path)
+	case entry.IsDir():
+		return localtransport.CheckDir(path, false)
+	default:
+		return localtransport.PrivateFile(path, false)
 	}
 }
 
@@ -314,7 +327,7 @@ func privateFindingCause(entry fs.DirEntry, err error) string {
 		}
 	}
 	if strings.Contains(err.Error(), "one link") {
-		return "unsafe log owner/type/link"
+		return "unsafe hard link count (expected one link)"
 	}
 	return "exposed or unsafe private object"
 }

@@ -19,7 +19,7 @@
  *
  * Run: DIBS_ALLOW_PARALLEL=1 DIBD=bin/dibd DIBS=bin/dibs bun internal/mcp/e2e/remote_e2e.ts
  */
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs"
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, chmodSync } from "node:fs"
 import { networkInterfaces, tmpdir } from "node:os"
 import { join } from "node:path"
 import { daemonReady } from "./ready.ts"
@@ -61,9 +61,14 @@ const ADDR = `${IP}:${PORT}`
 const URL = `https://${ADDR}`
 
 const root = mkdtempSync(join(tmpdir(), "dibs-remote-e2e-"))
-const hubDir = join(root, "hub")
-const clientDir = join(root, "client")
-mkdirSync(hubDir, { mode: 0o700 }); mkdirSync(clientDir, { mode: 0o700 })
+// Keep workspaces and recorder artifacts beside each private board profile.
+// Doctor validates the profile itself, as it would for a real joined host.
+const hubRoot = join(root, "hub")
+const clientRoot = join(root, "client")
+const hubDir = join(hubRoot, "profile")
+const clientDir = join(clientRoot, "profile")
+mkdirSync(hubDir, { recursive: true, mode: 0o700 })
+mkdirSync(clientDir, { recursive: true, mode: 0o700 })
 
 // The fake joined harness must not consult this test runner's live sessions
 // or real app-origin transcripts. Keep its Codex configuration within the
@@ -85,7 +90,7 @@ for (const key of ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "DIBS_SESSION_ID
 // The address goes in dibs.toml, as SPEC §16 has it, rather than on the command
 // line: the CLI on the hub reads the file to tell that machine's own agents
 // where the daemon is, and a flag leaves it nothing to read.
-writeFileSync(join(hubDir, "dibs.toml"), `addr = "${ADDR}"\n`)
+writeFileSync(join(hubDir, "dibs.toml"), `addr = "${ADDR}"\n`, { mode: 0o600 })
 // The daemon's log is its stderr when it is run by hand; kept, because the
 // wake path below is proved by what the hub says it observed.
 // A hub with NO GIT. On one machine the two "machines" share a filesystem,
@@ -184,10 +189,10 @@ check("the fingerprint trust printed is the one the hub prints", sha(trust.out) 
 // against. The right pin records; a wrong one is refused and records nothing.
 const pin = (fp.out.match(/key pin ([0-9a-f]{64})/) ?? ["", ""])[1]
 check("`dibs fingerprint` on the hub prints the key pin to advertise", pin.length === 64 && fp.out.includes("supgang advertise dibs"), fp.out.trim())
-const pinDir = join(clientDir, "pinned")
+const pinDir = join(clientRoot, "pinned")
 const pinned = run([dibsBin, "trust", ADDR, "--pin", pin], { DIBS_DIR: pinDir })
 check("`dibs trust --pin` with the hub's own key pin records the certificate", pinned.code === 0 && existsSync(join(pinDir, "trusted-certs.pem")), pinned.out.trim())
-const wrongDir = join(clientDir, "wrong-pin")
+const wrongDir = join(clientRoot, "wrong-pin")
 const wrong = run([dibsBin, "trust", ADDR, "--pin", "00".repeat(32)], { DIBS_DIR: wrongDir })
 check("`dibs trust --pin` with another key refuses and records nothing", wrong.code !== 0 && !existsSync(join(wrongDir, "trusted-certs.pem")) && wrong.out.includes("not that board"), wrong.out.trim())
 
@@ -199,8 +204,8 @@ const git = (cwd: string, ...args: string[]) => {
   }, cwd)
   if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.out}`)
 }
-const remoteRepo = join(clientDir, "repo")
-const hubRepo = join(hubDir, "repo")
+const remoteRepo = join(clientRoot, "repo")
+const hubRepo = join(hubRoot, "repo")
 mkdirSync(remoteRepo)
 git(remoteRepo, "init", "-q")
 writeFileSync(join(remoteRepo, "probe.go"), "package probe\n")
@@ -338,8 +343,8 @@ check("and the refusal says which rule fired: the repository, not the path", ove
 // in ITS data directory, run by `dibs host-bridge` there, and the hub never
 // sees the argv. The recorder is the same one wake_e2e uses: it appends what
 // it was handed, so the assertion reads the substituted values.
-const recorder = join(clientDir, "recorder.ts")
-const wakeLog = join(clientDir, "wakes.jsonl")
+const recorder = join(clientRoot, "recorder.ts")
+const wakeLog = join(clientRoot, "wakes.jsonl")
 await Bun.write(recorder, `
 const line = JSON.stringify(Bun.argv.slice(3)) + "\\n"
 await Bun.write(Bun.argv[2] + "." + process.pid + "." + Bun.nanoseconds(), line)
@@ -347,7 +352,8 @@ await Bun.write(Bun.argv[2] + "." + process.pid + "." + Bun.nanoseconds(), line)
 writeFileSync(join(clientDir, "dibs.toml"), `
 [wake.exec.codex]
 argv = ["${process.execPath}", "${recorder}", "${wakeLog}", "{thread}", "{message}", "{agent}", "{from}", "{type}"]
-`)
+`, { mode: 0o644 })
+chmodSync(join(clientDir, "dibs.toml"), 0o644)
 // The agent registers under the thread its harness would quote (the shape
 // wake_e2e's Claude Code block uses), so a resume command has something to
 // name; the hub finds it the way it finds any thread.
@@ -358,7 +364,7 @@ const THREAD = crypto.randomUUID()
 // Its own bridge, named as the harness it stands in for: the daemon records
 // the harness from the MCP client that registered, not from a word in the
 // call, and a directory of its own, where the wake will run.
-const sleeperRepo = join(clientDir, "sleeper")
+const sleeperRepo = join(clientRoot, "sleeper")
 mkdirSync(sleeperRepo)
 // A nested harness can inherit a DIFFERENT Claude session's credentials.
 // Deliberately supply synthetic foreign credentials after scrubbing the real
@@ -425,8 +431,8 @@ const sendAccepted = !sent.error && Number.isSafeInteger(sent.msg_serial) && sen
 check("the hub accepts the wake question before testing its delivery", sendAccepted, JSON.stringify(sent))
 if (!sendAccepted) await finish(1)
 function wakes(): string[][] {
-  return readdirSync(clientDir).filter((f) => f.startsWith("wakes.jsonl.")).sort()
-    .map((f) => JSON.parse(readFileSync(join(clientDir, f), "utf8").trim()))
+  return readdirSync(clientRoot).filter((f) => f.startsWith("wakes.jsonl.")).sort()
+    .map((f) => JSON.parse(readFileSync(join(clientRoot, f), "utf8").trim()))
 }
 for (let i = 0; i < 100 && wakes().length === 0; i++) await Bun.sleep(100)
 const woke = wakes()
@@ -492,6 +498,8 @@ async function pinDoctorSurface(surface: string) {
 await pinDoctorSurface("codex")
 const doc = run([dibsBin, "doctor"], { DIBS_ADDR: URL, DIBS_DIR: clientDir, DIBS_HOST_ID: CLIENT_HOST, HOME: scratchHome }, clientDir)
 check("doctor on the joining machine reports no problems", doc.code === 0, doc.out.split("\n").filter((l) => l.includes("✗")).join(" | ").slice(0, 300))
+check("doctor warns on owner-edited 0644 config inside the private joined profile",
+  doc.out.includes("profile configuration has non-owner permission bits") && doc.out.includes("chmod 600"), doc.out.trim())
 check("and says the board is served by the hub's daemon, and this machine's wake command reaches its agents through the bridge",
   doc.out.includes(`served by another daemon (node ${hubNode})`) && doc.out.includes("the host bridge attached for this machine can start codex"),
   doc.out.split("\n").find((l) => l.includes("another daemon")) ?? "no such line")
