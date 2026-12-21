@@ -17,8 +17,13 @@ import (
 )
 
 type restartWakeFence struct {
-	Created uint64 `json:"created"`
-	Session string `json:"session"`
+	Created    uint64 `json:"created"`
+	Session    string `json:"session"`
+	CodexEpoch string `json:"codex_epoch,omitempty"`
+}
+
+func (f restartWakeFence) inCodexEpoch(epoch string) bool {
+	return epoch != "" && f.CodexEpoch == epoch
 }
 
 type restartWakeReceipts struct {
@@ -26,6 +31,7 @@ type restartWakeReceipts struct {
 	Items            map[string]restartWakeFence `json:"items"`
 	AntigravityEpoch string                      `json:"antigravity_epoch,omitempty"`
 	ChatGPTEpoch     string                      `json:"chatgpt_epoch,omitempty"`
+	JoinedCodexEpoch map[string]string           `json:"joined_codex_epoch,omitempty"`
 }
 
 // This derived evidence lets startup and reconnect distinguish accepted
@@ -36,7 +42,8 @@ type restartWakeMemory struct {
 	items            map[string]restartWakeFence // writer-owned
 	antigravityEpoch string                      // writer-owned
 	chatGPTEpoch     string                      // writer-owned
-	saves            chan restartWakeReceipts    // latest snapshot wins
+	joinedCodexEpoch map[string]string
+	saves            chan restartWakeReceipts // latest snapshot wins
 }
 
 const restartWakeFileLimit = 16 << 20
@@ -66,6 +73,7 @@ func (e *Engine) SetRestartWakeFile(path string) {
 	e.restartWakes.items = saved.Items
 	e.restartWakes.antigravityEpoch = saved.AntigravityEpoch
 	e.restartWakes.chatGPTEpoch = saved.ChatGPTEpoch
+	e.restartWakes.joinedCodexEpoch = saved.JoinedCodexEpoch
 }
 
 func (m *restartWakeMemory) start() func() {
@@ -107,11 +115,11 @@ func (e *Engine) saveRestartWakes() {
 	}
 	m.saves <- restartWakeReceipts{
 		Node: e.state.NodeID, Items: maps.Clone(m.items),
-		AntigravityEpoch: m.antigravityEpoch, ChatGPTEpoch: m.chatGPTEpoch,
+		AntigravityEpoch: m.antigravityEpoch, ChatGPTEpoch: m.chatGPTEpoch, JoinedCodexEpoch: maps.Clone(m.joinedCodexEpoch),
 	}
 }
 
-func (e *Engine) rememberRestartWake(l *core.Agent, keys []string) {
+func (e *Engine) rememberRestartWake(l *core.Agent, keys []string, codexEpoch string) {
 	if len(keys) == 0 || e.restartWakes.saves == nil {
 		return
 	}
@@ -119,7 +127,7 @@ func (e *Engine) rememberRestartWake(l *core.Agent, keys []string) {
 	if m.items == nil {
 		m.items = map[string]restartWakeFence{}
 	}
-	fence := restartWakeFence{l.CreatedSerial, socketSessionKey(l)}
+	fence := restartWakeFence{Created: l.CreatedSerial, Session: socketSessionKey(l), CodexEpoch: codexEpoch}
 	var accepted []string
 	notices := map[string]bool{}
 	for _, key := range keys {
@@ -165,7 +173,7 @@ func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, annou
 			keys = append(keys, kind+item)
 		}
 	}
-	e.rememberRestartWake(l, keys)
+	e.rememberRestartWake(l, keys, "")
 }
 
 func (e *Engine) pruneRestartWakes(live map[string]bool) {
@@ -176,11 +184,11 @@ func (e *Engine) pruneRestartWakes(live map[string]bool) {
 	}
 }
 
-func (e *Engine) resetRestartWakes(agent string) {
+func (e *Engine) resetRestartWakes(agent, keepCodexEpoch string) {
 	old := len(e.restartWakes.items)
-	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool {
+	maps.DeleteFunc(e.restartWakes.items, func(key string, fence restartWakeFence) bool {
 		_, item, _ := strings.Cut(key, ":")
-		return strings.HasPrefix(item, agent+"\x00")
+		return strings.HasPrefix(item, agent+"\x00") && !fence.inCodexEpoch(keepCodexEpoch)
 	})
 	if len(e.restartWakes.items) != old {
 		e.saveRestartWakes()
@@ -191,10 +199,10 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 	if l.Retired() || e.WakePolicy() == WakeNone {
 		return false
 	}
-	fence := restartWakeFence{l.CreatedSerial, socketSessionKey(l)}
+	session := socketSessionKey(l)
 	unsent := func(key string) bool {
-		got, exists := e.restartWakes.items[key]
-		return !exists || got != fence
+		got := e.restartWakes.items[key]
+		return got.Created != l.CreatedSerial || got.Session != session
 	}
 	for _, m := range e.state.Inbox(l.ID) {
 		if e.restartUnseenMail(l.ID, m) && unsent("mail:"+noticeKey(l.ID, m.Serial)) {

@@ -71,7 +71,7 @@ func (b *wakeBridge) fenceAntigravityWake(ctx context.Context, wr engine.WakeReq
 // conversation lookup leaves the four ordinary delivery workers available.
 func (b *wakeBridge) readOnlyHostChecks(parent context.Context) (chan<- engine.WakeRequest, func()) {
 	ctx, cancel := context.WithCancel(parent)
-	probes := make(chan engine.WakeRequest, 3)
+	probes := make(chan engine.WakeRequest, 4)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

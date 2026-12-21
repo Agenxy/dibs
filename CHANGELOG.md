@@ -12,6 +12,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A joined host skips wakes already accepted by its current app when the hub
+  restarts or the host bridge reconnects. Unconfirmed deliveries still retry.
+  A confirmed ChatGPT app replacement on the joined host recovers unread
+  mail accepted by the previous process.
 - Joined computers can receive and answer human requests through the hub's
   join listener. `dibs doctor` identifies hubs whose join listener cannot
   enroll a joined host for human notifications.

@@ -17,16 +17,18 @@ import (
 // CodexHostCheck asks the app's own host for a startup snapshot or for
 // classifications of at most two exact receipts.
 type CodexHostCheck struct {
-	Nonce   string                         `json:"nonce"`
-	Turns   [2]harnessenv.CodexTurnReceipt `json:"turns"`
-	Startup bool                           `json:"startup,omitempty"`
+	Nonce    string                         `json:"nonce"`
+	Turns    [2]harnessenv.CodexTurnReceipt `json:"turns"`
+	Startup  bool                           `json:"startup,omitempty"`
+	AppEpoch bool                           `json:"app_epoch,omitempty"`
 }
 
 // CodexHostObservation reports classifications for the challenged turns.
 type CodexHostObservation struct {
-	Nonce   string                             `json:"nonce"`
-	Turns   [2]harnessenv.CodexTurnObservation `json:"turns"`
-	Startup *CodexStartupObservation           `json:"startup,omitempty"`
+	Nonce    string                             `json:"nonce"`
+	Turns    [2]harnessenv.CodexTurnObservation `json:"turns"`
+	Startup  *CodexStartupObservation           `json:"startup,omitempty"`
+	AppEpoch string                             `json:"app_epoch,omitempty"`
 }
 
 func (e *Engine) observeJoinedCodex(
@@ -81,12 +83,13 @@ func (e *Engine) enqueueCodexHostCheck(
 	hw.mu.Lock()
 	defer hw.mu.Unlock()
 	b := hw.bridges[host]
-	if b == nil || !b.codexObservation || (check.Startup && (b != expected || !b.codexStartup)) {
+	if !b.acceptsCodexCheck(expected, check) {
 		return nil
 	}
 	for _, pending := range hw.pending {
-		if pending.host == host && pending.bridge == b && pending.codexCheck != "" && pending.codexStartup == check.Startup {
-			return nil // one exact check and one startup check per host
+		if pending.host == host && pending.bridge == b && pending.codexCheck != "" &&
+			pending.codexStartup == check.Startup && pending.codexEpoch == check.AppEpoch {
+			return nil // one check of each kind per host
 		}
 	}
 	check.Nonce = rand.Text()
@@ -95,7 +98,7 @@ func (e *Engine) enqueueCodexHostCheck(
 		CodexCheck: &check,
 	}
 	p := pendingWake{
-		host: host, bridge: b, codexCheck: check.Nonce, codexStartup: check.Startup,
+		host: host, bridge: b, codexCheck: check.Nonce, codexStartup: check.Startup, codexEpoch: check.AppEpoch,
 		ch: make(chan WakeResult, 1),
 	}
 	select {
@@ -108,6 +111,11 @@ func (e *Engine) enqueueCodexHostCheck(
 	default:
 		return nil
 	}
+}
+
+func (b *hostBridge) acceptsCodexCheck(expected *hostBridge, check CodexHostCheck) bool {
+	return b != nil && b.codexObservation && (expected == nil || b == expected) &&
+		(!check.Startup || b.codexStartup) && (!check.AppEpoch || b.codexEpoch)
 }
 
 func (e *Engine) noteJoinedCodexAcceptance(p wakePlan, started time.Time) {

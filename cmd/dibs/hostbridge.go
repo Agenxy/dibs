@@ -105,6 +105,7 @@ func hostBridge(args []string) error {
 	defer stop()
 	b := newWakeBridge(boardOrigin(), secret, host, routes)
 	b.antigravity, b.claudeObservation = app, claude
+	b.observeCodexEpoch = joinedCodexEpochObserver(joined, routes["codex"])
 	slog.Info("host bridge attaching", "board", b.origin, "host", host, "harnesses", b.harnesses(), "antigravity", app)
 	return b.follow(ctx)
 }
@@ -146,6 +147,7 @@ type wakeBridge struct {
 	humanUI            *bridgeHumanUI
 	claudeObservation  bool
 	observeClaude      func(string) engine.ClaudeHostObservation
+	observeCodexEpoch  func() (string, bool)
 	antigravity        bool
 	verifyAntigravity  func(context.Context, string, string) error
 	prepareAntigravity func(context.Context, string, string) (func(context.Context, string) error, error)
@@ -324,6 +326,7 @@ func (b *wakeBridge) listenBody() []byte {
 				mcp.ClaudeObservationMetaKey:       b.claudeObservation,
 				mcp.CodexObservationMetaKey:        true,
 				mcp.CodexStartupObservationMetaKey: true,
+				mcp.CodexAppEpochMetaKey:           b.observeCodexEpoch != nil,
 			},
 		},
 	})
@@ -492,9 +495,18 @@ func (b *wakeBridge) refuse(res engine.WakeResult) {
 // serve runs one wake the hub decided on and reports how it went.
 func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 	res := engine.WakeResult{ID: wr.ID, Host: b.host}
+	var appEpoch string
+	if wr.Host == b.host && b.observeCodexEpoch != nil && b.nativeRoute(wr) {
+		if epoch, known := b.observeCodexEpoch(); known {
+			appEpoch = epoch
+		}
+	}
 	var outcome wakeexec.NativeOutcome
 	res.OK, res.Detail, outcome = b.executeWake(ctx, wr)
 	res.NativeDelivery, res.NoRetry = outcome.Disposition, outcome.NoRetry
+	if outcome.OK {
+		res.CodexAppEpoch = appEpoch
+	}
 	if outcome.OK && outcome.TurnID != "" && !outcome.TurnOfferedAt.IsZero() {
 		res.CodexTurn = &harnessenv.CodexTurnReceipt{ID: outcome.TurnID, OfferedAt: outcome.TurnOfferedAt}
 	}

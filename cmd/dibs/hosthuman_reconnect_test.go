@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -229,8 +230,10 @@ func (b *hostRecoveryBody) Read(p []byte) (int, error) {
 
 type hostHumanDaemonFixture struct {
 	joinURL, mainURL, secret string
+	dataDir                  string
 	join, main               *http.Client
 	admin                    func(string, ...string) string
+	restart                  func() (int, int)
 }
 
 func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
@@ -338,7 +341,48 @@ func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
 	joinTLS.TLSClientConfig.ServerName = boardconfig.JoinTLSName
 	joinClient := &http.Client{Transport: joinTLS}
 	t.Cleanup(joinClient.CloseIdleConnections)
+	restart := func() (int, int) {
+		t.Helper()
+		old := cmd.Process.Pid
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Logf("scratch hub shutdown: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("scratch join hub did not stop after SIGTERM")
+		}
+		client.CloseIdleConnections()
+		joinClient.CloseIdleConnections()
+		previous := cmd
+		cmd = procexec.Command(t.Context(), binary, "-allow-parallel", "-dir", dir, "-addr", origin)
+		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = previous.Dir, previous.Env, log, log
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		done = make(chan error, 1)
+		replacement, exited := cmd, done
+		go func() { exited <- replacement.Wait() }()
+		until := time.Now().Add(10 * time.Second)
+		for time.Now().Before(until) {
+			resp, err := client.Get(origin + "/livez")
+			if err == nil {
+				_ = resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					return old, cmd.Process.Pid
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("restarted scratch hub did not become ready")
+		return old, 0
+	}
 	return hostHumanDaemonFixture{
+		dataDir: dir,
+		restart: restart,
 		joinURL: "https://" + joinPort.Addr, mainURL: origin, secret: secret, join: joinClient, main: client, admin: admin,
 	}
 }

@@ -34,7 +34,8 @@ func (e *Engine) recordCommandWritten(cmd wakePlan, started time.Time) {
 	_, _ = e.query(e.wakeContext, func() core.Result {
 		l := e.state.Agents[cmd.agent]
 		if l == nil || l.Retired() || l.CreatedSerial != cmd.createdSerial || !l.SessionIsCurrent(cmd.session) ||
-			e.commandEpoch[cmd.agent] != cmd.commandEpoch {
+			e.commandEpoch[cmd.agent] != cmd.commandEpoch ||
+			(cmd.host != "" && e.remoteHostOf(l) != cmd.host) {
 			return nil
 		}
 		if e.commandWritten == nil {
@@ -45,7 +46,8 @@ func (e *Engine) recordCommandWritten(cmd wakePlan, started time.Time) {
 		if err != nil {
 			return core.Result{"error": err}
 		}
-		e.rememberRestartWake(l, cmd.commandKeys)
+		e.rememberJoinedCodexBaseline(cmd.host, cmd.receivingCodexEpoch)
+		e.rememberRestartWake(l, cmd.commandKeys, cmd.receivingCodexEpoch)
 		if queued {
 			e.noteQueuedMailOffer(cmd, started, unread)
 		}
@@ -82,17 +84,21 @@ func (e *Engine) markCommandKeysWritten(keys []string, l *core.Agent, queued boo
 // outstanding delivery receipts, and fence an old in-flight command's success.
 // Retrying the same incarnation keeps already recovered items deduplicated.
 func (e *Engine) resetCommandIncarnation(agent, epoch string) {
+	e.resetCommandIncarnationKeeping(agent, epoch, "")
+}
+
+func (e *Engine) resetCommandIncarnationKeeping(agent, epoch, keepCodexEpoch string) {
 	if e.commandEpoch[agent] == epoch {
 		return // a retry of this observation keeps already recovered items deduplicated
 	}
-	e.resetRestartWakes(agent)
+	e.resetRestartWakes(agent, keepCodexEpoch)
 	if e.commandEpoch == nil {
 		e.commandEpoch = map[string]string{}
 	}
 	e.commandEpoch[agent] = epoch
 	for key := range e.commandWritten {
 		_, item, _ := strings.Cut(key, ":")
-		if strings.HasPrefix(item, agent+"\x00") {
+		if strings.HasPrefix(item, agent+"\x00") && !e.restartWakes.items[key].inCodexEpoch(keepCodexEpoch) {
 			delete(e.commandWritten, key)
 		}
 	}

@@ -355,14 +355,22 @@ func (e *Engine) rearmDeferredWakes() int {
 	}
 	now := time.Now()
 	n := 0
-	for id, l := range e.state.Agents {
-		if !e.hasBlockingMail(id) || !e.restartWakeOwed(l, now) {
-			continue
+	for _, l := range e.state.Agents {
+		if e.rearmBlockingWake(l, now) {
+			n++
 		}
-		e.retryWakeDecision(id)
-		n++
 	}
 	return n
+}
+
+// On a reconnect, an unread question needs a wake only if its current
+// receiving session has no durable receipt. The recipient still owes a reply.
+func (e *Engine) rearmBlockingWake(l *core.Agent, now time.Time) bool {
+	if !e.hasBlockingMail(l.ID) || !e.restartWakeOwed(l, now) {
+		return false
+	}
+	e.retryWakeDecision(l.ID)
+	return true
 }
 
 // socketMayHaveAppeared reports whether a refusal could be the cache's
@@ -1208,19 +1216,20 @@ type wakePlan struct {
 	fallback []string
 	// surface and harness decide which app, if any, the thread is opened in
 	// after the message is queued (inapp.go).
-	surface, harness string
-	commandEpoch     string   // receiving incarnation captured before execution
-	commandKeys      []string // exact original items refreshed before command execution
-	mailArrival      uint64   // actual message.sent serial. Retries carry zero.
-	agent            string   // whose outstanding state is rechecked before delivery
-	routeRefused     bool     // known refusal, never unknown native acceptance
-	routeRefreshed   bool     // at most one fresh route per captured attempt
-	trackOffer       bool     // production delivery shares presentation with lifecycle hooks
-	socketWritten    *bool    // actual kernel write, distinct from an empty settled plan
-	socketVersion    uint64   // actionable cohort captured before a native attempt
-	notice           string   // socket digest; refreshed before production delivery
-	session, kind    string   // binding and reason to recheck before a socket write
-	cwd              string   // where the agent says it works, for the mismatch warning
+	surface, harness    string
+	commandEpoch        string   // receiving incarnation captured before execution
+	receivingCodexEpoch string   // destination app observed before native input
+	commandKeys         []string // exact original items refreshed before command execution
+	mailArrival         uint64   // actual message.sent serial. Retries carry zero.
+	agent               string   // whose outstanding state is rechecked before delivery
+	routeRefused        bool     // known refusal, never unknown native acceptance
+	routeRefreshed      bool     // at most one fresh route per captured attempt
+	trackOffer          bool     // production delivery shares presentation with lifecycle hooks
+	socketWritten       *bool    // actual kernel write, distinct from an empty settled plan
+	socketVersion       uint64   // actionable cohort captured before a native attempt
+	notice              string   // socket digest; refreshed before production delivery
+	session, kind       string   // binding and reason to recheck before a socket write
+	cwd                 string   // where the agent says it works, for the mismatch warning
 	// cooldown is the rate limit THIS route carries.
 	//
 	// Carried rather than re-read, because re-reading it looked up the
