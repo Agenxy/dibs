@@ -32,7 +32,7 @@ func OpenPrivateLog(path string) (*os.File, error) {
 		_ = f.Close()
 		return nil, err
 	}
-	if err := singleOwnedLog(path, info); err != nil {
+	if err := singleOwnedFile(path, info, "log"); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
@@ -47,10 +47,10 @@ func OpenPrivateLog(path string) (*os.File, error) {
 	return f, nil
 }
 
-func singleOwnedLog(path string, info os.FileInfo) error {
+func singleOwnedFile(path string, info os.FileInfo, kind string) error {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !OwnedRegularFile(info) || st.Nlink != 1 {
-		return fmt.Errorf("log %s must be this user's regular file with one link; inspect it, never repair a link", path)
+		return fmt.Errorf("%s %s must be this user's regular file with one link; inspect it, never repair a link", kind, path)
 	}
 	return nil
 }
@@ -62,7 +62,7 @@ func PrivateLog(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := singleOwnedLog(path, info); err != nil {
+	if err := singleOwnedFile(path, info, "log"); err != nil {
 		return err
 	}
 	if info.Mode().Perm() != 0o600 {

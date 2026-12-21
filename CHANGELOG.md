@@ -19,6 +19,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Unsafe log objects are left untouched; a fresh private fallback or discarded
   diagnostics keeps logging failures from stopping coordination. Independent
   crash output preserves panic traces in the safe log.
+- Generated certificates stored in the board profile are 0600. Serving startup
+  tightens legacy ordinary certificate files without reissuing their identity;
+  unsafe objects remain untouched and are reported for review.
 - Generated macOS bridge units can refresh their logging policy without
   retargeting their recorded board, data directory or binary. Hand edits and
   other accounts' write authority refuse; the old unit is backed up privately,

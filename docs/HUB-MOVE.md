@@ -390,17 +390,35 @@ private; encrypt it with an established tool before transferring it to another
 account/machine. At-rest ledger encryption is not sufficient backup encryption
 when its decrypting key travels in the same archive.
 
-The proposed daily contract retains seven verified ciphertext archives,
-encrypted to an operator offline recovery key plus a one-run verification
-recipient. Long-lived private recovery keys and a separately protected spare
+The daily-backup candidate retains the newest verified ciphertext archive for
+each of 30 successful UTC dates, plus up to two extra copies on the newest
+date. A manual run takes a fresh cut; its scheduled job skips a UTC date only
+when that hub signer already stored a verified copy. Archives are encrypted to
+an operator offline recovery key plus a one-run verification recipient.
+Long-lived private recovery keys and a separately protected spare
 stay outside both computers; recovery-key custody needs a third computer or
 separately protected offline custody, not a file on either member of the pair.
 Transfer uses SSH with a restricted forced command under an existing receiver
 account. A checksum of the receiver-synced ciphertext confirms transfer, rather
 than reading the whole archive back over the network. Capture pins a committed cut, snapshot and exact
 ledger prefix, retained blobs and guarded durable control files; copying,
-strict replay, encryption and transfer run off the writer. This contract is
-**not an available command at this baseline**. Require an actual recovery-key
+strict replay, encryption and transfer run off the writer. The archive has a
+signed `.age.receipt.json` companion. Restore verifies that signature against
+the original `backup-recipient.json` kept beside the recovery private key;
+obtain that enrollment through the operator's authenticated route, independently
+of archive storage. The candidate restore command is:
+
+```console
+dibs backup restore --archive BOARD.age --receipt BOARD.age.receipt.json --identity RECOVERY_DIRECTORY/backup-recovery.agekey --out NEW_BOARD_DIRECTORY
+```
+
+This is the source contract at backup candidate `c3a3f094`, not a shipped
+command at this baseline; its whole gate, hosted Linux proof and merge are
+pending. Read `docs/BACKUP.md` in that candidate before using its commands.
+Copy the verified cold output privately to the destination, then apply the
+supervisor/writer/data fence and promotion procedure above. A promoted hub
+needs a fresh signing key and enrollment; retain the previous public enrollment
+with the recovery key for older archives. Require an actual recovery-key
 drill, authenticated retained-blob reads and exact node/serial/head verification
 before relying on it. A daily success targets up to 24 hours of lost writes;
 after any missed backup use the actual verified age, not the schedule.

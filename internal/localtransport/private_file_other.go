@@ -5,8 +5,12 @@
 
 package localtransport
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
 // ReadPrivateFile retains the platform's existing TLS file access. No Unix
 // ownership/mode/ACL qualification is claimed on this platform.
 func ReadPrivateFile(path string) ([]byte, error) { return os.ReadFile(path) }
+func TightenPrivateFile(string) error             { return errors.New(UnsupportedHint) }

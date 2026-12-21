@@ -225,6 +225,9 @@ func run() error {
 	if !*check && (*opts.appService || os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(*dir, "dibd.log")) {
 		appServiceLogs(*dir)
 	}
+	if !*check {
+		tightenStoredCertificates(*dir)
+	}
 	if directoryTightening != nil {
 		slog.Warn("tightened private data directory", "path", *dir,
 			"old_mode", directoryTightening.FromMode, "new_mode", "0700", "at", directoryTightening.At,

@@ -96,6 +96,39 @@ func TestCredentialReadACLIsNotPrivateDespiteMode0600(t *testing.T) {
 	}
 }
 
+func TestModeRepairDoesNotRemoveACLAuthority(t *testing.T) {
+	for _, grant := range []string{"read", "write"} {
+		t.Run(grant, func(t *testing.T) {
+			path := filepath.Join(privateDir(t), "certificate.pem")
+			if err := os.WriteFile(path, []byte("unchanged certificate"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			acl := "everyone allow " + grant
+			if out, err := exec.Command("/bin/chmod", "+a", acl, path).CombinedOutput(); err != nil {
+				t.Fatalf("setup: ACL: %v %s", err, out)
+			}
+			if err := TightenPrivateFile(path); err == nil {
+				t.Fatal("mode repair accepted foreign ACL authority")
+			}
+			info, err := os.Stat(path)
+			if err != nil || info.Mode().Perm() != 0o644 {
+				t.Fatalf("refusal changed mode: %v %v", info, err)
+			}
+			listing, err := exec.Command("/bin/ls", "-le", path).CombinedOutput()
+			if err != nil || !strings.Contains(string(listing), acl) {
+				t.Fatalf("refusal changed ACL: %v %s", err, listing)
+			}
+			body, err := os.ReadFile(path)
+			if err != nil || string(body) != "unchanged certificate" {
+				t.Fatal("refusal changed certificate bytes", err)
+			}
+		})
+	}
+}
+
 func TestProfileAuthorityWriteACLIsRefusedBeforeTrustIsRead(t *testing.T) {
 	for _, name := range []string{"dibs.toml", "trusted-certs.pem", "tls-ca.pem"} {
 		t.Run(name, func(t *testing.T) {
