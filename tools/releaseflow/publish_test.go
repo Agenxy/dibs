@@ -80,7 +80,7 @@ func useCosignFixture(t *testing.T) {
 
 func fixtureAssets(t *testing.T, c config, dir string) releaseStatus {
 	t.Helper()
-	s := releaseStatus{Tag: "v" + c.version, Immutable: true}
+	s := releaseStatus{ID: 789, Tag: "v" + c.version, Immutable: true}
 	write(t, filepath.Join(dir, selfupdate.ChecksumsName), "")
 	for _, name := range assets(c.version) {
 		s.Assets = append(s.Assets, struct{ Name string }{name})

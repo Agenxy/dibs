@@ -104,6 +104,10 @@ func TestPublishedReleaseRequiresImmutableReadback(t *testing.T) {
 					!strings.Contains(err.Error(), "full_publication_run=456")) {
 					t.Fatalf("missing still-draft recovery command: %v", err)
 				}
+				if (settingHint || mode == "still-draft") && (!errors.Is(err, context.DeadlineExceeded) ||
+					!strings.Contains(err.Error(), "last listing: release 789 draft=")) {
+					t.Fatalf("timeout omitted the last observed release state: %v", err)
+				}
 			}
 		})
 	}

@@ -20,9 +20,11 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 	for _, scenario := range []string{
 		"negative", "corrected", "evidence-collision", "evidence-lag", "evidence-absent",
 		"evidence-duplicate-release", "evidence-duplicate-asset", "evidence-unexpected-asset", "evidence-extra-asset", "evidence-digest-mismatch",
+		"negative-list-lag", "payload-upload-list-lag", "payload-edit-list-lag", "payload-extra-asset",
 	} {
 		t.Run(scenario, func(t *testing.T) {
-			negative, collision := scenario == "negative", scenario == "evidence-collision"
+			negative := scenario == "negative" || scenario == "negative-list-lag"
+			collision := scenario == "evidence-collision"
 			c := fixture(t)
 			c.target, c.phase, c.negativeControl = "rehearsal", "full-publication", negative
 			old := rehearsalRepository
@@ -67,6 +69,7 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 			var writes []string
 			var builds, signs, verifications int
 			var draftLists, publicLists, downloads int
+			var payloadLists int
 			run := func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
 				if name == "git" {
 					return command(ctx, env, name, args...)
@@ -108,7 +111,33 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 					if args[1] == "repos/"+d.repository+"/releases?per_page=100&page=1" {
 						list := []releaseStatus{}
 						if current != nil {
-							list = append(list, *current)
+							observed := *current
+							switch scenario {
+							case "negative-list-lag":
+								payloadLists++
+								if payloadLists == 1 {
+									return json.Marshal(list)
+								}
+							case "payload-upload-list-lag", "payload-extra-asset":
+								if observed.Draft && len(observed.Assets) > 0 {
+									payloadLists++
+									switch {
+									case scenario == "payload-extra-asset" && payloadLists == 1:
+										observed.Assets = []struct{ Name string }{{"foreign.txt"}}
+									case payloadLists == 1:
+										return json.Marshal(list)
+									case payloadLists == 2:
+										observed.Assets = observed.Assets[:1]
+									}
+								}
+							case "payload-edit-list-lag":
+								if !observed.Draft {
+									payloadLists++
+									observed.Draft = payloadLists == 1
+									observed.Immutable = payloadLists >= 3
+								}
+							}
+							list = append(list, observed)
 						}
 						if evidence != nil {
 							observed := *evidence
@@ -221,7 +250,7 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 			}
 			err = execute(t.Context(), c, run)
 			wantSigns := 2
-			if negative || collision {
+			if negative || collision || scenario == "payload-extra-asset" {
 				wantSigns = 1
 			}
 			if builds != 1 || signs != wantSigns || verifications < 1 {
@@ -238,6 +267,14 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 				if _, err = os.Stat(filepath.Join(os.Getenv("RUNNER_TEMP"), publicationFile)); !errors.Is(err, os.ErrNotExist) {
 					t.Fatal("negative control wrote eligible evidence")
 				}
+				if scenario == "negative-list-lag" && payloadLists != 2 {
+					t.Fatalf("negative control did not wait for its exact empty draft: %d lists", payloadLists)
+				}
+			case scenario == "payload-extra-asset":
+				if err == nil || !strings.Contains(err.Error(), `unexpected asset "foreign.txt"`) ||
+					payloadLists != 1 || strings.Join(writes, ",") != "create,upload" {
+					t.Fatalf("unexpected payload asset did not refuse before publish: %v, lists %d, writes %v", err, payloadLists, writes)
+				}
 			case collision:
 				if err == nil || !strings.Contains(err.Error(), "retry collided") {
 					t.Fatalf("existing evidence was not refused: %v", err)
@@ -246,7 +283,8 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 					t.Fatalf("collision overwrote/reused evidence: %v %+v", writes, evidence)
 				}
 			case scenario == "evidence-absent":
-				if !errors.Is(err, context.DeadlineExceeded) || draftLists < 2 || publicLists != 0 || downloads != 0 ||
+				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "last listing: tag absent") ||
+					draftLists < 2 || publicLists != 0 || downloads != 0 ||
 					strings.Join(writes, ",") != "create,upload,publish,create-evidence,upload-evidence" {
 					t.Fatalf("absent evidence escaped bounded read-only retry: %v, draft/public/downloads %d/%d/%d, writes %v",
 						err, draftLists, publicLists, downloads, writes)
@@ -278,6 +316,9 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 				if scenario == "evidence-lag" && (draftLists != 3 || publicLists != 3 || downloads != 2) {
 					t.Fatalf("did not re-observe visibility before verifying exact bytes: draft/public/downloads %d/%d/%d",
 						draftLists, publicLists, downloads)
+				}
+				if scenario == "payload-upload-list-lag" && payloadLists != 3 {
+					t.Fatalf("payload draft verified before complete listing: %d lists", payloadLists)
 				}
 				data, err := os.ReadFile(filepath.Join(os.Getenv("RUNNER_TEMP"), publicationFile))
 				if err != nil {

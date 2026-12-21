@@ -179,12 +179,14 @@ func negativePublication(ctx context.Context, c config, run runner, cause error)
 	if !errors.Is(cause, errDraftDisappeared) {
 		return fmt.Errorf("discovery negative control failed for different reason: %w", cause)
 	}
-	actual, found, err := listedStatus(ctx, c, run)
+	actual, err := waitForRelease(ctx, c, run, func(s releaseStatus) (string, error) {
+		if !s.Draft || len(s.Assets) != 0 {
+			return "", errors.New("negative control did not leave exact empty draft visible through LIST")
+		}
+		return "", nil
+	})
 	if err != nil {
 		return err
-	}
-	if !found || !actual.Draft || len(actual.Assets) != 0 {
-		return errors.New("negative control did not leave exact empty draft visible through LIST")
 	}
 	return fmt.Errorf("CONFIRMED discovery-only negative control: LIST sees exact empty draft %d "+
 		"while old get-by-tag misses it: %w", actual.ID, cause)

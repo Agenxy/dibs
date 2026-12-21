@@ -9,12 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
-)
-
-const (
-	evidenceVisibilityBudget   = 10 * time.Second
-	evidenceVisibilityInterval = 500 * time.Millisecond
 )
 
 // Evidence is produced AFTER the immutable payload and real read-only retry,
@@ -69,7 +63,9 @@ func publishEvidence(ctx context.Context, c config, run runner) error {
 }
 
 func checkEvidence(ctx context.Context, c, lookup config, stage string, public bool, run runner) error {
-	if err := waitForEvidence(ctx, lookup, public, run); err != nil {
+	if _, err := waitForRelease(ctx, lookup, run, func(s releaseStatus) (string, error) {
+		return evidenceVisibility(s, public)
+	}); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp("", "dibs-evidence-readback-")
@@ -102,55 +98,28 @@ func checkEvidence(ctx context.Context, c, lookup config, stage string, public b
 	return nil
 }
 
-// Only called after a successful evidence write. The pre-create collision
-// check, signature verification and byte readback remain single-shot.
-func waitForEvidence(ctx context.Context, lookup config, public bool, run runner) error {
-	ctx, cancel := context.WithTimeout(ctx, evidenceVisibilityBudget)
-	defer cancel()
-	var pending error
-	for ctx.Err() == nil {
-		s, exists, err := listedStatus(ctx, lookup, run)
-		if err != nil {
-			return errors.Join(pending, err)
-		}
-		var stale bool
-		stale, pending = evidenceVisibility(s, exists, public)
-		if !stale {
-			return pending
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(evidenceVisibilityInterval):
-		}
-	}
-	return errors.Join(pending, fmt.Errorf("waiting for evidence release listing: %w", ctx.Err()))
-}
-
-func evidenceVisibility(s releaseStatus, exists, public bool) (stale bool, err error) {
-	if !exists {
-		return true, errors.New("evidence release is missing from the listing")
-	}
-	if s.ID == 0 || (!public && !s.Draft) {
-		return false, errors.New("evidence release has no ID or became public before draft verification")
+func evidenceVisibility(s releaseStatus, public bool) (pending string, err error) {
+	if !public && !s.Draft {
+		return "", errors.New("evidence release became public before draft verification")
 	}
 	seen := make(map[string]bool)
 	for _, a := range s.Assets {
 		if seen[a.Name] {
-			return false, errors.New("evidence release has duplicate assets")
+			return "", errors.New("evidence release has duplicate assets")
 		}
 		if a.Name != publicationFile && a.Name != publicationBundle {
-			return false, errors.New("evidence release must have exact receipt and bundle")
+			return "", errors.New("evidence release must have exact receipt and bundle")
 		}
 		seen[a.Name] = true
 	}
 	if len(seen) < 2 {
-		return true, errors.New("evidence release is missing the receipt or bundle")
+		return "evidence release is missing the receipt or bundle", nil
 	}
 	if public && s.Draft {
-		return true, errors.New("evidence release is still listed as a draft")
+		return "evidence release is still listed as a draft", nil
 	}
 	if public && !s.Immutable {
-		return true, errors.New("evidence release is not immutable")
+		return "evidence release is not immutable", nil
 	}
-	return false, nil
+	return "", nil
 }
