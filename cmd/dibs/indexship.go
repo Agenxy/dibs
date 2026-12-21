@@ -127,8 +127,9 @@ func shipFor(ctx context.Context, client *http.Client, url, secret, root, tok st
 
 // shipHandoff is one shipment as the next image needs it.
 type shipHandoff struct {
-	Root  string `json:"root"`
-	Token string `json:"token"`
+	Root    string `json:"root"`
+	Token   string `json:"token,omitempty"`
+	Custody string `json:"custody,omitempty"`
 }
 
 // currentShipments lists what this image ships for, sorted by root so the

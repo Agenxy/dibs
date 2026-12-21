@@ -197,6 +197,9 @@ func (g *guardedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := refreshCoordinationCredential(clone, dir); err != nil {
 		return nil, err
 	}
+	if call := credentialCallFrom(clone); call != nil && !call.route.matchesCredential(clone) {
+		return nil, errors.New("the managed credential's board authority changed")
+	}
 	return g.secureRoundTrip(clone, dir)
 }
 

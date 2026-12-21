@@ -66,6 +66,8 @@ func parseBridgeArgs(args []string) error {
 		switch a {
 		case remoteSessionFlag:
 			remoteSession = true
+		case managedBridgeFlag:
+			// runBridge still requires an independently verified native session.
 		default:
 			return fmt.Errorf("dibs mcp-stdio: unknown argument %q\n\n%s", a, bridgeHelp)
 		}
@@ -76,6 +78,9 @@ func parseBridgeArgs(args []string) error {
 const bridgeHelp = `dibs mcp-stdio: the stdio bridge, for a host with no HTTP MCP client.
 
   Normally run by a harness on this machine, named in its MCP config.
+
+  --managed-credentials   private credentials on a qualified Claude Code lane.
+                           Keep explicit credentials on shared, unguarded lanes.
 
   --guest <file>     INCOMPLETE: not ready for guest use. Requires an
                      release-backed issuer-exported recipe, not available yet.

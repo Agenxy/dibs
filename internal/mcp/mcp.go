@@ -583,9 +583,6 @@ func (s *Server) logRequest(r *http.Request, req *rpcRequest) {
 		"method", req.Method, "client", clientLabel(req.Params),
 		"proto", r.Header.Get("MCP-Protocol-Version"),
 	}
-	if req.Method == "initialize" || req.Method == "server/discover" {
-		attrs = append(attrs, "params", string(req.Params)) // handshake only: no tokens/bodies
-	}
 	if req.Method == "tools/call" {
 		// panel-decision: which connection served this, and did it claim a
 		// renderer? Answers "did the host fail to draw, or did we correctly

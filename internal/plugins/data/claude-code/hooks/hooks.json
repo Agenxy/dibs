@@ -114,6 +114,16 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "mcp__plugin_dibs_dibs__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "dibs hook-principal",
+            "timeout": 2
+          }
+        ]
+      },
+      {
         "matcher": "Bash|shell",
         "hooks": [
           {

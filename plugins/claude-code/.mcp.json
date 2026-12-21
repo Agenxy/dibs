@@ -2,7 +2,7 @@
   "mcpServers": {
     "dibs": {
       "command": "dibs",
-      "args": ["mcp-stdio"]
+      "args": ["mcp-stdio", "--managed-credentials"]
     }
   }
 }

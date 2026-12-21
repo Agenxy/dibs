@@ -116,7 +116,8 @@ type bridgeState struct {
 // wakeHandoff is one watched agent in the handoff.
 type wakeHandoff struct {
 	Key     string `json:"key"`
-	Token   string `json:"token"`
+	Token   string `json:"token,omitempty"`
+	Custody string `json:"custody,omitempty"`
 	Since   uint64 `json:"since,omitempty"`
 	Refresh bool   `json:"refresh,omitempty"`
 }
@@ -330,6 +331,7 @@ func openListens() []string {
 // is a start. Found by the pre-release review, round twenty-eight.
 func restoreCarried(ctx context.Context, client *http.Client, url, secret string,
 	out *syncWriter, streams *sync.WaitGroup, w *inboxWatcher, sockets bool, timing shipTiming,
+	bootstrap ...*bridgeBootstrap,
 ) {
 	s, ok := carriedState()
 	if !ok {
@@ -338,6 +340,7 @@ func restoreCarried(ctx context.Context, client *http.Client, url, secret string
 	lastClientInfo, lastWantsUI = s.ClientInfo, s.WantsUI
 	restoreCatalog(s.ServedToolsHash, s.ServedToolsRevision)
 	announceToolsChanged(out, s.ToolsHash)
+	s.restoreManagedHandoffs(bootstrap)
 	restoreShipments(ctx, client, url, secret, s.Shipments, timing)
 	if s.Thread != "" {
 		noteThread(s.Thread)
@@ -357,6 +360,9 @@ func restoreCarried(ctx context.Context, client *http.Client, url, secret string
 	}
 	if w != nil {
 		for _, st := range watched {
+			if st.Token == "" {
+				continue
+			}
 			w.startFor(ctx, client, url, secret, st.Key, st.Token, st.Since)
 			if st.Refresh {
 				w.markRefresh(st.Key)
@@ -392,4 +398,48 @@ func announceToolsChanged(out *syncWriter, previous string) {
 	out.line(toolsChangedNote)
 	slog.Info("told the harness the tool list changed with this upgrade",
 		"was", previous, "now", mcp.ToolsFingerprint())
+}
+
+func (s *bridgeState) removeManagedTokens(refs map[string]string) {
+	if len(refs) == 0 {
+		return
+	}
+	if refs[fmtNonceDigest(s.WakeToken)] != "" {
+		s.WakeToken = ""
+	}
+	for i := range s.WakeStreams {
+		if ref := refs[fmtNonceDigest(s.WakeStreams[i].Token)]; ref != "" {
+			s.WakeStreams[i].Custody, s.WakeStreams[i].Token = ref, ""
+		}
+	}
+	for i := range s.Shipments {
+		if ref := refs[fmtNonceDigest(s.Shipments[i].Token)]; ref != "" {
+			s.Shipments[i].Custody, s.Shipments[i].Token = ref, ""
+		}
+	}
+}
+
+func (s *bridgeState) restoreManagedTokens(ref, token string) {
+	if ref == "" || token == "" {
+		return
+	}
+	for i := range s.WakeStreams {
+		if s.WakeStreams[i].Custody == ref {
+			s.WakeStreams[i].Token = token
+		}
+	}
+	for i := range s.Shipments {
+		if s.Shipments[i].Custody == ref {
+			s.Shipments[i].Token = token
+		}
+	}
+}
+
+func (s *bridgeState) restoreManagedHandoffs(bootstrap []*bridgeBootstrap) {
+	if len(bootstrap) == 0 {
+		return
+	}
+	ref, record := bootstrap[0].savedManagedCredential()
+	s.restoreManagedTokens(ref, record.Token)
+	bootstrap[0].rememberManagedHandoff(ref, record.Token)
 }

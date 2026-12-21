@@ -18,6 +18,15 @@ import (
 // TLS keys can live outside the profile; a pathname check followed by ReadFile
 // there would reopen an object another writer might have replaced.
 func ReadPrivateFile(path string) ([]byte, error) {
+	return readPrivateFile(path, false)
+}
+
+// ReadPrivateSingleFile also requires exactly one link to the credential.
+func ReadPrivateSingleFile(path string) ([]byte, error) {
+	return readPrivateFile(path, true)
+}
+
+func readPrivateFile(path string, requireSingleLink bool) ([]byte, error) {
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
@@ -30,6 +39,11 @@ func ReadPrivateFile(path string) ([]byte, error) {
 	}
 	if err := privateFileInfo(path, info); err != nil {
 		return nil, err
+	}
+	if requireSingleLink {
+		if err := singleOwnedFile(path, info, "credential cache"); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkCredentialDescriptorACL(f); err != nil {
 		return nil, err

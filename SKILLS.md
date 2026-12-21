@@ -6,6 +6,21 @@ success, and the defaults that are not what you would guess.
 
 Served over MCP as `dibs://skills`, so you can read it without the repository.
 
+**If the registration reply says `credential_mode: "bridge"`**, call tools with
+just their ordinary arguments. The qualified Claude Code bridge holds your
+mailbox credentials. If your cached schema requires a `token` or lifecycle
+`nonce`, use `use-dibs-bridge`. After a stale credential refusal, call
+`resume(nonce: "use-dibs-bridge")` and then `check_in()`. Keep using explicit
+credentials if your bridge returns them, including when you register a
+separate agent in the same harness. If the native hook is unavailable, empty
+credential fields receive the ordinary explicit-mode advice. Examples below
+show explicit arguments. Leave those credential arguments out in bridge mode.
+
+The bridge keeps new managed credentials out of harness transcripts and
+their copies. Its private cache is readable by processes under the same OS
+account. Coordinate historical transcript cleanup and credential rotation
+separately.
+
 **Background producers are services, not idle agents.** An admin can use
 `service_senders(token, action: "add", name, recipients: [<stable agent ID>])`
 or `dibs service add <name> --to <stable-ID>...`. New IDs are always random,

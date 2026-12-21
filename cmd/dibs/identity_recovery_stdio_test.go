@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +29,7 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/procinfo"
 )
 
 func TestIdentityRecoveryBridgeProcess(t *testing.T) {
@@ -41,7 +43,11 @@ func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 	if v := os.Getenv("DIBS_TEST_BRIDGE_BUILD"); v != "" {
 		build.Version = v
 	}
-	if err := runBridge(nil); err != nil {
+	var args []string
+	if os.Getenv("DIBS_TEST_MANAGED_BRIDGE") == "1" {
+		args = []string{managedBridgeFlag}
+	}
+	if err := runBridge(args); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -71,6 +77,11 @@ func newRecoveryStdioWithPin(t *testing.T, pin string) *recoveryStdio {
 }
 
 func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryStdio {
+	t.Helper()
+	return newRecoveryStdioMode(t, pin, bridgeBuild, false)
+}
+
+func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *recoveryStdio {
 	t.Helper()
 	dir := cliIPCProfile(t)
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
@@ -155,6 +166,24 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 	cmd := procexec.Command(childCtx, os.Args[0], "-test.run=^TestIdentityRecoveryBridgeProcess$")
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_ADDR=" + strings.TrimPrefix(srv.URL, "http://"), "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
+	if managed {
+		parent, err := procinfo.Inspect(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(dir, ".claude", "sessions")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]any{
+			"pid": parent.PID, "procStart": procinfo.Stamp(parent.Start), "sessionId": recoveryFixtureThread,
+		})
+		if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(parent.PID)+".json"), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.thread = ""
+		cmd.Env = append(cmd.Env, "DIBS_TEST_MANAGED_BRIDGE=1")
+	}
 	if root := os.Getenv("DIBS_CODEX_PLUGIN_ROOT"); root != "" {
 		cmd.Env = append(cmd.Env, "DIBS_CODEX_PLUGIN_ROOT="+root)
 	}
@@ -189,7 +218,15 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 			t.Fatal(err)
 		}
 		read := make(chan []byte, 1)
-		go func() { b, _ := reader.ReadBytes('\n'); read <- b }()
+		go func() {
+			for {
+				b, _ := reader.ReadBytes('\n')
+				if !managed || methodOf(b) != "notifications/tools/list_changed" {
+					read <- b
+					return
+				}
+			}
+		}()
 		select {
 		case b := <-read:
 			return b

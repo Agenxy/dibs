@@ -86,7 +86,8 @@ func bridgePreflight() error {
 	return checkConfigReadable()
 }
 
-func runBridge(_ []string) error {
+func runBridge(args []string) error {
+	managed := credentialFlag(args)
 	// A PREFLIGHT AND A PLACEHOLDER, not the credential this bridge sends.
 	//
 	// Reading it here answers "is there a board at all" while there is still a
@@ -204,8 +205,11 @@ func runBridge(_ []string) error {
 	// Anything a previous image was holding, re-established before the first
 	// line is read, so the handshake identity and any subscription are in place
 	// by the time they matter.
-	restoreCarried(ctx, streamClient, url, secret, out, &streams, &watcher, sockets, timing)
-	bootstrap := &bridgeBootstrap{ctx: ctx, client: client, endpoint: url, secret: secret, out: out, streams: &streams}
+	bootstrap := &bridgeBootstrap{
+		ctx: ctx, client: client, endpoint: url, secret: secret, out: out,
+		streams: &streams, managed: managed, route: route,
+	}
+	restoreCarried(ctx, streamClient, url, secret, out, &streams, &watcher, sockets, timing, bootstrap)
 	bootstrap.restoreOpening()
 
 	for {
@@ -227,16 +231,12 @@ func runBridge(_ []string) error {
 		if len(line) == 0 {
 			continue
 		}
-		// The bridge supplies its own process evidence before a model call;
-		// registration also gains facts from the harness it was spawned into.
-		var statedNonce bool
-		line = enrichRegisterObserved(enrichBridgeProcessWithCompletion(line, stampMissing), &statedNonce)
-		if answeredLocally(line, out) {
-			continue
-		}
-		req, err := bridgePostRequest(url, secret, line, statedNonce)
+		line, req, err := bootstrap.prepareRequest(line, stampMissing)
 		if err != nil {
 			return err
+		}
+		if req == nil {
+			continue
 		}
 
 		// A listen call answers with a stream, not a reply, so it cannot be
@@ -337,20 +337,38 @@ func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncW
 		return
 	}
 	if len(body) > 0 {
+		writeBridgeReply(req, line, body, resp.Header.Get(mcp.DaemonBuildHeader), out, saw)
+	}
+}
+
+func writeBridgeReply(
+	req *http.Request, line, body []byte, daemonBuild string, out *syncWriter, saw func([]byte, []byte),
+) {
+	written, observe := body, true
+	custody := credentialCallFrom(req)
+	if custody != nil {
+		written, observe = custody.finish(line, body)
+	}
+	var maintain func()
+	if custody == nil || custody.secondary {
 		stated, _ := req.Context().Value(statedRegisterNonce{}).(bool)
-		maintain := rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
-		written := withClientVersionNotice(line, body, resp.Header.Get(mcp.DaemonBuildHeader))
-		if claudeChannel {
-			written = withChannelCapability(line, written)
-		}
-		writeErr := out.writeLine(written)
-		if saw != nil && writeErr == nil {
-			// Observers record daemon evidence. Advice belongs only in the harness reply.
-			saw(line, body)
-		}
-		if writeErr == nil && maintain != nil {
-			maintain()
-		}
+		maintain = rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
+	}
+	if view, _ := req.Context().Value(managedCatalogContext{}).(bool); view {
+		body = credentialToolList(body)
+		written = body
+	}
+	written = withClientVersionNotice(line, written, daemonBuild)
+	if claudeChannel {
+		written = withChannelCapability(line, written)
+	}
+	writeErr := out.writeLine(written)
+	if saw != nil && writeErr == nil && observe {
+		// Observers record daemon evidence. Advice belongs only in the harness reply.
+		saw(line, body)
+	}
+	if writeErr == nil && maintain != nil {
+		maintain()
 	}
 }
 
@@ -648,6 +666,7 @@ func upgradeBridge(now selfIdentity, bootstrap ...*bridgeBootstrap) error {
 	state := handoffState()
 	if len(bootstrap) > 0 {
 		state.BootstrapOpening = bootstrap[0].handoffOpening()
+		state.removeManagedTokens(bootstrap[0].managedHandoffs)
 	}
 	env, err := carryEnv(state)
 	if err != nil {

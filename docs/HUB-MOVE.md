@@ -109,7 +109,7 @@ sudoers just to get green.
 
 ```console
 mise exec -- go build -o <probe-binary> ./tools/hubisolation
-<probe-binary> --phase owner --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json>
+<probe-binary> --phase owner --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --transcript-dir <harness-transcript-dir> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json>
 ```
 
 Then in the **actual limited CI job**, use the identical canonical absolute
@@ -119,7 +119,7 @@ that window. It refuses changed inputs, stale or altered receipts, a receipt
 owned/writable by the limited user, and an unreadable receipt. For example:
 
 ```console
-<probe-binary> --phase limited --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json> --receipt-sha256 <owner-receipt-sha256>
+<probe-binary> --phase limited --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --transcript-dir <harness-transcript-dir> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json> --receipt-sha256 <owner-receipt-sha256>
 ```
 
 Repeat with the destination's intended owner paths **before copying real
@@ -128,8 +128,12 @@ Run through the same runner/job environment that will execute CI, not an
 interactive owner shell. Inventory credentials outside the board too:
 joined profiles (`host.credential`), harness nonce/token caches and plugin
 profiles, human relay/device keys, service settings, and any independently
-stored backup keys. Supply every saved credential path; the program cannot
-discover files in directories it correctly cannot list.
+stored backup keys. Include each harness transcript directory and retained
+copy with a repeated `--transcript-dir` in both phases. The owner checks the
+directory's access boundary and the limited job verifies it cannot open it.
+Neither phase reads transcript contents. Supply every saved credential and
+transcript directory in the owner inventory. The probe cannot discover a path
+inside a directory it correctly cannot list.
 
 All checks in both halves must print PASS and exit 0. The limited half attempts
 `sudo -n /usr/bin/id -u`; refusal or a password requirement passes **only this

@@ -102,6 +102,9 @@ func (t *bridgeDirectoryTransport) RoundTrip(req *http.Request) (*http.Response,
 	if err != nil {
 		return nil, err
 	}
+	if call := credentialCallFrom(req); call != nil && !call.route.verify(profile, origin) {
+		return nil, errors.New("the managed credential's board selection changed")
+	}
 	base, err := url.Parse(origin)
 	if err != nil {
 		return nil, err

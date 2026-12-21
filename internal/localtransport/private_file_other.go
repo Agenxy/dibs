@@ -14,3 +14,5 @@ import (
 // ownership/mode/ACL qualification is claimed on this platform.
 func ReadPrivateFile(path string) ([]byte, error) { return os.ReadFile(path) }
 func TightenPrivateFile(string) error             { return errors.New(UnsupportedHint) }
+
+func ReadPrivateSingleFile(string) ([]byte, error) { return nil, errors.New(UnsupportedHint) }
