@@ -54,8 +54,10 @@ func TestRecordedNetworkTablesNeedAUsableDirectDefault(t *testing.T) {
 func TestDefaultRouteEligibilityRejectsUnknownAndDisconnectedFacts(t *testing.T) {
 	iface := NetworkInterface{Index: 2, Name: "en0", Kind: "ethernet", Up: true, Running: true, IPv4: true}
 	route := NetworkRoute{Index: 2, Family: 4, Up: true, Default: true, Gateway: true}
-	for _, cause := range []string{"down", "no-carrier", "loopback", "point-peer", "unknown-kind", "bridge-kind",
-		"tunnel-name", "link-local-only", "family-mismatch", "route-down", "not-default", "no-gateway", "reject", "wrong-interface"} {
+	for _, cause := range []string{
+		"down", "no-carrier", "loopback", "point-peer", "unknown-kind", "bridge-kind",
+		"tunnel-name", "link-local-only", "family-mismatch", "route-down", "not-default", "no-gateway", "reject", "wrong-interface",
+	} {
 		t.Run(cause, func(t *testing.T) {
 			i, r := iface, route
 			switch cause {
