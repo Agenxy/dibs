@@ -1,0 +1,411 @@
+# Move a hub, keep one writer, and be able to return
+
+This is an operator runbook, not permission to move a board. Fill in the
+placeholders privately, name the person doing each step, and rehearse before
+the maintenance window. No real hostnames, account names, credentials or
+addresses belong in this public file.
+
+Baseline: source `08aa1cc2` (0.0.40). The selected arrangement is a hub in the
+destination's **logged-in owner account**, using the existing Dibs.app service.
+Every CI job must first move to a different, limited account. An administrator
+on the computer, or anything running as the board's own account, can read the
+board. A separate limited CI account does **not** isolate it from a job with
+admin/root rights. Audit all runners, scheduled jobs and their cached sudo
+authority, not just the default CI runner.
+
+This baseline does not provide an automatic verified daily backup, a
+Supgang-free repeated relocation, or a local board-down banner. Those are
+separate work. Do not interpret this runbook as their delivery.
+
+## Before scheduling the move
+
+Record, outside Dibs, the owner and alternate who can reach the destination,
+the fallback contact channel, and where this runbook and recovery material
+can be read without the hub. A Dibs message is not an outage alert channel
+when Dibs is down. The person who can unlock/reach the Mac and manage its
+logged-in service is responsible for restart; agents do not promote a backup
+on connection loss.
+
+Prepare an inventory with these values (keep secrets out of the inventory):
+
+| Placeholder | Meaning |
+|---|---|
+| `<source>`, `<destination>` | SSH destinations under their board-owner accounts |
+| `<source-dir>`, `<destination-dir>` | absolute private board paths on their respective machines |
+| `<kept-cut>` | new sibling path on source; retained stopped original, never reused as a writable board |
+| `<manifest>` | private SHA-256 manifest outside the retained directory |
+| `<client-dir>`, `<fenced-dir>` | joined profile and retained original on the former hub |
+| `<hub-url>`, `<hub-key-pin>` | verified HTTPS address and independently conveyed board CA pin |
+| `<join-ca.pem>` | public CA, independently verified; contains no private key |
+| `<limited-uid>` | actual UID of the CI job, not the owner or administrator |
+| `<saved-credential>` | each credential location from the owner's complete inventory |
+
+Use the same verified release on both computers. Record the release digest,
+binary paths, selected data directories, board node ID, serving host IDs,
+ledger serial/head, public CA pin, service ownership, and joined profiles.
+Keep account identity distinct from physical machine identity: do not make
+up per-account HostIDs. Repeated moves, including returning home, need a
+fresh response from the destination's own **running** Supgang at this baseline;
+copied identity files and cached status do not qualify.
+
+The macOS service is a LaunchAgent, not a boot daemon. It starts at the
+owner's next GUI login, not merely because the computer booted. Keep that
+session available; after reboot the named operator must restore it. FileVault
+may require an unlock first. On Apple silicon with macOS 26 or later, Apple
+documents SSH unlock after restart when Remote Login and networking are
+available; that is a recovery option to qualify, not unattended disk unlock.
+See [Apple's FileVault guide](https://support.apple.com/en-gb/guide/security/sec8447f5049/web).
+Do not disable FileVault or enable automatic login to make this test green.
+
+### Upgrades and signing
+
+The owner uses the normal verified distribution and `dibs upgrade` workflow;
+retain its replay preflight and exact installed-image checks. A package-manager
+or root-owned application replacement may still need administrator approval.
+An upgrade is a maintenance window, not permission to change the data path or
+fall back to an unsupervised process. Afterward verify the new installed image,
+the same board/host identity, directory selection and joined delivery. Old
+dormant harness bridges may still run their previous executable until a call;
+a successful install does not qualify every bridge.
+
+For an artifact-specific signature diagnosis, inspect without launching it:
+
+```console
+codesign -dvvv --entitlements :- <Dibs.app>/Contents/MacOS/dibd
+codesign --verify --strict <Dibs.app>
+```
+
+Development preview builds may be ad-hoc signed without a TeamIdentifier; that
+is not evidence of a production signing failure or of release authenticity.
+Keep release signature/digest verification distinct from local code-signature
+integrity, notarization, runtime entitlement and service-registration checks.
+No signing secret belongs in the board, the CI limited account, or the runbook.
+
+## Isolation gate: run as the actual limited CI job
+
+Build the probe in a reviewed checkout, or provide its verified binary to the
+job. It is a read-only diagnostic except that sudo may audit its policy query.
+It never prints file contents or supplies a valid credential. Give the job
+the **public** verified CA separately; do not grant it access to the board
+directory to obtain that file.
+
+```console
+mise exec -- go build -o <probe-binary> ./tools/hubisolation
+<probe-binary> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779
+```
+
+Repeat with the destination's intended owner paths **before copying real
+state**, using a disposable initialized board under that owner if necessary.
+Run through the same runner/job environment that will execute CI, not an
+interactive owner shell. Inventory credentials outside the board too:
+joined profiles (`host.credential`), harness nonce/token caches and plugin
+profiles, human relay/device keys, service settings, and any independently
+stored backup keys. Supply every saved credential path; the program cannot
+discover files in directories it correctly cannot list.
+
+All checks must print PASS and exit 0. The probe requires an explicit sudo
+policy denial; a password request is **UNKNOWN and FAIL**, since it does not
+prove that the account lacks sudo grants. Have the administrator remove
+grants and audit group membership/policy rather than giving the job a password.
+It attempts directory enumeration and file reads. Missing paths, wrong types,
+I/O errors and unavailable commands fail; they are not access-denial evidence.
+Both live intended listeners must return HTTP 401/403 to a real MCP read,
+both without credentials and with invalid ones. A closed port, TLS failure,
+redirect, timeout, HTTP 200 or unrelated error is a failure, not proof of
+authentication. If the primary listener uses HTTPS, add `--primary-tls`.
+The join listener verifies `dibs-join.invalid` against the supplied CA.
+
+A passing receipt is specific to these paths, policy, listeners, account and
+time. It does not prove there is no unlisted credential or later privilege
+escalation. Keep the administrator's complete file/policy inventory with it.
+Do not copy the real board until this gate and the private-file audit pass.
+
+## Rehearsal commands and acceptance
+
+First exercise the existing isolated fixtures on a scratch machine. They use
+temporary boards and synthetic identity/providers, not installed services or
+real harnesses. In a checkout of the exact candidate:
+
+```console
+mise trust
+mise install
+mise exec -- go test -race -count=1 ./tools/hubisolation
+mise exec -- go test -race -count=1 ./cmd/dibd -run '^(TestACopiedBoardDoesNotBecomeTheComputerItCameFrom|TestARelocatedBoardNeedsAnIdentityOfItsOwn|TestReturningHostNeedsFreshLocalIdentityNotItsDepartedLabel|TestRepeatedRelocationCannotUseCopiedIdentityWhenSupgangIsUnavailable|TestRepeatedRelocationNeedsRunningNotCachedSupgangStatus|TestRelocationRecoversAfterEveryFilesystemCrashPoint)$'
+mise exec -- go test -race -count=1 ./cmd/dibs -run '^(TestRunningStdioBridgeFollowsJoinedProfileInPlace|TestJoinedHostRetainsHumanAnswerAcrossOutage|TestJoinedCodexWakeThroughStream)$'
+```
+
+Check each actual exit status. These are selected checks, **not `task ci`**,
+and do not qualify real cross-account isolation, GUI login/reboot, WAN,
+notification visibility or backup-key recovery. The probe tests include the
+adversarial controls: readable files and directories fail, a missing target
+fails, an accepting HTTP endpoint fails, offline and untrusted TLS fail,
+sudo success/password uncertainty fail, and one failed row fails the job.
+
+Then rehearse the following move/return procedure on disposable boards only.
+Use separately allocated paths/ports and separate approved machine identities;
+do not set `DIBS_MACHINE_ID` on a production board to simulate a move. Record
+setup success before interpreting a failure. Seed two synthetic agents, an
+unread message, a claim/declaration and an attachment through their MCP clients.
+Record IDs, original tokens privately, attachment digest and serial. Keep one
+bridge alive across profile replacement; restart a second bridge after the
+move. Check both. Send new mail after promotion and after return; the retained
+original must stay byte-for-byte unchanged. Make a separate deliberately older
+backup and prove post-cut mail is absent on that cold recovery copy, rather
+than claiming zero loss.
+
+Before an actual move, repeat the isolation gate from the actual limited job,
+qualify the owner's login/reboot restart procedure, real app-thread wakes and
+human banners on the joined laptop, and the chosen network route. Synthetic
+acceptance is not a person seeing a banner or a turn in the visible app.
+
+## Move: stop, retain, copy, promote, join
+
+1. Announce the window and stop new coordination writes. Save a private
+   expected-state receipt. Resolve whether a secret may have been exposed;
+   if yes, use the compromise hold below, not an ordinary trusted cutover.
+2. On source, select the board explicitly and stop it:
+
+```console
+env DIBS_DIR=<source-dir> dibs doctor
+env DIBS_DIR=<source-dir> dibs stop
+env DIBS_DIR=<source-dir> dibs configure --service --remove
+```
+
+   Verify the daemon exited, no process holds its directory lock, and the
+   background service is unregistered. Merely losing a network connection
+   is not a fence. Do not continue if any check is unreadable or uncertain.
+   Preserve the service's original data-directory pin for the later client
+   profile. Do not invoke a registered service against an empty old path.
+3. Move the **whole** stopped directory aside. Choose a new, nonexistent
+   destination and verify it before `mv`; do not overwrite an older cut.
+   Hash the retained cut after stopping, with the manifest outside it:
+
+```console
+umask 077
+mv <source-dir> <kept-cut>
+cd <kept-cut>
+find . -type f -exec shasum -a 256 {} + > <manifest>
+shasum -a 256 -c <manifest>
+```
+
+   Keep the cut and manifest private and untouched. Hashes establish bytes,
+   not replay validity. Do not run a daemon, an upgrade, or a relocation check
+   that can change metadata against this retained original. Verify its hashes
+   again after move and rollback. Preserve permissions/ownership evidence
+   separately; content hashes do not attest file modes or fencing.
+4. As the destination owner, create a new private destination directory and
+   copy the stopped board over authenticated SSH. This is a deliberate
+   stopped-copy transfer, not a live-directory backup. For example, on source:
+
+```console
+rsync -a --exclude '/lock' --exclude '/dibd.sock' --exclude '*.log' --exclude '/out/' <kept-cut>/ <destination>:<destination-dir>/
+```
+
+   Verify transfer bytes before starting the copy. On source, from the retained
+   cut, make a second private relative-path manifest for the transferred files:
+
+```console
+cd <kept-cut>
+find . -type f ! -path './lock' ! -path './out/*' ! -name '*.log' -exec shasum -a 256 {} + > <transfer-manifest>
+```
+
+   Convey this manifest independently of the copied payload (authenticated
+   SSH and an operator-verified digest). In `<destination-dir>`, run
+   `shasum -a 256 -c <transfer-manifest>` and require every entry and the
+   command exit status to pass. Investigate missing or unexpected files before
+   serving; do not edit the manifest to conceal a mismatch.
+
+   The destination must be 0700, owned by the intended owner, and inaccessible
+   to the limited job; secrets and logs must be 0600. The destination owner
+   must audit inherited ACLs too. Include the ledger key, node ID, snapshot
+   and ledger together; retained blobs, durable configuration, external TLS
+   dependencies, admin/enrollment/invites, machine/relocation state and matching
+   delivery/wake receipts travel with the cut. Never mix keys, snapshots or
+   identity files from different copies. Exclude runtime sockets/locks/logs,
+   temporary uploads and derived `out/` views. Inventory external references
+   before copying: a whole directory alone cannot capture an external key.
+5. With source still fenced, on destination start the same version once,
+   explicitly declaring the different physical machine:
+
+```console
+dibd -relocate -dir <destination-dir> -addr <destination-listen-address>
+```
+
+   Run it in the foreground during the rehearsal. Its process exiting is not
+   proof of successful promotion: inspect the actual status and readiness.
+   An interrupted relocation's `relocation-pending.json` is not debris. Keep
+   source fenced and retry the exact corrective `-relocate` command with the
+   destination's running Supgang available; never remove the marker or use
+   an older binary to bypass it. See [STANDBY.md](STANDBY.md#interrupted-relocation).
+6. In a second destination terminal run `DIBS_DIR=<destination-dir> dibs doctor`.
+   Verify the expected board node, old agents still assigned to their old
+   machines, serial/head, retained mail/claims/declarations and attachment
+   reads. Stop the foreground process cleanly, then register the existing app
+   service as the **logged-in owner**, without sudo:
+
+```console
+env DIBS_DIR=<destination-dir> dibs configure --service
+env DIBS_DIR=<destination-dir> dibs doctor
+env DIBS_DIR=<destination-dir> dibs fingerprint --join
+```
+
+   Approve the background item if macOS asks. Verify the installed bundle
+   actually serves the chosen directory, not merely that registration returned
+   success. Do not run the foreground daemon and the service simultaneously.
+7. Rejoin the former hub using its default profile and its preserved HostID,
+   as in [STANDBY.md](STANDBY.md#rejoin-the-former-primary-with-its-default-profile).
+   If a local forward is used, keep it open and use its HTTPS address:
+
+```console
+dibs mcp-config --board <hub-url> --default --from <fenced-dir> --pin <hub-key-pin>
+```
+
+   An authorized hub admin issues a scoped host credential for the former
+   hub's recorded HostID. Transfer it directly to the importer on stdin using
+   the printed `--credential-stdin` recipe, never through mail, argv or logs.
+   **Do not point `--from` at `<kept-cut>`**: this operation writes a durable
+   join fence there. Make a separate private working copy of the retained cut
+   for `<fenced-dir>` first. Keep the retained original unchanged.
+8. Restart/refresh the laptop's harness bridges and start its host bridge
+   with the **printed client profile** environment. It runs under the laptop
+   GUI user, not the hub user. The hub makes decisions; this bridge delivers
+   notices and human requests into that user's local app. Configure its
+   user-scoped service only when that is the intended login behavior:
+
+```console
+env DIBS_DIR=<client-dir> DIBS_ADDR=<hub-url> dibs host-bridge
+env DIBS_DIR=<client-dir> DIBS_ADDR=<hub-url> dibs host-bridge --service
+```
+
+   The second command writes a user unit and prints its load command; it is
+   not evidence the job was loaded. Do not run two bridges for the same host.
+   Check `dibs doctor` on each side, then actual joined check-in, mail both
+   ways, claims and attachment reads. Human OS acceptance is not visibility;
+   witness a banner and a response, and an idle/active visible app-thread wake.
+
+Do not call the move complete until the old service is disabled, the kept
+cut's hash still verifies, the limited job passes isolation, the owner service
+restarts as qualified, and both sides' expected state and real delivery work.
+
+## Board unreachable: use the independent route
+
+The laptop bridge already knows when its stream ends and retries transient
+errors with a capped backoff. At this baseline it logs that fact; it does not
+provide the proposed local outage banner. Inspect its `host-bridge.log` and
+run `DIBS_DIR=<client-dir> dibs doctor` locally. A stream loss says the client
+cannot reach the hub, not that the server definitely died. Authentication
+refusal needs credential repair, not infinite retries or blind promotion.
+
+Use the previously recorded out-of-band contact to reach the operator. Check
+network/forward, TLS/pin, Mac power/FileVault/login and then the owner service.
+Do not disable TLS verification, share the local secret, or start a new board
+in an empty directory. A dead bridge or sleeping laptop cannot alert anyone.
+
+The operator, in the owner GUI session, checks `dibs doctor`, the selected
+directory, service state and its log. If the board is intact and no writer
+holds it, use the explicit `dibs configure --service` repair and its hints;
+never `launchctl kickstart`, a parallel orphan daemon or an unapproved restore.
+If no service can be repaired, a foreground recovery needs a separately
+authorized plan, not an automatic fallback. Restore the service route before
+handing it back. If the Mac cannot be reached, follow the loss policy below.
+
+Planned outage notice (not shipped here): derive it from the existing joined
+bridge's connection state, with no separate polling loop. One non-focus-taking
+notice only after five minutes of **awake, continuously unreachable** time;
+sleep, brief restart and upgrade windows must not count as an outage. Clear
+on verified recovery without a second banner. Proposed text: "Dibs is
+unreachable from this Mac. Coordination and mail delivery may be delayed.
+Check the connection, then contact the hub operator using your recovery
+instructions." The implementation and awake-time proof need separate approval.
+
+## Return to the laptop without losing newer writes
+
+Return the destination's **current stopped board**, not the retained original.
+Stop the laptop's host/harness bridges and retire its old forward first, so
+they cannot accidentally send to a new local listener. On the destination,
+stop and unregister its service, prove no writer remains, and move its current
+directory aside as a new fence. Copy that current stopped unit back to a
+**new staging directory** on the laptop. Move the laptop's joined profile
+aside as a unit, and place the current board at the selected local path only
+after checking that path is not the retained original. Keep both old cuts.
+
+With the destination still fenced, confirm the laptop's own Supgang is running
+and perform the return, then re-register its owner service after a clean stop:
+
+```console
+dibd -relocate -dir <restored-current-dir>
+env DIBS_DIR=<restored-current-dir> dibs doctor
+```
+
+Verify mail written **both before and after promotion**, claims, IDs,
+attachments and unread state. Rejoin the other machine only with its own
+host credential. Hash-check `<kept-cut>` again. An explicitly chosen rollback
+from the original retained cut discards newer writes; record that loss and
+follow STANDBY's separate `-unfence` procedure on a **working copy**, never
+the kept original. A join fence cannot bypass a pending relocation transaction.
+
+## Independent backup and loss policy
+
+Until verified daily backup ships, use the consistent stopped-copy procedure
+in [STANDBY.md](STANDBY.md), or a separately qualified atomic filesystem
+snapshot. Never copy an ordinary running directory. Keep backup material
+private; encrypt it with an established tool before transferring it to another
+account/machine. At-rest ledger encryption is not sufficient backup encryption
+when its decrypting key travels in the same archive.
+
+The proposed daily contract retains seven verified ciphertext archives,
+encrypted to an operator offline recovery key plus a one-run verification
+recipient. Long-lived private recovery keys and a separately protected spare
+stay outside both computers. Capture pins a committed cut, snapshot and exact
+ledger prefix, retained blobs and guarded durable control files; copying,
+strict replay, encryption and transfer run off the writer. This contract is
+**not an available command at this baseline**. Require an actual recovery-key
+drill, authenticated retained-blob reads and exact node/serial/head verification
+before relying on it. A daily success targets up to 24 hours of lost writes;
+after any missed backup use the actual verified age, not the schedule.
+
+| Loss | Action |
+|---|---|
+| Joined laptop lost | Keep healthy hub as sole writer; revoke exposed laptop enrollment/keys, enroll replacement, restore an independent backup destination. Do not restore over healthy hub. |
+| Hub lost | Retrieve independently surviving verified archive and offline recovery key; restore privately and verify while cold. Promote only after proving the old hub cannot write. |
+| Old hub only unreachable | Network partition is not a fence. Keep recovered copy cold unless physical power/service/data fencing is proved. |
+| Both computers lost | Need a separately surviving archive and recovery key; if all copies are gone, this procedure cannot recover the board. |
+
+The former laptop is still the primary before cutover, so its loss before then
+follows the **hub-lost** rule. Reconcile revocations and credentials changed
+since the selected cut before reopening any restored remote access. Do not
+merge two writable copies. Writes after the selected cut are outside recovery.
+
+### If the old computer may have been compromised
+
+Keep the recovered state isolated until the authorization replacement plan is
+reviewed. Ordinary relocation preserves secrets and is **not sanitization**.
+The required plan replaces every agent token without losing its mailbox,
+every host enrollment, local secret and TLS private key/certificate; assess
+CA trust, nonce-based recovery, human/admin/device/service keys, invitations
+and offline backup custody too. Rotating only the certificate leaves other
+authority intact. Do not send replacement secrets through the suspect board.
+The complete supported-command/gap inventory is pending separate investigation;
+this runbook deliberately provides no pretend one-command secure migration.
+
+## Separate service account: investigated, not selected
+
+macOS supports a root-installed system LaunchDaemon with `UserName` and
+`GroupName`, a private owner directory, and a root-controlled executable and
+plist. It can run without GUI login after the boot volume is unlocked. See
+[Apple's launchd guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html).
+That needs initial admin setup and an explicit privileged update/restart
+path; signing does not substitute for that ownership boundary.
+
+Dibs currently emits `Contents/Library/LaunchAgents`, calls
+`SMAppService.agent`, and diagnoses/restarts `gui/<uid>` jobs. It has no
+system-service configure/doctor/upgrade workflow. Its machine-based wake
+router treats the same host as local, so a hub in another UID would also
+need measured cross-account app delivery; inventing another machine identity
+does not fix that. No dedicated-account or cross-account wake implementation
+is part of this plan. Neither architecture protects from an administrator.
+
+Source anchors at the baseline: `tools/appbundle/service.go:19-48`,
+`internal/notify/app/notify_darwin.swift:69`, `cmd/dibs/configure.go:29-47`,
+`cmd/dibs/bootreturn.go:71-85`, `cmd/dibs/upgrade.go:1059-1071`,
+`internal/engine/hostwake.go:437-462`, `cmd/dibs/hostbridge.go:350-375`.
