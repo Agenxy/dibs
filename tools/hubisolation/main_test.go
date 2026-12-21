@@ -98,14 +98,14 @@ func TestSudoUnknownAndAnyListedPolicyFail(t *testing.T) {
 	if err == nil {
 		t.Fatal("setup: helper must fail")
 	}
-	for _, text := range []string{"user is not in the sudoers file", "user is not allowed to run sudo on this host", "User user may not run sudo on host"} {
+	for _, text := range []string{"user is not in the sudoers file", "user is not allowed to run sudo on this host", "User user may not run sudo on host", "a password is required"} {
 		if !sudoResult([]byte(text), err, nil).pass {
 			t.Fatal(text)
 		}
 	}
 	for _, r := range []result{
 		sudoResult(nil, nil, nil),
-		sudoResult([]byte("a password is required"), err, nil),
+		sudoResult([]byte("policy not evaluated"), err, nil),
 		sudoResult([]byte("not in the sudoers file"), err, context.DeadlineExceeded),
 		sudoResult(nil, os.ErrNotExist, nil),
 	} {

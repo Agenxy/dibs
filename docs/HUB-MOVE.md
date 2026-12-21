@@ -84,14 +84,37 @@ No signing secret belongs in the board, the CI limited account, or the runbook.
 ## Isolation gate: run as the actual limited CI job
 
 Build the probe in a reviewed checkout, or provide its verified binary to the
-job. It is a read-only diagnostic except that sudo may audit its policy query.
-It never prints file contents or supplies a valid credential. Give the job
-the **public** verified CA separately; do not grant it access to the board
-directory to obtain that file.
+job. The **owner half and limited-job half must both pass**. The owner half
+writes a new public metadata receipt, not a credential; neither half prints
+file contents or supplies a valid credential. Give the job the **public**
+verified CA separately; do not grant it access to the board directory to
+obtain that file. Use a new receipt filename in a root/owner-controlled,
+readable directory such as a deliberately prepared directory under
+`/private/tmp`, not inside the private board. Keep its SHA-256 from the owner
+output in trusted job configuration, independent of the limited account.
+
+First, as the non-root **board owner with admin query authority**, confirm
+every path exists, has the requested type and private owner/mode/ACL. Confirm
+the limited identity is correct, outside admin/wheel/sudo groups, and a
+privileged `sudo -n -l -U <limited-user>` explicitly denies it ALL sudo. On
+macOS that denial may exit 0; its words and the named user are what matters.
+If the privileged query needs authentication, the operator establishes that
+authority separately; do not run the whole owner probe as root or alter
+sudoers just to get green.
 
 ```console
 mise exec -- go build -o <probe-binary> ./tools/hubisolation
-<probe-binary> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779
+<probe-binary> --phase owner --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json>
+```
+
+Then in the **actual limited CI job**, use the identical canonical absolute
+paths, user, UID, ports and CA, and the digest printed by the owner. The receipt
+expires after 15 minutes: rerun owner preflight if the job cannot start in
+that window. It refuses changed inputs, stale or altered receipts, a receipt
+owned/writable by the limited user, and an unreadable receipt. For example:
+
+```console
+<probe-binary> --phase limited --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json> --receipt-sha256 <owner-receipt-sha256>
 ```
 
 Repeat with the destination's intended owner paths **before copying real
@@ -103,12 +126,13 @@ profiles, human relay/device keys, service settings, and any independently
 stored backup keys. Supply every saved credential path; the program cannot
 discover files in directories it correctly cannot list.
 
-All checks must print PASS and exit 0. The probe requires an explicit sudo
-policy denial; a password request is **UNKNOWN and FAIL**, since it does not
-prove that the account lacks sudo grants. Have the administrator remove
-grants and audit group membership/policy rather than giving the job a password.
-It attempts directory enumeration and file reads. Missing paths, wrong types,
-I/O errors and unavailable commands fail; they are not access-denial evidence.
+All checks in both halves must print PASS and exit 0. The limited half attempts
+`sudo -n /usr/bin/id -u`; refusal or a password requirement passes **only this
+noninteractive execution row**. It does not prove absence of grants: the
+owner receipt holds that proof. It also attempts directory enumeration and
+file reads. The owner half catches missing paths and wrong types: the limited
+job alone cannot distinguish a typo behind a closed folder from a valid
+denial. I/O errors and unavailable commands fail, never count as refusals.
 Both live intended listeners must return HTTP 401/403 to a real MCP read,
 both without credentials and with invalid ones. A closed port, TLS failure,
 redirect, timeout, HTTP 200 or unrelated error is a failure, not proof of
@@ -135,11 +159,15 @@ mise exec -- go test -race -count=1 ./cmd/dibs -run '^(TestRunningStdioBridgeFol
 ```
 
 Check each actual exit status. These are selected checks, **not `task ci`**,
-and do not qualify real cross-account isolation, GUI login/reboot, WAN,
+and do not qualify the deployment's real CI account, GUI login/reboot, WAN,
 notification visibility or backup-key recovery. The probe tests include the
 adversarial controls: readable files and directories fail, a missing target
 fails, an accepting HTTP endpoint fails, offline and untrusted TLS fail,
-sudo success/password uncertainty fail, and one failed row fails the job.
+sudo execution/granted owner policy fail, mismatched/stale/unpinned owner
+receipts fail, and one failed row fails the job. On an authorized scratch Mac,
+an existing restricted account such as `nobody` can exercise the limited half
+via `sudo -n -u nobody <probe-binary> ...` without creating an account. Use
+an already privileged account as the negative control; do not edit sudoers.
 
 Then rehearse the following move/return procedure on disposable boards only.
 Use separately allocated paths/ports and separate approved machine identities;
@@ -167,11 +195,14 @@ acceptance is not a person seeing a banner or a turn in the visible app.
 
 ```console
 env DIBS_DIR=<source-dir> dibs doctor
-env DIBS_DIR=<source-dir> dibs stop
 env DIBS_DIR=<source-dir> dibs configure --service --remove
+env DIBS_DIR=<source-dir> dibs stop
 ```
 
-   Verify the daemon exited, no process holds its directory lock, and the
+   Unregister first so the service cannot restart the board between stop and
+   fencing. Unregister may itself stop the daemon: if the final stop reports
+   it already absent, verify that state rather than treating any error as
+   success. Verify the daemon exited, no process holds its directory lock, and the
    background service is unregistered. Merely losing a network connection
    is not a fence. Do not continue if any check is unreadable or uncertain.
    Preserve the service's original data-directory pin for the later client
@@ -323,7 +354,8 @@ instructions." The implementation and awake-time proof need separate approval.
 Return the destination's **current stopped board**, not the retained original.
 Stop the laptop's host/harness bridges and retire its old forward first, so
 they cannot accidentally send to a new local listener. On the destination,
-stop and unregister its service, prove no writer remains, and move its current
+unregister its service and then stop any remaining daemon, prove no writer
+remains, and move its current
 directory aside as a new fence. Copy that current stopped unit back to a
 **new staging directory** on the laptop. Move the laptop's joined profile
 aside as a unit, and place the current board at the selected local path only

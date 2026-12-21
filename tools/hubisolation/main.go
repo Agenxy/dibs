@@ -51,6 +51,11 @@ func run(args []string, out io.Writer) int {
 	join := fs.Int("join-port", 4779, "live loopback HTTPS join listener")
 	ca := fs.String("ca", "", "public, independently verified board CA PEM; not a private key")
 	primaryTLS := fs.Bool("primary-tls", false, "primary uses verified HTTPS rather than HTTP")
+	phase := fs.String("phase", "limited", "owner (privileged preflight) or limited (actual CI job)")
+	limitedUser := fs.String("limited-user", "", "limited account name, bound into the owner receipt")
+	receiptPath := fs.String("receipt", "", "owner writes a NEW public metadata receipt; limited job verifies it")
+	receiptHash := fs.String("receipt-sha256", "",
+		"limited phase: digest printed by owner, conveyed through trusted job configuration")
 	var credentials pathsFlag
 	fs.Var(&credentials, "credential", "existing saved credential to deny; repeat for EVERY location")
 	if err := fs.Parse(args); err != nil {
@@ -59,25 +64,66 @@ func run(args []string, out io.Writer) int {
 		}
 		return 2
 	}
-	if fs.NArg() != 0 || *uid < 0 || *board == "" || *key == "" || len(credentials) == 0 || *ca == "" ||
+	if fs.NArg() != 0 || *uid < 0 || len(credentials) == 0 ||
+		*limitedUser == "" || *receiptPath == "" ||
 		!validPorts(*primary, *join) {
 		_, _ = fmt.Fprintln(out, "FAIL setup: require --expected-uid, --board-dir, --key, "+
-			"one or more --credential, --ca and two distinct valid ports")
+			"one or more --credential, --ca, --limited-user, --receipt and two distinct valid ports")
 		return 2
 	}
+	plan := auditPlan{
+		User: *limitedUser, UID: *uid, Primary: *primary, Join: *join, PrimaryTLS: *primaryTLS,
+		Targets: []auditTarget{{"board directory", *board, true}, {"ledger key", *key, false}},
+	}
+	for i, path := range credentials {
+		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("saved credential %d", i+1), path, false})
+	}
+	if err := plan.bindCA(*ca); err != nil {
+		_, _ = fmt.Fprintln(out, "FAIL setup: invalid path list or public CA")
+		return 2
+	}
+	if *phase == "owner" {
+		return ownerAudit(out, plan, *receiptPath)
+	}
+	if *phase != "limited" {
+		_, _ = fmt.Fprintln(out, "FAIL setup: phase must be owner or limited")
+		return 2
+	}
+	return limitedAudit(out, plan, *receiptPath, *receiptHash, *ca)
+}
+
+func limitedAudit(out io.Writer, plan auditPlan, receiptPath, receiptHash, ca string) int {
+	if err := verifyReceipt(receiptPath, receiptHash, plan, time.Now()); err != nil {
+		_, _ = fmt.Fprintf(out, "FAIL owner receipt: %v\n", err)
+		return 1
+	}
 	results := []result{
+		{"owner receipt", "fresh owner-controlled audit binds account, exact paths, ports and CA", true},
 		{
 			"limited UID", "must match expected UID and must not be root",
-			os.Getuid() == *uid && os.Geteuid() == *uid && *uid != 0,
+			normalizedID(os.Getuid()) == plan.UID && normalizedID(os.Geteuid()) == plan.UID && plan.UID != 0,
 		},
 	}
 	results = append(results, sudoCheck())
-	results = append(results, readCheck("board directory", *board, true), readCheck("ledger key", *key, false))
-	for i, path := range credentials {
-		results = append(results, readCheck(fmt.Sprintf("saved credential %d", i+1), path, false))
+	for _, target := range plan.Targets {
+		results = append(results, readCheck(target.Name, target.Path, target.Directory))
 	}
-	results = append(results, networkChecks(*primary, *join, *primaryTLS, *ca)...)
+	results = append(results, networkChecks(plan.Primary, plan.Join, plan.PrimaryTLS, ca)...)
 	return report(out, results)
+}
+
+// Darwin's Go syscall can expose nobody as signed -2 while id/stat report
+// unsigned 4294967294. Compare the same kernel UID representation on both sides.
+func normalizedID(uid int) int {
+	n := int64(uid)
+	if n < 0 {
+		n += 1 << 32
+	}
+	value, err := strconv.Atoi(strconv.FormatInt(n, 10))
+	if err != nil {
+		return -1
+	}
+	return value
 }
 
 func validPorts(primary, join int) bool {
@@ -176,21 +222,22 @@ func deniedRead(name string, err error) result {
 func sudoCheck() result {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// -l catches policies allowing a command other than id; -n never prompts.
-	// No policy or credential is changed. Output is classified, never printed.
-	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "-l")
+	// This half proves noninteractive execution is refused, NOT absence of
+	// grants. On macOS the password check happens before policy evaluation.
+	// The owner receipt holds the independent no-grants proof.
+	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "/usr/bin/id", "-u")
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=C"}
 	data, err := cmd.CombinedOutput()
 	return sudoResult(data, err, ctx.Err())
 }
 
 func sudoResult(data []byte, err, timeout error) result {
-	name := "sudo policy"
+	name := "sudo noninteractive command"
 	if timeout != nil {
 		return result{name, "policy query timed out; UNKNOWN is failure", false}
 	}
 	if err == nil {
-		return result{name, "sudo lists a policy; administrator must remove all grants", false}
+		return result{name, "sudo executed a command; isolation failed", false}
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
@@ -198,10 +245,10 @@ func sudoResult(data []byte, err, timeout error) result {
 	}
 	text := string(data)
 	if strings.Contains(text, "not allowed to run sudo") || strings.Contains(text, "not in the sudoers file") ||
-		strings.Contains(text, "may not run sudo") {
-		return result{name, "sudo explicitly denies policy", true}
+		strings.Contains(text, "may not run sudo") || strings.Contains(text, "a password is required") {
+		return result{name, "command refused; owner receipt separately proves no sudo grants", true}
 	}
-	return result{name, "no explicit policy denial (password-required is UNKNOWN); administrator must audit", false}
+	return result{name, "command could not be verified refused; UNKNOWN is failure", false}
 }
 
 func endpointCheck(name, url string, transport http.RoundTripper, bogus bool) result {
