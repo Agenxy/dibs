@@ -41,6 +41,9 @@ func TestRemoteCommandDeduplicatesAfterObservedLocalAppIncarnation(t *testing.T)
 	}
 	const thread = "01a0696b-8446-7821-a992-9dc7f6a43a29"
 	worker := do(&core.Op{Kind: core.OpRegister, Name: "worker", SessionID: thread, Agent: &core.AgentInfo{Harness: "Codex", Surface: harnessenv.ChatGPTApp, HostID: "local-host"}})["token"].(string)
+	if err := e.AppReconnected(ctx, "local-host", harnessenv.AppIncarnation{PID: 4241, Start: "original-local-app"}); err != nil {
+		t.Fatal("setup original app:", err)
+	}
 	sender := do(&core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
 	mail := do(&core.Op{Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgQuestion, Body: "one original remote question"})
 	serial, ok := mail["msg_serial"].(uint64)

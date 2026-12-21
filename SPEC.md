@@ -1445,9 +1445,11 @@ socket write and command execution alone do not count as read receipts.
 Successful command delivery records only the original item keys
 captured before execution: an exit recheck skips those items and can offer new
 arrivals. The writer keeps these derived receipts bounded by retained coordination;
-losing them can repeat a delivery and cannot lose unread mail. An observed app
-incarnation change re-offers its outstanding items once; an earlier command
-completion cannot spend the replacement app's recovery.
+losing them can repeat a delivery and cannot lose unread mail. The board saves
+the observed Antigravity and ChatGPT incarnations with the receipts. When the
+board restarts, an unchanged app keeps its receipts and can recover unsent
+wakes. An observed replacement re-offers its outstanding items once. An earlier
+command completion cannot spend the replacement app's recovery.
 A non-blocking Stop neither marks those items delivered nor reads their outcome
 prefixes. Held information is delivered through SessionStart, `check_in` or
 `inbox`, or included in the next actionable Stop/socket digest under the shared
@@ -1470,9 +1472,12 @@ receiver acceptance.
 The additive socket-offer handshake reserves one in-flight write per host
 identity and current session. A successful kernel write deduplicates only the
 original mail, notice and announcement items in that offer. Later items are
-eligible immediately, with only the 200 ms arrival batch. The derived receipt
-view is bounded by retained coordination items and is lost on daemon restart;
-mail is never lost, and a restart can repeat a best-effort notice. Failed writes
+eligible immediately, with only the 200 ms arrival batch. The transport receipt
+view is bounded by retained coordination items and resets on daemon restart.
+The startup recovery pass separately uses durable derived evidence of items
+already presented or accepted by a command route. An unconfirmed socket write
+does not spend that recovery. Losing the derived evidence can repeat a wake
+without losing mail. Failed writes
 release the reservation, retain their original cause fence and get at most one
 retry. Neither lifecycle activity nor another item resets that original item's
 socket write receipt. An unconfirmed write retains the full held-peer Stop

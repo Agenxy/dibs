@@ -388,6 +388,7 @@ func run() error {
 	}
 	eng.SetHintFile(filepath.Join(*dir, "reattach-hints.json"))
 	eng.SetAdvisoryFile(filepath.Join(*dir, "scorer-advisories.json"))
+	eng.SetRestartWakeFile(filepath.Join(*dir, "wake-receipts.json"))
 	// SETTLED BEFORE SERVING. Nothing changes this identity afterwards; see
 	// keepAskingSupgang.
 	if _, err := checkRelocation(*dir, *opts.relocate, eng.NodeID()); err != nil {

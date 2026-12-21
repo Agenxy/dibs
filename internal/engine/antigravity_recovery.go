@@ -294,6 +294,8 @@ func (e *Engine) observeAntigravityHub(ctx context.Context, epoch string) {
 			return nil
 		}
 		e.antigravityHubEpoch = epoch
+		previous := e.restartWakes.antigravityEpoch
+		now := time.Now()
 		ids := make([]string, 0)
 		for id, l := range e.state.Agents {
 			if e.antigravityBinding(l) != 0 && !e.socketOwnsDelivery(l) {
@@ -302,18 +304,37 @@ func (e *Engine) observeAntigravityHub(ctx context.Context, epoch string) {
 		}
 		slices.Sort(ids)
 		for _, id := range ids {
-			l := e.state.Agents[id]
-			if !e.unreadAntigravityMail(l) {
-				continue
-			}
-			e.resetCommandIncarnation(id, epoch) // invalidates old in-flight receipts too
-			delete(e.antigravityAccepted, id)
-			if !e.noteArrivalDuringWake(id) {
-				e.retryWakeDecision(id)
-			}
+			e.recoverAntigravityWake(e.state.Agents[id], previous, epoch, now)
+		}
+		if previous != epoch {
+			e.restartWakes.antigravityEpoch = epoch
+			e.saveRestartWakes()
 		}
 		return nil
 	})
+}
+
+func (e *Engine) recoverAntigravityWake(l *core.Agent, previous, epoch string, now time.Time) {
+	if previous == epoch {
+		if !e.restartWakeOwed(l, now) {
+			return
+		}
+	} else {
+		if !e.unreadAntigravityMail(l) && !slices.ContainsFunc(e.takeNotices(l.ID), func(n notice) bool {
+			return core.IsExpiryEvent(n.Kind) && !n.Delivered && e.socketActionableNotice(n)
+		}) {
+			return
+		}
+		if previous != "" {
+			e.resetCommandIncarnation(l.ID, epoch) // invalidates old in-flight receipts too
+			delete(e.antigravityAccepted, l.ID)
+		} else if len(e.freshCommandKeys(l.ID, now)) == 0 {
+			return // startup may already have recovered this item
+		}
+	}
+	if !e.noteArrivalDuringWake(l.ID) {
+		e.retryWakeDecision(l.ID)
+	}
 }
 
 func (e *Engine) unreadAntigravityMail(l *core.Agent) bool {

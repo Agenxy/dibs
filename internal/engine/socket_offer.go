@@ -174,6 +174,7 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 		if err := e.consumeOutcomes(who, o.outcomes, now); err != nil {
 			panic(err)
 		}
+		e.rememberRestartPresentation(row, o.mail, o.notices, o.announcements)
 		delete(e.socketOffers, who)
 	}
 }

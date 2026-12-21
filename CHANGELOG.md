@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Acknowledging an expired request clears it for the recipient. Board restarts
+  recover unsent wakes and skip notices already presented or accepted by a wake route.
+
 ## [0.0.38] - 2026-12-20
 
 ### Fixed

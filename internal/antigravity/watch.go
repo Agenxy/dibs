@@ -153,8 +153,9 @@ func watchHub(
 		return err
 	}
 	defer h.close()
-	previous, _ := observe() // startup is a baseline, not a restart
-	observation := hubObservation{previous: previous, observe: observe, changed: changed}
+	// The recipient compares the first observation with its saved incarnation.
+	observation := hubObservation{observe: observe, changed: changed}
+	observation.refresh()
 	if ready != nil {
 		ready()
 	}
