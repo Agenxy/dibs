@@ -178,6 +178,9 @@ func TestNativeBrokerOwnsConcurrentAsks(t *testing.T) {
 		t.Fatalf("broker reading detail lost: %v", view)
 	}
 
+	// Handover withdraws the banner, not a reply window already open. A full
+	// cancel here would delete A's entry/window and its answer would disappear.
+	write(map[string]any{"type": "withdraw-banner", "id": "dibs.msg.broker.7"})
 	write(map[string]any{"type": "fixture_window", "id": "dibs.msg.broker.7", "action": "Approve"})
 	if frame := read("action", "dibs.msg.broker.7"); frame["action"] != "Approve" {
 		t.Fatalf("A received another ask's choice: %v", frame)

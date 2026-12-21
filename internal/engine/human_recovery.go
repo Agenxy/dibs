@@ -43,7 +43,9 @@ type humanPostingStore struct {
 }
 
 // SetHumanPostingStore loads the local projection after replay and before Run.
-// The upgrade checkpoint is independent of the discardable posting receipts.
+// The epoch binds discardable receipts to this board. Through distinguishes
+// historical unknown posting from recorded delivery; only a positive "none"
+// record permits recovery of an ask from before that checkpoint.
 func (e *Engine) SetHumanPostingStore(dir string) error {
 	epoch, err := loadHumanRecoveryEpoch(dir, e.state.NodeID, e.state.Serial)
 	if err != nil {
@@ -63,12 +65,16 @@ func (e *Engine) SetHumanPostingStore(dir string) error {
 		e.humanDelivery.bySerial = map[uint64]humanDelivery{}
 		for serial, route := range saved.Posted {
 			m := e.state.Messages[serial]
-			if m == nil || m.To != human || !humanAskType(m.Type) || serial <= epoch.Through ||
-				(route != "desktop" && route != "relay") {
+			if !humanPostingMail(m, human) ||
+				(route != "desktop" && route != "relay" && route != "none") {
 				continue
 			}
 			store.file.Posted[serial] = route
-			e.humanDelivery.bySerial[serial] = humanDelivery{Posted: true, Route: route, State: "posted"}
+			d := humanDelivery{Posted: true, Route: route, State: "posted"}
+			if route == "none" {
+				d.Posted, d.State = false, "unavailable"
+			}
+			e.humanDelivery.bySerial[serial] = d
 		}
 	}
 	e.humanDelivery.posting = store
@@ -125,20 +131,23 @@ func writeHumanPostingFile(path string, value any) error {
 	return os.Rename(tmp.Name(), path) // #nosec G703 -- daemon-owned data directory
 }
 
-// Record only positive acceptance and the route. This runs off the writer.
+// Record the route, including positively unavailable (none). Old readers ignore
+// that additive value; never let a delayed negative erase positive acceptance.
+// This runs off the writer. Unknown historical posting is NOT a negative.
 func (e *Engine) saveHumanPosting(serial uint64, route string) {
 	store := e.humanDelivery.posting
-	if store == nil || serial <= store.file.Through {
+	if store == nil {
 		return
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	if _, known := store.file.Posted[serial]; known {
+	previous, known := store.file.Posted[serial]
+	if known && (previous != "none" || route == "none") {
 		return
 	}
 	var droppedSerial uint64
 	var droppedRoute string
-	if len(store.file.Posted) >= humanPostingLimit {
+	if !known && len(store.file.Posted) >= humanPostingLimit {
 		oldest := serial
 		for key := range store.file.Posted {
 			oldest = min(oldest, key)
@@ -151,7 +160,11 @@ func (e *Engine) saveHumanPosting(serial uint64, route string) {
 	}
 	store.file.Posted[serial] = route
 	if err := writeHumanPostingFile(store.path, store.file); err != nil {
-		delete(store.file.Posted, serial)
+		if known {
+			store.file.Posted[serial] = previous
+		} else {
+			delete(store.file.Posted, serial)
+		}
 		if droppedSerial != 0 {
 			store.file.Posted[droppedSerial] = droppedRoute
 		}
@@ -163,15 +176,23 @@ func humanAskType(kind string) bool {
 	return kind == core.MsgQuestion || kind == core.MsgRequest
 }
 
-// On the writer. A board read that already established awareness needs no
-// startup retry. Deadlines and current posting evidence are checked again after
-// the off-loop native probe.
+func humanPostingMail(m *core.Message, human string) bool {
+	return m != nil && m.To == human && (humanAskType(m.Type) || m.HighPriorityNotify())
+}
+
+// On the writer. Legacy automatic identity setup could stamp unseen asks as
+// delivered. Only posting evidence and the epoch, not that mail state, decide
+// recovery. Deadlines are checked again after the off-loop native probe.
 func (e *Engine) needsHumanRecovery(m *core.Message, now time.Time) bool {
-	if m == nil || m.DeliveredAt != 0 || !humanAskType(m.Type) || m.To != e.humanIdentityLocked() {
+	if !humanPostingMail(m, e.humanIdentityLocked()) {
 		return false
 	}
 	pending, _ := nativeHumanPending(m, now)
-	return pending && !e.deliveryForHuman(m).Posted
+	d := e.deliveryForHuman(m)
+	store := e.humanDelivery.posting
+	// The old automatic identity ack marked unseen asks delivered. That is not
+	// posting evidence. But unknown mail before recording began must stay quiet.
+	return pending && !d.Posted && store != nil && (d.Route == "none" || m.Serial > store.file.Through)
 }
 
 func (e *Engine) startHumanPostingRecovery(ctx context.Context, now time.Time) {
@@ -182,7 +203,7 @@ func (e *Engine) startHumanPostingRecovery(ctx context.Context, now time.Time) {
 	}
 	var serials []uint64
 	for _, m := range e.state.MailTo(e.humanIdentityLocked()) {
-		if m.Serial > store.file.Through && e.needsHumanRecovery(m, now) {
+		if e.needsHumanRecovery(m, now) {
 			serials = append(serials, m.Serial)
 		}
 	}

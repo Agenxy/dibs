@@ -55,14 +55,42 @@ func TestPublicMessageNotificationAndCleanupUseInstalledHelper(t *testing.T) {
 			t.Fatalf("setup: private copied helper is not the actual lookup beside %q: %v", self, err)
 		}
 		t.Setenv(silenceEnv, "")
+		capture := filepath.Join(t.TempDir(), "withdraw-command")
+		t.Setenv("DIBS_TEST_WITHDRAW_CAPTURE", capture)
 		state := ""
 		choice, err := AskMessage("board-A", 7, "fixture", "fixture", func(s string) { state = s }, "Yes")
 		if err != nil || choice != "Yes" || state != "posted" {
 			t.Fatalf("keyed posting: %q %q %v", choice, state, err)
 		}
 		t.Setenv("DIBS_TEST_CLEANUP_MODE", "crash") // a transient helper must NOT run while the owner lives
+		answerCtx, stopAnswer := context.WithCancel(context.Background())
+		defer stopAnswer()
+		untrack := trackNativeAsk("dibs.msg.board-A.7", stopAnswer)
+		defer untrack()
+		if result := WithdrawBanners("board-A", []uint64{7}); result.State != "requested" {
+			t.Fatalf("banner-only handover: %+v", result)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		for {
+			data, err := os.ReadFile(capture)
+			if err == nil && string(data) == "dibs.msg.board-A.7" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("public handover never reached its broker: %s %v", data, err)
+			}
+			<-tick.C
+		}
+		if answerCtx.Err() != nil {
+			t.Fatal("handover cancelled an open reply")
+		}
 		if result := RemoveMessages("board-A", []uint64{7, 8}); result.State != "requested" {
 			t.Fatalf("live broker cleanup: %+v", result)
+		}
+		if answerCtx.Err() == nil {
+			t.Fatal("settlement failed to cancel its stale reply")
 		}
 		// Once that owner exits, the legacy batch-removal contract remains
 		// observable. A live broker must not spawn this transient helper.

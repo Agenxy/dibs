@@ -45,15 +45,24 @@ command the operator of that machine wrote, and reports. `dibs host-bridge
 keeps the bridge running across logins and reboots.
 
 **You hear from the board on your own Mac, wherever it runs.** Mail addressed
-to you (a question, a request to approve, a handoff) raises a notification on
-the machine running the board, which is the wrong place once that is a server.
-The installed host bridge presents it automatically on joined GUI machines
+to you (a question, a request to approve, a handoff) goes first to attached
+presenters, with the board's own usable notifier as the fallback. The installed
+host bridge presents it automatically on joined GUI machines
 with a usable notifier, under the existing host credential. No separate
 human relay, enrollment password or Touch ID is needed. The same native window
 offers choices, Approve/Deny and typed replies. Device signatures are silent;
 they prove the enrolled machine, not biometric presence. With no presenter
-attached, a multi-host hub leaves asks and unposted high-priority alerts pending
-instead of claiming delivery on its own screen. `docs/NETWORK.md` §8 describes
+attached, the hub posts locally if its own notifier is usable, even with other
+machines enrolled. Otherwise asks and unposted high-priority/contact alerts stay
+pending. Posting means OS acceptance, not that the person saw it. A later joined
+presenter takes over an unanswered local ask, with best-effort removal of the
+old banner but without closing a reply window already open. Even if banner
+cleanup fails, the joined notice proceeds; only one answer can settle the ask.
+Restart recovery is paced and limited to unexpired, unsettled asks and high-priority
+alerts without posting evidence. Historical unknown posting before records began
+stays quiet unless positively recorded unavailable; ordinary FYIs are not replayed.
+`dibs doctor` warns when the local notification route cannot post.
+`docs/NETWORK.md` §8 describes
 the authority and recovery boundaries; the old relay command is compatibility only.
 
 If the hub is a plaintext loopback daemon, which is the default, forward a port

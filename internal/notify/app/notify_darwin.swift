@@ -585,6 +585,7 @@ final class BrokerEntry {
     let timeSensitive: Bool
     var timer: DispatchSourceTimer?
     var beganPosting = false
+    var bannerWithdrawn = false
     var replyKind = ""
     var choices = [String]()
     var profile: String? = nil
@@ -714,6 +715,15 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
             emit("protocol_error", error: "invalid v1 notification command"); return
         }
         if type == "cancel" { remove(id, removeBanner: true); return }
+        // Additive command: an older broker refuses it without cancelling a
+        // live reply window. The remote notice still proceeds in that case.
+        if type == "withdraw-banner" {
+            entries[id]?.bannerWithdrawn = true
+            #if !DIBS_BROKER_FIXTURE
+            centre.removeDeliveredNotifications(withIdentifiers: [id])
+            #endif
+            return
+        }
         #if DIBS_BROKER_FIXTURE
         if type == "fixture_reopen", let dir = ProcessInfo.processInfo.environment["DIBS_BROKER_POSTED_DIR"],
            let bytes = try? Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent(id + ".plist")),
@@ -906,6 +916,9 @@ final class NativeNotificationBroker: NSObject, UNUserNotificationCenterDelegate
                 let level = entry.timeSensitive ? "timeSensitive" : "active"
                 self.emit("posted", id: entry.id, receipt: ["state": "posted", "settings": settings as Any? ?? NSNull(),
                           "interruption_level": level, "requested_interruption_level": level])
+                #if !DIBS_BROKER_FIXTURE
+                if entry.bannerWithdrawn { self.centre.removeDeliveredNotifications(withIdentifiers: [entry.id]) }
+                #endif
                 #if DIBS_BROKER_FIXTURE
                 if ProcessInfo.processInfo.environment["DIBS_BROKER_DISMISS_POSTED"] == "1" && !entry.buttons.isEmpty {
                     self.response(id: entry.id, action: UNNotificationDismissActionIdentifier, content: content)

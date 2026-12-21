@@ -38,6 +38,14 @@ func asBrokerHelper() {
 			emit(brokerEvent{ID: frame.ID, Event: "expired"})
 			continue
 		}
+		if frame.Type == "withdraw-banner" {
+			if path := os.Getenv("DIBS_TEST_WITHDRAW_CAPTURE"); path != "" {
+				if err := os.WriteFile(path, []byte(frame.ID), 0o600); err != nil {
+					os.Exit(3)
+				}
+			}
+			continue
+		}
 		if frame.Type != "post" {
 			os.Exit(3)
 		}

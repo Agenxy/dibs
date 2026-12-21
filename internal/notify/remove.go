@@ -62,6 +62,16 @@ func MessageDelivered(ctx context.Context, node string, serial uint64) bool {
 // RemoveMessages asks this Mac to remove exactly these board-scoped messages.
 // Its structured reply distinguishes new helpers from old ones that ignore flags.
 func RemoveMessages(node string, serials []uint64) Cleanup {
+	return removeMessages(node, serials, false)
+}
+
+// WithdrawBanners is a handover, not settlement. Never cancel an active reply
+// window or its answer context. Cleanup remains best-effort, not absence proof.
+func WithdrawBanners(node string, serials []uint64) Cleanup {
+	return removeMessages(node, serials, true)
+}
+
+func removeMessages(node string, serials []uint64, preserveWindows bool) Cleanup {
 	fail := func(state string, err error) Cleanup {
 		return Cleanup{State: state, BestEffort: true, Error: err.Error()}
 	}
@@ -79,8 +89,13 @@ func RemoveMessages(node string, serials []uint64) Cleanup {
 	if goos != "darwin" || silenced() {
 		return fail("unsupported", ErrUnsupported)
 	}
-	cancelNativeAsks(ids)
-	if owned, err := cleanupThroughBroker(ids); owned {
+	command := "cancel"
+	if preserveWindows {
+		command = "withdraw-banner"
+	} else {
+		cancelNativeAsks(ids)
+	}
+	if owned, err := cleanupThroughBroker(ids, command); owned {
 		if err != nil {
 			return fail("failed", err)
 		}

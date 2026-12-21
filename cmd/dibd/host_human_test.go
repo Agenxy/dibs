@@ -23,9 +23,9 @@ import (
 
 type noHubHumanScreen struct{ t *testing.T }
 
-func (noHubHumanScreen) Available() bool { return true }
+func (noHubHumanScreen) Available() bool { return false }
 func (n noHubHumanScreen) Ask(humanask.Message) (humanask.Answer, error) {
-	n.t.Error("multi-host hub substituted its own screen for an absent presenter")
+	n.t.Error("hub used a notifier that cannot post")
 	return humanask.Answer{}, nil
 }
 

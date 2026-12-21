@@ -354,7 +354,7 @@ func makeBrokerPost(id, title, subtitle, excerpt string, detail *AskDetail, butt
 // Existing-owner cleanup uses the same private command pipe. Starting a
 // transient app for ordinary withdrawal would reintroduce another bundle
 // instance exactly while other asks remain live. No owner is started here.
-func cleanupThroughBroker(ids []string) (bool, error) {
+func cleanupThroughBroker(ids []string, command string) (bool, error) {
 	nativeBrokerProcess.Lock()
 	b := nativeBrokerProcess.broker
 	nativeBrokerProcess.Unlock()
@@ -367,7 +367,7 @@ func cleanupThroughBroker(ids []string) (bool, error) {
 	default:
 	}
 	for _, id := range ids {
-		if err := b.send(brokerPost{Version: 1, Type: "cancel", ID: id}); err != nil {
+		if err := b.send(brokerPost{Version: 1, Type: command, ID: id}); err != nil {
 			return true, err
 		}
 	}
