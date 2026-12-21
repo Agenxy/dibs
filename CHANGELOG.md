@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Qualified Claude Code bridges rotate both mailbox credentials when adopting
+  explicit credentials from an existing session. Doctor and board settings
+  list agents whose credential custody is still explicit or unconfirmed.
+
 - Machine-local host binding lets a Dibs hub move and return without Supgang.
   `dibs host bind` keeps an existing HostID or creates one for a new
   destination. Relocation verifies destination authority before changing a

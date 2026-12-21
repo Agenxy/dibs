@@ -307,9 +307,38 @@ func TestManagedRegistrationKeepsAStoredScopedMailbox(t *testing.T) {
 	if saved["agent_id"] != prior["agent_id"] || saved["credential_mode"] != "bridge" || saved["token"] != nil {
 		t.Fatal("legacy scoped recovery did not keep the exact mailbox in managed mode")
 	}
+	checkIn := map[string]any{}
+	if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, "check_in", "", checkIn, time.Now())) == 0 {
+		t.Fatal("could not stamp the verified check-in")
+	}
+	if got := f.call("check_in", checkIn); got["ok"] != true {
+		t.Fatal("the qualified bridge could not use its committed credentials")
+	}
 	retained, err := readBridgeCredentialMap(filepath.Join(f.dir, scopedNonceStore))
 	if err != nil || retained[canonicalNonceKey(project, scope)] != fixtureNonce {
 		t.Fatal("managed registration did not preserve the nonce-only client's entry")
+	}
+	rotated := f.direct(t, "inbox", map[string]any{"token": prior["token"]})
+	if rotated["code"] != "E_BAD_TOKEN" {
+		t.Fatal("the qualified adoption did not revoke its previously explicit token")
+	}
+	found := false
+	for _, value := range retained {
+		var credential struct {
+			Agent      string
+			Token      string
+			Nonce      string
+			Generation uint64
+		}
+		if json.Unmarshal([]byte(value), &credential) == nil && credential.Agent == prior["agent_id"] {
+			found = true
+			if credential.Generation != 1 || credential.Nonce == fixtureNonce || credential.Token == prior["token"] {
+				t.Fatal("the private store did not commit the replacement")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the exact mailbox lost its private credential record")
 	}
 	resume := f.call("resume", map[string]any{"nonce": fixtureNonce, "resume_id": "explicit-transcript-fixture"})
 	if resume["rpc_error"] == nil || resume["token"] != nil {

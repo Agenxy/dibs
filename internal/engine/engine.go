@@ -569,6 +569,9 @@ func (e *Engine) execWithReceipt(
 	if err := e.admitAddressedOp(op); err != nil {
 		return nil, err
 	}
+	if op.Kind == core.OpRotateAgentCredentials {
+		return e.rotateOwnCredentials(op, now)
+	}
 	recovery, err := e.prepareCredentialRecovery(op)
 	if err != nil {
 		return nil, err

@@ -94,7 +94,8 @@ func SupportsReaderRequirement(kind, feature string) bool {
 		case FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
 			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
 			FeatureServiceSenders,
-			FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact:
+			FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
+			FeatureAgentCredentialPair:
 			return true
 		}
 		return false

@@ -135,6 +135,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /help", s.help)
 	mux.HandleFunc("GET /events", s.sse)
 	mux.HandleFunc("GET /api/board", s.apiBoard)
+	mux.HandleFunc("GET /api/agent-credentials", s.apiCredentialInventory)
+	mux.HandleFunc("GET /api/admin/agent-credentials", s.apiCredentialInventory)
 	mux.HandleFunc("GET /api/traffic", s.apiTraffic)
 	mux.HandleFunc("GET /api/messages", s.apiMessages)
 	// Why the Dibs tab is empty. Without this a board with matching switched
@@ -145,6 +147,15 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// The human's write surface. Same session gate as the board itself.
 	s.registerActions(mux)
 	s.registerMedia(mux)
+}
+
+func (s *Server) apiCredentialInventory(w http.ResponseWriter, r *http.Request) {
+	inventory, err := s.eng.AgentCredentialInventory(r.Context())
+	if err != nil {
+		http.Error(w, "credential inventory unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeActJSON(w, http.StatusOK, inventory)
 }
 
 func (s *Server) help(w http.ResponseWriter, _ *http.Request) {

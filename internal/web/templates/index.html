@@ -118,6 +118,7 @@ if (inheritedTheme === "dark" || inheritedTheme === "light") document.documentEl
     <label><input type="checkbox" id="desktop-approvals"> Confirm privileged desktop approvals with Touch ID</label>
     <p class="setting-help">Applies to desktop approvals that grant a role, permission or mailbox access. Ordinary questions and requests are unaffected.</p>
     <p id="desktop-approval-state" role="status" aria-live="polite"></p>
+    <p id="agent-credential-state" hidden></p>
   </details>
 
   <footer class="foot">
@@ -205,6 +206,14 @@ async function loadDesktopApproval() {
   try {
     await desktopApprovalRequest({})
     document.getElementById("human-settings").hidden = false
+    const response = await boardFetch("/api/admin/agent-credentials")
+    if (response.ok) {
+      const inventory = await response.json()
+      const output = document.getElementById("agent-credential-state")
+      const names = inventory.explicit_names.join(", ")
+      output.textContent = `${inventory.explicit_count} agents with explicit or unconfirmed credentials${names ? " · " + names : ""}`
+      output.hidden = false
+    }
   } catch { /* An unkeyed page must not expose an acting control. */ }
 }
 document.getElementById("desktop-approvals").addEventListener("change", async (event) => {

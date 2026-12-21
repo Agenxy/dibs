@@ -125,6 +125,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	wantOp := map[string]bool{
 		// Additive notify-only service authority. Never rename these tags.
 		"service_sender": true, "service_id": true,
+		"bridge_credential_custody": true, "expected_credential_generation": true,
 		"board_link": true, "link_id": true, "link_transfer": true, "link_receipt": true, "public_members": true,
 		// Additive project state and explicit charter consent.
 		"project_id": true, "project_managers": true, "project_charter": true, "project_version": true,
@@ -502,7 +503,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	// keep in step with, and it is the only reason a rename has to be noticed.
 	legacyOp := map[string]bool{}
 	for key := range wantOp {
-		if key != "service_sender" && key != "service_id" {
+		switch key {
+		case "service_sender", "service_id", "bridge_credential_custody", "expected_credential_generation":
+		default:
 			legacyOp[key] = true
 		}
 	}
@@ -556,7 +559,8 @@ const (
 	// Adds host_credential. Removing it restores e8494ad266521b15.
 	// Adds only service_sender and service_id; removing those restores
 	// 845743f6f7577be1, asserted independently above.
-	frozenOpFingerprint       = "sha256:168919119649d51e"
+	// Mailbox credential ownership and the expected generation add two tags.
+	frozenOpFingerprint       = "sha256:e1b72e2ff83a18d2"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -878,9 +882,10 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		// A hand-maintained list somebody must remember is exactly as good as the
 		// memory, which is why the completeness check below now enumerates the
 		// package rather than trusting this. Found by the pre-release review.
-		"OpActivityCheckpoint": {core.OpActivityCheckpoint, "activity_checkpoint"},
-		"OpBindSession":        {core.OpBindSession, "bind_session"},
-		"OpAntigravityBinding": {core.OpAntigravityBinding, "antigravity_binding"},
+		"OpActivityCheckpoint":     {core.OpActivityCheckpoint, "activity_checkpoint"},
+		"OpRotateAgentCredentials": {core.OpRotateAgentCredentials, "rotate_agent_credentials"},
+		"OpBindSession":            {core.OpBindSession, "bind_session"},
+		"OpAntigravityBinding":     {core.OpAntigravityBinding, "antigravity_binding"},
 
 		"OpAntigravityApprovalContact": {core.OpAntigravityApprovalContact, "antigravity_approval_contact"},
 		"OpAntigravityApprovalCleared": {core.OpAntigravityApprovalCleared, "antigravity_approval_cleared"},
