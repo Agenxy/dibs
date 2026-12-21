@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/agenxy/dibs/internal/selfupdate"
@@ -210,12 +211,9 @@ func publishDraft(ctx context.Context, c config, run runner) error {
 	if c.publicationAudit != nil {
 		c.publicationAudit.uploaded = true
 	}
-	s, exists, err = status(ctx, c, run)
+	s, err = waitForPayload(ctx, c, run, false)
 	if err != nil {
 		return err
-	}
-	if !exists {
-		return errors.New("release disappeared before verification")
 	}
 	if !s.Draft {
 		return verifyPublicStage(ctx, c, s, run)
@@ -303,6 +301,13 @@ func confirmPublished(ctx context.Context, c config, run runner, cause error) er
 }
 
 func confirmPublishEdit(ctx context.Context, c config, run runner, cause error) error {
+	if cause == nil {
+		s, err := waitForPayload(ctx, c, run, true)
+		if err != nil {
+			return fmt.Errorf("publish edit reported success: %w", err)
+		}
+		return verifyPublicStage(ctx, c, s, run)
+	}
 	s, exists, err := status(ctx, c, run)
 	if err != nil {
 		return errors.Join(cause, fmt.Errorf("publish status is unknown: %w", err))
@@ -311,17 +316,42 @@ func confirmPublishEdit(ctx context.Context, c config, run runner, cause error) 
 		return errors.Join(cause, errors.New("release is absent after publish edit"))
 	}
 	if s.Draft {
-		outcome := "publish edit reported success"
-		if cause != nil {
-			outcome = "publish edit failed: " + cause.Error()
-		}
-		return fmt.Errorf("release v%s is still a draft; %s; retry with %s", c.version,
-			outcome, publishOnlyRecoveryCommand(c))
+		return fmt.Errorf("release v%s is still a draft; publish edit failed: %w; retry with %s", c.version,
+			cause, publishOnlyRecoveryCommand(c))
 	}
 	if err = verifyPublicStage(ctx, c, s, run); err != nil {
 		return errors.Join(cause, err)
 	}
 	return nil
+}
+
+func waitForPayload(ctx context.Context, c config, run runner, public bool) (releaseStatus, error) {
+	expected := assets(c.version)
+	return waitForRelease(ctx, c, run, func(s releaseStatus) (string, error) {
+		seen := make(map[string]bool, len(s.Assets))
+		for _, a := range s.Assets {
+			if seen[a.Name] {
+				return "", fmt.Errorf("release has duplicate asset %q", a.Name)
+			}
+			if !slices.Contains(expected, a.Name) {
+				return "", fmt.Errorf("release has unexpected asset %q", a.Name)
+			}
+			seen[a.Name] = true
+		}
+		if !s.Draft && !s.Immutable {
+			if !public {
+				return "", requireImmutablePublic(s)
+			}
+			return "waiting for immutable public state; " + immutableReleaseHint, nil
+		}
+		if len(seen) < len(expected) {
+			return fmt.Sprintf("waiting for %d required assets", len(expected)-len(seen)), nil
+		}
+		if public && s.Draft {
+			return "still a draft; retry with " + publishOnlyRecoveryCommand(c), nil
+		}
+		return "", nil
+	})
 }
 
 func publishOnlyRecoveryCommand(c config) string {

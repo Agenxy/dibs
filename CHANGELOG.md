@@ -22,6 +22,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   detects fresh launch refusals. Explicit removal decides ownership before
   stopping the board and clears its receipt only after confirmed job removal.
 
+- Release publishing waits briefly for GitHub to list a confirmed upload or
+  publish, and reports the last observed state if that wait expires.
+
 ## [0.0.36] - 2026-12-20
 
 ### Fixed
