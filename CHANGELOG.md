@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.39] - 2026-12-21
+
 ### Fixed
 
 - Acknowledging an expired request clears it for the recipient. Board restarts
