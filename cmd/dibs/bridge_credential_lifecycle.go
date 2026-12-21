@@ -31,10 +31,6 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	if call.secondary || in.separateMailbox(record, name, nonce) {
 		return in.prepareExplicitLifecycle(line, call, record, name, nonce)
 	}
-	if in.tool == "register" && name == "" && record.ownsRecoveryNonce(nonce) {
-		name = record.Name
-		in.args["name"] = name
-	}
 	if refusal := in.lifecycleRefusal(line, record); refusal != nil {
 		return nil, nil, refusal
 	}
@@ -53,6 +49,7 @@ func (in bridgeCredentialInput) prepareLifecycle(
 		return nil, nil, credentialRefusal(line, "cannot save bridge recovery intent", resumeBridgeHint)
 	}
 	call.lifecycle, call.nonce, call.resumeID = true, record.Nonce, record.ResumeID
+	call.priorName = record.Name
 	delete(in.args, "nonce")
 	in.setCredentialSession(call.session)
 	if in.tool == "resume" {
@@ -196,7 +193,8 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 	case c.secondary:
 		return c.finishExplicit(line, reply, id, token)
 	case c.lifecycle && id != "" && token != "":
-		if err := c.commit(id, token); err != nil {
+		name := readCredentialNameReply(reply).nameFor(toolNameOf(line), id)
+		if err := c.commit(id, token, name); err != nil {
 			return credentialRefusal(line, "the board answered but its bridge credential could not be saved",
 				resumeBridgeHint), true
 		}
@@ -209,6 +207,7 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 	case c.lifecycle:
 		return c.publicReply(line, reply, code, "the board did not confirm the managed registration"), false
 	default:
+		c.rememberBoardName(toolNameOf(line), reply)
 		return c.publicReply(line, reply, code, "the board did not accept the managed call"), true
 	}
 }
@@ -228,13 +227,14 @@ func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token stri
 	return reply, true
 }
 
-func (c *bridgeCredentialCall) commit(id, token string) error {
+func (c *bridgeCredentialCall) commit(id, token string, name credentialName) error {
 	_, err := c.store.change(func(current *bridgeCredential) (bool, error) {
 		if current.Nonce != c.nonce || current.ResumeID != c.resumeID ||
 			(current.Agent != "" && current.Agent != id) {
 			return false, errors.New("credential recovery changed before it was saved")
 		}
 		current.Agent, current.Token, current.Transport = id, token, c.route.activation()
+		name.save(current, c.priorName)
 		if c.resumeID != "" {
 			current.ResumeID = ""
 		}

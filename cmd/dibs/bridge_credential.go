@@ -52,6 +52,7 @@ type bridgeCredentialCall struct {
 	route       bridgeCredentialRoute
 	store       bridgeCredentialStore
 	token       string
+	priorName   string
 	nonce       string
 	resumeID    string
 	lifecycle   bool
@@ -442,7 +443,7 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 		return nil, nil, credentialRefusal(line, "the bridge needs to recover its saved mailbox", resumeBridgeHint)
 	}
 	delete(in.args, "token")
-	call.token = record.Token
+	call.token, call.priorName = record.Token, record.Name
 	return encodeCredentialCall(line, in, call)
 }
 
