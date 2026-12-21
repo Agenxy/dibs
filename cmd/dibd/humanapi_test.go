@@ -34,7 +34,8 @@ import (
 type relayHarness struct {
 	t      *testing.T
 	eng    *engine.Engine
-	srv    *httptest.Server
+	url    string
+	client *http.Client
 	priv   *ecdsa.PrivateKey
 	pub    string
 	key    string
@@ -66,7 +67,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	}
 	der, _ := x509.MarshalPKIXPublicKey(&priv.PublicKey)
 	return &relayHarness{
-		t: t, eng: eng, srv: srv, priv: priv,
+		t: t, eng: eng, url: srv.URL, client: srv.Client(), priv: priv,
 		pub: base64.StdEncoding.EncodeToString(der), secret: secret,
 	}
 }
@@ -74,7 +75,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 func (h *relayHarness) post(path string, hdr map[string]string, body any) (int, map[string]any) {
 	h.t.Helper()
 	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPost, h.srv.URL+path, bytes.NewReader(raw))
+	req, _ := http.NewRequest(http.MethodPost, h.url+path, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	if h.host != "" {
 		req.Header.Set("X-Dibs-Host-Credential", h.host)
@@ -82,7 +83,7 @@ func (h *relayHarness) post(path string, hdr map[string]string, body any) (int, 
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := h.srv.Client().Do(req)
+	resp, err := h.client.Do(req)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -136,12 +137,12 @@ func (h *relayHarness) session() string {
 // attach opens the stream and returns the notices it carries, one per read.
 func (h *relayHarness) attach(ctx context.Context, session string) <-chan engine.HumanNotice {
 	h.t.Helper()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.srv.URL+"/api/human/stream", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.url+"/api/human/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+session)
 	if h.host != "" {
 		req.Header.Set("X-Dibs-Host-Credential", h.host)
 	}
-	resp, err := h.srv.Client().Do(req) //nolint:bodyclose // closed by the reader goroutine below
+	resp, err := h.client.Do(req) //nolint:bodyclose // closed by the reader goroutine below
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -322,7 +323,7 @@ func TestTheBoardsSecretIsNotAPerson(t *testing.T) {
 	if code, _ := h.post("/api/human/answer", asAgent, map[string]any{"serial": serial, "disposition": "answer", "body": "x"}); code != http.StatusUnauthorized {
 		t.Errorf("an answer with the board's secret was answered %d", code)
 	}
-	req, _ := http.NewRequest(http.MethodGet, h.srv.URL+"/api/human/stream", nil)
+	req, _ := http.NewRequest(http.MethodGet, h.url+"/api/human/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+h.secret)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

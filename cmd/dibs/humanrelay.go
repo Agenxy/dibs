@@ -13,10 +13,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -186,6 +188,21 @@ func postJSON(c *http.Client, url string, hdr map[string]string, v, out any) (in
 	return postJSONContext(context.Background(), c, url, hdr, v, out)
 }
 
+type relayHTTPError struct {
+	status int
+	why    string
+	hint   string
+}
+
+func (e *relayHTTPError) Error() string {
+	if e.hint != "" {
+		return fmt.Sprintf("the board answered HTTP %d: %s (%s)", e.status, e.why, e.hint)
+	}
+	return fmt.Sprintf("the board answered HTTP %d: %s", e.status, e.why)
+}
+
+var errRelayReplyIncomplete = errors.New("the relay response did not arrive intact")
+
 func postJSONContext(ctx context.Context, c *http.Client, url string, hdr map[string]string, v, out any) (int, error) {
 	body, _ := json.Marshal(v)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
@@ -201,7 +218,7 @@ func postJSONContext(ctx context.Context, c *http.Client, url string, hdr map[st
 		return 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode != http.StatusOK {
 		var refusal struct{ Error, Hint string }
 		_ = json.Unmarshal(raw, &refusal)
@@ -209,10 +226,10 @@ func postJSONContext(ctx context.Context, c *http.Client, url string, hdr map[st
 		if msg == "" {
 			msg = strings.TrimSpace(string(raw))
 		}
-		if refusal.Hint != "" {
-			msg += " (" + refusal.Hint + ")"
-		}
-		return resp.StatusCode, fmt.Errorf("the board answered HTTP %d: %s", resp.StatusCode, msg)
+		return resp.StatusCode, &relayHTTPError{status: resp.StatusCode, why: msg, hint: refusal.Hint}
+	}
+	if readErr != nil {
+		return resp.StatusCode, fmt.Errorf("%w: %w", errRelayReplyIncomplete, readErr)
 	}
 	if out != nil {
 		return resp.StatusCode, json.Unmarshal(raw, out)
@@ -245,7 +262,9 @@ type relay struct {
 
 	mu      sync.Mutex
 	session string
-	busy    map[uint64]bool // being shown now, so a re-sent notice is not shown twice
+	opening chan struct{}
+	busy    map[uint64]bool // being shown or waiting for the board to take its answer
+	settled []uint64        // recent terminal answers can still be in a stream snapshot
 	retry   time.Duration
 }
 
@@ -254,15 +273,16 @@ func newRelay(origin string, st relayState, key signer, ask func(humanask.Messag
 		ctx:    context.Background(),
 		origin: origin, st: st, key: key, ask: ask,
 		client: daemonClient(30 * time.Second), stream: daemonClient(0),
-		busy: map[uint64]bool{}, retry: 5 * time.Second,
+		busy: map[uint64]bool{}, opening: make(chan struct{}, 1), retry: 5 * time.Second,
 	}
 }
 
-// challenge asks the board for a nonce and signs msgFor(node, nonce) after a
-// finger, returning the nonce, the signature and the node.
-func (r *relay) challenge(msgFor func(node, nonce string) []byte, reason string) (nonce, sig string, err error) {
+// challenge verifies the enrolled board and, when requested, signs its nonce.
+func (r *relay) challenge(
+	ctx context.Context, msgFor func(node, nonce string) []byte, reason string,
+) (nonce, sig string, err error) {
 	var ch struct{ Nonce, Node string }
-	if status, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/challenge", r.bearer(),
+	if status, err := postJSONContext(ctx, r.client, r.origin+"/api/human/challenge", r.bearer(),
 		map[string]string{"key": r.st.Key}, &ch); err != nil {
 		return "", "", r.openingError(status, err)
 	}
@@ -272,26 +292,52 @@ func (r *relay) challenge(msgFor func(node, nonce string) []byte, reason string)
 		return "", "", fmt.Errorf("the board at %s is node %s, but this Mac enrolled with node %s",
 			r.origin, ch.Node, r.st.Node)
 	}
+	if msgFor == nil {
+		return ch.Nonce, "", nil // only confirm the enrolled board before resending an unsigned answer
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
 	sig, err = r.key.Sign(msgFor(ch.Node, ch.Nonce), reason)
 	return ch.Nonce, sig, err
 }
 
 // open starts a signed session. Only the legacy enclave signer asks for Touch ID.
-func (r *relay) open() error {
-	nonce, sig, err := r.challenge(humankey.SessionMessage, "receive your Dibs messages on this Mac")
+func (r *relay) ensureSession(ctx context.Context) error {
+	select {
+	case r.opening <- struct{}{}:
+		defer func() { <-r.opening }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if r.bearer()["Authorization"] != "Bearer " {
+		return nil
+	}
+	nonce, sig, err := r.challenge(ctx, humankey.SessionMessage, "receive your Dibs messages on this Mac")
 	if err != nil {
 		return err
 	}
 	var out struct{ Session string }
-	if status, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/session", r.bearer(), map[string]string{
+	if status, err := postJSONContext(ctx, r.client, r.origin+"/api/human/session", r.bearer(), map[string]string{
 		"key": r.st.Key, "nonce": nonce, "signature": sig,
 	}, &out); err != nil {
 		return r.openingError(status, err)
+	}
+	if out.Session == "" {
+		return errRelayReplyIncomplete
 	}
 	r.mu.Lock()
 	r.session = out.Session
 	r.mu.Unlock()
 	return nil
+}
+
+func (r *relay) expireBearer(authorization string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if authorization == "Bearer "+r.session {
+		r.session = ""
+	}
 }
 
 func (r *relay) bearer() map[string]string {
@@ -323,10 +369,12 @@ func (r *relay) openingError(status int, err error) error {
 // follow keeps the relay attached until ctx ends. A dropped stream reuses the
 // session; a refused session requires a fresh signature (silent for host keys).
 func (r *relay) follow(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	r.ctx = ctx
 	for ctx.Err() == nil {
 		if r.bearer()["Authorization"] == "Bearer " {
-			if err := r.open(); err != nil {
+			if err := r.ensureSession(ctx); err != nil {
 				if r.coordination != "" && (errors.Is(err, errHostEnrollmentLost) || errors.Is(err, errNotSigned)) {
 					return err // host bridge owns bounded re-enrollment/recovery
 				}
@@ -341,9 +389,6 @@ func (r *relay) follow(ctx context.Context) error {
 		}
 		err := r.attach(ctx)
 		if errors.Is(err, errSessionGone) {
-			r.mu.Lock()
-			r.session = ""
-			r.mu.Unlock()
 			continue
 		}
 		if ctx.Err() == nil {
@@ -370,7 +415,8 @@ func (r *relay) attach(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for k, v := range r.bearer() {
+	credentials := r.bearer()
+	for k, v := range credentials {
 		req.Header.Set(k, v)
 	}
 	req.Header.Set("Accept", "text/event-stream")
@@ -380,6 +426,7 @@ func (r *relay) attach(ctx context.Context) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized {
+		r.expireBearer(credentials["Authorization"])
 		return errSessionGone
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -430,8 +477,10 @@ func (r *relay) receiveNotice(data string, cleanupJobs chan<- *engine.Notificati
 		return
 	}
 	r.mu.Lock()
-	showing := r.busy[n.Serial]
-	r.busy[n.Serial] = true
+	showing := r.busy[n.Serial] || slices.Contains(r.settled, n.Serial)
+	if !showing {
+		r.busy[n.Serial] = true
+	}
 	r.mu.Unlock()
 	if !showing {
 		go r.handle(n)
@@ -440,9 +489,17 @@ func (r *relay) receiveNotice(data string, cleanupJobs chan<- *engine.Notificati
 
 // handle shows one notice and sends back whatever the person said.
 func (r *relay) handle(n engine.HumanNotice) {
+	var settled bool
 	defer func() {
 		r.mu.Lock()
 		delete(r.busy, n.Serial)
+		if settled {
+			const replayWindow = 64
+			if len(r.settled) == replayWindow {
+				r.settled = r.settled[1:]
+			}
+			r.settled = append(r.settled, n.Serial)
+		}
 		r.mu.Unlock()
 	}()
 	// A link for the daemon's own Mac is not authority to open a thread on
@@ -471,10 +528,7 @@ func (r *relay) handle(n engine.HumanNotice) {
 	if a.Disposition == "" {
 		return
 	}
-	if err := r.answer(n, a); err != nil {
-		slog.Warn("your answer did not reach the board; the message is still open there",
-			"msg", n.Serial, "err", err)
-	}
+	settled = r.sendAnswer(n, a)
 }
 
 func (r *relay) delivery(serial uint64, state, failure string) {
@@ -515,7 +569,63 @@ func (r *relay) cleanupNotifications(batch *engine.NotificationCleanup) {
 	}
 }
 
-func (r *relay) answer(n engine.HumanNotice, a humanask.Answer) error {
+func (r *relay) sendAnswer(n engine.HumanNotice, a humanask.Answer) bool {
+	ctx := r.ctx
+	if !n.Deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, n.Deadline)
+		defer cancel()
+	}
+	// A comment does not close a request. Only resend one after the board
+	// confirms that its expired session prevented the submission.
+	var terminal bool
+	switch a.Disposition {
+	case "approve", "deny", "answer", "decline":
+		terminal = true
+	}
+	delay := r.retry
+	for attempt := 0; ctx.Err() == nil; attempt++ {
+		err := r.answer(ctx, n, a, attempt > 0)
+		if err == nil || relayRefused(err, http.StatusConflict, "already answered") {
+			return terminal
+		}
+		retry := errors.Is(err, errSessionGone) || terminal && retryRelayAnswer(err)
+		if !retry || r.st.Node == "" || n.Deadline.IsZero() {
+			var reply *relayHTTPError
+			if errors.As(err, &reply) {
+				slog.Warn("the board refused your answer", "msg", n.Serial, "status", reply.status)
+			} else if ctx.Err() == nil {
+				slog.Warn("your answer was not sent to the board", "msg", n.Serial)
+			}
+			return false
+		}
+		if attempt == 0 {
+			slog.Info("your answer is waiting to be sent to the board", "msg", n.Serial)
+		}
+		sleepCtx(ctx, delay)
+		delay = min(2*delay, 30*time.Second)
+	}
+	return false
+}
+
+func relayRefused(err error, status int, why string) bool {
+	var reply *relayHTTPError
+	return errors.As(err, &reply) && reply.status == status && reply.why == why
+}
+
+func retryRelayAnswer(err error) bool {
+	var transport *url.Error
+	var reply *relayHTTPError
+	return errors.Is(err, errRelayReplyIncomplete) || errors.As(err, &transport) ||
+		(errors.As(err, &reply) && reply.status >= 500 && reply.status < 600)
+}
+
+func (r *relay) answer(ctx context.Context, n engine.HumanNotice, a humanask.Answer, retry bool) error {
+	if retry {
+		if err := r.ensureSession(ctx); err != nil {
+			return err
+		}
+	}
 	body := map[string]any{"serial": n.Serial, "disposition": a.Disposition, "body": a.Body}
 	// A grant needs a fresh signature on THIS answer, even with a session.
 	if n.Privileged() && a.Disposition == "approve" {
@@ -528,20 +638,23 @@ func (r *relay) answer(n engine.HumanNotice, a humanask.Answer) error {
 			adopt = humanask.OneLine(n.AdoptName) + " (formerly " + n.Adopt + ")"
 		}
 		reason := "Approve: " + strings.TrimPrefix(humanask.RequestTitle(from, n.Grant, adopt, n.Merge), "Dibs · ")
-		nonce, sig, err := r.challenge(func(node, nonce string) []byte {
+		nonce, sig, err := r.challenge(ctx, func(node, nonce string) []byte {
 			return humankey.AnswerMessage(node, n.Serial, a.Disposition, nonce)
 		}, reason)
 		if err != nil {
 			return err
 		}
 		body["nonce"], body["signature"] = nonce, sig
-	}
-	status, err := postJSONContext(r.ctx, r.client, r.origin+"/api/human/answer", r.bearer(), body, nil)
-	if status == http.StatusUnauthorized && !n.Privileged() {
-		// The session lapsed under a pending answer: one more Touch ID, once.
-		if oerr := r.open(); oerr == nil {
-			_, err = postJSONContext(r.ctx, r.client, r.origin+"/api/human/answer", r.bearer(), body, nil)
+	} else if retry {
+		if _, _, err := r.challenge(ctx, nil, ""); err != nil {
+			return err
 		}
+	}
+	credentials := r.bearer()
+	_, err := postJSONContext(ctx, r.client, r.origin+"/api/human/answer", credentials, body, nil)
+	if relayRefused(err, http.StatusUnauthorized, "no relay session") {
+		r.expireBearer(credentials["Authorization"])
+		return errSessionGone
 	}
 	return err
 }

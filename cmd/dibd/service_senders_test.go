@@ -15,7 +15,8 @@ import (
 
 func TestServiceSenderHTTPSBothListenersAndNoAuthorityFallback(t *testing.T) {
 	f := newCloudFixture(t)
-	join := httptest.NewTLSServer(joinedOnlyHandler(f.eng, "board-secret"))
+	human := registerHumanAPI(http.NewServeMux(), f.eng, nil, t.TempDir())
+	join := httptest.NewTLSServer(joinedOnlyHandler(f.eng, "board-secret", human))
 	t.Cleanup(join.Close)
 	if _, err := f.eng.Do(t.Context(), &core.Op{Kind: core.OpRegister, Name: "recipient"}); err != nil {
 		t.Fatal(err)

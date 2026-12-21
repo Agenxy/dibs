@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -35,7 +36,8 @@ func (d *diagnosis) checkJoinedHostCredential(dir string) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Dibs-Local", marker)
-	resp, err := daemonClient(4 * time.Second).Do(req)
+	client := daemonClient(4 * time.Second)
+	resp, err := client.Do(req)
 	if err != nil {
 		d.bad("joined board unreachable", err.Error())
 		return earlyDoctorResult(d.probs, d.warns)
@@ -62,6 +64,7 @@ func (d *diagnosis) checkJoinedHostCredential(dir string) error {
 	d.ok("joined host credential accepted over HTTPS")
 	d.noteJoinedHub(&board)
 	d.ok("joined board: the ledger lives on the daemon serving it")
+	d.checkJoinedHumanEnrollment(client, origin(), marker)
 	evidence, err := joinedSeatEvidence([]byte(rpc.Result.Contents[0].Text))
 	if err != nil {
 		d.warn("joined wake evidence is unreadable; coverage is UNKNOWN",
@@ -69,6 +72,45 @@ func (d *diagnosis) checkJoinedHostCredential(dir string) error {
 	}
 	checkJoinedCoverage(dir, &board, attachedHosts(), antigravity.Installed(), evidence, d.ok, d.warn)
 	return earlyDoctorResult(d.probs, d.warns)
+}
+
+// The real enrollment handler refuses an empty body before creating a key.
+// This distinguishes reaching that handler from having a relay or GUI ready.
+func (d *diagnosis) checkJoinedHumanEnrollment(client *http.Client, board, credential string) {
+	const unavailable = "human requests cannot be shown on this computer"
+	const checkHub = "ask the hub operator to check human enrollment on the joined listener"
+	req, err := http.NewRequest(http.MethodPost, board+hostHumanEnrollPath, http.NoBody)
+	if err != nil {
+		d.warn(unavailable+" because the hub address is invalid", checkHub)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dibs-Local", credential)
+	resp, err := client.Do(req)
+	if err != nil {
+		d.warn(unavailable+" because the hub did not answer the human enrollment check", checkHub)
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusBadRequest {
+		var emptyBodyRefusal struct{ Error string }
+		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&emptyBodyRefusal) == nil &&
+			strings.HasPrefix(emptyBodyRefusal.Error, "the body did not parse:") {
+			d.ok("the hub's human enrollment route accepts the joined host credential")
+			return
+		}
+	}
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		d.warn(unavailable+" because the hub returned HTTP 404 for human enrollment",
+			"ask the hub operator to update dibd so the joined listener serves human enrollment")
+	case http.StatusUnauthorized, http.StatusForbidden:
+		d.warn(fmt.Sprintf("%s because the hub refused this host's human enrollment (HTTP %d)",
+			unavailable, resp.StatusCode), checkHub)
+	default:
+		d.warn(fmt.Sprintf("could not verify joined human delivery because the enrollment check returned HTTP %d",
+			resp.StatusCode), checkHub)
+	}
 }
 
 // Identity is not route coverage. The generic command verdict supplied this

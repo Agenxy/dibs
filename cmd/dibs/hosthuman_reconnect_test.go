@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/adminpw"
+	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/humanask"
 	"github.com/agenxy/dibs/internal/procexec"
@@ -39,7 +41,8 @@ func TestHostHumanReenrollsAfterHostReissue(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
-	origin, client, admin := hostHumanRecoveryDaemon(t)
+	fixture := hostHumanRecoveryDaemon(t)
+	origin, client, admin := fixture.joinURL, fixture.join, fixture.admin
 	credential := admin("add")
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
@@ -224,7 +227,13 @@ func (b *hostRecoveryBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func hostHumanRecoveryDaemon(t *testing.T) (string, *http.Client, func(string) string) {
+type hostHumanDaemonFixture struct {
+	joinURL, mainURL, secret string
+	join, main               *http.Client
+	admin                    func(string, ...string) string
+}
+
+func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
 	t.Helper()
 	dir := cliIPCProfile(t)
 	binary := filepath.Join(t.TempDir(), "dibd")
@@ -246,6 +255,11 @@ func hostHumanRecoveryDaemon(t *testing.T) (string, *http.Client, func(string) s
 		}
 	}
 	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
+	joinPort := testport.Reserve(t, "tcp", "127.0.0.1:0")
+	config := fmt.Appendf(nil, "[join]\naddr = %q\n", joinPort.Addr)
+	if err := os.WriteFile(filepath.Join(dir, "dibs.toml"), config, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	origin := "https://" + port.Addr
 	log, err := os.Create(filepath.Join(dir, "daemon.log"))
 	if err != nil {
@@ -259,6 +273,7 @@ func hostHumanRecoveryDaemon(t *testing.T) (string, *http.Client, func(string) s
 	prepare.Dir, prepare.Env = cmd.Dir, cmd.Env
 	testexec.PrepareExecutable(t, prepare)
 	port.Release(t)
+	joinPort.Release(t)
 	if err := cmd.Start(); err != nil {
 		_ = log.Close()
 		t.Fatal(err)
@@ -304,16 +319,26 @@ func hostHumanRecoveryDaemon(t *testing.T) (string, *http.Client, func(string) s
 	if !ready {
 		t.Fatal("setup: actual fixture daemon did not become ready")
 	}
-	admin := func(action string) string {
+	admin := func(action string, host ...string) string {
 		t.Helper()
+		hostID := "human-recovery-host"
+		if len(host) != 0 {
+			hostID = host[0]
+		}
 		var out struct{ Credential string }
 		status, err := postJSON(client, origin+"/api/admin/host-credentials", map[string]string{
 			"X-Dibs-Local": secret, "X-Dibs-Admin": password,
-		}, map[string]string{"action": action, "host_id": "human-recovery-host", "label": "Recovery fixture"}, &out)
+		}, map[string]string{"action": action, "host_id": hostID, "label": "Recovery fixture"}, &out)
 		if err != nil || status != http.StatusOK {
 			t.Fatalf("setup: host %s: HTTP%d %v", action, status, err)
 		}
 		return out.Credential
 	}
-	return origin, client, admin
+	joinTLS := client.Transport.(*http.Transport).Clone()
+	joinTLS.TLSClientConfig.ServerName = boardconfig.JoinTLSName
+	joinClient := &http.Client{Transport: joinTLS}
+	t.Cleanup(joinClient.CloseIdleConnections)
+	return hostHumanDaemonFixture{
+		joinURL: "https://" + joinPort.Addr, mainURL: origin, secret: secret, join: joinClient, main: client, admin: admin,
+	}
 }

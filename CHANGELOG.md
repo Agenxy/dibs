@@ -9,6 +9,17 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Joined computers can receive and answer human requests through the hub's
+  join listener. `dibs doctor` identifies hubs whose join listener cannot
+  enroll a joined host for human notifications.
+- A human answer that closes a request or question stays in memory while its
+  relay reconnects. The relay retries before the request deadline and avoids
+  prompting again while the answer is pending.
+
+## [0.0.39] - 2026-12-21
+
+### Fixed
+
 - Acknowledging an expired request clears it for the recipient. Board restarts
   recover unsent wakes and skip notices already presented or accepted by a wake route.
 - The daemon no longer re-reads every saved Claude app session each time it
