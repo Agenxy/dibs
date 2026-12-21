@@ -36,17 +36,19 @@ func verifyAppService(archive string, have map[string]entry) error {
 	if err := json.Unmarshal(body, &fields); err != nil {
 		return err
 	}
-	for key, want := range map[string]any{
+	expected := map[string]any{
 		"Label": "org.agenxy.dibs.daemon", "BundleProgram": "Contents/MacOS/dibd",
 		"ProgramArguments":            []any{"Contents/MacOS/dibd", "-app-service"},
 		"AssociatedBundleIdentifiers": []any{"org.agenxy.dibs"}, "RunAtLoad": true,
 		"KeepAlive": map[string]any{"SuccessfulExit": false}, "ProcessType": "Interactive",
-	} {
+		"Umask": float64(0o077),
+	}
+	for key, want := range expected {
 		if !reflect.DeepEqual(fields[key], want) {
 			return fmt.Errorf("%s: app service %s = %v, want %v", archive, key, fields[key], want)
 		}
 	}
-	if len(fields) != 7 {
+	if len(fields) != len(expected) {
 		return fmt.Errorf("%s: unexpected app service manifest fields; review the service contract", archive)
 	}
 	if err := compareAppDaemon(archive, have); err != nil {

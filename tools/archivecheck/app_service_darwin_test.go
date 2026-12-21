@@ -20,7 +20,7 @@ func TestArchiveVerifiesWholeAppService(t *testing.T) {
 		"dibd":                         {archiveIdentityImage(t, "org.agenxy.dibs.daemon"), 0o755},
 		notifierExecutable:             {archiveIdentityImage(t, "org.agenxy.dibs"), 0o755},
 		"Dibs.app/Contents/Info.plist": {[]byte(`<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.agenxy.dibs</string><key>CFBundleExecutable</key><string>dibs-notify</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string></dict></plist>`), 0o644},
-		serviceManifest:                {[]byte(`<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>org.agenxy.dibs.daemon</string><key>BundleProgram</key><string>Contents/MacOS/dibd</string><key>ProgramArguments</key><array><string>Contents/MacOS/dibd</string><string>-app-service</string></array><key>AssociatedBundleIdentifiers</key><array><string>org.agenxy.dibs</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ProcessType</key><string>Interactive</string></dict></plist>`), 0o644},
+		serviceManifest:                {[]byte(`<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>org.agenxy.dibs.daemon</string><key>BundleProgram</key><string>Contents/MacOS/dibd</string><key>ProgramArguments</key><array><string>Contents/MacOS/dibd</string><string>-app-service</string></array><key>AssociatedBundleIdentifiers</key><array><string>org.agenxy.dibs</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ProcessType</key><string>Interactive</string><key>Umask</key><integer>63</integer></dict></plist>`), 0o644},
 	}
 	files[bundledDaemon] = files["dibd"]
 	for name, item := range files {
@@ -71,6 +71,8 @@ func TestArchiveVerifiesWholeAppService(t *testing.T) {
 	for _, tc := range []struct{ name, member, old, new, diagnosis string }{
 		{"missing-service", serviceManifest, "", "", "manifest"},
 		{"wrong-service", serviceManifest, "-app-service", "-check", "ProgramArguments"},
+		{"missing-umask", serviceManifest, "<key>Umask</key><integer>63</integer>", "", "Umask"},
+		{"wrong-umask", serviceManifest, "<integer>63</integer>", "<integer>18</integer>", "Umask"},
 		{"broken-seal", "Dibs.app/Contents/Info.plist", "<string>1</string>", "<string>2</string>", "seal"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
