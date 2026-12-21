@@ -5,6 +5,41 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Daily encrypted live-board backups on macOS and Linux. The hub verifies the
+  encrypted cut before sending it, and restore checks a signed receipt and
+  leaves the board cold until explicit relocation. `dibs doctor` reports
+  failed or stale backups.
+- A hub move/return/recovery runbook and a two-part CI-account isolation probe:
+  the owner verifies paths and account policy, then the actual limited job
+  checks access and unauthenticated listeners against a pinned owner receipt.
+- `dibs doctor` audits private Dibs logs, state and credentials without
+  repairing them; `--private-path` includes custom backups and monitor state.
+  Used profiles group findings by folder and cause with bounded examples;
+  protected retained program copies are summarized, not mistaken for exposed
+  credentials or charged against the private-state scan budget. Owner-edited
+  `dibs.toml` inside a private profile can warn about readable mode bits while
+  still permitting a healthy report. Unsafe ownership, links and write access
+  remain problems.
+
+### Fixed
+
+- A killed credential cache writer no longer leaves its pending writes in the
+  way of the next recovery transaction.
+
+- macOS service logs are owner-only, including existing ordinary 0644 logs.
+  Unsafe log objects are left untouched; a fresh private fallback or discarded
+  diagnostics keeps logging failures from stopping coordination. Independent
+  crash output preserves panic traces in the safe log.
+- Generated certificates stored in the board profile are 0600. Serving startup
+  tightens legacy ordinary certificate files without reissuing their identity;
+  unsafe objects remain untouched and are reported for review.
+- Generated macOS bridge units can refresh their logging policy without
+  retargeting their recorded board, data directory or binary. Hand edits and
+  other accounts' write authority refuse; the old unit is backed up privately,
+  and reload remains explicit.
+
 ## [0.0.40] - 2026-12-21
 
 ### Added

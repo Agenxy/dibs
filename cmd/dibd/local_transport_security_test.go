@@ -165,6 +165,9 @@ func TestQDaemonChild(t *testing.T) {
 	if os.Getenv("DIBS_Q_CHECK") == "1" {
 		os.Args = append(os.Args, "-check")
 	}
+	if os.Getenv("DIBS_Q_RELOCATE") == "1" {
+		os.Args = append(os.Args, "-relocate")
+	}
 	flag.CommandLine = cloudFlagSet()
 	if err := run(); err != nil {
 		t.Fatal(err)

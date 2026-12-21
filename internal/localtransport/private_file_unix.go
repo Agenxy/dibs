@@ -6,8 +6,10 @@
 package localtransport
 
 import (
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -33,4 +35,30 @@ func ReadPrivateFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	return io.ReadAll(f)
+}
+
+// TightenPrivateFile repairs read-only exposure of a known Dibs-owned file,
+// never foreign write authority, an ACL, a link, or the file's contents.
+func TightenPrivateFile(path string) error {
+	path = filepath.Clean(path)
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if err := singleOwnedFile(path, info, "stored file"); err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("stored file %s permits other writers; inspect provenance before repairing modes", path)
+	}
+	if err := checkCredentialDescriptorACL(f); err != nil {
+		return err
+	}
+	return f.Chmod(0o600)
 }

@@ -103,6 +103,8 @@ func (d *diagnosis) run(verbose bool) error {
 	d.dataDir = dir
 	d.note("data directory source: " + selected.Source)
 	d.serviceDirectoryNote(selected)
+	d.auditPrivateData(dir)
+	d.auditLogUnits(dir)
 	if !d.ipcPreflight {
 		d.checkJoinListenerConfig(dir)
 	}

@@ -96,7 +96,7 @@ func ensureGuestCA(dir string, ip netip.Addr) (*x509.Certificate, *ecdsa.Private
 	if err := writeGuestIdentity(dir, "guest-ca-key.pem", "EC PRIVATE KEY", keyDER, 0o600); err != nil {
 		return nil, nil, err
 	}
-	if err := writeGuestIdentity(dir, "guest-ca.pem", "CERTIFICATE", der, 0o644); err != nil {
+	if err := writeGuestIdentity(dir, "guest-ca.pem", "CERTIFICATE", der, 0o600); err != nil {
 		return nil, nil, err
 	}
 	parsed, err := x509.ParseCertificate(der)

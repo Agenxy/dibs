@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/minio/sio"
 )
 
@@ -204,6 +205,13 @@ func (s *Store) Open(id string) (*BlobReader, error) {
 		_ = f.Close()
 	}
 	return r, err
+}
+
+// OpenArchiveBlob reads an existing archived blob without creating directories
+// or running the normal daemon startup sweep.
+func OpenArchiveBlob(root string, box *ledger.Box, id string) (*BlobReader, error) {
+	s := Store{blobsDir: filepath.Join(root, "blobs"), box: box}
+	return s.Open(id)
 }
 
 func (s *Store) openFile(f *os.File, id string) (*BlobReader, error) {

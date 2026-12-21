@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/boardconfig"
 
 	"github.com/agenxy/dibs/internal/appfirewall"
@@ -46,6 +47,7 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/notify"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/privatelog"
 	"github.com/agenxy/dibs/internal/supgang"
 	"github.com/agenxy/dibs/internal/transfer"
 	xport "github.com/agenxy/dibs/internal/transport"
@@ -158,6 +160,29 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	return o, registerScorerFlagsOn(fs)
 }
 
+// prepareServingFiles sets up writable profile state for a serving daemon.
+// A replay check leaves the directory, certificates and log descriptors alone.
+func prepareServingFiles(dir string, appService bool) error {
+	var tightening *localtransport.DirectoryTightening
+	if localtransport.Supported() {
+		prepared, err := localtransport.PrepareDirectory(dir, time.Now())
+		if err != nil {
+			return err
+		}
+		tightening = prepared
+	}
+	if appService || os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(dir, "dibd.log") {
+		appServiceLogs(dir)
+	}
+	tightenStoredCertificates(dir)
+	if tightening != nil {
+		slog.Warn("tightened private data directory", "path", dir,
+			"old_mode", tightening.FromMode, "new_mode", "0700", "at", tightening.At,
+			"notice_error", tightening.NoticeError)
+	}
+	return nil
+}
+
 func run() error {
 	startedAt := time.Now()
 	// `-man` before anything else: it must work with no data directory, no
@@ -213,23 +238,10 @@ func run() error {
 	if err := checkPrivateTLSKey(cfg.TLSKey); err != nil {
 		return err
 	}
-	var directoryTightening *localtransport.DirectoryTightening
-	if localtransport.Supported() && !*check {
-		prepared, err := localtransport.PrepareDirectory(*dir, time.Now())
-		if err != nil {
+	if !*check {
+		if err := prepareServingFiles(*dir, *opts.appService); err != nil {
 			return err
 		}
-		directoryTightening = prepared
-	}
-	if *opts.appService && !*check {
-		if err := appServiceLogs(*dir); err != nil {
-			return fmt.Errorf("app service log: %w", err)
-		}
-	}
-	if directoryTightening != nil {
-		slog.Warn("tightened private data directory", "path", *dir,
-			"old_mode", directoryTightening.FromMode, "new_mode", "0700", "at", directoryTightening.At,
-			"notice_error", directoryTightening.NoticeError)
 	}
 
 	// Bounded in-memory log tail: the daemon can answer "what just happened?"
@@ -357,6 +369,9 @@ func run() error {
 			"                          applies, archives the original beside it, and\n"+
 			"                          shows you what it would discard before doing it)",
 			err, filepath.Join(*dir, "ledger.jsonl"))
+	}
+	if err := boardbackup.CheckRestoreCut(*dir, nodeID, st.Serial, led.HeadHash()); err != nil {
+		return err
 	}
 	head := led.HeadHash()
 	if len(head) > 12 {
@@ -694,7 +709,8 @@ func run() error {
 				"migrate to verified HTTPS end-to-end through SSH and trust the board CA. "+
 				"This route must never carry local coordination credentials")
 	}
-	localFailure, closeLocal, err := startLocalIPC(ctx, *dir, privateHandler, clients, stop)
+	localHandler := localBackupHandler(ctx, *dir, cfg, eng, led, bs, privateHandler)
+	localFailure, closeLocal, err := startLocalIPC(ctx, *dir, localHandler, clients, stop)
 	if err != nil {
 		_ = ln.Close()
 		return err

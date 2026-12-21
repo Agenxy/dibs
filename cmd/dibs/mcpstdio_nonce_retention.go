@@ -6,13 +6,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/procinfo"
 )
 
@@ -87,6 +90,34 @@ func compactNonceChoices(all map[string]string) {
 	}
 }
 
+var nonceTempSweeps sync.Map
+
+func recoverNonceWrites(dir string) error {
+	for _, name := range []string{scopedNoncePending, legacyNoncePending} {
+		path := filepath.Join(dir, name)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return fmt.Errorf("interrupted nonce cache pathname %s is a directory; move it aside", name)
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		slog.Debug("removed an interrupted nonce cache entry", "name", name)
+	}
+	now := time.Now()
+	if last, ok := nonceTempSweeps.Load(dir); !ok || now.Sub(last.(time.Time)) >= nonceScopeSweepEvery {
+		removeAbandonedNonceWrites(dir, now)
+		nonceTempSweeps.Store(dir, now)
+	}
+	return nil
+}
+
 // The caller holds the kernel lock for current writers. Legacy writers may
 // still use their own lock. Leave their temporaries alone while it exists and
 // allow for interrupted writers by removing only regular, aged CreateTemp
@@ -112,7 +143,11 @@ func removeAbandonedNonceWrites(dir string, now time.Time) {
 		if err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) < nonceTempGrace {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
+		path := filepath.Join(dir, entry.Name())
+		if localtransport.PrivateFile(path, false) != nil {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			slog.Debug("could not remove an interrupted nonce cache write", "err", err)
 		}
 	}

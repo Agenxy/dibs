@@ -12,7 +12,8 @@ import (
 
 // The unit carries exactly the join recipe's variables and runs `dibs
 // host-bridge` and nothing else; a data directory with no wake table, or no
-// board address, gets no unit; and an existing unit is not overwritten.
+// board address, gets no unit. Current generated macOS units are unchanged;
+// hand edits still refuse, and Linux retains its existing refusal contract.
 func TestTheBridgeUnitCarriesTheJoinRecipeAndNothingElse(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -74,7 +75,7 @@ func TestTheBridgeUnitCarriesTheJoinRecipeAndNothingElse(t *testing.T) {
 		t.Error("an unsupported platform got a unit")
 	}
 
-	// Written once, for this platform, and refused the second time.
+	// Written once. Re-running a current generated Mac unit changes nothing.
 	if err := hostBridgeUnit(); err != nil {
 		t.Fatalf("hostBridgeUnit: %v", err)
 	}
@@ -82,8 +83,12 @@ func TestTheBridgeUnitCarriesTheJoinRecipeAndNothingElse(t *testing.T) {
 	if _, err := os.Stat(target); err != nil {
 		t.Fatalf("the unit was not written at %s: %v", target, err)
 	}
-	if err := hostBridgeUnit(); err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Errorf("an existing unit was overwritten: %v", err)
+	if err := hostBridgeUnit(); runtimeGOOS() == "darwin" {
+		if err != nil {
+			t.Errorf("current generated unit should be unchanged: %v", err)
+		}
+	} else if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("an existing Linux unit was overwritten: %v", err)
 	}
 	// Readable, and distinct for two directories that read the same.
 	if s := bridgeUnitSlug("/x/.dibs-hub:4777"); !strings.HasPrefix(s, "dibs-hub-4777-") || len(s) != len("dibs-hub-4777-")+8 {

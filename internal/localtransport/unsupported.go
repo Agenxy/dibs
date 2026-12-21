@@ -13,10 +13,13 @@ import (
 	"time"
 )
 
-func Supported() bool                                { return false }
-func peerPID(net.Conn) int                           { return 0 }
-func owned(os.FileInfo) bool                         { return false }
-func CheckDir(string, bool) error                    { return errors.New(UnsupportedHint) }
+func Supported() bool             { return false }
+func peerPID(net.Conn) int        { return 0 }
+func owned(os.FileInfo) bool      { return false }
+func CheckDir(string, bool) error { return errors.New(UnsupportedHint) }
+
+// CheckDirectoryBoundary has no supported private-directory implementation here.
+func CheckDirectoryBoundary(string) error            { return errors.New(UnsupportedHint) }
 func checkSocket(string) error                       { return errors.New(UnsupportedHint) }
 func verifyPeer(net.Conn) error                      { return errors.New(UnsupportedHint) }
 func Dial(context.Context, string) (net.Conn, error) { return nil, errors.New(UnsupportedHint) }

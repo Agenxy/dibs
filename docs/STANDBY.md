@@ -15,8 +15,9 @@ one. Automatic failover needs a lease and fencing that Dibs does not have; see
 
 ## What a copy is
 
-The copy is the WHOLE data directory, as one unit. None of these files can be
-substituted from anywhere else:
+For routine encrypted copies of a running board, see [Daily encrypted board
+backups](BACKUP.md). For raw copies, keep the whole data directory as a unit.
+None of these files can be substituted from anywhere else:
 
 | File | Why it must come along |
 |---|---|
@@ -28,8 +29,8 @@ substituted from anywhere else:
 | `tls-ca.pem`, `tls-ca-key.pem`, `tls-cert.pem`, `tls-key.pem` | the board CA every joined machine has pinned |
 | `invites.json`, `admin.hash`, `dibs.toml` | issued invitations, the board's admin password, its configuration |
 
-**A copy is taken only while `dibd` is stopped, or from an atomic filesystem
-snapshot.** Never `rsync` a running board. Compaction writes the snapshot and
+**Take a raw directory copy while `dibd` is stopped or from an atomic
+filesystem snapshot.** Never `rsync` a running board. Compaction writes the snapshot and
 then trims the ledger, so a live copy can catch one without the other: a
 snapshot newer than its ledger, or a ledger trimmed past its snapshot.
 Neither is a board. The two safe forms:
@@ -46,9 +47,8 @@ Neither is a board. The two safe forms:
 Exclude `lock`, `dibd.sock` and `dibd.log` from the copy. A dead daemon's
 `lock` is harmless, but the standby should start from a clean one.
 
-Schedule the copy from the operator's own scheduler (a systemd timer, cron, or
-launchd). Dibs runs no timers. The interval is the data you are prepared to
-lose.
+For a scheduled live capture, use the daily backup job. The interval
+between verified cuts bounds the data you are prepared to lose.
 
 ## Keeping the standby cold
 
@@ -71,17 +71,15 @@ step without proof of the first.
 **1. Fence.** Make it impossible for the old primary to write to its board
 again. Use whichever of these is available, strongest first:
 
-- The primary is reachable: `dibs stop`, disable its service
-  (`systemctl disable`, or the launchd equivalent), and move its data
-  directory aside (`mv <dir> <dir>.fenced-<date>`). A daemon that restarts
-  later finds no board to write.
+- The primary is reachable. Disable or unregister its supervisor so the
+  daemon cannot restart. Stop the writer if it is still running, verify it
+  has exited, then move its data directory aside
+  (`mv <dir> <dir>.fenced-<date>`).
 - The primary is unreachable but its power is controllable: power it off at
   the PDU, hypervisor or IPMI, and keep it off until the move-aside above
   has been done.
-- Neither: remove its network path to every client, by withdrawing its
-  address at the switch or firewall, or detaching its Supgang membership.
-  This fences CLIENTS from it, not the daemon itself, so the move-aside is
-  still owed as soon as the machine is reachable.
+- If you can only isolate the primary from the network, wait until you can
+  fence its writer. Local processes may still write while it is isolated.
 
 Record which fence was used and when. If none can be applied, **do not
 promote**: a board that is down is recoverable, and a forked board is not.
@@ -89,7 +87,8 @@ promote**: a board that is down is recoverable, and a forked board is not.
 **2. Promote.** On the standby:
 
 1. If the latest copy is a filesystem snapshot, restore it to the data
-   directory. If it is a stopped copy, it is already in place.
+   directory. If it is a stopped copy or a verified encrypted restore,
+   place the cold directory at its intended destination.
 2. Start `dibd` with the same `-dir`, the address clients will reach, and
    `-relocate`. The directory records the computer that served it, and a
    daemon that finds itself on another one refuses to start without that
@@ -132,18 +131,19 @@ there.
 ## Rejoin the former primary with its default profile
 
 After promotion, the former hub can join as a client while keeping the
-profile path its plugins and hooks already use. Stop its old daemon, disable
-its service, record the selected directory (`dibs doctor`), and move that
+profile path its plugins and hooks already use. Disable its service, stop
+its old daemon and verify it is gone, record the selected directory (`dibs doctor`), and move that
 whole directory to a fenced sibling path. On macOS, keep the bundled service's
 `data_dir` pin pointing at the original path. Disable the daemon background
 item before moving the directory. The pin still selects the client profile.
 
 On the former hub, run the following with the address visible on that machine
-and the board key pin from the promoted hub. For a forwarded `[join]` listener,
+and the board key pin from the promoted hub. Give `--from` a working copy of the immutable retained source because
+the command writes the join fence there. For a forwarded `[join]` listener,
 use the local HTTPS address and the pin from `dibs fingerprint --join`.
 
 ```console
-dibs mcp-config --board https://127.0.0.1:5779 --default --from <fenced-dir> --pin <hub-key-pin>
+dibs mcp-config --board https://127.0.0.1:5779 --default --from <working-copy-of-fenced-dir> --pin <hub-key-pin>
 ```
 
 An agent holding the hub board's **admin** role can mint the credential without
@@ -242,7 +242,7 @@ Run the whole procedure against a copy before relying on it:
 1. Take a stopped copy of a scratch hub to a second machine.
 2. Write some mail and a claim on the primary after the copy, so the loss is
    visible.
-3. Fence the primary by stopping it, disabling it and moving its directory aside.
+3. Disable the primary supervisor, stop and verify the writer, then move its directory aside.
 4. Promote the standby, repoint one joined machine, and verify as above.
 5. Confirm the post-copy mail and claim are absent. That is the loss window,
    measured.

@@ -488,7 +488,7 @@ func ensureCA(caCert, caKey string) (*x509.Certificate, *ecdsa.PrivateKey, error
 	if err := writePEM(caKey, "EC PRIVATE KEY", keyDER, 0o600); err != nil {
 		return nil, nil, err
 	}
-	if err := writePEM(caCert, "CERTIFICATE", der, 0o644); err != nil {
+	if err := writePEM(caCert, "CERTIFICATE", der, 0o600); err != nil {
 		return nil, nil, err
 	}
 	cert, err := x509.ParseCertificate(der)
@@ -642,7 +642,7 @@ func writePEMChain(path string, ders ...[]byte) error {
 	for _, der := range ders {
 		b = append(b, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
 	}
-	return publishTLSFile(path, b, 0o644)
+	return publishTLSFile(path, b, 0o600)
 }
 
 // covers reports whether cert names every address a fresh one would name for

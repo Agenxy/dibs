@@ -35,6 +35,25 @@ func CheckDir(dir string, create bool) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	if err := privateDirectoryAccess(dir, f, info); err != nil {
+		return err
+	}
+	return checkAuthorityFiles(dir)
+}
+
+// CheckDirectoryBoundary checks only a real owned 0700 directory, its ACLs
+// and trusted ancestors. It does not inspect child authority/credential files;
+// profile admission must continue to use CheckDir or InspectDirectory instead.
+func CheckDirectoryBoundary(dir string) error {
+	f, info, err := openProfileDirectory(dir, false)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return privateDirectoryAccess(dir, f, info)
+}
+
+func privateDirectoryAccess(dir string, f *os.File, info os.FileInfo) error {
 	if info.Mode().Perm() != 0o700 {
 		return directoryModeError(dir)
 	}
@@ -44,7 +63,7 @@ func CheckDir(dir string, create bool) error {
 	if err := checkAncestors(filepath.Clean(dir), info); err != nil {
 		return err
 	}
-	return checkAuthorityFiles(dir)
+	return nil
 }
 
 func openProfileDirectory(dir string, create bool) (*os.File, os.FileInfo, error) {
