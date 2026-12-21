@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -60,7 +59,6 @@ type humanReceipt struct {
 }
 
 type humanDeliveries struct {
-	remoteHosts   atomic.Bool // derived from replayed host credentials; read safely off writer
 	mu            sync.Mutex
 	notifier      HumanNotifier
 	nativeProfile string // routing metadata, never an answer capability
@@ -68,6 +66,7 @@ type humanDeliveries struct {
 	posting       *humanPostingStore
 	contactIssued map[uint64]bool // a contact alert actually left the settle timer
 	cleanup       chan NotificationCleanup
+	workers       sync.WaitGroup // writer-admitted persistence, joined before Done
 }
 
 func (e *Engine) contactWasIssued(serial uint64) bool {
@@ -109,34 +108,60 @@ func (e *Engine) localHumanNotifier() (func() bool, func(humanask.Message) (huma
 	n := e.humanDelivery.notifier
 	e.humanDelivery.mu.Unlock()
 	if n != nil {
-		return func() bool { return !e.humanDelivery.remoteHosts.Load() && n.Available() }, n.Ask
+		return n.Available, n.Ask
 	}
-	return func() bool { return !e.humanDelivery.remoteHosts.Load() && notify.Available() }, humanask.Ask
+	return notify.Available, humanask.Ask
 }
 
-// Called before Run and on the writer after host enrollment/revocation.
-// A hub with remote clients must not claim its unattended screen is delivery.
-func (e *Engine) refreshHumanHostRoutingFor(kind string) {
-	if kind == core.OpHostCredentialAdd || kind == core.OpHostCredentialRevoke {
-		e.refreshHumanHostRouting()
-	}
-}
-
-func (e *Engine) refreshHumanHostRouting() {
-	remote := false
-	// New(nil, ...) is used by stateless wake-decision fixtures. No state
-	// means no evidence of a remote host, not a reason to require a writer.
-	if e.state == nil {
-		e.humanDelivery.remoteHosts.Store(false)
-		return
-	}
-	for _, c := range e.state.HostCredentials {
-		if c.Verifier != "" && !e.localBoardHost(c.HostID) {
-			remote = true
-			break
+// Decide from current capability, not enrollment. Hold the presentation lock
+// across relay enqueue and the local reservation: late relay catch-up must see
+// the reservation even while the off-loop notifier has not posted yet.
+func (e *Engine) routeHumanNotice(n HumanNotice) (humanDelivery, func(humanask.Message) (humanask.Answer, error)) {
+	available, ask := e.localHumanNotifier()
+	e.humanDelivery.mu.Lock()
+	defer e.humanDelivery.mu.Unlock()
+	count := e.enqueueHumanNotice(n)
+	d := humanDelivery{Route: "relay", State: "queued", RelayCount: count}
+	if count == 0 {
+		d.Route, d.State = "none", "unavailable"
+		if available() {
+			d.Route, d.State = "desktop", "pending"
+			d.Receipts = map[string]humanReceipt{"desktop": {State: "pending", label: "desktop"}}
 		}
 	}
-	e.humanDelivery.remoteHosts.Store(remote)
+	if e.humanDelivery.bySerial == nil {
+		e.humanDelivery.bySerial = map[uint64]humanDelivery{}
+	}
+	e.humanDelivery.bySerial[n.Serial] = d
+	return d, ask
+}
+
+func (e *Engine) localHumanPresentationPending(serial uint64) bool {
+	e.humanDelivery.mu.Lock()
+	defer e.humanDelivery.mu.Unlock()
+	d := e.humanDelivery.bySerial[serial]
+	return d.Route == "desktop" && (d.Posted || d.State == "pending")
+}
+
+// On the writer, after confirming the ask is still answerable. Changing the
+// route first also fences a late local posting receipt into banner-only cleanup.
+func (e *Engine) handoverHumanToRelay(serial uint64) {
+	e.humanDelivery.mu.Lock()
+	if e.humanDelivery.bySerial == nil {
+		e.humanDelivery.bySerial = map[uint64]humanDelivery{}
+	}
+	d := e.humanDelivery.bySerial[serial]
+	local := d.Route == "desktop" && (d.Posted || d.State == "pending")
+	d.Route, d.RelayCount = "relay", e.HumanRelays()
+	d.Hint = ""
+	if !d.Posted {
+		d.State = "queued"
+	}
+	e.humanDelivery.bySerial[serial] = d
+	e.humanDelivery.mu.Unlock()
+	if local {
+		e.requestHumanBannerCleanup(serial)
+	}
 }
 
 // On the writer. Nonblocking relay enqueue IS the route decision; counting
@@ -156,36 +181,25 @@ func (e *Engine) dispatchHuman(res core.Result) {
 		return // a retry reads the original decision, never posts another alert
 	}
 	n := e.noticeOf(m)
-	count := e.enqueueHumanNotice(n)
-	d := humanDelivery{Route: "relay", State: "queued", RelayCount: count}
-	available, ask := e.localHumanNotifier()
-	if count == 0 {
-		d.Route, d.State = "desktop", "pending"
-		if !available() {
-			d.Route, d.State = "none", "unavailable"
-		}
-	}
 	e.humanDelivery.mu.Lock()
-	if e.humanDelivery.bySerial == nil {
-		e.humanDelivery.bySerial = map[uint64]humanDelivery{}
-	}
 	// Bounded by retained mail, and pruned on every dispatch.
 	for old := range e.humanDelivery.bySerial {
 		if e.state.Messages[old] == nil && e.state.Contacts[old] == nil {
 			delete(e.humanDelivery.bySerial, old)
 		}
 	}
-	if d.Route == "desktop" {
-		d.Receipts = map[string]humanReceipt{"desktop": {State: "pending", label: "desktop"}}
-	}
-	e.humanDelivery.bySerial[serial] = d
 	e.humanDelivery.mu.Unlock()
-	res["human_route"], res["human_relay_count"] = d.Route, count
+	d, ask := e.routeHumanNotice(n)
+	res["human_route"], res["human_relay_count"] = d.Route, d.RelayCount
 	if d.Route == "none" {
+		if humanAskType(n.Type) || m.HighPriorityNotify() {
+			e.humanDelivery.workers.Add(1)
+			go func() { defer e.humanDelivery.workers.Done(); e.saveHumanPosting(serial, "none") }()
+		}
 		res["notified"] = false
-		res["notify_hint"] = "mail remains pending on the board; no human presenter is attached. " +
+		res["notify_hint"] = "mail remains pending on the board; no usable human presenter is available. " +
 			"A joined GUI host's host-bridge presents automatically when its notifier is available; " +
-			"otherwise answer on the board. A multi-host hub never substitutes its own screen."
+			"otherwise enable the hub's notifier or answer on the board. Posting never confirms the notice was seen."
 		return
 	}
 	if d.Route == "desktop" {
@@ -248,7 +262,7 @@ func (e *Engine) acceptDesktopPosting(n HumanNotice, state string) {
 	if state != "posted" {
 		return
 	}
-	if humanAskType(n.Type) {
+	if humanAskType(n.Type) || n.Priority == "high" || n.Priority == "urgent" {
 		e.saveHumanPosting(n.Serial, "desktop")
 	}
 	e.setHumanPresentation(n.Serial, e.humanPresentation(), true)
@@ -424,7 +438,7 @@ func (e *Engine) recordRelayMailReceipt(
 	if posted && humanDecision(m) {
 		e.requestHumanCleanup([]uint64{m.Serial})
 	}
-	return posted && humanAskType(m.Type), nil
+	return posted && (humanAskType(m.Type) || m.HighPriorityNotify()), nil
 }
 
 // On the writer. A contact is not posted merely because a relay accepted it.

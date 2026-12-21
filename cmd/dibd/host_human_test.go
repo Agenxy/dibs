@@ -17,22 +17,31 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/humanask"
 	"github.com/agenxy/dibs/internal/humankey"
 )
 
 type noHubHumanScreen struct{ t *testing.T }
 
-func (noHubHumanScreen) Available() bool { return true }
+func (noHubHumanScreen) Available() bool { return false }
 func (n noHubHumanScreen) Ask(humanask.Message) (humanask.Answer, error) {
-	n.t.Error("multi-host hub substituted its own screen for an absent presenter")
+	n.t.Error("hub used a notifier that cannot post")
 	return humanask.Answer{}, nil
 }
 
-func joinedHumanHarness(t *testing.T) *relayHarness {
+func joinedHumanHarness(t *testing.T, screens ...engine.HumanNotifier) *relayHarness {
 	t.Helper()
-	e, _ := testEngine(t)
-	e.SetHumanNotifier(noHubHumanScreen{t: t})
+	var screen engine.HumanNotifier = noHubHumanScreen{t: t}
+	if len(screens) > 0 {
+		screen = screens[0]
+	}
+	e, _ := testEngine(t, screen)
+	return joinedHumanHarnessOnEngine(t, e)
+}
+
+func joinedHumanHarnessOnEngine(t *testing.T, e *engine.Engine) *relayHarness {
+	t.Helper()
 	dir := t.TempDir()
 	g := newAuthGate("board-secret", filepath.Join(dir, "admin.hash"), "127.0.0.1:4777")
 	g.hostCredentials = e

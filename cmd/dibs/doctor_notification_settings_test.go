@@ -100,6 +100,7 @@ func TestDoctorMeasuresNativeNotificationSettings(t *testing.T) {
 			{"unprovisioned", "alert", "not-supported", "this build has no Time Sensitive entitlement", false},
 			{"old-helper", "old", "enabled", "settings are unknown", true},
 			{"malformed-helper", "malformed", "enabled", "settings are unknown", true},
+			{"denied", "denied", "enabled", "agents cannot reach you by notification", true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				settings := map[string]any{
@@ -107,6 +108,9 @@ func TestDoctorMeasuresNativeNotificationSettings(t *testing.T) {
 					"alert_setting": "enabled", "notification_center_setting": "enabled",
 					"lock_screen_setting": "enabled", "time_sensitive_setting": tc.sensitive,
 					"focus": map[string]any{"authorization": "not-determined", "observable": false},
+				}
+				if tc.name == "denied" {
+					settings["authorization_status"] = "denied"
 				}
 				raw, err := json.Marshal(settings)
 				if err != nil {
@@ -138,7 +142,7 @@ func TestDoctorMeasuresNativeNotificationSettings(t *testing.T) {
 				if tc.style == "old" && !strings.Contains(got, "typed replies are unavailable") {
 					t.Fatalf("old helper has no stale reply warning: %s", got)
 				}
-				if tc.style != "old" && tc.style != "malformed" && !strings.Contains(got, "Focus is not observable") {
+				if tc.style != "old" && tc.style != "malformed" && tc.style != "denied" && !strings.Contains(got, "Focus is not observable") {
 					t.Fatalf("ungranted Focus was not retained as unknown: %s", got)
 				}
 			})

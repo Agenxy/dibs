@@ -129,7 +129,7 @@ func registerAgentAs(t *testing.T, eng *engine.Engine, name, nonce string) {
 	}
 }
 
-func testEngine(t *testing.T) (*engine.Engine, context.Context) {
+func testEngine(t *testing.T, notifiers ...engine.HumanNotifier) (*engine.Engine, context.Context) {
 	t.Helper()
 	dir := t.TempDir()
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
@@ -145,6 +145,9 @@ func testEngine(t *testing.T) (*engine.Engine, context.Context) {
 		t.Fatal(err)
 	}
 	eng := engine.New(st, led, nil)
+	if len(notifiers) > 0 {
+		eng.SetHumanNotifier(notifiers[0])
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()

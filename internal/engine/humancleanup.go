@@ -16,12 +16,17 @@ import (
 // NotificationCleanup is an additive relay envelope. The notice's top-level
 // serial stays zero, so old relay readers ignore rather than present it.
 type NotificationCleanup struct {
-	Node    string   `json:"node"`
-	Serials []uint64 `json:"serials"`
+	Node        string   `json:"node"`
+	Serials     []uint64 `json:"serials"`
+	BannersOnly bool     `json:"-"` // local handover only; never sent to a relay
 }
 
 type humanNotificationRemover interface {
 	RemoveMessages(string, []uint64) notify.Cleanup
+}
+
+type humanBannerRemover interface {
+	WithdrawBanners(string, []uint64) notify.Cleanup
 }
 
 func humanDecision(m *core.Message) bool {
@@ -43,12 +48,23 @@ func (e *Engine) startHumanCleanup(ctx context.Context) {
 	n := e.humanDelivery.notifier
 	e.humanDelivery.mu.Unlock()
 	remove := notify.RemoveMessages
+	withdraw := notify.WithdrawBanners
 	if n != nil {
 		if cleaner, ok := n.(humanNotificationRemover); ok {
 			remove = cleaner.RemoveMessages
 		} else {
 			remove = func(string, []uint64) notify.Cleanup {
 				return notify.Cleanup{State: "unsupported", BestEffort: true, Error: "configured notifier has no cleanup route"}
+			}
+		}
+		if cleaner, ok := n.(humanBannerRemover); ok {
+			withdraw = cleaner.WithdrawBanners
+		} else {
+			withdraw = func(string, []uint64) notify.Cleanup {
+				return notify.Cleanup{
+					State: "unsupported", BestEffort: true,
+					Error: "configured notifier has no banner-only cleanup route",
+				}
 			}
 		}
 	}
@@ -58,7 +74,11 @@ func (e *Engine) startHumanCleanup(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case batch := <-jobs:
-				result := remove(batch.Node, batch.Serials)
+				clean := remove
+				if batch.BannersOnly {
+					clean = withdraw
+				}
+				result := clean(batch.Node, batch.Serials)
 				for _, serial := range batch.Serials {
 					e.recordDesktopDelivery(serial, "cleanup_"+result.State, result.Error)
 				}
@@ -74,13 +94,23 @@ func (e *Engine) requestHumanCleanup(serials []uint64) {
 	}
 	batch := NotificationCleanup{Node: e.state.NodeID, Serials: append([]uint64(nil), serials...)}
 	e.enqueueHumanNotice(HumanNotice{Cleanup: &batch})
+	e.queueHumanCleanup(batch)
+}
+
+// Handover removes only the old banner. A reply window already open remains
+// answerable, and cleanup failure must not prevent the joined presentation.
+func (e *Engine) requestHumanBannerCleanup(serial uint64) {
+	e.queueHumanCleanup(NotificationCleanup{Node: e.state.NodeID, Serials: []uint64{serial}, BannersOnly: true})
+}
+
+func (e *Engine) queueHumanCleanup(batch NotificationCleanup) {
 	e.humanDelivery.mu.Lock()
 	jobs := e.humanDelivery.cleanup
 	e.humanDelivery.mu.Unlock()
 	select {
 	case jobs <- batch:
 	default:
-		for _, serial := range serials {
+		for _, serial := range batch.Serials {
 			e.recordDesktopDelivery(serial, "cleanup_failed", "notification cleanup queue is full or unavailable")
 		}
 	}
@@ -117,6 +147,13 @@ func (e *Engine) cleanupLateHumanPost(serial uint64) {
 		m := e.state.Messages[serial]
 		if m != nil && m.To == e.humanIdentityLocked() && humanDecision(m) {
 			e.requestHumanCleanup([]uint64{serial})
+		} else {
+			e.humanDelivery.mu.Lock()
+			d := e.humanDelivery.bySerial[serial]
+			e.humanDelivery.mu.Unlock()
+			if d.Route == "relay" {
+				e.requestHumanBannerCleanup(serial)
+			}
 		}
 		return nil
 	})

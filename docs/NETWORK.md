@@ -651,12 +651,31 @@ biometric presence.
   rather than permanently ending the human worker. Revoked credentials still refuse
   enrollment until a current credential is imported; recovery never restores
   an old session or challenge. Legacy biometric cancellation is not retried.
-- **Mail** goes to every attached presenter; the first final answer wins.
-  With enrolled remote hosts but no attached presenter, the hub does **not**
-  substitute its own screen or mark anything posted. Open questions/requests
-  and unposted high/urgent notifies remain eligible for late attachment.
+- **Mail** goes first to attached presenters that accept the notice; the first
+  final answer wins. With none, a usable local hub notifier posts there, even
+  with remote hosts enrolled. Enrollment alone says nothing about whether a
+  screen can present. With neither route, questions/requests and unposted
+  high/urgent or contact alerts stay pending for later attachment; doctor warns
+  when the local notifier cannot post. Receipts mean posting, never visibility.
+  Late joined catch-up takes over unanswered local asks, withdrawing only the
+  old banner best-effort, not an open local reply window. A late local post is
+  withdrawn again. Cleanup failure does not block the joined notice: possible
+  duplicate copies with one settlement are preferable to a missed ask.
+  Settlement cleans outstanding presentations best-effort; stale answers cannot
+  settle twice. Restart recovery is paced and limited to unsettled, unexpired
+  asks and high-priority alerts without saved posting evidence, including asks
+  incorrectly marked delivered by older automatic setup. Unknown posting before
+  records began stays quiet unless positively recorded unavailable. Ordinary
+  notifies are never replayed. Saved positive posting receipts and keyed OS-presence
+  probes prevent repeat restart posts; loss of both can cause a post-epoch retry,
+  not fabricated delivery. Unresolved contact alerts use their durable posting
+  record. Automatic human-identity setup is not a mailbox read and cannot cancel
+  that recovery.
+  High-priority notifies recover only from an explicit saved unavailable route:
+  old releases never saved their positive posts, so an absent notify record after
+  the ask checkpoint is not evidence of a missed alert.
   Ordinary FYIs/handoffs retain their existing board-only recovery semantics.
-  A single-machine board retains its existing local desktop behavior.
+  A single-machine board uses the same local capability rule.
 - **Answers** use the same response operation, grant checks and merge fences.
   Grant approvals still require a fresh signature over the board node,
   message serial, disposition and one-time nonce. Signing is silent for this

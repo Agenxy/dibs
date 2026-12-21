@@ -123,17 +123,13 @@ func (e *Engine) PendingForHuman(ctx context.Context) ([]HumanNotice, error) {
 	_, err := e.query(ctx, func() core.Result {
 		human := e.humanIdentityLocked()
 		for _, m := range e.state.MailTo(human) {
-			if m.To != human || m.Terminal() {
-				continue
-			}
-			if m.Type != core.MsgQuestion && m.Type != core.MsgRequest &&
-				(!m.HighPriorityNotify() || e.deliveryForHuman(m).Posted) {
+			if !e.prepareHumanMailForRelay(m, human) {
 				continue
 			}
 			out = append(out, e.noticeOf(m))
 		}
 		for _, c := range e.state.Contacts {
-			if !e.outstandingHumanContact(c) {
+			if !e.outstandingHumanContact(c) || !e.prepareHumanHandover(c.Serial) {
 				continue
 			}
 			n, plan := e.contactNotice(c)
@@ -150,6 +146,29 @@ func (e *Engine) PendingForHuman(ctx context.Context) ([]HumanNotice, error) {
 	}
 	slices.SortFunc(out, func(a, b HumanNotice) int { return cmp.Compare(a.Serial, b.Serial) })
 	return out, err
+}
+
+// On the writer. Terminal/expired mail and posted informational alerts never
+// enter catch-up; an unanswered local ask can move without changing mail state.
+func (e *Engine) prepareHumanMailForRelay(m *core.Message, human string) bool {
+	if m.To != human || m.Terminal() {
+		return false
+	}
+	if !humanAskType(m.Type) && (!m.HighPriorityNotify() || e.deliveryForHuman(m).Posted) {
+		return false
+	}
+	if pending, _ := nativeHumanPending(m, time.Now()); !pending {
+		return false
+	}
+	return e.prepareHumanHandover(m.Serial)
+}
+
+func (e *Engine) prepareHumanHandover(serial uint64) bool {
+	if e.HumanRelays() == 0 {
+		return !e.localHumanPresentationPending(serial)
+	}
+	e.handoverHumanToRelay(serial)
+	return true
 }
 
 // noticeOf renders one stored message as a notice. On the loop.
