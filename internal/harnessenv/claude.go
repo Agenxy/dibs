@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/agenxy/dibs/internal/liveness"
 )
@@ -106,13 +105,8 @@ func ClaudeAppSessionNow(hint string, known ...string) (local, current string) {
 	if dir == "" || len(want) == 0 {
 		return "", ""
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "*", "*", "local_*.json"))
 	best, bestCLI, bestRank, bestActivity := "", "", 0, int64(-1)
-	for _, f := range files {
-		rec, ok := readClaudeRecord(f)
-		if !ok {
-			continue
-		}
+	for _, rec := range claudeRecords(dir) {
 		rank := rec.lineageRank(want)
 		if rank == 0 {
 			continue
@@ -165,69 +159,82 @@ func (r claudeRecord) lineageRank(want map[string]bool) int {
 // session id to the earlier ids the app has recorded for it. A resume gives
 // a session a new id, and Dibs may know the agent only by an earlier one.
 //
-// The records also hold the app's own session data (30 MB across 66 files on
-// the machine this was measured on, 184 ms to parse), and the peer cache asks
-// every few seconds, so a record is parsed again only when its size or
-// modification time changed.
+// The peer cache asks every few seconds: see claudeRecords.
 func ClaudeLineages() map[string][]string {
 	dir := claudeSupportDir()
 	if dir == "" {
 		return nil
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "*", "*", "local_*.json"))
-	lineageCache.Lock()
-	defer lineageCache.Unlock()
-	seen := make(map[string]bool, len(files))
 	out := map[string][]string{}
+	for _, rec := range claudeRecords(dir) {
+		if !isThreadID(rec.CLISessionID) {
+			continue
+		}
+		for _, p := range rec.PriorCLISessionIDs {
+			if isThreadID(p) {
+				out[rec.CLISessionID] = append(out[rec.CLISessionID], p)
+			}
+		}
+	}
+	return out
+}
+
+// claudeRecords is every usable record the app holds, in path order.
+//
+// The records also hold the app's own session data, so parsing them is the
+// expensive part: 567 MB across 1101 files on the machine that found this,
+// where one uncached lookup per waiting seat every thirty seconds held the
+// daemon at most of a core. A record is parsed again only when its file was
+// replaced or its size or modification time changed. EVERY lookup over the
+// directory goes through here: the lineage map had this cache for months
+// while the lookup beside it parsed everything each time.
+func claudeRecords(dir string) []claudeRecord {
+	files, _ := filepath.Glob(filepath.Join(dir, "*", "*", "local_*.json"))
+	claudeRecordCache.Lock()
+	defer claudeRecordCache.Unlock()
+	seen := make(map[string]bool, len(files))
+	var out []claudeRecord
 	for _, f := range files {
 		info, err := os.Stat(f)
 		if err != nil {
 			continue
 		}
 		seen[f] = true
-		c, ok := lineageCache.files[f]
-		if !ok || c.size != info.Size() || !c.mod.Equal(info.ModTime()) {
-			c = readLineage(f, info)
-			lineageCache.files[f] = c
+		c, ok := claudeRecordCache.files[f]
+		if !ok || c.info.Size() != info.Size() || !c.info.ModTime().Equal(info.ModTime()) || !os.SameFile(c.info, info) {
+			c = cachedClaudeRecord{info: info}
+			c.rec, c.usable = parseClaudeRecord(f)
+			if c.usable || c.rec.SessionID != "" {
+				claudeRecordCache.files[f] = c
+			} else {
+				delete(claudeRecordCache.files, f) // unread or torn: look again next time
+			}
 		}
-		if c.current != "" && len(c.prior) > 0 {
-			out[c.current] = append(out[c.current], c.prior...)
+		if c.usable {
+			out = append(out, c.rec)
 		}
 	}
-	for f := range lineageCache.files {
+	for f := range claudeRecordCache.files {
 		if !seen[f] {
-			delete(lineageCache.files, f)
+			delete(claudeRecordCache.files, f)
 		}
 	}
 	return out
 }
 
-func readLineage(f string, info os.FileInfo) cachedLineage {
-	c := cachedLineage{size: info.Size(), mod: info.ModTime()}
-	rec, ok := readClaudeRecord(f)
-	if !ok || !isThreadID(rec.CLISessionID) {
-		return c
-	}
-	c.current = rec.CLISessionID
-	for _, p := range rec.PriorCLISessionIDs {
-		if isThreadID(p) {
-			c.prior = append(c.prior, p)
-		}
-	}
-	return c
+type cachedClaudeRecord struct {
+	info   os.FileInfo
+	rec    claudeRecord
+	usable bool
 }
 
-type cachedLineage struct {
-	size    int64
-	mod     time.Time
-	current string
-	prior   []string
-}
-
-var lineageCache = struct {
+var claudeRecordCache = struct {
 	sync.Mutex
-	files map[string]cachedLineage
-}{files: map[string]cachedLineage{}}
+	files map[string]cachedClaudeRecord
+}{files: map[string]cachedClaudeRecord{}}
+
+// parseClaudeRecord is a var so a test can count what is actually parsed.
+var parseClaudeRecord = readClaudeRecord
 
 // ClaudeOpenArgv opens a session in the Claude app by its app id.
 func ClaudeOpenArgv(local string) []string {

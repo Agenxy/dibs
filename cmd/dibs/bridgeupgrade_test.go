@@ -25,9 +25,10 @@ func TestTheBridgeCarriesWhatAnExecWouldDiscard(t *testing.T) {
 	}
 
 	want := bridgeState{
-		ClientInfo: map[string]any{"name": "claude-code", "title": "Claude Code", "version": "2.1.229"},
-		WantsUI:    true,
-		Listens:    []string{`{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen"}`},
+		BootstrapOpening: `{"jsonrpc":"2.0","id":1,"method":"server/discover"}`,
+		ClientInfo:       map[string]any{"name": "claude-code", "title": "Claude Code", "version": "2.1.229"},
+		WantsUI:          true,
+		Listens:          []string{`{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen"}`},
 	}
 	env, err := carryEnv(want)
 	if err != nil {
@@ -62,6 +63,9 @@ func TestTheBridgeCarriesWhatAnExecWouldDiscard(t *testing.T) {
 	}
 	if got.ClientInfo["title"] != "Claude Code" || !got.WantsUI {
 		t.Errorf("handshake lost: %+v. The agent would land on the board anonymous", got)
+	}
+	if got.BootstrapOpening != want.BootstrapOpening {
+		t.Fatal("offline discovery recovery was lost during handoff")
 	}
 	if len(got.Listens) != 1 || got.Listens[0] != want.Listens[0] {
 		t.Errorf("subscriptions lost: %+v. The harness would stop hearing, silently", got.Listens)

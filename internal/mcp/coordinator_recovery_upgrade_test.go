@@ -31,21 +31,12 @@ func TestCoordinatorRecoveryV1PendingProposalRequiresRepreview(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertRecoverySurvivorStatus(f, core.StatusDormant)
-			before, err := f.e.Board(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			before := recoveryRefusalCursor(f)
 			r := f.raw("respond", map[string]any{"token": f.into["token"], "msg_serial": proposal, "disposition": "approve"})
 			if r["code"] != "E_RECOVERY_STALE" || !strings.Contains(strings.ToLower(fmt.Sprint(r["hint"])), "preview merge_agents again") {
 				t.Fatalf("v1 pending proposal must refuse with corrective coordinator re-preview hint: %v", r)
 			}
-			after, err := f.e.Board(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if before["serial"] != after["serial"] {
-				t.Fatal("legacy refusal recorded consent or changed state")
-			}
+			assertRecoveryRefusalOnlyContact(f, before, proposal)
 			assertRecoverySurvivorStatus(f, core.StatusDormant)
 			if r := f.raw("read_mail", map[string]any{"token": f.into["token"], "msg_serial": f.mail}); r["code"] == nil {
 				t.Fatal("legacy refusal exposed source mail")

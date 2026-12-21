@@ -77,11 +77,13 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	defer cancel()
+	// Compile each helper once against the package deadline. The 30-second
+	// probe budgets below start only when the prepared helpers run.
+	buildCtx, cancelBuild := testexec.BuildContext(t, 90*time.Second)
+	defer cancelBuild()
 	build := func(binary, pkg string) {
 		t.Helper()
-		compile := procexec.Command(ctx, "go", "test", "-c", "-race", "-overlay="+overlay,
+		compile := procexec.Command(buildCtx, "go", "test", "-c", "-race", "-overlay="+overlay,
 			"-ldflags=-X github.com/agenxy/dibs/internal/build.Version="+build.Version, "-o", binary, pkg)
 		compile.Dir = root
 		if out, err := compile.CombinedOutput(); err != nil {
@@ -96,6 +98,7 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	build(binary, "./cmd/dibs")
 	relay := filepath.Join(dir, "snapshot-relay.test")
 	build(relay, "./internal/mcp")
+	cancelBuild()
 	for _, mode := range []string{"background", "retention", "daemon", "relay", "shutdown"} {
 		t.Run(mode, func(t *testing.T) {
 			receipt := filepath.Join(t.TempDir(), "kernel-receipt")

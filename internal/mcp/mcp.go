@@ -637,89 +637,16 @@ func (s *Server) dispatch(
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
 	case "server/discover": // 2026-07-28 primary discovery
-		return invitedDiscovery(ctx, cacheable(map[string]any{
-			"supportedVersions": supportedVersions,
-			"capabilities": map[string]any{
-				"tools": map[string]any{"listChanged": true}, // see ToolsFingerprint
-				// SEP-2575: advertise resource subscriptions so clients know they
-				// may open subscriptions/listen for dibs://inbox and dibs://board.
-				"resources": map[string]any{"subscribe": true, "listChanged": true},
-				// One prompt, board: how a PERSON opens the panel. See prompts.go.
-				"prompts": map[string]any{},
-				// A tracked request is an MCP task. 2026-07-28 only: the
-				// extension rides the per-request capabilities that the
-				// legacy handshake does not carry. See tasks.go.
-				"extensions": map[string]any{tasksExt: map[string]any{}},
-			},
-			"serverInfo":   serverBuildInfo(),
-			"instructions": serverInstructions,
-		}, ttlStatic, scopePublic)), nil
+		return invitedDiscovery(ctx, staticDiscovery(req.Method, req.Params)), nil
 	case "initialize": // legacy path (SEP-2575 dual-version); echo the client's version
-		return invitedDiscovery(ctx, map[string]any{
-			"protocolVersion": negotiateLegacy(req.Params),
-			"capabilities": map[string]any{
-				"tools": map[string]any{"listChanged": true}, // see ToolsFingerprint
-				// Advertise subscribe on the LEGACY path too, because most clients
-				// still arrive here. That was once true of ALL of them and is no
-				// longer: on 2026-08-17, Claude Code 2.1.233 and Codex
-				// 0.148.0-alpha.9 both negotiate 2026-07-28 against this daemon and
-				// take server/discover instead. The dual advertisement is what keeps
-				// the ones that have not moved (2.1.219 was legacy-only) from losing
-				// subscriptions entirely. Dated deliberately: the previous version of
-				// this comment asserted "none speak 2026 yet" as a standing fact.
-				"resources": map[string]any{"subscribe": true, "listChanged": true},
-				// One prompt, board: how a PERSON opens the panel. See prompts.go.
-				"prompts": map[string]any{},
-			},
-			"serverInfo":   serverBuildInfo(),
-			"instructions": serverInstructions,
-		}), nil
+		return invitedDiscovery(ctx, staticDiscovery(req.Method, req.Params)), nil
 	case "ping": // legacy path only (removed in 2026-07-28)
-		return map[string]any{}, nil
+		return staticOpening(req.Method, req.Params), nil
 	case "tools/list":
 		// Identical for every caller and fixed for the life of the process.
-		return cacheable(map[string]any{"tools": agentTools()}, ttlStatic, scopePublic), nil
+		return staticTools(), nil
 	case "resources/list":
-		// The DESCRIPTORS are static; what they point at is not, and each read
-		// carries its own hint.
-		return cacheable(map[string]any{"resources": []map[string]any{
-			{
-				"uri": "dibs://board", "name": "board", "description": "Full public board: all agents, slots, claims",
-				"mimeType": "application/json",
-			},
-			{
-				"uri": "dibs://inbox", "name": "inbox", "description": "Your agent's mailbox: subscribe via " +
-					"subscriptions/listen to be notified of new mail (requires an agent token in _meta['" +
-					metaTokenKey + "'])",
-				"mimeType": "application/json",
-			},
-			{
-				"uri": "dibs://skills", "name": "skills",
-				"description": "How to work with Dibs well: the counterintuitive parts, the " +
-					"mistakes that look like success, and the defaults that are not what you would " +
-					"guess. Read this once on your first connection: it is short, and it is the " +
-					"difference between using the protocol and using it correctly.",
-				"mimeType": "text/markdown",
-			},
-			{
-				"uri": "dibs://staff", "name": "staff",
-				"description": "For COORDINATORS and ADMINS: what the role lets you do, what it " +
-					"deliberately does not, and the two-step reconciliation for an agent that " +
-					"forked a sibling. Ordinary agents do not need it; role-holders do, and " +
-					"`prune`'s own description understates what a coordinator may prune.",
-				"mimeType": "text/markdown",
-			},
-			{
-				"uri": "dibs://plugin", "name": "plugin",
-				"description": "The Dibs plugin for YOUR harness: the actual files, plus " +
-					"an ordered setup procedure where every step carries its own check. " +
-					"Read it once on your first connection: on some harnesses it turns mail " +
-					"from something you must remember to poll for into something that " +
-					"arrives in your session, and nothing else advertises that it exists.",
-				"mimeType": "application/json",
-			},
-			uiResourceDescriptor(),
-		}}, ttlStatic, scopePublic), nil
+		return staticResources(), nil
 	case "resources/templates/list":
 		// Dibs has no templated resources: every URI it serves is concrete.
 		//
@@ -729,8 +656,7 @@ func (s *Server) dispatch(
 		// to the model as "MCP server 'agents' was not ready for this step",
 		// which reads as a broken server, mid-task, for a question that has a
 		// perfectly good empty answer.
-		return cacheable(map[string]any{"resourceTemplates": []map[string]any{}},
-			ttlStatic, scopePublic), nil
+		return staticOpening(req.Method, req.Params), nil
 	case "resources/read":
 		var p struct {
 			URI  string         `json:"uri"`

@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 // The archive gate checks the actual generated cask. This small independent
@@ -70,7 +73,9 @@ func TestGuardsEnterHomebrewLoaderAndStepRunner(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			err := run(path)
+			ctx, cancel := testexec.BuildContext(t, 30*time.Second)
+			defer cancel()
+			err := run(ctx, path)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal("setup: sound cask rejected:", err)
@@ -103,7 +108,9 @@ func TestLocalCaskInspectionNeedsNoPackageAPI(t *testing.T) {
 	if err := os.WriteFile(path, []byte(soundCask), 0o600); err != nil {
 		t.Fatal("setup: write sound cask:", err)
 	}
-	err := run(path)
+	ctx, cancel := testexec.BuildContext(t, 30*time.Second)
+	defer cancel()
+	err := run(ctx, path)
 	if calls := requests.Load(); calls != 0 {
 		t.Fatalf("local cask inspection contacted the package API (%d requests); result: %v", calls, err)
 	}
