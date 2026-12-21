@@ -1470,9 +1470,12 @@ receiver acceptance.
 The additive socket-offer handshake reserves one in-flight write per host
 identity and current session. A successful kernel write deduplicates only the
 original mail, notice and announcement items in that offer. Later items are
-eligible immediately, with only the 200 ms arrival batch. The derived receipt
-view is bounded by retained coordination items and is lost on daemon restart;
-mail is never lost, and a restart can repeat a best-effort notice. Failed writes
+eligible immediately, with only the 200 ms arrival batch. The transport receipt
+view is bounded by retained coordination items and resets on daemon restart.
+The startup recovery pass separately uses durable derived evidence of items
+already presented or accepted by a command route. An unconfirmed socket write
+does not spend that recovery. Losing the derived evidence can repeat a wake
+without losing mail. Failed writes
 release the reservation, retain their original cause fence and get at most one
 retry. Neither lifecycle activity nor another item resets that original item's
 socket write receipt. An unconfirmed write retains the full held-peer Stop

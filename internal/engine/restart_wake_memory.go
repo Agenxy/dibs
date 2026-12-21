@@ -5,6 +5,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -110,8 +111,24 @@ func (e *Engine) rememberRestartWake(l *core.Agent, keys []string) {
 		m.items = map[string]restartWakeFence{}
 	}
 	fence := restartWakeFence{l.CreatedSerial, socketSessionKey(l)}
-	changed := false
+	var accepted []string
+	notices := map[string]bool{}
 	for _, key := range keys {
+		if item, ok := strings.CutPrefix(key, "notice:"); ok {
+			notices[item] = true
+		} else {
+			accepted = append(accepted, key)
+		}
+	}
+	if len(notices) != 0 {
+		for _, n := range e.takeNotices(l.ID) {
+			if notices[noticeKey(l.ID, n.Serial)] {
+				accepted = append(accepted, restartNoticeKey(l.ID, n))
+			}
+		}
+	}
+	changed := false
+	for _, key := range accepted {
 		if old, exists := m.items[key]; !exists || old != fence {
 			m.items[key] = fence
 			changed = true
@@ -120,6 +137,13 @@ func (e *Engine) rememberRestartWake(l *core.Agent, keys []string) {
 	if changed {
 		e.saveRestartWakes()
 	}
+}
+
+// A sweep can assign one ledger position to several expiries. Derived
+// notices can also reuse the current board serial. Include the actual
+// notice identity so a different item cannot inherit the old receipt.
+func restartNoticeKey(agent string, n notice) string {
+	return fmt.Sprintf("notice:%s\x00%d\x00%s\x00%d\x00%d", agent, n.Serial, n.Kind, n.Msg, n.At.UnixNano())
 }
 
 func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, announcements []string) {
@@ -159,23 +183,23 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 		return false
 	}
 	fence := restartWakeFence{l.CreatedSerial, socketSessionKey(l)}
-	unsent := func(kind string, serial uint64) bool {
-		got, exists := e.restartWakes.items[kind+noticeKey(l.ID, serial)]
+	unsent := func(key string) bool {
+		got, exists := e.restartWakes.items[key]
 		return !exists || got != fence
 	}
 	for _, m := range e.state.Inbox(l.ID) {
-		if e.restartUnseenMail(l.ID, m) && unsent("mail:", m.Serial) {
+		if e.restartUnseenMail(l.ID, m) && unsent("mail:"+noticeKey(l.ID, m.Serial)) {
 			return true
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if !n.Delivered && e.socketActionableNotice(n) && unsent("notice:", n.Serial) {
+		if !n.Delivered && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
 			return true
 		}
 	}
 	_, keys := e.dueAnnouncements(l.ID, now)
 	for _, key := range keys {
-		if got, exists := e.restartWakes.items["announcement:"+key]; !exists || got != fence {
+		if unsent("announcement:" + key) {
 			return true
 		}
 	}

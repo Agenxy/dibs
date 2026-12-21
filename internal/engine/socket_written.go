@@ -96,6 +96,9 @@ func (e *Engine) pruneSocketWritten() {
 		}
 		for _, n := range e.takeNotices(id) {
 			live["notice:"+noticeKey(id, n.Serial)] = true
+			if len(e.restartWakes.items) > 0 {
+				live[restartNoticeKey(id, n)] = true
+			}
 		}
 		for _, group := range e.outcomeGroups(id) {
 			for _, unit := range group.units {
