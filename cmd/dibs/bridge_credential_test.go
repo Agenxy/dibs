@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
@@ -13,6 +14,25 @@ import (
 
 	"github.com/agenxy/dibs/internal/localtransport"
 )
+
+func TestManagedCredentialUpdateKeepsTheIndexObserverAuthenticated(t *testing.T) {
+	line := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"update","arguments":{"cwd":"/fixture"}}}`)
+	req, err := bridgePostRequest("http://127.0.0.1:1/mcp", "fixture", line, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = "synthetic-observer-bearer"
+	req = configureCredentialRequest(req, &bridgeCredentialCall{token: token})
+	reply := []byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"ok\":true}"}]}}`)
+	var stdout bytes.Buffer
+	var observed string
+	writeBridgeReply(req, line, reply, "", &syncWriter{w: bufio.NewWriter(&stdout)}, func(sent, _ []byte) {
+		observed = argIn(sent, "token")
+	})
+	if observed != token || bytes.Contains(stdout.Bytes(), []byte(token)) {
+		t.Fatal("managed update lost its private observer credential or exposed it to the caller")
+	}
+}
 
 func TestManagedCredentialStdioPreservesOwnMailboxAndExplicitChild(t *testing.T) {
 	if !localtransport.Supported() {
@@ -57,6 +77,10 @@ func proveManagedCredentialStdio(t *testing.T, method string) {
 			t.Fatal("the actual receipt issuer did not stamp the call")
 		}
 		return hook.Specific.Input
+	}
+	first := f.call("register", receipt("register", false, map[string]any{"name": "fixture-parent"}))
+	if first["rpc_error"] == nil || first["token"] != nil {
+		t.Fatal("first receipt activated custody without independent confirmation")
 	}
 	parent := f.call("register", receipt("register", false, map[string]any{"name": "fixture-parent"}))
 	if parent["agent_id"] == nil || parent["credential_mode"] != "bridge" || parent["token"] != nil || parent["nonce"] != nil {
@@ -194,6 +218,13 @@ func TestManagedRegistrationKeepsAStoredScopedMailbox(t *testing.T) {
 	if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, "register", "", args, time.Now())) == 0 {
 		t.Fatal("could not stamp the registered lane")
 	}
+	first := f.call("register", args)
+	if first["rpc_error"] == nil {
+		t.Fatal("first receipt activated custody without independent confirmation")
+	}
+	if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, "register", "", args, time.Now())) == 0 {
+		t.Fatal("could not confirm the registered lane")
+	}
 	saved := f.call("register", args)
 	if saved["agent_id"] != prior["agent_id"] || saved["credential_mode"] != "bridge" || saved["token"] != nil {
 		t.Fatal("legacy scoped recovery did not keep the exact mailbox in managed mode")
@@ -201,5 +232,13 @@ func TestManagedRegistrationKeepsAStoredScopedMailbox(t *testing.T) {
 	retained, err := readBridgeCredentialMap(filepath.Join(f.dir, scopedNonceStore))
 	if err != nil || retained[canonicalNonceKey(project, scope)] != fixtureNonce {
 		t.Fatal("managed registration did not preserve the nonce-only client's entry")
+	}
+	resume := f.call("resume", map[string]any{"nonce": fixtureNonce, "resume_id": "explicit-transcript-fixture"})
+	if resume["rpc_error"] == nil || resume["token"] != nil {
+		t.Fatal("unstamped call could recover the managed mailbox with its prior explicit nonce")
+	}
+	fork := f.call("register", map[string]any{"name": name, "recovery_nonces": []string{fixtureNonce, "another-fixture-nonce"}})
+	if fork["rpc_error"] == nil || fork["token"] != nil {
+		t.Fatal("unstamped recovery candidates exposed the managed mailbox")
 	}
 }

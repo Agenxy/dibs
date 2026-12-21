@@ -306,6 +306,17 @@ dibs mcp-config --board <hub-url> --default --from <fenced-dir> --pin <hub-key-p
    **Do not point `--from` at `<kept-cut>`**: this operation writes a durable
    join fence there. Make a separate private working copy of the retained cut
    for `<fenced-dir>` first. Keep the retained original unchanged.
+   The default join carries the owner's private
+   `harness-session-nonces-v1.json` from that working copy into the joined
+   profile. It includes managed recovery entries scoped to this board's
+   ledger node ID and the original Claude session. Keep the cache private
+   to the harness owner. When returning to a restored local copy of the
+   same board, preserve the latest owner-private scoped cache from the
+   joined profile alongside the restored local profile. Preserve 0600 mode
+   and ownership, and keep separate copies if both profiles have changes.
+   The transport change clears the active token and lets the same session
+   `resume(nonce: "use-dibs-bridge")` into its existing mailbox. A different
+   ledger node requires the original board for that recovery.
 8. Restart/refresh the laptop's harness bridges and start its host bridge
    with the **printed client profile** environment. It runs under the laptop
    GUI user, not the hub user. The hub makes decisions; this bridge delivers

@@ -389,6 +389,7 @@ func portablePayload(goos string, p *overlap.Payload) {
 }
 
 func shipIndex(ctx context.Context, client *http.Client, url, secret, token, root string) error {
+	ctx = fenceBackgroundCredential(ctx, token)
 	mctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	payload, err := overlap.Ship(mctx, root, overlap.DefaultCoChangeOptions)

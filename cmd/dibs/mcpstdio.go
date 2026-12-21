@@ -86,8 +86,8 @@ func bridgePreflight() error {
 	return checkConfigReadable()
 }
 
-func runBridge(args []string) error {
-	managed := credentialFlag(args)
+func runBridge(_ []string) error {
+	managed := os.Getenv(managedBridgeEnv) == "1"
 	// A PREFLIGHT AND A PLACEHOLDER, not the credential this bridge sends.
 	//
 	// Reading it here answers "is there a board at all" while there is still a
@@ -190,26 +190,27 @@ func runBridge(args []string) error {
 	// because the fd does; bytes in a userspace buffer do not. Scanner cannot
 	// answer how much it is holding, so it cannot be made safe here.
 	var watcher inboxWatcher
+	bootstrap := &bridgeBootstrap{
+		ctx: ctx, client: client, endpoint: url, secret: secret, out: out,
+		streams: &streams, managed: managed, route: route,
+	}
+	workerContext := bootstrap.workerContext()
 	sockets := socketWakesOn()
 	onRegistered := func([]byte, []byte) {} // [wake] sockets = false: no self-wake
 	if sockets {
-		onRegistered = watchOnRegister(ctx, &watcher, streamClient, url, secret)
+		onRegistered = watchOnRegister(workerContext, &watcher, streamClient, url, secret)
 	}
 	// And, for a tree the daemon cannot read, the index it would have mined.
 	timing := defaultShipTiming()
-	onRegistered = shipIndexOnRegister(ctx, streamClient, url, secret, timing, onRegistered)
-	onRegistered = surfaceOnRegister(ctx, client, url, secret, &streams, onRegistered)
+	onRegistered = shipIndexOnRegister(workerContext, streamClient, url, secret, timing, onRegistered)
+	onRegistered = surfaceOnRegister(workerContext, client, url, secret, &streams, onRegistered)
 	onRegistered = catalogOnReply(stampMissing, onRegistered)
 	in := bufio.NewReaderSize(os.Stdin, 1<<20)
 	self, haveSelf := currentSelf()
 	// Anything a previous image was holding, re-established before the first
 	// line is read, so the handshake identity and any subscription are in place
 	// by the time they matter.
-	bootstrap := &bridgeBootstrap{
-		ctx: ctx, client: client, endpoint: url, secret: secret, out: out,
-		streams: &streams, managed: managed, route: route,
-	}
-	restoreCarried(ctx, streamClient, url, secret, out, &streams, &watcher, sockets, timing, bootstrap)
+	restoreCarried(workerContext, streamClient, url, secret, out, &streams, &watcher, sockets, timing, bootstrap)
 	bootstrap.restoreOpening()
 
 	for {
@@ -365,7 +366,7 @@ func writeBridgeReply(
 	writeErr := out.writeLine(written)
 	if saw != nil && writeErr == nil && observe {
 		// Observers record daemon evidence. Advice belongs only in the harness reply.
-		saw(line, body)
+		saw(custody.observerRequest(line), body)
 	}
 	if writeErr == nil && maintain != nil {
 		maintain()
@@ -597,19 +598,20 @@ func agentSerialIn(reply []byte) uint64 {
 	return res.Serial
 }
 
+const bridgeMaxLine = 1 << 24
+
 // readLine reads one newline-delimited message, or nil at EOF.
 //
 // Bounded at the same 16 MiB the Scanner it replaced allowed. A local harness
 // is trusted, but "trusted" is not "may hand this process an unbounded
 // allocation", and the daemon caps a request body anyway.
 func readLine(in *bufio.Reader) ([]byte, error) {
-	const maxLine = 1 << 24
 	var acc []byte
 	for {
 		chunk, err := in.ReadSlice('\n')
 		acc = append(acc, chunk...)
-		if len(acc) > maxLine {
-			return nil, fmt.Errorf("a single JSON-RPC line exceeded %d bytes", maxLine)
+		if len(acc) > bridgeMaxLine {
+			return nil, fmt.Errorf("a single JSON-RPC line exceeded %d bytes", bridgeMaxLine)
 		}
 		switch {
 		case err == nil:

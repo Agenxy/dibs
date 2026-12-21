@@ -55,6 +55,20 @@ func publishPrincipalLane(dir, session string) error {
 	}
 	path := filepath.Join(folder, "lane-"+session)
 	lease := principalLane{PID: os.Getpid(), Start: bridgeStarted()}
+	if current, ok := readPrincipalLane(path, session); ok && current == lease {
+		return nil
+	}
+	// The fast read can coincide with another bridge publishing its marker.
+	// Only remove an invalid marker after the publisher has left this lock.
+	unlock, err := lockScopedNonceStore(filepath.Join(dir, nonceStore))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return claimPrincipalLane(path, session, lease)
+}
+
+func claimPrincipalLane(path, session string, lease principalLane) error {
 	current, ok := readPrincipalLane(path, session)
 	if ok {
 		if current == lease {
@@ -86,7 +100,7 @@ func hookPrincipal() {
 		Tool      string         `json:"tool_name"`
 		ToolInput map[string]any `json:"tool_input"`
 	}
-	if json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&in) != nil ||
+	if json.NewDecoder(io.LimitReader(os.Stdin, bridgeMaxLine)).Decode(&in) != nil ||
 		in.Event != "PreToolUse" || !core.LooksLikeThreadID(in.Session) || in.ToolInput == nil {
 		return
 	}

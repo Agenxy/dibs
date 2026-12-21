@@ -11,23 +11,23 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
-	"slices"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/agenxy/dibs/internal/mcp"
-
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/mcp"
 )
 
 const (
-	managedBridgeFlag     = "--managed-credentials"
+	managedBridgeEnv      = "DIBS_MANAGED_CREDENTIALS"
 	bridgeCredentialValue = "use-dibs-bridge"
 	resumeBridgeHint      = "call resume with nonce \"use-dibs-bridge\" to recover the session's existing mailbox"
 )
@@ -35,22 +35,41 @@ const (
 type bridgeCredentialRoute struct {
 	profile bridgeProfile
 	origin  string
+	board   string
 	digest  [sha256.Size]byte
 }
 
 type bridgeCredentialCall struct {
-	route     bridgeCredentialRoute
-	store     bridgeCredentialStore
-	token     string
-	nonce     string
-	resumeID  string
-	lifecycle bool
-	secondary bool
-	session   string
-	childID   string
+	route       bridgeCredentialRoute
+	store       bridgeCredentialStore
+	token       string
+	nonce       string
+	resumeID    string
+	lifecycle   bool
+	secondary   bool
+	session     string
+	childID     string
+	confirmed   bool
+	parentAgent string
+	background  bool
 }
 
 type bridgeCredentialContext struct{}
+
+type backgroundCredentialContext struct{}
+
+// Workers carry tokens in their own protocol frames. Bind a managed token's
+// frame to its original authority before the shared transport can retry it.
+func fenceBackgroundCredential(ctx context.Context, token string) context.Context {
+	if b, ok := ctx.Value(backgroundCredentialContext{}).(*bridgeBootstrap); ok {
+		if route, ok := b.managedRoutes.Load(fmtNonceDigest(token)); ok {
+			return context.WithValue(ctx, bridgeCredentialContext{}, &bridgeCredentialCall{
+				route: route.(bridgeCredentialRoute), background: true,
+			})
+		}
+	}
+	return ctx
+}
 
 type bridgeCredentialInput struct {
 	message map[string]any
@@ -60,8 +79,14 @@ type bridgeCredentialInput struct {
 }
 
 func nativeClaudeCredentialScope() string {
-	if remoteSession || !localtransport.Supported() || !clientIs("claude") || !qualifiedClaudeVersion() {
-		slog.Debug("managed Claude lane: unsupported client or version")
+	if !qualifiedClaudeVersion() {
+		return ""
+	}
+	return nativeClaudeSession()
+}
+
+func nativeClaudeSession() string {
+	if remoteSession || !localtransport.Supported() || !clientIs("claude") {
 		return ""
 	}
 	home, err := os.UserHomeDir()
@@ -81,14 +106,11 @@ func nativeClaudeCredentialScope() string {
 }
 
 func qualifiedClaudeVersion() bool {
-	// 2.1.310 is the oldest release qualified for the full plugin hook
-	// matrix, including background calls and failed hooks.
 	version, _ := lastClientInfo["version"].(string)
-	if patch, ok := strings.CutPrefix(version, "2.1."); ok {
-		n, err := strconv.Atoi(patch)
-		return err == nil && n >= 310
-	}
-	return false
+	var major, minor, patch int
+	n, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch)
+	return err == nil && n == 3 &&
+		(major > 2 || major == 2 && (minor > 1 || minor == 1 && patch >= 310))
 }
 
 func credentialRouteFor(route *bridgeRoute) (bridgeCredentialRoute, error) {
@@ -96,20 +118,47 @@ func credentialRouteFor(route *bridgeRoute) (bridgeCredentialRoute, error) {
 	if err != nil {
 		return bridgeCredentialRoute{}, err
 	}
+	key, board, err := verifiedCredentialBoard(profile, origin)
+	if err != nil {
+		return bridgeCredentialRoute{}, err
+	}
+	return bridgeCredentialRoute{profile, origin, board, sha256.Sum256([]byte(key))}, nil
+}
+
+func verifiedCredentialBoard(profile bridgeProfile, origin string) (key, board string, err error) {
 	switch {
 	case profile.joined:
-		key, err := readHostCredential(profile.dir)
-		return bridgeCredentialRoute{profile, origin, sha256.Sum256([]byte(key))}, err
+		key, err = readHostCredential(profile.dir)
+		if err != nil {
+			return "", "", err
+		}
+		board, err = verifyJoinHost(profile.dir, origin, identityOnDisk(profile.dir))
 	case profile.kind == localtransport.Local:
-		key, err := localSecretIn(profile.dir)
-		return bridgeCredentialRoute{profile, origin, sha256.Sum256([]byte(key))}, err
+		key, err = localSecretIn(profile.dir)
+		if err != nil {
+			return "", "", err
+		}
+		var data []byte
+		data, err = localtransport.ReadPrivateSingleFile(filepath.Join(profile.dir, "node_id"))
+		board = strings.TrimSpace(string(data))
 	default:
-		return bridgeCredentialRoute{}, errors.New("managed credentials require a private local or joined profile")
+		return "", "", errors.New("managed credentials require a private local or joined profile")
 	}
+	if err == nil && (key == "" || board == "") {
+		err = errors.New("managed credentials require a verified board identity")
+	}
+	return key, board, err
 }
 
 func (f bridgeCredentialRoute) store(scope string) bridgeCredentialStore {
-	return newBridgeCredentialStore(f.profile.dir, scope, f.origin+"\\x00"+hex.EncodeToString(f.digest[:]))
+	return newBridgeCredentialStore(f.profile.dir, scope, f.board)
+}
+
+func (f bridgeCredentialRoute) activation() string {
+	return fmtNonceDigest(strings.Join([]string{
+		string(f.profile.kind), f.profile.dir, f.origin,
+		hex.EncodeToString(f.digest[:]),
+	}, "\x00"))
 }
 
 func (f bridgeCredentialRoute) verify(profile bridgeProfile, origin string) bool {
@@ -121,7 +170,11 @@ func (f bridgeCredentialRoute) matchesCredential(r *http.Request) bool {
 	if f.profile.joined {
 		key = r.Header.Get(hostauth.Header)
 	}
-	return key != "" && f.digest == sha256.Sum256([]byte(key))
+	return f.matchesAuthority(key, f.board)
+}
+
+func (f bridgeCredentialRoute) matchesAuthority(key, board string) bool {
+	return key != "" && board == f.board && f.digest == sha256.Sum256([]byte(key))
 }
 
 func parseBridgeCredentialInput(line []byte) (bridgeCredentialInput, bool) {
@@ -162,7 +215,7 @@ func (c bridgeCredentialCall) secondarySession(name string) string {
 	if c.childID != "" {
 		name = c.childID
 	}
-	return "claude-child:" + fmtNonceDigest(c.session+"\\x00"+name)
+	return "claude-child:" + fmtNonceDigest(c.session+"\x00"+name)
 }
 
 func sameBridgeCredential(a, b string) bool {
@@ -179,52 +232,141 @@ func credentialRefusal(line []byte, message, hint string) []byte {
 	return reply
 }
 
-func prepareBridgeCredential(
-	line []byte, route *bridgeRoute, enabled bool,
-) ([]byte, *bridgeCredentialCall, []byte) {
-	if !enabled || methodOf(line) != "tools/call" {
+func (b *bridgeBootstrap) prepareBridgeCredential(line []byte) ([]byte, *bridgeCredentialCall, []byte) {
+	if !b.managed || methodOf(line) != "tools/call" {
 		return line, nil, nil
 	}
 	in, ok := parseBridgeCredentialInput(line)
 	if !ok {
 		return line, nil, nil
 	}
-	stamp, marked := in.args[principalArgument]
-	delete(in.args, principalArgument)
-	if !marked {
-		return line, nil, nil
+	key, _ := in.args[principalArgument].(string)
+	if _, supplied := in.args[principalArgument]; supplied {
+		delete(in.args, principalArgument)
+		var err error
+		line, err = json.Marshal(in.message)
+		if err != nil {
+			return nil, nil, credentialRefusal(line, "cannot encode call arguments", "retry the same call")
+		}
 	}
-	sanitized, err := json.Marshal(in.message)
-	if err != nil {
-		return nil, nil, credentialRefusal(line, "cannot encode call arguments", "retry the same call")
-	}
-	line = sanitized
-	scope := nativeClaudeCredentialScope()
+	scope := nativeClaudeSession()
 	if scope == "" {
 		return line, nil, nil
 	}
-	where, err := credentialRouteFor(route)
+	where, err := credentialRouteFor(b.route)
 	if err != nil {
-		return line, nil, nil
+		return in.unverifiedRoute(line, b.route, scope)
 	}
-	folder := principalDirectory(where.profile.dir)
-	key, _ := stamp.(string)
-	principal, accepted := consumePrincipalReceipt(folder, strings.TrimPrefix(scope, "claude:"),
-		principalLane{PID: os.Getpid(), Start: bridgeStarted()}, in.tool, key, in.args, time.Now())
-	if !accepted {
-		return line, nil, nil
-	}
-	// A change of target or of the profile's transport credential opens a new
-	// namespace. Old agent credentials cannot travel to that selection.
 	store := where.store(scope)
+	principal, valid := in.verifyPrincipal(where, scope, key)
+	if !valid {
+		return in.unstampedCall(line, where, store, strings.TrimPrefix(scope, "claude:"))
+	}
+	confirmed := b.principalSeen == scope
+	if principal.ChildID == "" {
+		b.principalSeen = scope
+	}
 	call := bridgeCredentialCall{
 		route: where, store: store, session: principal.Session,
-		secondary: principal.ChildID != "", childID: principal.ChildID,
+		secondary: principal.ChildID != "", childID: principal.ChildID, confirmed: confirmed,
 	}
 	if in.tool == "register" || in.tool == "resume" {
 		return in.prepareLifecycle(line, call)
 	}
 	return in.prepareAuthenticated(line, call)
+}
+
+func (in bridgeCredentialInput) verifyPrincipal(
+	where bridgeCredentialRoute, scope, key string,
+) (principalReceipt, bool) {
+	if key == "" || !qualifiedClaudeVersion() {
+		return principalReceipt{}, false
+	}
+	session := strings.TrimPrefix(scope, "claude:")
+	folder := principalDirectory(where.profile.dir)
+	live, ok := readPrincipalLane(filepath.Join(folder, "lane-"+session), session)
+	own := principalLane{PID: os.Getpid(), Start: bridgeStarted()}
+	if !ok || live != own {
+		return principalReceipt{}, false
+	}
+	return consumePrincipalReceipt(folder, session, own, in.tool, key, in.args, time.Now())
+}
+
+func (in bridgeCredentialInput) unverifiedRoute(
+	line []byte, route *bridgeRoute, scope string,
+) ([]byte, *bridgeCredentialCall, []byte) {
+	profile, _, err := route.current(false)
+	if err != nil {
+		return line, nil, nil
+	}
+	store := newBridgeCredentialStore(profile.dir, scope, "")
+	values, err := readBridgeCredentialMap(filepath.Join(profile.dir, scopedNonceStore))
+	if err == nil && values[store.ownerKey] != "" &&
+		(in.needsManagedAuthority() || in.tool == "register" || in.tool == "resume") {
+		return nil, nil, credentialRefusal(line, "the saved mailbox's board could not be verified",
+			"retry the same call when the verified board is available")
+	}
+	return line, nil, nil
+}
+
+func (in bridgeCredentialInput) needsManagedAuthority() bool {
+	field := "token"
+	if in.tool == "register" || in.tool == "resume" {
+		field = "nonce"
+	}
+	value, ok := credentialArgument(in.args, field)
+	return ok && (value == "" || value == bridgeCredentialValue)
+}
+
+func (in bridgeCredentialInput) unstampedCall(
+	line []byte, route bridgeCredentialRoute, store bridgeCredentialStore, session string,
+) ([]byte, *bridgeCredentialCall, []byte) {
+	record, err := store.change(nil)
+	if !in.needsManagedAuthority() && !in.usesManagedCredential(record) {
+		return line, nil, nil
+	}
+	switch {
+	case errors.Is(err, errCredentialBoardChanged):
+		return nil, nil, credentialRefusal(line, "this session's saved mailbox belongs to a different board",
+			"select the mailbox's original board and retry your call")
+	case err != nil:
+		return nil, nil, credentialRefusal(line, "the bridge could not read its saved mailbox",
+			"retry the same call after the private credential cache is available")
+	case record.Nonce == "":
+		return line, nil, nil
+	}
+	if name, _ := in.args["name"].(string); in.tool == "register" && name != "" && name != record.Name {
+		call := bridgeCredentialCall{route: route, store: store, session: session}
+		return in.prepareExplicitLifecycle(line, call, record, name, "")
+	}
+	hint := "retry the same call after the credential hook runs"
+	if record.Agent != "" {
+		hint += "; if the hook is unavailable, register under a different name without a nonce, " +
+			"then send(to:\"coordinator\", type:\"request\", adopt:" + strconv.Quote(record.Agent) + ")"
+	}
+	return nil, nil, credentialRefusal(line, "the credential hook did not run", hint)
+}
+
+// An old explicit nonce may already exist in the harness transcript when
+// custody starts. Its presence in an unstamped call is no proof of which
+// Claude caller is asking to use it.
+func (in bridgeCredentialInput) usesManagedCredential(record bridgeCredential) bool {
+	token, _ := credentialArgument(in.args, "token")
+	return sameBridgeCredential(token, record.Token) || in.usesManagedRecovery(record.Nonce)
+}
+
+func (in bridgeCredentialInput) usesManagedRecovery(owned string) bool {
+	nonce, _ := credentialArgument(in.args, "nonce")
+	if sameBridgeCredential(nonce, owned) {
+		return true
+	}
+	candidates, _ := in.args["recovery_nonces"].([]any)
+	for _, candidate := range candidates {
+		if nonce, ok := candidate.(string); ok && sameBridgeCredential(nonce, owned) {
+			return true
+		}
+	}
+	return false
 }
 
 func (in bridgeCredentialInput) prepareAuthenticated(
@@ -237,9 +379,9 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 	if call.secondary {
 		return in.authenticateChild(line, call, token)
 	}
-	record, err := call.store.change(nil)
+	record, err := call.store.onTransport(call.route.activation())
 	if err != nil {
-		return nil, nil, credentialRefusal(line, "cannot read bridge credential custody", resumeBridgeHint)
+		return nil, nil, custodyReadRefusal(line, err)
 	}
 	switch {
 	case record.Explicit[fmtNonceDigest(token)] != "":
@@ -257,10 +399,26 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 	return encodeCredentialCall(line, in, call)
 }
 
+func custodyReadRefusal(line []byte, err error) []byte {
+	if errors.Is(err, errCredentialBoardChanged) {
+		return credentialRefusal(line, "this session's saved mailbox belongs to a different board",
+			"select the mailbox's original board and retry your call")
+	}
+	return credentialRefusal(line, "cannot read bridge credential custody", resumeBridgeHint)
+}
+
 func (in bridgeCredentialInput) authenticateChild(
 	line []byte, call bridgeCredentialCall, token string,
 ) ([]byte, *bridgeCredentialCall, []byte) {
 	if token == "" || token == bridgeCredentialValue {
+		return nil, nil, credentialRefusal(line, "a subagent needs its own explicit Dibs credential",
+			"call register for your own agent and pass its token")
+	}
+	record, err := call.store.change(nil)
+	if err != nil {
+		return nil, nil, custodyReadRefusal(line, err)
+	}
+	if sameBridgeCredential(token, record.Token) {
 		return nil, nil, credentialRefusal(line, "a subagent needs its own explicit Dibs credential",
 			"call register for your own agent and pass its token")
 	}
@@ -306,8 +464,22 @@ func credentialCallFrom(req *http.Request) *bridgeCredentialCall {
 	return call
 }
 
-func credentialFlag(args []string) bool {
-	return slices.Contains(args, managedBridgeFlag)
+// The checkout observer reads update's token from the private request
+// snapshot. Its copy never goes to the harness or onto the wire.
+func (c *bridgeCredentialCall) observerRequest(line []byte) []byte {
+	if c == nil || c.token == "" || toolNameOf(line) != "update" {
+		return line
+	}
+	in, ok := parseBridgeCredentialInput(line)
+	if !ok {
+		return line
+	}
+	in.args["token"] = c.token
+	copy, err := json.Marshal(in.message)
+	if err != nil {
+		return line
+	}
+	return copy
 }
 
 func matchingCredentialReply(line, reply []byte) bool {

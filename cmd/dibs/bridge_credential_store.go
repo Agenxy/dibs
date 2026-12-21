@@ -15,22 +15,28 @@ import (
 )
 
 type bridgeCredential struct {
-	Agent    string            `json:"agent,omitempty"`
-	Name     string            `json:"name,omitempty"`
-	Nonce    string            `json:"nonce"`
-	Token    string            `json:"token,omitempty"`
-	ResumeID string            `json:"resume_id,omitempty"`
-	Explicit map[string]string `json:"explicit,omitempty"`
+	Agent     string            `json:"agent,omitempty"`
+	Name      string            `json:"name,omitempty"`
+	Nonce     string            `json:"nonce"`
+	Token     string            `json:"token,omitempty"`
+	ResumeID  string            `json:"resume_id,omitempty"`
+	Transport string            `json:"transport,omitempty"`
+	Explicit  map[string]string `json:"explicit,omitempty"`
 }
 
 type bridgeCredentialStore struct {
-	dir string
-	key string
+	dir      string
+	key      string
+	ownerKey string
+	board    string
 }
 
 func newBridgeCredentialStore(dir, scope, board string) bridgeCredentialStore {
 	digest := sha256.Sum256([]byte(scope + "\x00" + board))
-	return bridgeCredentialStore{dir: dir, key: "credential:v1:" + hex.EncodeToString(digest[:])}
+	return bridgeCredentialStore{
+		dir: dir, key: "credential:v1:" + hex.EncodeToString(digest[:]),
+		ownerKey: "custody-session:v1:" + fmtNonceDigest(scope), board: board,
+	}
 }
 
 // The reserved key has no NUL separator, so nonce-only clients preserve the
@@ -52,9 +58,12 @@ func (s bridgeCredentialStore) change(
 	if err != nil {
 		return credential, err
 	}
+	if owned := values[s.ownerKey]; owned != "" && owned != s.board {
+		return credential, errCredentialBoardChanged
+	}
 	if record, ok := values[s.key]; ok {
 		if json.Unmarshal([]byte(record), &credential) != nil || credential.Nonce == "" ||
-			(credential.Agent == "") != (credential.Token == "") {
+			(credential.Agent == "" && credential.Token != "") {
 			return bridgeCredential{}, errors.New("invalid managed credential record")
 		}
 	}
@@ -69,7 +78,7 @@ func (s bridgeCredentialStore) change(
 	if err != nil {
 		return bridgeCredential{}, err
 	}
-	values[s.key] = string(record)
+	values[s.key], values[s.ownerKey] = string(record), s.board
 	return credential, writeNonces(path, values)
 }
 
@@ -86,4 +95,18 @@ func readBridgeCredentialMap(path string) (map[string]string, error) {
 		return nil, errors.New("unreadable scoped credential cache")
 	}
 	return values, nil
+}
+
+var errCredentialBoardChanged = errors.New("this managed session belongs to a different board")
+
+// Token authority belongs to a live transport selection. The recovery nonce
+// continues to identify the same mailbox on this authenticated board.
+func (s bridgeCredentialStore) onTransport(transport string) (bridgeCredential, error) {
+	return s.change(func(record *bridgeCredential) (bool, error) {
+		if record.Token == "" || record.Transport == transport {
+			return false, nil
+		}
+		record.Token, record.Transport = "", ""
+		return true, nil
+	})
 }

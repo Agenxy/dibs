@@ -20,6 +20,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/ledger"
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
@@ -59,6 +60,8 @@ func TestDefaultJoinCLI(t *testing.T) {
 	t.Run("join and rollback", func(t *testing.T) {
 		f := newDefaultJoinFixture(t, bins)
 		seedFencedJoinLedger(t, f.backup)
+		const scopedCache = `{"custody-session:v1:fixture":"fixture-hub","credential:v1:fixture":"synthetic-private-recovery"}`
+		writeJoinFixture(t, filepath.Join(f.backup, scopedNonceStore), scopedCache)
 		oldLedgerPath := filepath.Join(f.backup, "ledger.jsonl")
 		oldLedger, err := os.ReadFile(oldLedgerPath)
 		if err != nil {
@@ -75,6 +78,10 @@ func TestDefaultJoinCLI(t *testing.T) {
 		out, err = f.join(f.key)
 		if err != nil || strings.Contains(out, f.key) {
 			t.Fatalf("join failed or leaked credential: %v", err)
+		}
+		if data, err := localtransport.ReadPrivateSingleFile(filepath.Join(f.dir, scopedNonceStore)); err != nil ||
+			string(data) != scopedCache || strings.Contains(out, "synthetic-private-recovery") {
+			t.Fatal("default join did not carry the scoped cache privately")
 		}
 		assertNoJoinFence(t, f.dir)
 		out, err = f.cli("", "doctor")

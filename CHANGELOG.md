@@ -9,7 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A qualified Claude Code bridge keeps its own mailbox credentials
   out of harness transcripts and their copies. The cache is private to the OS
-  account and same-account processes can read it. The hub move owner and CI
+  account and same-account processes can read it. A verified transport change
+  retains recovery for the same board and session. The hub move owner and CI
   isolation checks can include explicitly inventoried transcript directories.
 - Daily encrypted live-board backups on macOS and Linux. The hub verifies the
   encrypted cut before sending it, and restore checks a signed receipt and

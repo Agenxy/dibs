@@ -33,6 +33,10 @@ import (
 )
 
 func TestIdentityRecoveryBridgeProcess(t *testing.T) {
+	if os.Getenv("DIBS_TEST_CREDENTIAL_HOOK") == "1" {
+		hookPrincipal()
+		os.Exit(0)
+	}
 	if nonce := os.Getenv("DIBS_TEST_CACHE_WRITE_NONCE"); nonce != "" {
 		rememberNonce(os.Getenv("DIBS_TEST_CACHE_PROJECT"), "worker", nonce)
 		return
@@ -43,11 +47,7 @@ func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 	if v := os.Getenv("DIBS_TEST_BRIDGE_BUILD"); v != "" {
 		build.Version = v
 	}
-	var args []string
-	if os.Getenv("DIBS_TEST_MANAGED_BRIDGE") == "1" {
-		args = []string{managedBridgeFlag}
-	}
-	if err := runBridge(args); err != nil {
+	if err := runBridge(nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -157,7 +157,8 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 			t.Error(err)
 		}
 	})
-	for name, body := range map[string]string{"local.secret": strings.Repeat("a", 64), "dibs.toml": "[wake]\nsockets = false\n"} {
+	config := "addr = " + strconv.Quote(strings.TrimPrefix(srv.URL, "http://")) + "\n[wake]\nsockets = false\n"
+	for name, body := range map[string]string{"local.secret": strings.Repeat("a", 64), "node_id": "recovery-host\n", "dibs.toml": config} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -165,24 +166,11 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 	childCtx, stop := context.WithCancel(context.Background())
 	cmd := procexec.Command(childCtx, os.Args[0], "-test.run=^TestIdentityRecoveryBridgeProcess$")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_ADDR=" + strings.TrimPrefix(srv.URL, "http://"), "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
 	if managed {
-		parent, err := procinfo.Inspect(os.Getpid())
-		if err != nil {
-			t.Fatal(err)
-		}
-		dir := filepath.Join(dir, ".claude", "sessions")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		body, _ := json.Marshal(map[string]any{
-			"pid": parent.PID, "procStart": procinfo.Stamp(parent.Start), "sessionId": recoveryFixtureThread,
-		})
-		if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(parent.PID)+".json"), body, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeCustodySession(t, dir, recoveryFixtureThread)
 		f.thread = ""
-		cmd.Env = append(cmd.Env, "DIBS_TEST_MANAGED_BRIDGE=1")
+		cmd.Env = append(cmd.Env, managedBridgeEnv+"=1")
 	}
 	if root := os.Getenv("DIBS_CODEX_PLUGIN_ROOT"); root != "" {
 		cmd.Env = append(cmd.Env, "DIBS_CODEX_PLUGIN_ROOT="+root)
@@ -240,6 +228,23 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 		return recoveryStdioResult(t, f.exchange("tools/call", map[string]any{"name": name, "arguments": args}))
 	}
 	return f
+}
+
+func writeCustodySession(t *testing.T, home, session string) string {
+	t.Helper()
+	parent, err := procinfo.Inspect(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{
+		"pid": parent.PID, "procStart": procinfo.Stamp(parent.Start), "sessionId": session,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".claude", "sessions", strconv.Itoa(parent.PID)+".json")
+	writeJoinFixture(t, path, string(body))
+	return path
 }
 
 // One real stdio bridge can relay calls from different harness threads. The

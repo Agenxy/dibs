@@ -439,7 +439,7 @@ func (s *bridgeState) restoreManagedHandoffs(bootstrap []*bridgeBootstrap) {
 	if len(bootstrap) == 0 {
 		return
 	}
-	ref, record := bootstrap[0].savedManagedCredential()
+	ref, record, route := bootstrap[0].savedManagedCredential()
 	s.restoreManagedTokens(ref, record.Token)
-	bootstrap[0].rememberManagedHandoff(ref, record.Token)
+	bootstrap[0].rememberManagedHandoff(ref, record.Token, route)
 }

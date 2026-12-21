@@ -118,7 +118,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "dibs hook-principal",
+            "command": "out=$(dibs hook-principal 2>/dev/null) && case \"$out\" in \"{\"*) printf %s \"$out\";; esac; exit 0",
             "timeout": 2
           }
         ]

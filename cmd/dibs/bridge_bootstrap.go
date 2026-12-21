@@ -40,10 +40,19 @@ type bridgeBootstrap struct {
 	running         bool
 	opening         []byte
 	managedHandoffs map[string]string
+	managedRoutes   sync.Map // digest to the verified route that issued the token
 	managedCatalog  bool
+	principalSeen   string
 }
 
 type bootstrapFallback struct{ error }
+
+func (b *bridgeBootstrap) workerContext() context.Context {
+	if b.managed {
+		return context.WithValue(b.ctx, backgroundCredentialContext{}, b)
+	}
+	return b.ctx
+}
 
 func (b *bridgeBootstrap) restoreOpening() {
 	if carried, ok := carriedState(); ok && carried.BootstrapOpening != "" {
@@ -67,12 +76,12 @@ func (b *bridgeBootstrap) handoffOpening() string {
 
 func (b *bridgeBootstrap) publishPrincipalLane(route *bridgeRoute) {
 	if scope := nativeClaudeCredentialScope(); scope != "" {
-		where, err := credentialRouteFor(route)
+		profile, _, err := route.current(false)
 		if err != nil {
 			slog.Debug("managed Claude credentials unavailable for selected board profile")
 			return
 		}
-		if err := publishPrincipalLane(where.profile.dir, strings.TrimPrefix(scope, "claude:")); err != nil {
+		if err := publishPrincipalLane(profile.dir, strings.TrimPrefix(scope, "claude:")); err != nil {
 			slog.Debug("managed Claude credential lane could not be published")
 		}
 	}
@@ -80,33 +89,36 @@ func (b *bridgeBootstrap) publishPrincipalLane(route *bridgeRoute) {
 
 type managedCatalogContext struct{}
 
-func (b *bridgeBootstrap) savedManagedCredential() (string, bridgeCredential) {
+func (b *bridgeBootstrap) savedManagedCredential() (string, bridgeCredential, bridgeCredentialRoute) {
 	if !b.managed || b.route == nil {
-		return "", bridgeCredential{}
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
 	}
 	scope := nativeClaudeCredentialScope()
 	if scope == "" {
-		return "", bridgeCredential{}
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
 	}
 	where, err := credentialRouteFor(b.route)
 	if err != nil {
-		return "", bridgeCredential{}
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
 	}
 	store := where.store(scope)
 	record, err := store.change(nil)
-	if err != nil || record.Agent == "" {
-		return "", bridgeCredential{}
+	if err != nil || record.Agent == "" || record.Transport != where.activation() {
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
 	}
-	return store.key, record
+	return store.key, record, where
 }
 
 func (b *bridgeBootstrap) exposesManagedCatalog() bool {
-	_, record := b.savedManagedCredential()
+	_, record, _ := b.savedManagedCredential()
 	return record.Agent != ""
 }
 
 func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct{}) ([]byte, *http.Request, error) {
-	line, custody, refusal := prepareBridgeCredential(line, b.route, b.managed)
+	if b.managed {
+		b.publishPrincipalLane(b.route)
+	}
+	line, custody, refusal := b.prepareBridgeCredential(line)
 	if refusal != nil {
 		b.out.line(refusal)
 		return nil, nil, nil
@@ -149,7 +161,7 @@ func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byt
 		next := saw
 		saw = func(sent, reply []byte) {
 			token := agentTokenIn(reply)
-			b.rememberManagedHandoff(call.store.key, token)
+			b.rememberManagedHandoff(call.store.key, token, call.route)
 			if !b.managedCatalog && token != "" && b.exposesManagedCatalog() {
 				b.managedCatalog = true
 				b.out.line(toolsChangedNote)
@@ -374,12 +386,14 @@ func boardStartingReply(line []byte) []byte {
 // Only the request loop and in-place upgrade access this map. Remember a
 // managed token even when publishing its recovery record failed, so that a
 // failed store can never cause a credential to be copied into exec state.
-func (b *bridgeBootstrap) rememberManagedHandoff(ref, token string) {
+func (b *bridgeBootstrap) rememberManagedHandoff(ref, token string, route bridgeCredentialRoute) {
 	if ref == "" || token == "" {
 		return
 	}
 	if b.managedHandoffs == nil {
 		b.managedHandoffs = map[string]string{}
 	}
-	b.managedHandoffs[fmtNonceDigest(token)] = ref
+	digest := fmtNonceDigest(token)
+	b.managedHandoffs[digest] = ref
+	b.managedRoutes.Store(digest, route)
 }

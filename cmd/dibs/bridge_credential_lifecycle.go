@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,16 +22,15 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	if !valid {
 		return line, nil, nil
 	}
-	record, err := call.store.change(nil)
+	record, err := call.store.onTransport(call.route.activation())
 	if err != nil {
-		return nil, nil, credentialRefusal(line, "cannot read bridge credential custody", resumeBridgeHint)
+		return nil, nil, custodyReadRefusal(line, err)
 	}
 	if call.secondary || in.separateMailbox(record, name, nonce) {
 		return in.prepareExplicitLifecycle(line, call, record, name, nonce)
 	}
-	if in.tool == "resume" && record.Nonce == "" {
-		return nil, nil, credentialRefusal(line, "this bridge has no saved recovery binding",
-			"call register with your own name, or resume with an existing explicit nonce")
+	if refusal := in.lifecycleRefusal(line, record, call.confirmed); refusal != nil {
+		return nil, nil, refusal
 	}
 	seed, explicit, err := in.initialCredentialNonce(call, record, name)
 	if err != nil {
@@ -55,24 +55,40 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	return encodeCredentialCall(line, in, call)
 }
 
+func (in bridgeCredentialInput) lifecycleRefusal(line []byte, record bridgeCredential, confirmed bool) []byte {
+	switch {
+	case in.tool == "register" && record.Nonce == "" && !confirmed:
+		return credentialRefusal(line, "the bridge needs another verified native call before taking custody",
+			"retry the same register call with the credential hook enabled")
+	case in.tool == "register" && record.Agent != "" && record.Token == "":
+		return credentialRefusal(line, "the board transport changed", resumeBridgeHint)
+	case in.tool == "resume" && record.Nonce == "":
+		return credentialRefusal(line, "this bridge has no saved recovery binding",
+			"call register with your own name, or resume with an existing explicit nonce")
+	default:
+		return nil
+	}
+}
+
 func (in bridgeCredentialInput) separateMailbox(record bridgeCredential, name, nonce string) bool {
 	return in.args["parent"] != nil || in.args["parent_nonce"] != nil ||
 		in.args["recover_from"] != nil || in.args["recovery_nonces"] != nil ||
 		(in.tool == "register" && record.Name != "" && name != "" && name != record.Name) ||
-		(nonce != "" && nonce != bridgeCredentialValue && !sameBridgeCredential(nonce, record.Nonce))
+		(nonce != "" && nonce != bridgeCredentialValue &&
+			!sameBridgeCredential(nonce, record.Nonce))
 }
 
 func (in bridgeCredentialInput) prepareExplicitLifecycle(
 	line []byte, call bridgeCredentialCall, record bridgeCredential, name, nonce string,
 ) ([]byte, *bridgeCredentialCall, []byte) {
-	if sameBridgeCredential(nonce, record.Nonce) || nonce == bridgeCredentialValue {
+	if in.usesManagedRecovery(record.Nonce) || nonce == bridgeCredentialValue {
 		return nil, nil, credentialRefusal(line, "a separate mailbox needs its own recovery identity",
 			"register with your own name or resume with your own nonce")
 	}
 	if record.Nonce == "" && !call.secondary {
 		return line, nil, nil
 	}
-	call.secondary = true
+	call.secondary, call.parentAgent = true, record.Agent
 	scope := name
 	if scope == "" {
 		scope = fmtNonceDigest(nonce)
@@ -168,13 +184,7 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 	id, token := agentIDIn(reply), agentTokenIn(reply)
 	switch {
 	case c.secondary:
-		tool := toolNameOf(line)
-		if (tool == "register" || tool == "resume") && id != "" && token != "" &&
-			c.store.rememberExplicit(id, token) != nil {
-			return credentialRefusal(line, "the bridge could not remember this explicit mailbox",
-				"retry register with the same name or resume with the same nonce"), true
-		}
-		return reply, true
+		return c.finishExplicit(line, reply, id, token)
 	case c.lifecycle && id != "" && token != "":
 		if err := c.commit(id, token); err != nil {
 			return credentialRefusal(line, "the board answered but its bridge credential could not be saved",
@@ -193,13 +203,28 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 	}
 }
 
+func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token string) ([]byte, bool) {
+	tool := toolNameOf(line)
+	if (tool != "register" && tool != "resume") || id == "" || token == "" {
+		return reply, true
+	}
+	if id == c.parentAgent {
+		return credentialRefusal(line, "the separate registration matched the managed mailbox",
+			"register under your own name"), false
+	}
+	if err := c.store.rememberExplicit(id, token); err != nil {
+		slog.Warn("could not remember an explicit mailbox; its credential remains in the reply")
+	}
+	return reply, true
+}
+
 func (c *bridgeCredentialCall) commit(id, token string) error {
 	_, err := c.store.change(func(current *bridgeCredential) (bool, error) {
 		if current.Nonce != c.nonce || current.ResumeID != c.resumeID ||
 			(current.Agent != "" && current.Agent != id) {
 			return false, errors.New("credential recovery changed before it was saved")
 		}
-		current.Agent, current.Token = id, token
+		current.Agent, current.Token, current.Transport = id, token, c.route.activation()
 		if c.resumeID != "" {
 			current.ResumeID = ""
 		}

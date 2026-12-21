@@ -579,10 +579,14 @@ func (s *Server) logRequest(r *http.Request, req *rpcRequest) {
 	if !logRPC {
 		return
 	}
-	attrs := []any{
-		"method", req.Method, "client", clientLabel(req.Params),
-		"proto", r.Header.Get("MCP-Protocol-Version"),
+	proto := r.Header.Get("MCP-Protocol-Version")
+	if proto == "" {
+		proto = metaVersion(req.Params)
 	}
+	if proto == "" && req.Method == "initialize" {
+		proto = negotiateLegacy(req.Params)
+	}
+	attrs := []any{"method", req.Method, "client", clientLabel(req.Params), "proto", proto}
 	if req.Method == "tools/call" {
 		// panel-decision: which connection served this, and did it claim a
 		// renderer? Answers "did the host fail to draw, or did we correctly
