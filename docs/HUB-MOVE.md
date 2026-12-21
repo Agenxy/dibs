@@ -107,9 +107,20 @@ If the privileged query needs authentication, the operator establishes that
 authority separately; do not run the whole owner probe as root or alter
 sudoers just to get green.
 
+Working agent tokens also appear in harness session transcripts because tool
+calls carry them. Protecting `.dibs` alone is insufficient. The limited account
+must not be able to enter the board owner's home or read the owner's Codex and
+Claude transcript directories, including desktop-app locations actually in use.
+On macOS, membership in `staff` does not make another account trusted: a0750
+home with0755 transcript folders can expose those tokens. Require owner-only
+directory access and verify the actual limited-job denials; never infer safety
+from a different account name or the board directory's mode. Do not print or
+copy transcript contents. Use the real, existing paths; a missing directory
+is an unrun check, not proof that no credential exists elsewhere.
+
 ```console
 mise exec -- go build -o <probe-binary> ./tools/hubisolation
-<probe-binary> --phase owner --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json>
+<probe-binary> --phase owner --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --denied-dir <board-owner-home> --denied-dir <codex-transcripts> --denied-dir <claude-transcripts> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json>
 ```
 
 Then in the **actual limited CI job**, use the identical canonical absolute
@@ -119,7 +130,7 @@ that window. It refuses changed inputs, stale or altered receipts, a receipt
 owned/writable by the limited user, and an unreadable receipt. For example:
 
 ```console
-<probe-binary> --phase limited --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json> --receipt-sha256 <owner-receipt-sha256>
+<probe-binary> --phase limited --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --denied-dir <board-owner-home> --denied-dir <codex-transcripts> --denied-dir <claude-transcripts> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json> --receipt-sha256 <owner-receipt-sha256>
 ```
 
 Repeat with the destination's intended owner paths **before copying real
@@ -130,11 +141,17 @@ joined profiles (`host.credential`), harness nonce/token caches and plugin
 profiles, human relay/device keys, service settings, and any independently
 stored backup keys. Supply every saved credential path; the program cannot
 discover files in directories it correctly cannot list.
+Repeat `--denied-dir` for every additional transcript location. These directory
+targets are bound into both receipt hashes with their directory type, just
+like the board path; the limited probe checks search/entry as well as listing.
+A directory that denies listing but still allows traversal fails. Stage the
+verified probe binary, public CA and public owner receipt outside the protected
+home so the limited job can read those nonsecret inputs without an exception.
 
 All checks in both halves must print PASS and exit 0. The limited half attempts
 `sudo -n /usr/bin/id -u`; refusal or a password requirement passes **only this
 noninteractive execution row**. It does not prove absence of grants: the
-owner receipt holds that proof. It also attempts directory enumeration and
+owner receipt holds that proof. It also attempts directory search, enumeration and
 file reads. The owner half catches missing paths and wrong types: the limited
 job alone cannot distinguish a typo behind a closed folder from a valid
 denial. I/O errors and unavailable commands fail, never count as refusals.
@@ -325,9 +342,9 @@ restarts as qualified, and both sides' expected state and real delivery work.
 
 ## Board unreachable: use the independent route
 
-The laptop bridge already knows when its stream ends and retries transient
-errors with a capped backoff. At this baseline it logs that fact; it does not
-provide the proposed local outage banner. Inspect its `host-bridge.log` and
+The laptop bridge knows when its stream ends and retries transient errors
+with a capped backoff. On joined profiles the local outage notice below uses
+that same stream, without a separate network probe. Inspect `host-bridge.log` and
 run `DIBS_DIR=<client-dir> dibs doctor` locally. A stream loss says the client
 cannot reach the hub, not that the server definitely died. Authentication
 refusal needs credential repair, not infinite retries or blind promotion.
@@ -345,14 +362,37 @@ If no service can be repaired, a foreground recovery needs a separately
 authorized plan, not an automatic fallback. Restore the service route before
 handing it back. If the Mac cannot be reached, follow the loss policy below.
 
-Planned outage notice (not shipped here): derive it from the existing joined
-bridge's connection state, with no separate polling loop. One non-focus-taking
-notice only after five minutes of **awake, continuously unreachable** time;
-sleep, brief restart and upgrade windows must not count as an outage. Clear
-on verified recovery without a second banner. Proposed text: "Dibs is
-unreachable from this Mac. Coordination and mail delivery may be delayed.
-Check the connection, then contact the hub operator using your recovery
-instructions." The implementation and awake-time proof need separate approval.
+The bridge attempts one ordinary, non-focus-taking notice only after five
+minutes of **awake, continuously unreachable** time. On macOS its title is
+**Dibs is unreachable** and its body is "Agents on this Mac can't send or
+receive messages. They will reconnect on their own when Dibs is back."
+Linux says "this computer". This is a local connection observation, not proof
+that the hub died. Existing OS notification authorization is required: no
+permission dialog, window, app opening, service repair or agent wake is attempted.
+
+Detected sleep, invalid clocks and an absent usable local network interface discard
+pending grace; later failures start fresh grace. A short planned restart uses
+the same five-minute grace; `dibs stop` has no new suppression semantics. A
+long planned outage can therefore alert. A quiet legacy hub is not disconnected
+merely for silence: the 90-awake-second watchdog is enabled only by an explicit
+keepalive promise or an observed keepalive. A listen that never acknowledges
+is bounded before entering the existing reconnect loop. TLS and credential
+refusals are repair conditions, not elapsed outage evidence.
+
+The private `bridge-outage.json` records an attempt **before** posting, so a
+bridge restart or overlapping bridge image cannot repeat that attempt. It
+contains a profile/trust binding and one latch, not mail, tokens, clock samples
+or a visibility claim. A changed profile ends the old monitor. Only five
+stable awake minutes confirmed by positive stream activity clear the latch;
+flapping or one ACK does not. Recovery requests keyed best-effort removal,
+never a second banner; a cleanup request is not proof of removal.
+
+Corrupt or unsafe receipt state suppresses the local notice, not coordination.
+`dibs doctor` reports unknown alert history without changing it. Preserve the
+receipt for inspection: deleting it can repeat a notice for the same outage.
+Posting may be unconfirmed or hidden by OS settings/Focus. Logs distinguish
+attempt, OS acceptance and unknown visibility; a dead bridge cannot report
+its own failure. Keep the independent contact route above.
 
 ## Return to the laptop without losing newer writes
 

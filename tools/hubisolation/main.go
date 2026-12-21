@@ -56,19 +56,20 @@ func run(args []string, out io.Writer) int {
 	receiptPath := fs.String("receipt", "", "owner writes a NEW public metadata receipt; limited job verifies it")
 	receiptHash := fs.String("receipt-sha256", "",
 		"limited phase: digest printed by owner, conveyed through trusted job configuration")
-	var credentials pathsFlag
+	var credentials, directories pathsFlag
 	fs.Var(&credentials, "credential", "existing saved credential to deny; repeat for EVERY location")
+	fs.Var(&directories, "denied-dir", "existing private home/transcript directory to deny entering and listing; repeat")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if fs.NArg() != 0 || *uid < 0 || len(credentials) == 0 ||
+	if fs.NArg() != 0 || *uid < 0 || len(credentials) == 0 || len(directories) == 0 ||
 		*limitedUser == "" || *receiptPath == "" ||
 		!validPorts(*primary, *join) {
 		_, _ = fmt.Fprintln(out, "FAIL setup: require --expected-uid, --board-dir, --key, "+
-			"one or more --credential, --ca, --limited-user, --receipt and two distinct valid ports")
+			"one or more --credential and --denied-dir, --ca, --limited-user, --receipt and two distinct valid ports")
 		return 2
 	}
 	plan := auditPlan{
@@ -77,6 +78,9 @@ func run(args []string, out io.Writer) int {
 	}
 	for i, path := range credentials {
 		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("saved credential %d", i+1), path, false})
+	}
+	for i, path := range directories {
+		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("private directory %d", i+1), path, true})
 	}
 	if err := plan.bindCA(*ca); err != nil {
 		_, _ = fmt.Fprintln(out, "FAIL setup: invalid path list or public CA")
@@ -187,6 +191,13 @@ func report(out io.Writer, results []result) int {
 }
 
 func readCheck(name, path string, directory bool) result {
+	if directory {
+		if err := directorySearch(path); err == nil {
+			return result{name, "SEARCHABLE (can enter the private directory)", false}
+		} else if !errors.Is(err, os.ErrPermission) {
+			return deniedRead(name, err)
+		}
+	}
 	// #nosec G304,G703 -- explicit operator target; never output its contents.
 	f, err := os.Open(path)
 	if err != nil {

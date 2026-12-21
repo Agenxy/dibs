@@ -58,6 +58,10 @@ func TestReceiptChild(t *testing.T) {
 }
 
 func asReceiptHelper() {
+	if os.Getenv("DIBS_TEST_OUTAGE_DRIVER") == "1" && len(os.Args) == 2 && os.Args[1] == "--status" {
+		_, _ = os.Stdout.WriteString(`{"version":1,"authorization_status":"authorized","alert_setting":"enabled"}`)
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--broker" {
 		asBrokerHelper()
 		return

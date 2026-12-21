@@ -62,3 +62,34 @@ func TightenPrivateFile(path string) error {
 	}
 	return f.Chmod(0o600)
 }
+
+// OpenPrivateLock creates or opens exactly one owned, private, no-follow lock
+// inode. Unlike log repair it never tightens an existing permissive file and
+// never substitutes another path: either would change the lock's meaning.
+func OpenPrivateLock(path string) (*os.File, error) {
+	path = filepath.Clean(path)
+	if err := CheckDirectoryBoundary(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	flags := unix.O_RDWR | unix.O_CREAT | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
+	fd, err := unix.Open(path, flags, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	info, err := f.Stat()
+	if err == nil {
+		err = singleOwnedFile(path, info, "private lock")
+	}
+	if err == nil && info.Mode().Perm() != 0o600 {
+		err = fmt.Errorf("private lock %s requires mode 0600; inspect it before explicit repair", path)
+	}
+	if err == nil {
+		err = checkCredentialDescriptorACL(f)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}

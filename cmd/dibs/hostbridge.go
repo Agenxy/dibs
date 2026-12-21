@@ -153,6 +153,7 @@ func localWakeRoutes(dir string, nativeOnly ...bool) (map[string]boardconfig.Wak
 // wakeBridge is one attachment: where the hub is, who we are, what we can
 // start, and how a command is run (replaceable by a test).
 type wakeBridge struct {
+	outageInputs       *bridgeOutageInputs
 	humanUI            *bridgeHumanUI
 	claudeObservation  bool
 	observeClaude      func(string) engine.ClaudeHostObservation
@@ -350,6 +351,8 @@ func (b *wakeBridge) listenBody() []byte {
 // A REFUSAL is different: an answer rather than a stream means the hub read
 // the listen and said no, and asking again does not change its mind.
 func (b *wakeBridge) follow(ctx context.Context) error {
+	outage := newBridgeOutage(ctx, paths.DataDir(), b.host, b.outageInputs)
+	defer outage.close()
 	// Human windows can outlive an agent wake-stream reconnect. Keep one
 	// human worker for the bridge lifetime, not one per wake attachment.
 	stopHuman := b.startHuman(ctx)
@@ -357,7 +360,7 @@ func (b *wakeBridge) follow(ctx context.Context) error {
 	go b.reporter(ctx)
 	pause := time.Second
 	for {
-		err := b.attachOnce(ctx)
+		err := b.attachOnceObserved(ctx, outage)
 		select {
 		case <-ctx.Done():
 			return nil // stopped on purpose, whatever the last attach said
@@ -367,6 +370,7 @@ func (b *wakeBridge) follow(ctx context.Context) error {
 		if errors.As(err, &refused) {
 			return refused
 		}
+		outage.lost(err)
 		if err != nil {
 			slog.Warn("the wake stream ended; attaching again", "err", err, "in", pause)
 		} else {
@@ -390,6 +394,14 @@ func (r *listenRefused) Error() string { return "the hub refused the wake stream
 
 // attachOnce opens the stream and serves requests until it ends.
 func (b *wakeBridge) attachOnce(ctx context.Context) error {
+	return b.attachOnceObserved(ctx, nil)
+}
+
+func (b *wakeBridge) attachOnceObserved(ctx context.Context, outage *bridgeOutage) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watch := outage.watch(cancel)
+	defer watch.stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.origin+"/mcp", bytes.NewReader(b.listenBody()))
 	if err != nil {
 		return err
@@ -416,7 +428,7 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 	probes, stopProbes := b.readOnlyHostChecks(ctx)
 	defer stopProbes()
 	attached := false
-	readErr := eachSSEData(resp.Body, func(data []byte) {
+	readErr := eachSSEDataActivity(resp.Body, func(data []byte) {
 		var msg struct {
 			Method string `json:"method"`
 			Params struct {
@@ -429,16 +441,20 @@ func (b *wakeBridge) attachOnce(ctx context.Context) error {
 		}
 		switch msg.Method {
 		case "notifications/subscriptions/acknowledged":
+			if valid, promised := wakeAcknowledgement(data, b.host); valid {
+				watch.acknowledged(promised)
+			}
 			attached = true
 			b.newStream()
 			slog.Info("attached: the hub will hand this machine its agents' wakes",
 				"host", b.host, "harnesses", b.harnesses())
 		case "notifications/resources/updated":
 			if msg.Params.URI == mcp.WakeURI {
+				watch.activity(false)
 				b.dispatchStreamFrame(ctx, msg.Params.Meta, probes)
 			}
 		}
-	})
+	}, func() { watch.activity(true) })
 	if readErr != nil {
 		engine.MarkRequestStage(context.WithoutCancel(ctx), "wake stream read failed")
 		return fmt.Errorf("read the wake stream: %w", readErr)
@@ -710,10 +726,17 @@ func (b *wakeBridge) report(ctx context.Context, res engine.WakeResult) error {
 // eachSSEData hands every `data:` line of an event stream to fn, ignoring
 // keepalive comments and blank lines, until the stream ends.
 func eachSSEData(body io.Reader, fn func(data []byte)) error {
+	return eachSSEDataActivity(body, fn, nil)
+}
+
+func eachSSEDataActivity(body io.Reader, fn func(data []byte), keepalive func()) error {
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 1<<20), 1<<24)
 	for sc.Scan() {
 		line := bytes.TrimRight(sc.Bytes(), "\r")
+		if keepalive != nil && bytes.Equal(line, []byte(": keepalive")) {
+			keepalive()
+		}
 		data, found := bytes.CutPrefix(line, []byte("data: "))
 		if !found {
 			continue

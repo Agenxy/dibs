@@ -7,6 +7,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Joined host bridges attempt one passive local outage notice after five awake
+  minutes of sustained connection failure, using the existing wake stream.
+  Sleep/offline intervals reset grace; persisted attempts and stable recovery
+  coalesce flapping and restarts. No permission prompt, repair, app opening or
+  agent wake is added; OS acceptance is not screen visibility.
+- The CI-account isolation probe requires explicit denied directories as well
+  as files, including the owner's home and harness transcript directories.
+  A directory that can be searched but not listed correctly fails isolation.
 - Daily encrypted live-board backups on macOS and Linux. The hub verifies the
   encrypted cut before sending it, and restore checks a signed receipt and
   leaves the board cold until explicit relocation. `dibs doctor` reports
@@ -22,6 +30,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `dibs doctor` reports unreadable local outage history without deleting or
+  repairing it; coordination continues while unknown alert history suppresses
+  a notice.
 - A killed credential cache writer no longer leaves its pending writes in the
   way of the next recovery transaction.
 
