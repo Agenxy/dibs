@@ -205,6 +205,12 @@ func runBridge(_ []string) error {
 	// line is read, so the handshake identity and any subscription are in place
 	// by the time they matter.
 	restoreCarried(ctx, streamClient, url, secret, out, &streams, &watcher, sockets, timing)
+	bootstrap := &bridgeBootstrap{ctx: ctx, client: client, endpoint: url, secret: secret, out: out, streams: &streams}
+	if carried, ok := carriedState(); ok && carried.BootstrapOpening != "" {
+		bootstrap.opening = []byte(carried.BootstrapOpening)
+		bootstrap.beginOffline()
+		slog.Info("restored offline board discovery after bridge upgrade")
+	}
 
 	for {
 		if ctx.Err() != nil {
@@ -213,7 +219,7 @@ func runBridge(_ []string) error {
 		// Between a reply and the next request is the only quiescent point
 		// there is, so it is where an upgrade can happen without losing one.
 		if haveSelf {
-			self = upgradeIfReplaced(in, self)
+			self = upgradeIfReplaced(in, self, bootstrap)
 		}
 		line, err := readLine(in)
 		if err != nil {
@@ -252,7 +258,7 @@ func runBridge(_ []string) error {
 			continue
 		}
 
-		forward(client, req, line, out, onRegistered)
+		bootstrap.forward(req, line, onRegistered)
 	}
 }
 
@@ -301,6 +307,12 @@ func answeredLocally(line []byte, out *syncWriter) bool {
 // Answering and staying up means the next call dials again, so a session
 // reattaches by itself the moment the daemon is back.
 func forward(client *http.Client, req *http.Request, line []byte, out *syncWriter, saw func(req, reply []byte)) {
+	forwardWith(client, req, line, out, saw, doWithRestartGrace)
+}
+
+func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncWriter, saw func([]byte, []byte),
+	exchange func(*http.Client, *http.Request, []byte) (*http.Response, error),
+) {
 	if startupRequest(line) {
 		// Bound the whole response, not just refused dials: a listener that
 		// accepts and never answers must not outlive the harness's startup.
@@ -308,7 +320,7 @@ func forward(client *http.Client, req *http.Request, line []byte, out *syncWrite
 		defer cancel()
 		req = req.WithContext(ctx)
 	}
-	resp, err := doWithRestartGrace(client, req, line)
+	resp, err := exchange(client, req, line)
 	if err != nil {
 		if reply := unreachableReply(line, err); reply != nil {
 			out.line(reply)
@@ -319,7 +331,7 @@ func forward(client *http.Client, req *http.Request, line []byte, out *syncWrite
 	_ = resp.Body.Close()
 	body = bytes.TrimSpace(body)
 	if rerr != nil {
-		if reply := unreachableReply(line, rerr); reply != nil {
+		if reply := responseReadFailure(line, resp.StatusCode, body, rerr); reply != nil {
 			out.line(reply)
 		}
 		return
@@ -346,6 +358,15 @@ func forward(client *http.Client, req *http.Request, line []byte, out *syncWrite
 			maintain()
 		}
 	}
+}
+
+func responseReadFailure(line []byte, status int, body []byte, err error) []byte {
+	if status >= 400 && status < 500 {
+		// The gate already answered. A slow or lost body must not erase
+		// its specific refusal or turn it into offline bootstrap success.
+		return refusedReply(line, status, body)
+	}
+	return unreachableReply(line, err)
 }
 
 // notAReply recognises a body that is not the JSON-RPC response the harness
@@ -614,10 +635,14 @@ func handoffState() bridgeState {
 	return st
 }
 
-func upgradeBridge(now selfIdentity) error {
+func upgradeBridge(now selfIdentity, bootstrap ...*bridgeBootstrap) error {
 	fmt.Fprintf(os.Stderr, "dibs: bridge upgrading in place to %s (pid %d keeps its pipes)\n",
 		now.path, os.Getpid())
-	env, err := carryEnv(handoffState())
+	state := handoffState()
+	if len(bootstrap) > 0 {
+		state.BootstrapOpening = bootstrap[0].handoffOpening()
+	}
+	env, err := carryEnv(state)
 	if err != nil {
 		return err
 	}
@@ -809,7 +834,7 @@ func boardNow(previous *url.URL) string {
 // what keeps this honest: whatever the harness subscribed to is what it gets
 // again, decided by the harness rather than reconstructed here.
 func followStream(ctx context.Context, client *http.Client, endpoint, secret string, listen []byte, out *syncWriter) {
-	deadline := time.Now().Add(upgradeGrace)
+	delay := 150 * time.Millisecond
 	for {
 		if ctx.Err() != nil {
 			return // the session ended; stop reconnecting
@@ -839,10 +864,10 @@ func followStream(ctx context.Context, client *http.Client, endpoint, secret str
 			}
 			pumpSSE(ctx, resp.Body, out)
 			_ = resp.Body.Close()
-			// The stream ended. A daemon that is going away closes it, so try
-			// again: the grace window restarts, because this stream did work.
-			deadline = time.Now().Add(upgradeGrace)
-		case dialFailed(err) && time.Now().Before(deadline):
+			// The caller's subscription lasts for the session, not for a
+			// ten-second outage. Only this read-only listen is retained.
+			delay = 150 * time.Millisecond
+		case dialFailed(err):
 			// Not up yet, and possibly not here any more.
 			//
 			// Re-resolved on FAILURE and never before the first attempt. A
@@ -860,13 +885,14 @@ func followStream(ctx context.Context, client *http.Client, endpoint, secret str
 				}
 				endpoint, client = moved, currentClient
 			}
+			delay = min(delay*2, 5*time.Second)
 		default:
 			return
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(150 * time.Millisecond):
+		case <-time.After(delay):
 		}
 	}
 }
@@ -924,6 +950,14 @@ func relayRefusal(resp *http.Response, listen []byte, out *syncWriter) {
 // still open. Saying "retrying is safe" in that case is the same mistake the
 // ECONNRESET retry was, one layer up, so it says which case this is.
 func unreachableReply(line []byte, err error) []byte {
+	var bootstrap *bootstrapFallback
+	if errors.As(err, &bootstrap) {
+		reply, _ := mcp.BootstrapReply(line)
+		if claudeChannel {
+			reply = withChannelCapability(line, reply)
+		}
+		return reply
+	}
 	id := idOf(line)
 	if string(id) == "null" {
 		return nil // a notification: JSON-RPC has nothing to reply to
@@ -963,7 +997,7 @@ func idOf(line []byte) json.RawMessage {
 // the identity to compare against next time.
 //
 // Returns only when it did NOT upgrade: a successful exec never comes back.
-func upgradeIfReplaced(in *bufio.Reader, self selfIdentity) selfIdentity {
+func upgradeIfReplaced(in *bufio.Reader, self selfIdentity, bootstrap ...*bridgeBootstrap) selfIdentity {
 	// A part-read request lives in this process's memory and would be discarded
 	// by the exec. Bytes still in the kernel's pipe buffer are safe.
 	if in.Buffered() != 0 {
@@ -976,7 +1010,7 @@ func upgradeIfReplaced(in *bufio.Reader, self selfIdentity) selfIdentity {
 	// Never fail the session over an upgrade. The build already running is the
 	// one the agent has been talking to and it still works, so a failed exec
 	// means carrying on and not trying this same binary again.
-	_ = upgradeBridge(now)
+	_ = upgradeBridge(now, bootstrap...)
 	return now
 }
 

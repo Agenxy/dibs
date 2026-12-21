@@ -637,48 +637,14 @@ func (s *Server) dispatch(
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
 	case "server/discover": // 2026-07-28 primary discovery
-		return invitedDiscovery(ctx, cacheable(map[string]any{
-			"supportedVersions": supportedVersions,
-			"capabilities": map[string]any{
-				"tools": map[string]any{"listChanged": true}, // see ToolsFingerprint
-				// SEP-2575: advertise resource subscriptions so clients know they
-				// may open subscriptions/listen for dibs://inbox and dibs://board.
-				"resources": map[string]any{"subscribe": true, "listChanged": true},
-				// One prompt, board: how a PERSON opens the panel. See prompts.go.
-				"prompts": map[string]any{},
-				// A tracked request is an MCP task. 2026-07-28 only: the
-				// extension rides the per-request capabilities that the
-				// legacy handshake does not carry. See tasks.go.
-				"extensions": map[string]any{tasksExt: map[string]any{}},
-			},
-			"serverInfo":   serverBuildInfo(),
-			"instructions": serverInstructions,
-		}, ttlStatic, scopePublic)), nil
+		return invitedDiscovery(ctx, staticDiscovery(req.Method, req.Params)), nil
 	case "initialize": // legacy path (SEP-2575 dual-version); echo the client's version
-		return invitedDiscovery(ctx, map[string]any{
-			"protocolVersion": negotiateLegacy(req.Params),
-			"capabilities": map[string]any{
-				"tools": map[string]any{"listChanged": true}, // see ToolsFingerprint
-				// Advertise subscribe on the LEGACY path too, because most clients
-				// still arrive here. That was once true of ALL of them and is no
-				// longer: on 2026-08-17, Claude Code 2.1.233 and Codex
-				// 0.148.0-alpha.9 both negotiate 2026-07-28 against this daemon and
-				// take server/discover instead. The dual advertisement is what keeps
-				// the ones that have not moved (2.1.219 was legacy-only) from losing
-				// subscriptions entirely. Dated deliberately: the previous version of
-				// this comment asserted "none speak 2026 yet" as a standing fact.
-				"resources": map[string]any{"subscribe": true, "listChanged": true},
-				// One prompt, board: how a PERSON opens the panel. See prompts.go.
-				"prompts": map[string]any{},
-			},
-			"serverInfo":   serverBuildInfo(),
-			"instructions": serverInstructions,
-		}), nil
+		return invitedDiscovery(ctx, staticDiscovery(req.Method, req.Params)), nil
 	case "ping": // legacy path only (removed in 2026-07-28)
 		return map[string]any{}, nil
 	case "tools/list":
 		// Identical for every caller and fixed for the life of the process.
-		return cacheable(map[string]any{"tools": agentTools()}, ttlStatic, scopePublic), nil
+		return staticTools(), nil
 	case "resources/list":
 		// The DESCRIPTORS are static; what they point at is not, and each read
 		// carries its own hint.

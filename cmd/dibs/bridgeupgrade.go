@@ -59,9 +59,12 @@ const bridgeStateEnv = "DIBS_BRIDGE_STATE"
 // whatever the harness subscribed to is what it gets again, decided by the
 // harness rather than reconstructed here.
 type bridgeState struct {
-	ClientInfo map[string]any `json:"client_info,omitempty"`
-	WantsUI    bool           `json:"wants_ui,omitempty"`
-	Listens    []string       `json:"listens,omitempty"`
+	// Only discovery, never a deferred tool call. An exec during an outage
+	// must not discard the recovery worker or start forwarding offline writes.
+	BootstrapOpening string         `json:"bootstrap_opening,omitempty"`
+	ClientInfo       map[string]any `json:"client_info,omitempty"`
+	WantsUI          bool           `json:"wants_ui,omitempty"`
+	Listens          []string       `json:"listens,omitempty"`
 	// Shipments is every tree the old image was shipping an index for, with
 	// the credential it shipped under. Not carried, an upgraded bridge
 	// shipped nothing until the agent happened to register, resume or move,

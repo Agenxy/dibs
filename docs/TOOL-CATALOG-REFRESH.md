@@ -45,6 +45,38 @@ a new chat. Bounded recovery also works with the tools the stale chat has.
 
 ## Evidence carried by the bridge
 
+### Starting while the board is absent
+
+`dibs mcp-stdio` can answer `server/discover` (2026-07-28), retained `initialize`,
+and `tools/list` from the same compiled definitions as the daemon. It does so
+only after a typed missing listener or five seconds without HTTP response
+headers. The bootstrap result is explicitly marked in `_meta` as a board that
+is `not_answering`, not an authenticated board connection. Existing credential,
+TLS/pin, unsafe-socket, configuration and protocol refusals are not replaced by
+this success. A response that has started but is damaged remains an error.
+The preflight still requires a valid configured profile and credential. Guest
+and restricted service-sender bridges do not acquire an ordinary agent catalog
+through this fallback.
+
+While bootstrapped, tool calls fail immediately with a retry hint: no tool call
+is sent, queued or replayed. A session-owned worker retries only read-only
+discovery and catalog requests, backing off to five seconds and re-resolving
+the selected board/profile. It stops on session shutdown; an explicit refusal
+ends probing and restores direct forwarding of that refusal. Original caller
+subscriptions retain their own read-only reconnect path across a longer outage.
+An in-place bridge upgrade carries the pending discovery, never a tool call,
+so it cannot lose recovery or start forwarding known-offline writes.
+
+After recovery, a catalog differing from the compiled one emits
+`notifications/tools/list_changed`; subsequent lists come from the actual board.
+This proves emission and served bytes, not host adoption (see the measurements
+above). Subsequent discovery returns the board's current instructions. MCP has
+no instructions-changed notification, so a legacy host that caches its original
+`initialize` instructions cannot be forced to replace them. No invented notice,
+unsolicited handshake reply, harness reload or settings change fills that gap.
+
+### Served-list evidence
+
 The historical handoff `tools_hash` identifies the binary's tool schema for
 notification emission. It does not identify what the harness requested.
 Separate additive `served_tools_hash` and `served_tools_revision` fields carry

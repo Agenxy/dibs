@@ -31,10 +31,8 @@ import (
 	"github.com/agenxy/dibs/internal/testport"
 )
 
-// A successful next tool call cannot repair a harness that discarded the
-// connection when initialize failed. Enter through the real stdio loop, keep
-// the board absent beyond the ordinary ten-second retry, and then serve the
-// real MCP implementation. Discovery must preserve the daemon's own contract.
+// Opening discovery must keep the harness connected before the board exists.
+// Once it appears, the daemon's own contract must replace the bootstrap one.
 func TestBridgeStartupWaitsForALateDaemon(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{"server/discover", "initialize", "tools/list"} {
@@ -297,25 +295,29 @@ func lateBridgeStartup(t *testing.T, method string) {
 	reader := bufio.NewReader(out)
 	replies := make(chan []byte, 1)
 	go func() { line, _ := reader.ReadBytes('\n'); replies <- line }()
-	// This is the actual twenty-second outage in the report, not a shortened
-	// test-only grace that could conceal the production startup window.
-	select {
-	case line := <-replies:
-		t.Fatalf("%s failed before the daemon arrived: %s", method, line)
-	case <-time.After(20 * time.Second):
-	}
+	assertStartupReply(t, replies, 1)
 	srv := lateStartupServer(t, dir, addr)
 	defer func() { _ = srv.Close() }()
-	assertStartupReply(t, replies, 1)
 	t.Logf("%s recovered after %s", method, time.Since(start))
-	if _, err := fmt.Fprintln(in, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`); err != nil {
-		t.Fatal(err)
-	}
-	go func() { line, _ := reader.ReadBytes('\n'); replies <- line }()
-	result := assertStartupReply(t, replies, 2)
-	tools, _ := result["tools"].([]any)
-	if len(tools) == 0 {
-		t.Fatal("startup succeeded but the real daemon's tools were not discovered")
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		if _, err := fmt.Fprintln(in, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`); err != nil {
+			t.Fatal(err)
+		}
+		go func() { line, _ := reader.ReadBytes('\n'); replies <- line }()
+		result := assertStartupReply(t, replies, 2)
+		tools, _ := result["tools"].([]any)
+		if len(tools) == 0 {
+			t.Fatal("startup succeeded but no tools were discovered")
+		}
+		meta, _ := result["_meta"].(map[string]any)
+		if meta["com.dibs/bootstrap"] != true {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the real daemon's contract never replaced the bootstrap")
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
