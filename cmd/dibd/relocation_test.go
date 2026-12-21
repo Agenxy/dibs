@@ -66,6 +66,9 @@ func TestACopiedBoardDoesNotBecomeTheComputerItCameFrom(t *testing.T) {
 	if err := checkHostIsNotDeparted(eng, dir); err != nil {
 		t.Fatalf("a hub with an identity of its own was refused: %v", err)
 	}
+	if err := finishRelocation(dir, eng.HostID(), eng.NodeID()); err != nil {
+		t.Fatalf("complete the production startup transaction: %v", err)
+	}
 
 	// AND IT STAYS SO ACROSS A RESTART: the ids are departed, not just
 	// forgotten, so a later adoption (Supgang answering, a bridge's
