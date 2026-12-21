@@ -2403,10 +2403,25 @@ existing host bridge automatically enrolls a separate silent device key over
 verified HTTPS, under its existing host credential. Each request, session and
 challenge is bound to that host issuance. Privileged approvals still carry a
 fresh signature and use the ordinary grant and merge fences; that signature
-proves the trusted device, not biometric presence. A multi-host hub with no
-presenter leaves asks and unposted high-priority alerts pending, never posts to
-its unattended screen as a substitute. Single-machine behavior and legacy
-manually enrolled biometric relays are unchanged. See docs/NETWORK.md §8.
+proves the trusted device, not biometric presence. Attached presenters that
+accept a notice come first. Otherwise the hub uses its own usable notifier;
+remote enrollment alone never disables it. With no usable route, asks and
+unposted high-priority/contact alerts stay pending. Posting receipts prove OS
+acceptance only, never visibility. A later joined presenter takes over an
+unanswered local ask, with best-effort banner withdrawal that leaves an open
+reply window alone. Failed cleanup cannot block the joined notice;
+first-answer-wins and settlement cleanup still apply. Restart recovery is paced:
+only unexpired, unsettled asks and high-priority alerts without posting evidence,
+including asks incorrectly marked delivered, are eligible. Unknown historical
+posting before records began stays quiet unless positively recorded unavailable.
+Ordinary notifies never replay. Saved posting and keyed OS-presence evidence avoid
+repeats; unresolved contacts use their durable posting record. Automatic identity
+setup never claims a human mailbox read.
+High-priority notifies require an explicit saved unavailable route for restart
+recovery: older versions never recorded their successful posts, so a missing
+record after the ask checkpoint is not evidence that a notify was hidden.
+Doctor warns if the local notifier cannot post. Legacy manually enrolled
+biometric relay authority is unchanged. See docs/NETWORK.md §8.
 
 The person adds a phone through the same door. `POST /api/human/native/devices`
 takes `{node, label, public_key, transcript_digest}`: this board's node, the

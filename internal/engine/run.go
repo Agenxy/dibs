@@ -12,12 +12,12 @@ import (
 // Run drives the loop until ctx is done. Call in exactly one goroutine.
 func (e *Engine) Run(ctx context.Context) {
 	defer close(e.done)
-	e.refreshHumanHostRouting()
 	// A committed advice send still has to save its derived suppression
 	// memory. Closing Done first would let the daemon exit in that window and
 	// announce the same unchanged advice again on its next boot. The writer
 	// alone starts these workers, so none can be added after this loop exits.
 	defer e.advisories.workers.Wait()
+	defer e.humanDelivery.workers.Wait()
 	reconcileContext, eCancel := context.WithCancel(ctx)
 	e.blobReconcileContext = reconcileContext
 	e.wakeContext = reconcileContext

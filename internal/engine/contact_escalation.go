@@ -257,12 +257,12 @@ func (e *Engine) outstandingHumanContact(c *core.ContactEscalation) bool {
 
 func (e *Engine) deliverContactNotice(n HumanNotice) {
 	e.setContactIssued(n.Serial, true)
-	if e.enqueueHumanNotice(n) > 0 {
+	d, ask := e.routeHumanNotice(n)
+	if d.Route == "relay" {
 		e.remindColdClaudeOnContact()
 		return
 	}
-	available, ask := e.localHumanNotifier()
-	if !available() {
+	if d.Route == "none" {
 		e.setContactIssued(n.Serial, false)
 		e.recordDesktopDelivery(n.Serial, "failed", "no human notification route is available")
 		slog.Warn("contact alert remains outstanding: no human notification route", "contact", n.Serial)

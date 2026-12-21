@@ -5,6 +5,20 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Enrolling a remote machine no longer silences approval requests on the hub's
+  own usable notifier. Joined presenters still come first; with neither route,
+  asks and unposted high-priority/contact alerts remain pending. Late attachment
+  takes over unanswered local asks, withdrawing the old banner best-effort while
+  leaving an open reply window alone. Paced restart recovery skips ordinary FYIs,
+  confirmed posts and pre-record unknown history; it recovers known unposted asks
+  even if older automatic identity setup incorrectly marked them delivered.
+  Automatic setup no longer marks pending mail read.
+  High-priority notifies recover only from explicit unavailable records, so old
+  already-shown alerts without historical posting records stay quiet.
+  Posting receipts confirm OS acceptance, not that the person saw the notice.
+
 ## [0.0.37] - 2026-12-20
 
 ### Fixed
@@ -62,8 +76,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Joined GUI machines present the person's notices through their existing
   host bridge, with no separate relay enrollment, admin password or Touch ID.
   Device checks are silent; signed approvals, host-revocation fences and
-  first-answer-wins remain. A multi-host hub without a presenter leaves asks
-  and unposted high-priority alerts pending rather than posting to its own screen.
+  first-answer-wins remain. The enrollment-based hub-screen suppression in this
+  version was incorrect for a person's own desktop hub; corrected under Unreleased.
   As on the board's own machine, processes sharing the person's OS account
   are trusted as that device; this adds no same-account process isolation.
 

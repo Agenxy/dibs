@@ -247,9 +247,17 @@ func (e *Engine) humanAgentLocked(now time.Time) (agent, token string, err error
 	// The awareness gate applies to the human exactly as it does to an agent
 	// (SPEC §6): you may not declare work before acknowledging what others are
 	// doing. Doing it here rather than making the UI do it keeps the rule in one
-	// place. On mailbox creation this precedes the incoming message; it does
-	// not assert that the person has read or answered that message.
-	if _, err := e.exec(&core.Op{Kind: core.OpAckBoard, Token: tok}, now); err != nil {
+	// place. This automatic identity setup is NOT a mailbox read, including
+	// after restart when old pending asks already exist. An explicit empty
+	// selection keeps awareness without fabricating delivery of those asks.
+	unread := []uint64{}
+	ack := &core.Op{Kind: core.OpActivityCheckpoint, Token: tok, MailboxSerials: &unread, V7Semantics: true}
+	// This is writer-owned setup, not an external check_in: exec deliberately
+	// discards callers' selections and builds a real mailbox page for them.
+	if err := e.state.Admit(ack); err != nil {
+		return "", "", err
+	}
+	if _, err := e.applyAndLedger(ack, now); err != nil {
 		return "", "", err
 	}
 	e.human.mu.Lock()
