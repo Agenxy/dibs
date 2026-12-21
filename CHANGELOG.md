@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.37] - 2026-12-20
+
 ### Fixed
 
 - macOS preview builds use isolated app/service identities by default. Only
@@ -14,7 +16,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and upgrade select the intended installed copy; doctor reports a different
   owner without calling ServiceManagement.
 - Configure and upgrade repair a missing background-item record with a retained failed
-  launchd job, verifies removal before replacement, and requires the repaired
+  launchd job, verify removal before replacement, and require the repaired
   board's daemon to run from the selected installed bundle. Guarded exact-job
   bootout is a bounded fallback, never a diagnostic action. Doctor and local
   connection errors name failed spawns and the configure repair command.
