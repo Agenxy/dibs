@@ -31,10 +31,6 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	if call.secondary || in.separateMailbox(record, name, nonce) {
 		return in.prepareExplicitLifecycle(line, call, record, name, nonce)
 	}
-	if in.tool == "register" && name == "" && record.ownsRecoveryNonce(nonce) {
-		name = record.Name
-		in.args["name"] = name
-	}
 	if refusal := in.lifecycleRefusal(line, record); refusal != nil {
 		return nil, nil, refusal
 	}
