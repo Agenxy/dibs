@@ -19,6 +19,12 @@ import (
 
 // A failed write's pending notice survives replacement of the bridge image.
 func TestAFailedNoticeSurvivesAnInPlaceUpgrade(t *testing.T) {
+	// This is the pre-refresh upgrade fixture. A preceding real-daemon
+	// fixture can leave refresh-capable streams in the process-wide handoff;
+	// carrying those would require a fresh read from the deliberately absent
+	// daemon below, not exercise restoration of the compatibility notice.
+	resetWakeStreams()
+	t.Cleanup(resetWakeStreams)
 	sock := sockPath(t)
 	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", sock)
 	fixtureSelfWakeIdentity(t, sock)
@@ -54,6 +60,9 @@ func TestAFailedNoticeSurvivesAnInPlaceUpgrade(t *testing.T) {
 	var carried bridgeState
 	if err := json.Unmarshal([]byte(blob), &carried); err != nil || !carried.WakePending {
 		t.Fatalf("the owed notice is not in the handoff: %+v %v", carried, err)
+	}
+	if len(carried.WakeStreams) != 0 || carried.WakeToken != "" {
+		t.Fatal("setup: the pre-refresh handoff includes an unrelated subscription")
 	}
 	// The new image.
 	t.Setenv(bridgeStateEnv, blob)
