@@ -1005,7 +1005,9 @@ func (e *Engine) execWithReceipt(
 	e.finishCredentialRecovery(recovery, op, res)
 	e.addAdoptionMergeHint(res, actor, op)
 	if op.Kind == core.OpUpdate && actor != nil {
-		res["name_aliases"] = e.nameAliases.Names(e.state, actor.ID)
+		// Order name confirmations against roster replies so a delayed
+		// update reply cannot overwrite a newer cached name.
+		res["name_aliases"], res["serial"] = e.nameAliases.Names(e.state, actor.ID), e.state.Serial
 	}
 	e.addQueueCheckpoint(res, actor, op, now)
 	if op.Kind == core.OpRespond && res != nil && (op.Disposition == "approve" || op.Disposition == "queue") {

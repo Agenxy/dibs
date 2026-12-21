@@ -22,6 +22,7 @@ type bridgeCredential struct {
 	Rotation           *stagedBridgeRotation `json:"rotation,omitempty"`
 	Agent              string                `json:"agent,omitempty"`
 	Name               string                `json:"name,omitempty"`
+	NameSerial         uint64                `json:"name_serial,omitempty"`
 	Nonce              string                `json:"nonce"`
 	Token              string                `json:"token,omitempty"`
 	ResumeID           string                `json:"resume_id,omitempty"`

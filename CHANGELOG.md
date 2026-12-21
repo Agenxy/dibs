@@ -51,6 +51,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A qualified Claude Code bridge remembers a mailbox rename confirmed by the
+  board. Registering under the new name keeps the same mailbox, and the next
+  managed roster reply can repair a missed rename.
+
 - CLI tests compile matching fixture binaries once per package run, while
   retaining private executable copies and distinct build flags/version stamps.
   Independent command fixtures run concurrently without changing their waits
