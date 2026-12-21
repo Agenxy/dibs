@@ -67,22 +67,13 @@ func TestCoordinatorRecoveryFenceSeparatesSurvivorTrafficFromMovedInputs(t *test
 				tc.change(f)
 				f.call("check_in", map[string]any{"token": f.into["token"]})
 				f.call("read_mail", map[string]any{"token": f.into["token"], "msg_serial": proposal})
-				before, err := f.e.Board(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
+				before := recoveryRefusalCursor(f)
 				r := f.raw("respond", map[string]any{"token": f.into["token"], "msg_serial": proposal, "disposition": "approve"})
 				if tc.stale {
 					if r["code"] != "E_RECOVERY_STALE" {
 						t.Fatalf("changed input must stale: %v", r)
 					}
-					after, err := f.e.Board(context.Background())
-					if err != nil {
-						t.Fatal(err)
-					}
-					if before["serial"] != after["serial"] {
-						t.Fatal("refused consent changed replayable state")
-					}
+					assertRecoveryRefusalOnlyContact(f, before, uint64(proposal.(float64)))
 					if r := f.raw("read_mail", map[string]any{"token": f.into["token"], "msg_serial": f.mail}); r["code"] == nil {
 						t.Fatal("refusal exposed source mail")
 					}

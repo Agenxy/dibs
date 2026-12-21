@@ -87,13 +87,15 @@ type observation struct {
 func main() {
 	path := flag.String("cask", "dist/homebrew/Casks/dibs.rb", "actual generated cask to inspect (no install)")
 	flag.Parse()
-	if err := run(*path); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := run(ctx, *path); err != nil {
 		fmt.Fprintln(os.Stderr, "caskcheck:", err)
 		os.Exit(1)
 	}
 }
 
-func run(path string) error {
+func run(ctx context.Context, path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return err
@@ -101,8 +103,6 @@ func run(path string) error {
 	if _, err := os.Stat(abs); err != nil {
 		return fmt.Errorf("generated cask unavailable: %w; build it with the archive gate first", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	// #nosec G204 -- fixed Homebrew interpreter and Ruby program; the argument is the generated local cask path
 	cmd := procexec.Command(ctx, "brew", "ruby", "-e", inspectCask, "--", abs)
 	// Per-command developer mode avoids `brew ruby` enabling it persistently.
