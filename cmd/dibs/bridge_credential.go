@@ -266,6 +266,10 @@ func (c bridgeCredentialCall) secondarySession(name string) string {
 	return "claude-child:" + fmtNonceDigest(c.session+"\x00"+name)
 }
 
+func (r bridgeCredential) ownsRecoveryNonce(nonce string) bool {
+	return sameBridgeCredential(nonce, r.Nonce)
+}
+
 func sameBridgeCredential(a, b string) bool {
 	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }

@@ -31,6 +31,10 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	if call.secondary || in.separateMailbox(record, name, nonce) {
 		return in.prepareExplicitLifecycle(line, call, record, name, nonce)
 	}
+	if in.tool == "register" && name == "" && record.ownsRecoveryNonce(nonce) {
+		name = record.Name
+		in.args["name"] = name
+	}
 	if refusal := in.lifecycleRefusal(line, record); refusal != nil {
 		return nil, nil, refusal
 	}
@@ -72,13 +76,17 @@ func (in bridgeCredentialInput) lifecycleRefusal(line []byte, record bridgeCrede
 func (in bridgeCredentialInput) separateMailbox(record bridgeCredential, name, nonce string) bool {
 	return in.args["parent"] != nil || in.args["parent_nonce"] != nil ||
 		in.args["recover_from"] != nil || in.args["recovery_nonces"] != nil ||
-		(in.tool == "register" && record.Name != "" && name != "" && name != record.Name) ||
-		(nonce != "" && nonce != bridgeCredentialValue)
+		(record.Nonce != "" && name != "" && name != record.Name) ||
+		(nonce != "" && nonce != bridgeCredentialValue && !record.ownsRecoveryNonce(nonce))
 }
 
 func (in bridgeCredentialInput) prepareExplicitLifecycle(
 	line []byte, call bridgeCredentialCall, record bridgeCredential, name, nonce string,
 ) ([]byte, *bridgeCredentialCall, []byte) {
+	if !call.secondary && record.ownsRecoveryNonce(nonce) && name != "" && name != record.Name {
+		return nil, nil, credentialRefusal(line, "the recovery nonce belongs to the saved mailbox",
+			"call register with your saved name and no nonce")
+	}
 	if in.usesManagedRecovery(record.Nonce) || nonce == bridgeCredentialValue {
 		return nil, nil, credentialRefusal(line, "a separate mailbox needs its own recovery identity",
 			"register with your own name or resume with your own nonce")
