@@ -12,7 +12,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The daemon no longer re-reads every saved Claude app session each time it
   looks for a closed one. With a large session history and unread mail waiting,
   that held it at most of a CPU core. Records are now parsed only when they change.
-
 - A stdio session opened while its board is starting stays connected: discovery,
   opening lists and legacy ping can use the bridge's compiled surface after a missing listener
   or five seconds without a response. While bootstrapped, calls fail promptly,
