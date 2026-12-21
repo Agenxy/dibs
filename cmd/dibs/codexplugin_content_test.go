@@ -86,9 +86,7 @@ func testCodexPluginRefreshPreservesRoot(t *testing.T, changedSchema bool) {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-o", bin, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("fixture: %v %s", err, out)
-	}
+	buildCLIFixture(t, bin, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(bin, "--version"))
 	first, err := planCodexPlugin(bin)
 	if err != nil {

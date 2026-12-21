@@ -18,15 +18,14 @@ import (
 // A real install through an aliased CODEX_HOME: Codex canonicalizes the receipt
 // path, as macOS does for /var -> /private/var. Spelling is not root identity.
 func TestCodexPluginReceiptUsesDirectoryIdentity(t *testing.T) {
+	t.Parallel() // private aliases and child environments, no process-global edits
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix directory-symlink receipt regression")
 	}
 	bin := t.TempDir()
 	dibs, codex := filepath.Join(bin, "dibs"), filepath.Join(bin, "codex")
 	for _, build := range []struct{ output, source string }{{dibs, "."}, {codex, "./testdata/codexplugin"}} {
-		if out, err := exec.Command("go", "build", "-o", build.output, build.source).CombinedOutput(); err != nil {
-			t.Fatalf("setup build: %v %s", err, out)
-		}
+		buildCLIFixture(t, build.output, build.source)
 		testexec.PrepareExecutable(t, exec.Command(build.output, "--version"))
 	}
 	for _, mode := range []string{"canonical-receipt", "other-root-receipt"} {

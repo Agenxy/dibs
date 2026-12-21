@@ -16,7 +16,6 @@ import (
 	"testing"
 
 	"github.com/agenxy/dibs/internal/paths"
-	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
@@ -95,10 +94,7 @@ func TestAppMigrationUsesTheSelectedDaemonsOwnParallelPolicy(t *testing.T) {
 func restartPolicyRecorder(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "restart-recorder")
-	build := procexec.Command(t.Context(), "go", "build", "-o", bin, "./testdata/restartpolicy")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("setup: restart recorder build: %v %s", err, out)
-	}
+	buildCLIFixture(t, bin, "./testdata/restartpolicy")
 	testexec.PrepareExecutable(t, exec.Command(bin, "--prepare"))
 	return bin
 }

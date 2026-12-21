@@ -26,16 +26,14 @@ import (
 )
 
 func TestDefaultJoinCLI(t *testing.T) {
+	t.Parallel() // each command and daemon uses its own profile, ports and env
 	bins := t.TempDir()
 	for _, name := range []string{"dibs", "dibd"} {
 		pkg := "."
 		if name == "dibd" {
 			pkg = "../dibd"
 		}
-		cmd := exec.Command("go", "build", "-o", filepath.Join(bins, name), pkg)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", name, err, out)
-		}
+		buildCLIFixture(t, filepath.Join(bins, name), pkg)
 	}
 	t.Run("running daemon", func(t *testing.T) {
 		f := newDefaultJoinFixture(t, bins)

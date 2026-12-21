@@ -40,10 +40,7 @@ import (
 // keep about 1 MiB above the largest of those.
 func TestBridgeMemoryBudget(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "dibs")
-	build := procexec.Command(t.Context(), "go", "build", "-trimpath", "-ldflags=-s -w", "-o", bin, ".")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("setup: build production CLI: %v %s", err, out)
-	}
+	buildCLIFixture(t, bin, ".", "-trimpath", "-ldflags=-s -w")
 	testexec.PrepareExecutable(t, exec.Command(bin, "--help"))
 	t.Parallel()
 	for _, upgraded := range []bool{false, true} {

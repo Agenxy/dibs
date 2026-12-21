@@ -31,9 +31,7 @@ func TestHostBridgeReportsCommandAmbiguityWithoutRetry(t *testing.T) {
 		return
 	}
 	binary := filepath.Join(t.TempDir(), "codex")
-	if out, err := exec.Command("go", "build", "-o", binary, "../../internal/wakeexec/testdata/codexqueue").CombinedOutput(); err != nil {
-		t.Fatalf("setup fixture build: %v: %s", err, out)
-	}
+	buildCLIFixture(t, binary, "../../internal/wakeexec/testdata/codexqueue")
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
 	t.Parallel()
 	for _, mode := range []string{"queue", "nonqueue", "definite-failure"} {
