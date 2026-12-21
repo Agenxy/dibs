@@ -5,8 +5,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.0.37] - 2026-12-20
-
 ### Fixed
 
 - Enrolling a remote machine no longer silences approval requests on the hub's
@@ -20,6 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   High-priority notifies recover only from explicit unavailable records, so old
   already-shown alerts without historical posting records stay quiet.
   Posting receipts confirm OS acceptance, not that the person saw the notice.
+
+## [0.0.37] - 2026-12-20
+
+### Fixed
 
 - macOS preview builds use isolated app/service identities by default. Only
   install and release entry points select the production identity. An explicit
