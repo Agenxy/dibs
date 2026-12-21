@@ -20,7 +20,8 @@ import (
 
 func TestJoinedHostIdentity(t *testing.T) {
 	f := newCloudFixture(t)
-	join := httptest.NewTLSServer(joinedOnlyHandler(f.eng, "board-secret"))
+	human := registerHumanAPI(http.NewServeMux(), f.eng, nil, t.TempDir())
+	join := httptest.NewTLSServer(joinedOnlyHandler(f.eng, "board-secret", human))
 	defer join.Close()
 
 	admin := map[string]string{"X-Dibs-Local": "board-secret", "X-Dibs-Admin": "operator-proof"}

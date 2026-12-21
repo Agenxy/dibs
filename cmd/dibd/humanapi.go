@@ -56,6 +56,17 @@ type humanAPI struct {
 	now      func() time.Time
 }
 
+// One route table supplies both listeners and the joined-host admission gate.
+// Local enrollment is deliberately outside it.
+var joinedHumanRoutes = map[string]func(*humanAPI, http.ResponseWriter, *http.Request){
+	"POST /api/human/host-enroll": (*humanAPI).enrollHost,
+	"POST /api/human/challenge":   (*humanAPI).challenge,
+	"POST /api/human/session":     (*humanAPI).session,
+	"GET /api/human/stream":       (*humanAPI).stream,
+	"POST /api/human/answer":      (*humanAPI).answer,
+	"POST /api/human/delivery":    (*humanAPI).delivery,
+}
+
 func registerHumanAPI(mux *http.ServeMux, eng *engine.Engine, gate *authGate, dir string) *humanAPI {
 	h := &humanAPI{
 		eng: eng, gate: gate, keys: humankey.NewStore(dir),
@@ -63,13 +74,14 @@ func registerHumanAPI(mux *http.ServeMux, eng *engine.Engine, gate *authGate, di
 		ledger:   humankey.NewLedger(), now: time.Now,
 	}
 	mux.HandleFunc("POST /api/human/enroll", h.enroll)
-	mux.HandleFunc("POST /api/human/host-enroll", h.enrollHost)
-	mux.HandleFunc("POST /api/human/challenge", h.challenge)
-	mux.HandleFunc("POST /api/human/session", h.session)
-	mux.HandleFunc("GET /api/human/stream", h.stream)
-	mux.HandleFunc("POST /api/human/answer", h.answer)
-	mux.HandleFunc("POST /api/human/delivery", h.delivery)
+	h.registerJoinedRoutes(mux)
 	return h
+}
+
+func (h *humanAPI) registerJoinedRoutes(mux *http.ServeMux) {
+	for pattern, serve := range joinedHumanRoutes {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { serve(h, w, r) })
+	}
 }
 
 // A receipt proves only what the relay reports about its own OS. It grants

@@ -697,7 +697,7 @@ func run() error {
 		return err
 	}
 	defer closeLocal()
-	joinFailure, closeJoin, err := startJoin(ctx, cfg.Join, *dir, eng, secret, stop)
+	joinFailure, closeJoin, err := startJoin(ctx, cfg.Join, *dir, eng, secret, human, stop)
 	if err != nil {
 		_ = ln.Close()
 		return err

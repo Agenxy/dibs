@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -123,6 +124,40 @@ func joinedDoctorAgent(id, harness, surface string) boardAgent {
 	a := agentRow(id, "persistent", harness)
 	a.Agent.Surface = surface
 	return a
+}
+
+func TestJoinedDoctorReportsMissingHumanEnrollment(t *testing.T) {
+	seat := joinedDoctorAgent("seat", "codex", "chatgpt-app")
+	report, out := runJoinedDoctorFixture(t, []boardAgent{seat}, nil, []map[string]any{joinedFixtureBridge()},
+		joinedQueueConfig, true)
+	for _, check := range report.Checks {
+		if check.Level == "warning" && strings.Contains(check.What, "human requests cannot be shown") &&
+			strings.Contains(check.What, "HTTP 404") && strings.Contains(check.Fix, "hub") {
+			return
+		}
+	}
+	t.Fatalf("doctor did not explain why this joined host cannot show human requests: %s", out)
+}
+
+func TestJoinedDoctorHumanEnrollmentProbeMakesNoKey(t *testing.T) {
+	const marker = "fixture-host-credential"
+	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || len(body) != 0 || r.Method != http.MethodPost || r.URL.Path != hostHumanEnrollPath ||
+			r.Header.Get("X-Dibs-Local") != marker {
+			t.Error("doctor did not send the empty authenticated check to human enrollment")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "the body did not parse: EOF"})
+	}))
+	t.Cleanup(hub.Close)
+	d := &diagnosis{json: true}
+	d.checkJoinedHumanEnrollment(hub.Client(), hub.URL, marker)
+	if len(d.checks) != 1 || d.checks[0].Level != "ok" || !strings.Contains(d.checks[0].What, "human enrollment route") {
+		t.Fatalf("doctor did not recognize the reachable route: %+v", d.checks)
+	}
 }
 
 // The generic command verdict included the hub identity, but app-specific

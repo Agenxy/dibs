@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Joined computers can receive and answer human requests through the hub's
+  join listener. `dibs doctor` identifies hubs whose join listener cannot
+  enroll a joined host for human notifications.
+
 ## [0.0.39] - 2026-12-21
 
 ### Fixed
