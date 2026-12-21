@@ -694,7 +694,8 @@ func run() error {
 				"migrate to verified HTTPS end-to-end through SSH and trust the board CA. "+
 				"This route must never carry local coordination credentials")
 	}
-	localFailure, closeLocal, err := startLocalIPC(ctx, *dir, privateHandler, clients, stop)
+	localHandler := localBackupHandler(ctx, *dir, cfg, eng, led, bs, privateHandler)
+	localFailure, closeLocal, err := startLocalIPC(ctx, *dir, localHandler, clients, stop)
 	if err != nil {
 		_ = ln.Close()
 		return err

@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+//go:build darwin || linux
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/localtransport"
+)
+
+func TestLiveBackupCapturesCommittedPrefixOverOwnerIPC(t *testing.T) {
+	dir := qShortDir(t)
+	addr, _, logs := qStartBoardCaptured(t, dir)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	local := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil)}
+	url := "http://" + addr
+	reg := backupFixtureTool(t, ctx, local, url, "register", map[string]any{"name": "backup-sender"})
+	rec := backupFixtureTool(t, ctx, local, url, "register", map[string]any{"name": "backup-recipient"})
+	payload := []byte("a retained attachment")
+	blob := backupFixtureTool(t, ctx, local, url, "put_blob", map[string]any{
+		"token": reg["token"], "data": base64.StdEncoding.EncodeToString(payload), "mime": "text/plain",
+	})
+	blobID, ok := blob["blob"].(string)
+	if !ok {
+		t.Fatalf("put_blob did not return its id: %v", blob)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "out", "materialized"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sent atomic.Int32
+	first := make(chan struct{})
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		for ctx.Err() == nil {
+			if _, err := backupToolCall(ctx, local, url, "send", map[string]any{
+				"token": reg["token"], "to": rec["agent_id"], "type": "notify", "body": "mail written during the backup fixture",
+			}); err != nil {
+				if ctx.Err() == nil {
+					t.Errorf("fixture writer: %v", err)
+				}
+				return
+			}
+			if sent.Add(1) == 5 {
+				close(first)
+			}
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-writerDone })
+	select {
+	case <-first:
+	case <-ctx.Done():
+		t.Fatal("fixture writer never reached five writes")
+	}
+	for _, tc := range []struct {
+		client *http.Client
+		header string
+	}{{http.DefaultClient, "capture"}, {local, ""}} {
+		request, _ := http.NewRequestWithContext(ctx, http.MethodPost, url+boardbackup.CapturePath, nil)
+		request.Header.Set("X-Dibs-Backup", tc.header)
+		request.Header.Set("X-Dibs-Local", qFixtureSecret)
+		response, err := tc.client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusNotFound && response.StatusCode != http.StatusForbidden {
+			t.Fatalf("backup exposed without its owner IPC and purpose header: HTTP %d", response.StatusCode)
+		}
+	}
+
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, url+boardbackup.CapturePath, nil)
+	request.Header.Set("X-Dibs-Backup", "capture")
+	response, err := local.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
+		t.Fatalf("capture HTTP %d: %s", response.StatusCode, body)
+	}
+	copied := t.TempDir()
+	manifest, err := boardbackup.Unpack(ctx, response.Body, copied, 64<<20)
+	if err != nil || response.Trailer.Get(boardbackup.CompleteHeader) != "yes" {
+		t.Fatalf("capture did not finish: %v, %v", err, response.Trailer)
+	}
+	cancel()
+	<-writerDone
+	state, box, err := boardbackup.Replay(copied, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Blobs[blobID] == nil {
+		t.Fatal("capture lost a retained attachment")
+	}
+	if err := boardbackup.CheckBlobs(t.Context(), copied, box, state); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(copied, "out")); !os.IsNotExist(err) {
+		t.Fatal("capture included materialized plaintext")
+	}
+	if n := len(state.Inbox(rec["agent_id"].(string))); n < 5 || n > int(sent.Load()) {
+		t.Fatalf("unexpected committed mail count in backup: %d of %d", n, sent.Load())
+	}
+	for _, line := range strings.Split(logs(), "\n") {
+		if strings.Contains(line, "writer_pause=") {
+			t.Log(line)
+		}
+	}
+
+	path := filepath.Join(copied, "ledger.jsonl")
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString("torn tail")
+	if err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := boardbackup.Replay(copied, manifest); err == nil || !strings.Contains(err.Error(), "torn") {
+		t.Fatalf("strict verification accepted a torn tail: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.HasSuffix(data, []byte("torn tail")) {
+		t.Fatal("strict replay modified the staged ledger")
+	}
+}
+
+func backupFixtureTool(t *testing.T, ctx context.Context, client *http.Client, url, name string, args map[string]any) map[string]any {
+	t.Helper()
+	result, err := backupToolCall(ctx, client, url, name, args)
+	if err != nil {
+		t.Fatalf("setup %s: %v", name, err)
+	}
+	return result
+}
+
+func backupToolCall(ctx context.Context, client *http.Client, url, name string, args map[string]any) (map[string]any, error) {
+	data, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": name, "arguments": args},
+	})
+	if err != nil {
+		return nil, err
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/mcp", bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Dibs-Local", qFixtureSecret)
+	r.Header.Set("MCP-Protocol-Version", "2026-07-28")
+	resp, err := client.Do(r)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var result struct {
+		Result struct {
+			IsError bool
+			Content []struct{ Text string }
+		}
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result)
+	if err != nil || resp.StatusCode != http.StatusOK || result.Result.IsError || len(result.Result.Content) != 1 {
+		return nil, fmt.Errorf("MCP HTTP %d: %w, %v", resp.StatusCode, err, result.Result.Content)
+	}
+	var decoded map[string]any
+	err = json.Unmarshal([]byte(result.Result.Content[0].Text), &decoded)
+	return decoded, err
+}

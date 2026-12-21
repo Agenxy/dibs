@@ -45,10 +45,24 @@ func LoadOrCreateKey(path string) (*Box, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	defer clear(key)
+	return boxFromKey(path, key)
+}
+
+// LoadKey reads an existing daemon key without creating one.
+func LoadKey(path string) (*Box, error) {
+	key, err := os.ReadFile(path) // #nosec G304 -- existing key in an operator-selected board directory
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	return boxFromKey(path, key)
+}
+
+func boxFromKey(path string, key []byte) (*Box, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("daemon key %s: want 32 bytes, have %d", path, len(key))
 	}
-	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err

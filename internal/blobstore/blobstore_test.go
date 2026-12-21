@@ -264,3 +264,21 @@ func TestReadMissing(t *testing.T) {
 		t.Fatalf("Read(absent)=%v, want ErrMissing", err)
 	}
 }
+
+func TestBackupHoldDefersBlobReconciliation(t *testing.T) {
+	s, _ := newStore(t)
+	id, _, err := s.Put([]byte("keep these bytes through the captured cut"), 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Release(id)
+	release := s.HoldBackup()
+	t.Cleanup(release)
+	if n, err := s.Reconcile(nil); err != nil || n != 0 {
+		t.Fatalf("reconcile removed a pinned blob: %d %v", n, err)
+	}
+	release()
+	if n, err := s.Reconcile(nil); err != nil || n != 1 {
+		t.Fatalf("reconcile did not remove the released blob: %d %v", n, err)
+	}
+}

@@ -52,8 +52,9 @@ type Store struct {
 	// Release, so a concurrent Reconcile (which sees the id as "not yet live")
 	// cannot delete bytes an in-flight put just wrote. Without this, the 30s
 	// reconcile could turn a live put into a permanent registry-without-bytes.
-	mu       sync.Mutex
-	inflight map[string]int
+	mu            sync.Mutex
+	inflight      map[string]int
+	backupReaders int
 }
 
 // New opens (creating dirs 0700) a store under root. box seals bytes at rest.
@@ -145,12 +146,25 @@ func (s *Store) Release(id string) {
 	s.mu.Unlock()
 }
 
+// HoldBackup retains immutable ciphertext while a live backup stages the
+// captured board's blob set. This delays reconciliation, not puts or reads.
+func (s *Store) HoldBackup() func() {
+	s.mu.Lock()
+	s.backupReaders++
+	s.mu.Unlock()
+	return sync.OnceFunc(func() {
+		s.mu.Lock()
+		s.backupReaders--
+		s.mu.Unlock()
+	})
+}
+
 // The staging check and unlink share the same lock as Hold. Checking and then
 // unlocking before Remove would let a new Put slip into the deletion window.
 func (s *Store) pruneUnheld(path, id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.inflight[id] > 0 {
+	if s.backupReaders > 0 || s.inflight[id] > 0 {
 		return false
 	}
 	return os.Remove(path) == nil
@@ -159,11 +173,20 @@ func (s *Store) pruneUnheld(path, id string) bool {
 // blobPath maps an id to its sharded path AFTER strict validation, so no
 // unvalidated id byte ever reaches filepath.Join (fixes P2-3 traversal).
 func (s *Store) blobPath(id string) (string, error) {
+	rel, err := BlobFileName(id)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(s.blobsDir, rel), nil
+}
+
+// BlobFileName returns the validated path relative to the blobs directory.
+func BlobFileName(id string) (string, error) {
 	if !core.ValidBlobID(id) {
 		return "", core.ErrBadID
 	}
 	h := id[len("sha256:"):]
-	return filepath.Join(s.blobsDir, h[:2], h), nil
+	return filepath.Join(h[:2], h), nil
 }
 
 func (s *Store) outPath(id string) (string, error) {
