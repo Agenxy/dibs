@@ -17,7 +17,10 @@ import (
 // effects are fixtures; neither the old lookup nor receipt/outcome decisions
 // are substituted. Controlled cosign verdicts are wiring, not crypto proof.
 func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *testing.T) {
-	for _, scenario := range []string{"negative", "corrected", "evidence-collision"} {
+	for _, scenario := range []string{
+		"negative", "corrected", "evidence-collision", "evidence-lag", "evidence-absent",
+		"evidence-duplicate-release", "evidence-duplicate-asset", "evidence-unexpected-asset", "evidence-extra-asset", "evidence-digest-mismatch",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			negative, collision := scenario == "negative", scenario == "evidence-collision"
 			c := fixture(t)
@@ -63,6 +66,7 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 			}
 			var writes []string
 			var builds, signs, verifications int
+			var draftLists, publicLists, downloads int
 			run := func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
 				if name == "git" {
 					return command(ctx, env, name, args...)
@@ -107,7 +111,31 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 							list = append(list, *current)
 						}
 						if evidence != nil {
-							list = append(list, *evidence)
+							observed := *evidence
+							if observed.Draft && len(observed.Assets) > 0 {
+								draftLists++
+								switch {
+								case scenario == "evidence-absent", scenario == "evidence-lag" && draftLists == 1:
+									return json.Marshal(list)
+								case scenario == "evidence-lag" && draftLists == 2:
+									observed.Assets = observed.Assets[:1]
+								case scenario == "evidence-duplicate-release":
+									list = append(list, observed)
+								case scenario == "evidence-duplicate-asset":
+									observed.Assets = []struct{ Name string }{{publicationFile}, {publicationFile}}
+								case scenario == "evidence-unexpected-asset":
+									observed.Assets = []struct{ Name string }{{"wrong.txt"}}
+								case scenario == "evidence-extra-asset":
+									observed.Assets = append(observed.Assets, struct{ Name string }{"extra.txt"})
+								}
+							} else if !observed.Draft {
+								publicLists++
+								if scenario == "evidence-lag" {
+									observed.Draft = publicLists == 1
+									observed.Immutable = publicLists >= 3
+								}
+							}
+							list = append(list, observed)
 						}
 						return json.Marshal(list)
 					}
@@ -138,10 +166,14 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 						writes = append(writes, "upload-evidence")
 						return nil, nil
 					case "download":
+						downloads++
 						for _, name := range []string{publicationFile, publicationBundle} {
 							data, err := os.ReadFile(filepath.Join(os.Getenv("RUNNER_TEMP"), name))
 							if err != nil {
 								t.Fatal(err)
+							}
+							if scenario == "evidence-digest-mismatch" && name == publicationBundle {
+								data = []byte("changed bundle")
 							}
 							write(t, filepath.Join(args[6], name), string(data))
 						}
@@ -187,7 +219,7 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 				t.Fatalf("unexpected full-publication effect: %s %v", name, args)
 				return nil, nil
 			}
-			err = execute(context.Background(), c, run)
+			err = execute(t.Context(), c, run)
 			wantSigns := 2
 			if negative || collision {
 				wantSigns = 1
@@ -213,12 +245,39 @@ func TestFullPublicationTraversesDraftDoorsAndDiscoveryOnlyNegativeControl(t *te
 				if strings.Join(writes, ",") != "create,upload,publish" || evidence == nil || !evidence.Draft || len(evidence.Assets) != 0 {
 					t.Fatalf("collision overwrote/reused evidence: %v %+v", writes, evidence)
 				}
+			case scenario == "evidence-absent":
+				if !errors.Is(err, context.DeadlineExceeded) || draftLists < 2 || publicLists != 0 || downloads != 0 ||
+					strings.Join(writes, ",") != "create,upload,publish,create-evidence,upload-evidence" {
+					t.Fatalf("absent evidence escaped bounded read-only retry: %v, draft/public/downloads %d/%d/%d, writes %v",
+						err, draftLists, publicLists, downloads, writes)
+				}
+			case strings.HasPrefix(scenario, "evidence-") && scenario != "evidence-lag":
+				wantError := map[string]string{
+					"evidence-duplicate-release": "multiple releases match",
+					"evidence-duplicate-asset":   "duplicate assets",
+					"evidence-unexpected-asset":  "exact receipt and bundle",
+					"evidence-extra-asset":       "exact receipt and bundle",
+					"evidence-digest-mismatch":   "differs from signed stage",
+				}[scenario]
+				wantDownloads := 0
+				if scenario == "evidence-digest-mismatch" {
+					wantDownloads = 1
+				}
+				if err == nil || !strings.Contains(err.Error(), wantError) || draftLists != 1 || publicLists != 0 || downloads != wantDownloads ||
+					strings.Join(writes, ",") != "create,upload,publish,create-evidence,upload-evidence" {
+					t.Fatalf("unsafe evidence did not fail immediately: %v, draft/public/downloads %d/%d/%d, writes %v",
+						err, draftLists, publicLists, downloads, writes)
+				}
 			default:
 				if err != nil {
 					t.Fatal(err)
 				}
 				if strings.Join(writes, ",") != "create,upload,publish,create-evidence,upload-evidence,publish-evidence" {
 					t.Fatalf("public retry wrote or missing doors: %v", writes)
+				}
+				if scenario == "evidence-lag" && (draftLists != 3 || publicLists != 3 || downloads != 2) {
+					t.Fatalf("did not re-observe visibility before verifying exact bytes: draft/public/downloads %d/%d/%d",
+						draftLists, publicLists, downloads)
 				}
 				data, err := os.ReadFile(filepath.Join(os.Getenv("RUNNER_TEMP"), publicationFile))
 				if err != nil {
