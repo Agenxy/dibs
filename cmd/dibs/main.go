@@ -96,6 +96,9 @@ is not a mystery):
                            (--service writes the unit that keeps it running)
   dibs human-relay        legacy compatibility only; joined GUI hosts use
                            host-bridge automatically, not a separate setup step
+  dibs hook-principal     Claude Code PreToolUse hook: stamps a tool call for
+                           bridge-managed mailbox access. Reads the hook payload
+                           on stdin; called by the integration, not manually
   dibs hook-poll          the wake path for a harness whose hooks are subprocesses (Gemini CLI)
   dibs hook-session       SessionStart hook: reports this session and its
                            transcript to the board. A subprocess rather than an
