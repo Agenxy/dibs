@@ -18,7 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   repairing them; `--private-path` includes custom backups and monitor state.
   Used profiles group findings by folder and cause with bounded examples;
   protected retained program copies are summarized, not mistaken for exposed
-  credentials or charged against the private-state scan budget.
+  credentials or charged against the private-state scan budget. Owner-edited
+  `dibs.toml` inside a private profile can warn about readable mode bits while
+  still permitting a healthy report. Unsafe ownership, links and write access
+  remain problems.
 
 ### Fixed
 
