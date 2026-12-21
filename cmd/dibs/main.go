@@ -268,6 +268,8 @@ func cliMain() {
 		err = adminCmd(os.Args[2:])
 	case "await":
 		err = await(os.Args[2:])
+	case "hook-principal":
+		hookPrincipal()
 	case "hook-spawn":
 		err = hookSpawn(os.Args[2:])
 	case "probe":
@@ -401,7 +403,7 @@ var commands = []string{
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
 	"web", "admin", "invite", "host", "service", "link",
 	"desktop-approvals", "antigravity-plugin",
-	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-spawn", "hook-poll", "hook-session",
+	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-principal", "hook-spawn", "hook-poll", "hook-session",
 	"identity",
 	"stop", "upgrade", "trust", "fingerprint",
 }

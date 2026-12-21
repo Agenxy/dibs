@@ -87,6 +87,7 @@ func bridgePreflight() error {
 }
 
 func runBridge(_ []string) error {
+	managed := os.Getenv(managedBridgeEnv) == "1"
 	// A PREFLIGHT AND A PLACEHOLDER, not the credential this bridge sends.
 	//
 	// Reading it here answers "is there a board at all" while there is still a
@@ -189,23 +190,27 @@ func runBridge(_ []string) error {
 	// because the fd does; bytes in a userspace buffer do not. Scanner cannot
 	// answer how much it is holding, so it cannot be made safe here.
 	var watcher inboxWatcher
+	bootstrap := &bridgeBootstrap{
+		ctx: ctx, client: client, endpoint: url, secret: secret, out: out,
+		streams: &streams, managed: managed, route: route,
+	}
+	workerContext := bootstrap.workerContext()
 	sockets := socketWakesOn()
 	onRegistered := func([]byte, []byte) {} // [wake] sockets = false: no self-wake
 	if sockets {
-		onRegistered = watchOnRegister(ctx, &watcher, streamClient, url, secret)
+		onRegistered = watchOnRegister(workerContext, &watcher, streamClient, url, secret)
 	}
 	// And, for a tree the daemon cannot read, the index it would have mined.
 	timing := defaultShipTiming()
-	onRegistered = shipIndexOnRegister(ctx, streamClient, url, secret, timing, onRegistered)
-	onRegistered = surfaceOnRegister(ctx, client, url, secret, &streams, onRegistered)
+	onRegistered = shipIndexOnRegister(workerContext, streamClient, url, secret, timing, onRegistered)
+	onRegistered = surfaceOnRegister(workerContext, client, url, secret, &streams, onRegistered)
 	onRegistered = catalogOnReply(stampMissing, onRegistered)
 	in := bufio.NewReaderSize(os.Stdin, 1<<20)
 	self, haveSelf := currentSelf()
 	// Anything a previous image was holding, re-established before the first
 	// line is read, so the handshake identity and any subscription are in place
 	// by the time they matter.
-	restoreCarried(ctx, streamClient, url, secret, out, &streams, &watcher, sockets, timing)
-	bootstrap := &bridgeBootstrap{ctx: ctx, client: client, endpoint: url, secret: secret, out: out, streams: &streams}
+	restoreCarried(workerContext, streamClient, url, secret, out, &streams, &watcher, sockets, timing, bootstrap)
 	bootstrap.restoreOpening()
 
 	for {
@@ -227,16 +232,12 @@ func runBridge(_ []string) error {
 		if len(line) == 0 {
 			continue
 		}
-		// The bridge supplies its own process evidence before a model call;
-		// registration also gains facts from the harness it was spawned into.
-		var statedNonce bool
-		line = enrichRegisterObserved(enrichBridgeProcessWithCompletion(line, stampMissing), &statedNonce)
-		if answeredLocally(line, out) {
-			continue
-		}
-		req, err := bridgePostRequest(url, secret, line, statedNonce)
+		line, req, err := bootstrap.prepareRequest(line, stampMissing)
 		if err != nil {
 			return err
+		}
+		if req == nil {
+			continue
 		}
 
 		// A listen call answers with a stream, not a reply, so it cannot be
@@ -318,7 +319,7 @@ func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncW
 	}
 	resp, err := exchange(client, req, line)
 	if err != nil {
-		writeFailedExchange(line, err, out, saw)
+		writeFailedExchange(req, line, err, out, saw)
 		return
 	}
 	body, rerr := io.ReadAll(resp.Body)
@@ -337,30 +338,52 @@ func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncW
 		return
 	}
 	if len(body) > 0 {
-		stated, _ := req.Context().Value(statedRegisterNonce{}).(bool)
-		maintain := rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
-		written := withClientVersionNotice(line, body, resp.Header.Get(mcp.DaemonBuildHeader))
-		if claudeChannel {
-			written = withChannelCapability(line, written)
-		}
-		writeErr := out.writeLine(written)
-		if saw != nil && writeErr == nil {
-			// Observers record daemon evidence. Advice belongs only in the harness reply.
-			saw(line, body)
-		}
-		if writeErr == nil && maintain != nil {
-			maintain()
-		}
+		writeBridgeReply(req, line, body, resp.Header.Get(mcp.DaemonBuildHeader), out, saw)
 	}
 }
 
-func writeFailedExchange(line []byte, err error, out *syncWriter, saw func([]byte, []byte)) {
+func writeBridgeReply(
+	req *http.Request, line, body []byte, daemonBuild string, out *syncWriter, saw func([]byte, []byte),
+) {
+	written, observe := body, true
+	custody := credentialCallFrom(req)
+	if custody != nil {
+		written, observe = custody.finish(line, body)
+	}
+	var maintain func()
+	if custody == nil || custody.secondary {
+		stated, _ := req.Context().Value(statedRegisterNonce{}).(bool)
+		maintain = rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
+	}
+	if view, _ := req.Context().Value(managedCatalogContext{}).(bool); view {
+		body = managedOpeningReply(methodOf(line), body)
+		written = body
+	}
+	written = withClientVersionNotice(line, written, daemonBuild)
+	if claudeChannel {
+		written = withChannelCapability(line, written)
+	}
+	writeErr := out.writeLine(written)
+	if saw != nil && writeErr == nil && observe {
+		// Observers record daemon evidence. Advice belongs only in the harness reply.
+		saw(custody.observerRequest(line), body)
+	}
+	if writeErr == nil && maintain != nil {
+		maintain()
+	}
+}
+
+func writeFailedExchange(req *http.Request, line []byte, err error, out *syncWriter, saw func([]byte, []byte)) {
 	reply := unreachableReply(line, err)
-	if reply == nil || out.writeLine(reply) != nil {
+	if reply == nil {
 		return
 	}
 	var bootstrap *bootstrapFallback
-	if errors.As(err, &bootstrap) && saw != nil {
+	provisional := errors.As(err, &bootstrap)
+	if view, _ := req.Context().Value(managedCatalogContext{}).(bool); provisional && view {
+		reply = managedOpeningReply(methodOf(line), reply)
+	}
+	if out.writeLine(reply) == nil && provisional && saw != nil {
 		// Successful stdout is catalog evidence, even though this was not
 		// a board connection. Never infer it from a failed stdout write.
 		saw(line, reply)
@@ -579,19 +602,20 @@ func agentSerialIn(reply []byte) uint64 {
 	return res.Serial
 }
 
+const bridgeMaxLine = 1 << 24
+
 // readLine reads one newline-delimited message, or nil at EOF.
 //
 // Bounded at the same 16 MiB the Scanner it replaced allowed. A local harness
 // is trusted, but "trusted" is not "may hand this process an unbounded
 // allocation", and the daemon caps a request body anyway.
 func readLine(in *bufio.Reader) ([]byte, error) {
-	const maxLine = 1 << 24
 	var acc []byte
 	for {
 		chunk, err := in.ReadSlice('\n')
 		acc = append(acc, chunk...)
-		if len(acc) > maxLine {
-			return nil, fmt.Errorf("a single JSON-RPC line exceeded %d bytes", maxLine)
+		if len(acc) > bridgeMaxLine {
+			return nil, fmt.Errorf("a single JSON-RPC line exceeded %d bytes", bridgeMaxLine)
 		}
 		switch {
 		case err == nil:
@@ -648,6 +672,7 @@ func upgradeBridge(now selfIdentity, bootstrap ...*bridgeBootstrap) error {
 	state := handoffState()
 	if len(bootstrap) > 0 {
 		state.BootstrapOpening = bootstrap[0].handoffOpening()
+		state.removeManagedTokens(bootstrap[0].managedHandoffs)
 	}
 	env, err := carryEnv(state)
 	if err != nil {

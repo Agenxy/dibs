@@ -58,9 +58,10 @@ func run(args []string, out io.Writer) int {
 	receiptPath := fs.String("receipt", "", "owner writes a NEW public metadata receipt; limited job verifies it")
 	receiptHash := fs.String("receipt-sha256", "",
 		"limited phase: digest printed by owner, conveyed through trusted job configuration")
-	var credentials, directories pathsFlag
+	var credentials, directories, transcripts pathsFlag
 	fs.Var(&credentials, "credential", "existing saved credential to deny; repeat for EVERY location")
 	fs.Var(&directories, "denied-dir", "existing private home/transcript directory to deny entering and listing; repeat")
+	fs.Var(&transcripts, "transcript-dir", "deny access to this transcript directory or copy; repeat for EVERY location")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -83,6 +84,9 @@ func run(args []string, out io.Writer) int {
 	}
 	for i, path := range directories {
 		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("private directory %d", i+1), path, true})
+	}
+	for i, path := range transcripts {
+		plan.Targets = append(plan.Targets, auditTarget{fmt.Sprintf("transcript directory %d", i+1), path, true})
 	}
 	if err := plan.bindCA(*ca); err != nil {
 		_, _ = fmt.Fprintln(out, "FAIL setup: invalid path list or public CA")

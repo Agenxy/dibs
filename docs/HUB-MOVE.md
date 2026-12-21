@@ -120,7 +120,7 @@ is an unrun check, not proof that no credential exists elsewhere.
 
 ```console
 mise exec -- go build -o <probe-binary> ./tools/hubisolation
-<probe-binary> --phase owner --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --denied-dir <board-owner-home> --denied-dir <codex-transcripts> --denied-dir <claude-transcripts> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json>
+<probe-binary> --phase owner --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --denied-dir <board-owner-home> --transcript-dir <codex-transcripts> --transcript-dir <claude-transcripts> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json>
 ```
 
 Then in the **actual limited CI job**, use the identical canonical absolute
@@ -130,7 +130,7 @@ that window. It refuses changed inputs, stale or altered receipts, a receipt
 owned/writable by the limited user, and an unreadable receipt. For example:
 
 ```console
-<probe-binary> --phase limited --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --denied-dir <board-owner-home> --denied-dir <codex-transcripts> --denied-dir <claude-transcripts> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json> --receipt-sha256 <owner-receipt-sha256>
+<probe-binary> --phase limited --limited-user <limited-user> --expected-uid <limited-uid> --board-dir <source-dir> --key <source-dir>/key --credential <saved-credential> --credential <another-saved-credential> --denied-dir <board-owner-home> --transcript-dir <codex-transcripts> --transcript-dir <claude-transcripts> --ca <join-ca.pem> --primary-port 4777 --join-port 4779 --receipt <new-receipt.json> --receipt-sha256 <owner-receipt-sha256>
 ```
 
 Repeat with the destination's intended owner paths **before copying real
@@ -139,14 +139,15 @@ Run through the same runner/job environment that will execute CI, not an
 interactive owner shell. Inventory credentials outside the board too:
 joined profiles (`host.credential`), harness nonce/token caches and plugin
 profiles, human relay/device keys, service settings, and any independently
-stored backup keys. Supply every saved credential path; the program cannot
-discover files in directories it correctly cannot list.
-Repeat `--denied-dir` for every additional transcript location. These directory
-targets are bound into both receipt hashes with their directory type, just
-like the board path; the limited probe checks search/entry as well as listing.
-A directory that denies listing but still allows traversal fails. Stage the
-verified probe binary, public CA and public owner receipt outside the protected
-home so the limited job can read those nonsecret inputs without an exception.
+stored backup keys. Supply every saved credential path in the owner inventory.
+Use `--denied-dir` for the owner's home and each additional private directory.
+Include every harness transcript directory and retained copy with a repeated
+`--transcript-dir` in both phases. Both kinds of directory targets are bound
+into the receipt with their directory type. The limited probe checks search
+and entry as well as listing. A directory that denies listing while allowing
+traversal fails. Neither phase reads transcript contents. Stage the verified
+probe binary, public CA and public owner receipt outside the protected home
+so the limited job can read those nonsecret inputs.
 
 All checks in both halves must print PASS and exit 0. The limited half attempts
 `sudo -n /usr/bin/id -u`; refusal or a password requirement passes **only this
@@ -319,6 +320,17 @@ dibs mcp-config --board <hub-url> --default --from <fenced-dir> --pin <hub-key-p
    **Do not point `--from` at `<kept-cut>`**: this operation writes a durable
    join fence there. Make a separate private working copy of the retained cut
    for `<fenced-dir>` first. Keep the retained original unchanged.
+   The default join carries the owner's private
+   `harness-session-nonces-v1.json` from that working copy into the joined
+   profile. It includes managed recovery entries scoped to this board's
+   ledger node ID and the original Claude session. Keep the cache private
+   to the harness owner. When returning to a restored local copy of the
+   same board, preserve the latest owner-private scoped cache from the
+   joined profile alongside the restored local profile. Preserve 0600 mode
+   and ownership, and keep separate copies if both profiles have changes.
+   The transport change clears the active token and lets the same session
+   `resume(nonce: "use-dibs-bridge")` into its existing mailbox. A different
+   ledger node requires the original board for that recovery.
 8. Restart/refresh the laptop's harness bridges and start its host bridge
    with the **printed client profile** environment. It runs under the laptop
    GUI user, not the hub user. The hub makes decisions; this bridge delivers

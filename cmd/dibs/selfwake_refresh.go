@@ -20,6 +20,7 @@ import (
 type wakeDigestSource struct {
 	key, token, session, url, secret string
 	client                           *http.Client
+	worker                           context.Context
 }
 
 func (iw *inboxWatcher) markRefresh(key string) {
@@ -241,6 +242,11 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 // Follow a board moved underneath a long-lived bridge, without caching a new
 // machine fact. The guarded transport refreshes credentials on each request.
 func (s wakeDigestSource) request(ctx context.Context, body []byte) (*http.Response, error) {
+	if s.worker != nil {
+		if b, ok := s.worker.Value(backgroundCredentialContext{}).(*bridgeBootstrap); ok {
+			ctx = fenceBackgroundCredential(context.WithValue(ctx, backgroundCredentialContext{}, b), s.token)
+		}
+	}
 	client, where := s.client, s.url
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, where, bytes.NewReader(body))
@@ -253,9 +259,9 @@ func (s wakeDigestSource) request(ctx context.Context, body []byte) (*http.Respo
 		if attempt > 0 || !dialFailed(err) {
 			return resp, err
 		}
-		where = boardNow(req.URL)
-		if where != s.url {
-			client = daemonClient(5 * time.Second)
+		where, client, err = rediscoverBoard(client, req.URL)
+		if err != nil {
+			return nil, err
 		}
 	}
 }
