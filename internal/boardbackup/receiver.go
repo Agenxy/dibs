@@ -26,12 +26,15 @@ import (
 const (
 	maxCiphertextBytes = maxRestoredBytes + 1<<30
 	stagePrefix        = ".incoming-backup-"
+	archiveTimeLayout  = "2006-01-02T150405.000000000Z"
+	latestDayCopies    = 3
 )
 
 // StoredArchive is the receiver's durable ciphertext receipt. It exposes
 // neither board metadata nor encryption keys.
 type StoredArchive struct {
 	Day    string `json:"day"`
+	Name   string `json:"name"`
 	SHA256 string `json:"sha256"`
 	Bytes  int64  `json:"bytes"`
 }
@@ -83,7 +86,7 @@ func receive(
 	if request.Action == "list" {
 		return enc.Encode(receiverReply{Archives: archives})
 	}
-	stored, err := storeArchive(ctx, dir, r, now.UTC().Format(time.DateOnly), request)
+	stored, err := storeArchive(ctx, dir, r, now.UTC(), request)
 	if err != nil {
 		return err
 	}
@@ -144,15 +147,18 @@ func lockBackupFile(dir, name string) (func(), error) {
 	return func() { _ = f.Close() }, nil
 }
 
-func archiveName(a StoredArchive) string { return a.Day + "-" + a.SHA256 + ".age" }
-
-func validArchiveName(name string) bool {
-	if len(name) != len(time.DateOnly)+1+64+len(".age") || !strings.HasSuffix(name, ".age") ||
-		name[len(time.DateOnly)] != '-' {
-		return false
+func parseArchiveName(name string) (time.Time, string, bool) {
+	base, ok := strings.CutSuffix(name, ".age")
+	if !ok || len(base) <= 65 || base[len(base)-65] != '-' {
+		return time.Time{}, "", false
 	}
-	_, err := time.Parse(time.DateOnly, name[:len(time.DateOnly)])
-	return err == nil && validDigest(name[len(time.DateOnly)+1:len(name)-len(".age")])
+	stamp, digest := base[:len(base)-65], base[len(base)-64:]
+	layout := archiveTimeLayout
+	if len(stamp) == len(time.DateOnly) {
+		layout = time.DateOnly // Prior daily names are ordered at UTC midnight.
+	}
+	at, err := time.Parse(layout, stamp)
+	return at, digest, err == nil && validDigest(digest)
 }
 
 func listArchives(dir string) ([]StoredArchive, error) {
@@ -163,25 +169,26 @@ func listArchives(dir string) ([]StoredArchive, error) {
 	var archives []StoredArchive
 	for _, entry := range entries {
 		name := entry.Name()
-		if !validArchiveName(name) {
+		at, digest, ok := parseArchiveName(name)
+		if !ok {
 			continue
 		}
-		day := name[:len(time.DateOnly)]
-		digest := name[len(time.DateOnly)+1 : len(name)-len(".age")]
 		info, err := entry.Info()
 		if err != nil || !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("unsafe archive entry %s", name)
 		}
-		archives = append(archives, StoredArchive{Day: day, SHA256: digest, Bytes: info.Size()})
+		archives = append(archives, StoredArchive{
+			Day: at.Format(time.DateOnly), Name: name, SHA256: digest, Bytes: info.Size(),
+		})
 	}
 	return archives, nil // ReadDir order is oldest day first.
 }
 
 func storeArchive(
-	ctx context.Context, dir string, src *bufio.Reader, day string, request receiverRequest,
+	ctx context.Context, dir string, src *bufio.Reader, now time.Time, request receiverRequest,
 ) (StoredArchive, error) {
 	receipt := *request.Receipt
-	archive := StoredArchive{Day: day, SHA256: receipt.SHA256, Bytes: receipt.Bytes}
+	archive := StoredArchive{Day: now.Format(time.DateOnly), SHA256: receipt.SHA256, Bytes: receipt.Bytes}
 	if err := pruneIncoming(dir); err != nil {
 		return StoredArchive{}, err
 	}
@@ -202,10 +209,7 @@ func storeArchive(
 	if err := verifyStoredFile(ctx, stage, archive); err != nil {
 		return StoredArchive{}, err
 	}
-	if err := publishDailyArchive(ctx, dir, stage.Name(), archive, receipt); err != nil {
-		return StoredArchive{}, err
-	}
-	return archive, nil
+	return publishDailyArchive(ctx, dir, stage.Name(), now, archive, receipt)
 }
 
 func pruneIncoming(dir string) error {
@@ -222,7 +226,8 @@ func pruneIncoming(dir string) error {
 			}
 		case strings.HasSuffix(entry.Name(), ".age.receipt.json"):
 			archive := strings.TrimSuffix(path, ".receipt.json")
-			if _, err := os.Lstat(archive); !errors.Is(err, os.ErrNotExist) || !validArchiveName(filepath.Base(archive)) {
+			_, _, known := parseArchiveName(filepath.Base(archive))
+			if _, err := os.Lstat(archive); !errors.Is(err, os.ErrNotExist) || !known {
 				continue
 			}
 		default:
@@ -250,41 +255,51 @@ func verifyStoredFile(ctx context.Context, file *os.File, archive StoredArchive)
 	return nil
 }
 
-func publishDailyArchive(ctx context.Context, dir, stage string, archive StoredArchive, receipt Receipt) error {
-	name := archiveName(archive)
-	sidecar := name + ".receipt.json"
+func publishDailyArchive(
+	ctx context.Context, dir, stage string, now time.Time, archive StoredArchive, receipt Receipt,
+) (StoredArchive, error) {
 	archives, err := listArchives(dir)
+	if err != nil {
+		return StoredArchive{}, err
+	}
+	if len(archives) > 0 {
+		latest := archives[len(archives)-1]
+		if latest.Day > archive.Day {
+			return StoredArchive{}, errors.New("receiver clock is behind an existing archive date")
+		}
+		last, _, _ := parseArchiveName(latest.Name)
+		if !now.After(last) {
+			now = last.Add(time.Nanosecond)
+		}
+	}
+	for _, existing := range archives {
+		if existing.SHA256 == archive.SHA256 {
+			return existing, confirmExistingArchive(ctx, dir, existing, receipt)
+		}
+	}
+	archive.Name = now.Format(archiveTimeLayout) + "-" + receipt.SHA256 + ".age"
+	archive.Day = now.Format(time.DateOnly)
+	if err := writeAtomicJSON(dir, archive.Name+".receipt.json", receipt); err != nil {
+		return StoredArchive{}, err
+	}
+	if err := os.Link(stage, filepath.Join(dir, archive.Name)); err != nil {
+		return StoredArchive{}, err
+	}
+	return archive, SyncDir(dir)
+}
+
+func confirmExistingArchive(ctx context.Context, dir string, archive StoredArchive, receipt Receipt) error {
+	stored, err := ReadReceipt(filepath.Join(dir, archive.Name+".receipt.json"))
+	if err != nil || !bytes.Equal(stored.Sig, receipt.Sig) ||
+		stored.SHA256 != receipt.SHA256 || stored.Bytes != receipt.Bytes {
+		return errors.New("existing backup receipt does not match the signed upload")
+	}
+	f, err := os.Open(filepath.Join(dir, archive.Name)) // #nosec G304 -- validated archive name
 	if err != nil {
 		return err
 	}
-	for _, existing := range archives {
-		if existing.Day > archive.Day {
-			return errors.New("receiver clock is behind an existing archive date")
-		}
-		if existing.Day != archive.Day {
-			continue
-		}
-		if existing != archive {
-			return errors.New("the receiver already holds a different verified backup for this UTC day")
-		}
-		stored, err := ReadReceipt(filepath.Join(dir, sidecar))
-		if err != nil || !bytes.Equal(stored.Sig, receipt.Sig) || stored.SHA256 != receipt.SHA256 {
-			return errors.New("existing backup receipt does not match the signed upload")
-		}
-		f, err := os.Open(filepath.Join(dir, name)) // #nosec G304 -- validated archive name
-		if err != nil {
-			return err
-		}
-		defer func() { _ = f.Close() }()
-		if err := verifyStoredFile(ctx, f, archive); err != nil {
-			return err
-		}
-		return SyncDir(dir)
-	}
-	if err := writeAtomicJSON(dir, sidecar, receipt); err != nil {
-		return err
-	}
-	if err := os.Link(stage, filepath.Join(dir, name)); err != nil {
+	defer func() { _ = f.Close() }()
+	if err := verifyStoredFile(ctx, f, archive); err != nil {
 		return err
 	}
 	return SyncDir(dir)
@@ -295,16 +310,35 @@ func trimArchives(dir string, keep int) error {
 	if err != nil {
 		return err
 	}
-	if len(archives) <= keep {
-		return nil
-	}
-	for _, archive := range archives[:len(archives)-keep] {
-		if err := os.Remove(filepath.Join(dir, archiveName(archive))); err != nil {
-			return fmt.Errorf("apply backup retention of %d copies: %w", keep, err)
+	expired := expiredArchives(archives, keep)
+	for _, archive := range expired {
+		if err := os.Remove(filepath.Join(dir, archive.Name)); err != nil {
+			return fmt.Errorf("apply backup retention of %d days: %w", keep, err)
 		}
-		if err := os.Remove(filepath.Join(dir, archiveName(archive)+".receipt.json")); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(filepath.Join(dir, archive.Name+".receipt.json")); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
+	if len(expired) == 0 {
+		return nil
+	}
 	return SyncDir(dir)
+}
+
+func expiredArchives(archives []StoredArchive, keep int) []StoredArchive {
+	var expired []StoredArchive
+	var day string
+	var days, copies int
+	for i := len(archives) - 1; i >= 0; i-- {
+		archive := archives[i]
+		if archive.Day != day {
+			day, copies = archive.Day, 0
+			days++
+		}
+		copies++
+		if days > keep || (copies > 1 && days > 1) || copies > latestDayCopies {
+			expired = append(expired, archive)
+		}
+	}
+	return expired
 }

@@ -9,9 +9,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,7 +53,7 @@ func TestBackupReceiverVerifiesBeforePublishingAndPruning(t *testing.T) {
 		if err != nil || reply.Stored == nil || reply.Stored.SHA256 != request.Receipt.SHA256 {
 			t.Fatalf("add: %+v, %v", reply, err)
 		}
-		data, err := os.ReadFile(filepath.Join(dir, archiveName(*reply.Stored)))
+		data, err := os.ReadFile(filepath.Join(dir, reply.Stored.Name))
 		if err != nil || string(data) != payload {
 			t.Fatalf("published bytes do not match: %v", err)
 		}
@@ -81,7 +83,6 @@ func TestBackupReceiverVerifiesBeforePublishingAndPruning(t *testing.T) {
 		request receiverRequest
 		body    string
 	}{
-		{"same day different backup", day.AddDate(0, 0, 1), backupAddRequest(storage, "new"), "new"},
 		{"clock moved backwards", day.AddDate(0, 0, -1), backupAddRequest(storage, "old"), "old"},
 		{"changed ciphertext", thirdDay, backupAddRequest(storage, "yes"), "bad"},
 		{"truncated ciphertext", thirdDay, backupAddRequest(storage, "full"), "fu"},
@@ -96,10 +97,36 @@ func TestBackupReceiverVerifiesBeforePublishingAndPruning(t *testing.T) {
 			list(first, second)
 		})
 	}
+	_, newSigner, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := backupAddRequest(storage, "new-signer")
+	if err := request.Receipt.sign(newSigner); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := call(day.AddDate(0, 0, 1), request, "new-signer")
+	if err != nil || rotated.Stored == nil {
+		t.Fatalf("new signer could not store an archive on an occupied day: %+v %v", rotated, err)
+	}
+	list(first, second, *rotated.Stored)
+	previous := *rotated.Stored
+	var sameDay []StoredArchive
+	for i := range 8 {
+		sameDay = append(sameDay, add(day.AddDate(0, 0, 1), fmt.Sprintf("extra %d", i)))
+		current := sameDay[len(sameDay)-1]
+		if current.Name <= previous.Name || current.Day != previous.Day {
+			t.Fatalf("archive names do not preserve receipt order on the same day: %+v -> %+v", previous, current)
+		}
+		previous = current
+	}
+	list(append([]StoredArchive{first}, sameDay[len(sameDay)-latestDayCopies:]...)...)
 	third := add(thirdDay, "three")
-	list(second, third)
-	if _, err := os.Stat(filepath.Join(dir, archiveName(first))); !os.IsNotExist(err) {
-		t.Fatalf("oldest archive was not pruned: %v", err)
+	list(previous, third)
+	for _, name := range []string{first.Name, first.Name + ".receipt.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("oldest archive component was not pruned: %v", err)
+		}
 	}
 }
 
@@ -121,22 +148,26 @@ func TestBackupReceiverRejectsAChangedAlreadyPublishedArchive(t *testing.T) {
 	now := time.Now()
 	const payload = "sealed bytes"
 	request := backupAddRequest("archive-host", payload)
-	call := func() error {
+	call := func(out io.Writer) error {
 		line, err := json.Marshal(request)
 		if err != nil {
 			t.Fatal(err)
 		}
 		in := io.MultiReader(bytes.NewReader(line), strings.NewReader("\n"+payload))
-		return receive(context.Background(), dir, DefaultKeep, request.Storage, now, in, io.Discard)
+		return receive(context.Background(), dir, DefaultKeep, request.Storage, now, in, out)
 	}
-	if err := call(); err != nil {
+	var replyBytes bytes.Buffer
+	if err := call(&replyBytes); err != nil {
 		t.Fatal(err)
 	}
-	archive := StoredArchive{Day: now.UTC().Format(time.DateOnly), SHA256: request.Receipt.SHA256, Bytes: request.Receipt.Bytes}
-	if err := os.WriteFile(filepath.Join(dir, archiveName(archive)), []byte("wrong bytes!"), 0o600); err != nil {
+	var reply receiverReply
+	if err := json.Unmarshal(replyBytes.Bytes(), &reply); err != nil || reply.Stored == nil {
+		t.Fatalf("missing publication receipt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, reply.Stored.Name), []byte("wrong bytes!"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := call(); err == nil || !strings.Contains(err.Error(), "ciphertext receipt") {
+	if err := call(io.Discard); err == nil || !strings.Contains(err.Error(), "ciphertext receipt") {
 		t.Fatalf("retry confirmed an altered on-disk archive: %v", err)
 	}
 }

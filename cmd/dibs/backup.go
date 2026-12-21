@@ -176,10 +176,15 @@ func backupConfigure(args []string) error {
 }
 
 func backupRun(ctx context.Context, args []string) error {
-	if len(args) != 0 {
-		return errors.New("usage: dibs backup run")
+	fs := flag.NewFlagSet("dibs backup run", flag.ContinueOnError)
+	scheduled := fs.Bool("scheduled", false, "skip when this hub already stored a verified backup this UTC day")
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
-	status, err := boardbackup.RunDaily(ctx, paths.DataDir())
+	if fs.NArg() != 0 {
+		return errors.New("usage: dibs backup run [--scheduled]")
+	}
+	status, err := boardbackup.RunBackup(ctx, paths.DataDir(), *scheduled)
 	if err != nil {
 		return err
 	}
@@ -204,7 +209,7 @@ func backupList(ctx context.Context, args []string) error {
 func backupReceive(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("dibs backup receive", flag.ContinueOnError)
 	dir := fs.String("dir", "", "receiver-owned private archive directory")
-	keep := fs.Int("keep", boardbackup.DefaultKeep, "daily archives to retain (receiver policy)")
+	keep := fs.Int("keep", boardbackup.DefaultKeep, "successful UTC dates to retain (receiver policy)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

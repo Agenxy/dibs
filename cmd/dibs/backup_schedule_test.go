@@ -29,7 +29,8 @@ func TestBackupScheduleRunsOneUserCalendarJob(t *testing.T) {
 	}
 	for _, needle := range []string{
 		"fleet &amp; work", "board &amp; operator", "StartCalendarInterval",
-		"<string>backup</string><string>run</string>", "<integer>3</integer>", "<integer>30</integer>",
+		"<string>backup</string><string>run</string><string>--scheduled</string>",
+		"<integer>3</integer>", "<integer>30</integer>",
 	} {
 		if !strings.Contains(plist, needle) {
 			t.Fatalf("launchd job is missing %s", needle)
@@ -38,7 +39,7 @@ func TestBackupScheduleRunsOneUserCalendarJob(t *testing.T) {
 	service, timer := backupSystemdUnits(bin, dir, 3, 30)
 	for _, needle := range []string{
 		`Environment="DIBS_DIR=/boards/$fleet & work"`,
-		`ExecStart="/tools/board & operator/dibs" backup run`,
+		`ExecStart="/tools/board & operator/dibs" backup run --scheduled`,
 	} {
 		if !strings.Contains(service, needle) {
 			t.Fatalf("systemd job is missing %s", needle)

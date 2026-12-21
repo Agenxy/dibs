@@ -13,14 +13,24 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/ledger"
+	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/machineid"
 )
 
 func TestBackupTransferUsesPinnedSSHAndPersistsSignedReceipt(t *testing.T) {
@@ -74,52 +84,72 @@ func TestBackupTransferUsesPinnedSSHAndPersistsSignedReceipt(t *testing.T) {
 	if err := os.WriteFile(pins, []byte(knownHost), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	archive := filepath.Join(auth, "verified.age")
-	const payload = "fixture for previously verified sealed bytes"
-	if err := os.WriteFile(archive, []byte(payload), 0o600); err != nil {
+	t.Setenv(machineid.EnvOverride, "daily-backup-transport-fixture")
+	hubDir, calls := backupCaptureFixture(t)
+	identity, err := age.GenerateHybridIdentity()
+	if err != nil {
 		t.Fatal(err)
 	}
-	const storage = "loopback"
-	receipt := *backupAddRequest(storage, payload).Receipt
-	if err := receipt.sign(clientKey); err != nil {
+	signer, err := InitSigningKey(hubDir)
+	if err != nil {
 		t.Fatal(err)
 	}
+	storage := strings.Repeat("b", 32)
 	transfer := TransferConfig{
-		Enrollment: Enrollment{Storage: storage},
-		Host:       "fixture@127.0.0.1", Port: port, SSHKey: clientIdentity, KnownHosts: pins,
+		Enrollment: Enrollment{
+			Version: 1, Hub: machineid.Fingerprint(), Storage: storage, Custody: strings.Repeat("c", 32),
+			Recipient: identity.Recipient().String(), Signer: signer,
+		},
+		Host: "fixture@127.0.0.1", Port: port, SSHKey: clientIdentity, KnownHosts: pins,
 	}
+	if err := Configure(hubDir, transfer); err != nil {
+		t.Fatal(err)
+	}
+
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
-	served := make(chan error, 2)
+	now := time.Now().UTC()
+	served := make(chan error, 3)
 	go func() {
-		for range 2 {
+		for range 3 {
 			conn, err := listener.Accept()
 			if err == nil {
-				err = serveBackupSSHFixture(ctx, conn, config, dir, storage)
+				err = serveBackupSSHFixture(ctx, conn, config, dir, storage, now)
 			}
 			served <- err
 		}
 	}()
-	stored, err := transfer.upload(ctx, archive, receipt)
-	if err != nil {
-		t.Fatal(err)
+	first, err := runBackupAt(ctx, hubDir, true, now)
+	if err != nil || first.Stored == nil || calls.Load() != 1 {
+		t.Fatalf("first scheduled backup did not capture and store one copy: %+v %v", first, err)
+	}
+	skipped, err := runBackupAt(ctx, hubDir, true, now)
+	if err != nil || skipped.SkipReason == "" || calls.Load() != 1 {
+		t.Fatalf("second scheduled run did not report a skip: %+v %v", skipped, err)
+	}
+	fresh, err := runBackupAt(ctx, hubDir, false, now)
+	if err != nil || fresh.Stored == nil || fresh.Stored.Name == first.Stored.Name || calls.Load() != 2 {
+		t.Fatalf("explicit run did not capture a second backup: %+v %v", fresh, err)
 	}
 	list, err := transfer.ListRemote(ctx)
-	if err != nil || len(list) != 1 || list[0] != stored {
-		t.Fatalf("archive list differs from upload: %v, %v", list, err)
+	if err != nil || len(list) != 2 || list[0] != *first.Stored || list[1] != *fresh.Stored {
+		t.Fatalf("archive list differs from the uploads: %v, %v", list, err)
 	}
-	for range 2 {
+
+	for range 3 {
 		if err := <-served; err != nil {
 			t.Fatal(err)
 		}
 	}
-	sidecar, err := ReadReceipt(filepath.Join(dir, archiveName(stored)+".receipt.json"))
-	if err != nil || !bytes.Equal(sidecar.Sig, receipt.Sig) {
+	sidecar, err := ReadReceipt(filepath.Join(dir, fresh.Stored.Name+".receipt.json"))
+	if err != nil || VerifyReceipt(sidecar, signer) != nil {
 		t.Fatalf("receiver did not store the signed receipt: %v", err)
 	}
 }
 
-func serveBackupSSHFixture(ctx context.Context, conn net.Conn, config *ssh.ServerConfig, dir, storage string) error {
+func serveBackupSSHFixture(
+	ctx context.Context, conn net.Conn, config *ssh.ServerConfig, dir, storage string, now time.Time,
+) error {
 	defer func() { _ = conn.Close() }()
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := conn.SetDeadline(deadline); err != nil {
@@ -150,7 +180,7 @@ func serveBackupSSHFixture(ctx context.Context, conn net.Conn, config *ssh.Serve
 		if !valid {
 			continue
 		}
-		err := receive(ctx, dir, DefaultKeep, storage, time.Now(), channel, channel)
+		err := receive(ctx, dir, DefaultKeep, storage, now, channel, channel)
 		var status uint32
 		if err != nil {
 			status = 1
@@ -160,4 +190,71 @@ func serveBackupSSHFixture(ctx context.Context, conn net.Conn, config *ssh.Serve
 		return errors.Join(err, sent)
 	}
 	return errors.New("client did not invoke the backup command")
+}
+
+func backupCaptureFixture(t *testing.T) (string, *atomic.Int32) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "dibs-backup-fixture-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	const node = "backup-transfer-fixture"
+	for name, content := range map[string]string{"node_id": node, "local.secret": "backup-transfer-fixture-secret"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	led, err := ledger.Open(filepath.Join(dir, ledgerName), node, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = led.Close() }()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := new(Capture)
+	defer cut.Close()
+	if err := cut.Open(root, led, node, 0, core.DefaultLimits(), nil); err != nil {
+		t.Fatal(err)
+	}
+	stage := t.TempDir()
+	if err := cut.Stage(t.Context(), stage); err != nil {
+		t.Fatal(err)
+	}
+	var tar bytes.Buffer
+	if err := Pack(t.Context(), stage, &tar); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := localtransport.Listen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := new(atomic.Int32)
+	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost || req.URL.Path != CapturePath ||
+			req.Header.Get("X-Dibs-Backup") != "capture" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		calls.Add(1)
+		w.Header().Set("Trailer", CompleteHeader)
+		if _, err := io.Copy(w, bytes.NewReader(tar.Bytes())); err == nil {
+			w.Header().Set(CompleteHeader, "yes")
+		}
+	})}
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	t.Cleanup(func() {
+		_ = server.Close()
+		if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("fixture capture socket shutdown: %v", err)
+		}
+	})
+	return dir, calls
 }

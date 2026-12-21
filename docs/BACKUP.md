@@ -60,15 +60,18 @@ counts unclassified top-level entries and includes a short sample of names.
 The hub uses age to encrypt for the recovery key and a one-use verification
 key. It decrypts the finished ciphertext with the one-use key and checks replay
 and blobs in the private board directory before signing and sending it. The receiver fsyncs and hashes the
-stored ciphertext before publication. It keeps one archive per UTC day and
-prunes the oldest beyond its configured limit after a successful publish.
+stored ciphertext before publication. A manual `dibs backup run` takes a
+fresh cut, including on move day. The scheduled job reports a skip if the
+enrolled hub already stored a verified copy that UTC day. The receiver keeps
+the newest copy for each of the latest 30 successful UTC days, plus up to two
+extra copies on the newest day. Additional runs leave the older dates intact.
 `dibs doctor` reports a missing backup, the latest failure, or a verified cut
 older than 36 hours. Check the user's journal on Linux or `backup.log` in the
 board directory on macOS after a failed scheduled run.
 
 One observed board's snapshot, ledger and referenced blob directories total
-about 25 MB. That is roughly 25 MB sent daily and 750 MB for 30 copies, plus
-filtered credentials, controls and archive overhead. A working daily schedule
+about 25 MB. That is roughly 25 MB sent daily and up to 800 MB for 32 copies,
+plus filtered credentials, controls and archive overhead. A working daily schedule
 puts about one day's writes at risk. Use the timestamp on the verified cut to
 measure the actual loss window.
 
@@ -76,7 +79,7 @@ measure the actual loss window.
 
 On the recovery computer, obtain the chosen `.age` and matching
 `.age.receipt.json` using the receiver account's ordinary authorized file
-access. The restricted upload key has no download command. Use the original
+access. `dibs backup list` returns the archive filename. The restricted upload key has no download command. Use the original
 key and enrollment from the recovery directory.
 
 ```console

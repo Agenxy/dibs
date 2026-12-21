@@ -82,7 +82,8 @@ func backupLaunchAgent(label, bin, dir string, hour, minute int) string {
 <plist version="1.0">
 <dict>
   <key>Label</key><string>%s</string>
-  <key>ProgramArguments</key><array><string>%s</string><string>backup</string><string>run</string></array>
+  <key>ProgramArguments</key>
+  <array><string>%s</string><string>backup</string><string>run</string><string>--scheduled</string></array>
   <key>EnvironmentVariables</key><dict><key>DIBS_DIR</key><string>%s</string></dict>
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>%d</integer><key>Minute</key><integer>%d</integer></dict>
@@ -136,7 +137,7 @@ Description=Verify and store the daily Dibs backup
 [Service]
 Type=oneshot
 Environment=%s
-ExecStart=%s backup run
+ExecStart=%s backup run --scheduled
 `, environment, systemdArg(bin))
 	timer := fmt.Sprintf(`[Unit]
 Description=Run the daily Dibs backup

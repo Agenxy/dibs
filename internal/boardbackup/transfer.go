@@ -27,7 +27,7 @@ const (
 	StatusFile = "backup-status.json"
 )
 
-// DefaultKeep is the receiver's target number of successful daily archives.
+// DefaultKeep is the receiver's target number of successful UTC dates to retain.
 const DefaultKeep = 30
 
 // TransferConfig is public enrollment plus the SSH transport configuration.
@@ -120,12 +120,14 @@ func LoadStatus(dir string) (Status, error) {
 
 // Status keeps the most recent successful transfer through later failures.
 type Status struct {
-	Attempt   time.Time      `json:"attempt"`
-	LastGood  time.Time      `json:"last_good"`
-	Error     string         `json:"error,omitempty"`
-	Stored    *StoredArchive `json:"stored,omitempty"`
-	Storage   string         `json:"storage,omitempty"`
-	CutSerial uint64         `json:"cut_serial,omitempty"`
+	Attempt    time.Time      `json:"attempt"`
+	LastGood   time.Time      `json:"last_good"`
+	Error      string         `json:"error,omitempty"`
+	Stored     *StoredArchive `json:"stored,omitempty"`
+	Storage    string         `json:"storage,omitempty"`
+	Signer     string         `json:"signer,omitempty"`
+	SkipReason string         `json:"skip_reason,omitempty"`
+	CutSerial  uint64         `json:"cut_serial,omitempty"`
 }
 
 func writeAtomicJSON(dir, name string, value any) error {
@@ -147,9 +149,13 @@ func writeAtomicJSON(dir, name string, value any) error {
 	return SyncDir(dir)
 }
 
-// RunDaily makes one verified archive, publishes it at the peer, and updates
-// the local doctor receipt. It does not call MCP or wake any agent.
-func RunDaily(ctx context.Context, dir string) (Status, error) {
+// RunBackup captures a fresh archive for an explicit run. Calendar jobs may
+// reuse their pending upload and skip after a verified copy for the UTC day.
+func RunBackup(ctx context.Context, dir string, scheduled bool) (Status, error) {
+	return runBackupAt(ctx, dir, scheduled, time.Now().UTC())
+}
+
+func runBackupAt(ctx context.Context, dir string, scheduled bool, now time.Time) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
 	if err := localtransport.CheckDir(dir, false); err != nil {
@@ -164,23 +170,24 @@ func RunDaily(ctx context.Context, dir string) (Status, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Status{}, err
 	}
-	now := time.Now().UTC()
 	work := filepath.Join(dir, ".backup-work")
 	config, runErr := ReadConfig(dir)
-	if runErr == nil && status.Stored != nil && status.Stored.Day == now.Format(time.DateOnly) &&
-		status.Error == "" && status.Storage == config.Enrollment.Storage {
+	if runErr == nil && scheduled && alreadyStoredToday(status, config.Enrollment, now) {
+		status.SkipReason = "a verified archive is already stored for this UTC day"
 		return status, nil
 	}
+	status.SkipReason = ""
 	status.Attempt = now
 	if runErr == nil {
 		var receipt Receipt
 		var stored StoredArchive
-		receipt, stored, runErr = runDaily(ctx, dir, work, now.Format(time.DateOnly), config)
+		receipt, stored, runErr = runBackup(ctx, dir, work, now.Format(time.DateOnly), config, scheduled)
 		if runErr == nil {
 			status.Error = ""
 			status.LastGood = receipt.Cut.At
 			status.Stored = &stored
 			status.Storage = config.Enrollment.Storage
+			status.Signer = config.Enrollment.Signer
 			status.CutSerial = receipt.Cut.Serial
 		}
 	}
@@ -197,19 +204,25 @@ func RunDaily(ctx context.Context, dir string) (Status, error) {
 	return status, runErr
 }
 
+func alreadyStoredToday(status Status, enrollment Enrollment, now time.Time) bool {
+	return status.Stored != nil && status.Stored.Day == now.Format(time.DateOnly) &&
+		status.Error == "" && status.Storage == enrollment.Storage && status.Signer == enrollment.Signer
+}
+
 type pendingUpload struct {
 	Day        string     `json:"day"`
+	Scheduled  bool       `json:"scheduled"`
 	Enrollment Enrollment `json:"enrollment"`
 	Receipt    Receipt    `json:"receipt"`
 }
 
-func runDaily(
-	ctx context.Context, dir, work, day string, config TransferConfig,
+func runBackup(
+	ctx context.Context, dir, work, day string, config TransferConfig, scheduled bool,
 ) (Receipt, StoredArchive, error) {
 	archive := filepath.Join(work, "verified.age")
 	pendingPath := filepath.Join(work, "pending.json")
 	var pending pendingUpload
-	if !usablePendingUpload(work, pendingPath, archive, day, config.Enrollment, &pending) {
+	if !scheduled || !usablePendingUpload(work, pendingPath, archive, day, config.Enrollment, &pending) {
 		if err := prepareDailyWork(work); err != nil {
 			return Receipt{}, StoredArchive{}, err
 		}
@@ -217,7 +230,7 @@ func runDaily(
 		if err != nil {
 			return Receipt{}, StoredArchive{}, err
 		}
-		pending = pendingUpload{Day: day, Enrollment: config.Enrollment, Receipt: receipt}
+		pending = pendingUpload{Day: day, Scheduled: scheduled, Enrollment: config.Enrollment, Receipt: receipt}
 		if err := writeAtomicJSON(work, "pending.json", pending); err != nil {
 			return Receipt{}, StoredArchive{}, err
 		}
@@ -228,7 +241,8 @@ func runDaily(
 
 func usablePendingUpload(work, pendingPath, archive, day string, enrollment Enrollment, pending *pendingUpload) bool {
 	if localtransport.CheckDir(work, false) != nil || readSmallJSON(pendingPath, 64<<10, pending) != nil ||
-		pending.Day != day || pending.Enrollment != enrollment || VerifyReceipt(pending.Receipt, enrollment.Signer) != nil {
+		!pending.Scheduled || pending.Day != day || pending.Enrollment != enrollment ||
+		VerifyReceipt(pending.Receipt, enrollment.Signer) != nil {
 		return false
 	}
 	info, err := os.Lstat(archive)
@@ -279,7 +293,8 @@ func (c TransferConfig) exchange(
 	}
 	cmd := procexec.Command(ctx, "ssh",
 		"-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-		"-o", "IdentitiesOnly=yes", "-o", "ClearAllForwardings=yes", "-o", "GlobalKnownHostsFile=/dev/null",
+		"-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+		"-o", "ClearAllForwardings=yes", "-o", "GlobalKnownHostsFile=/dev/null",
 		"-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
 		"-o", "UserKnownHostsFile="+strconv.Quote(c.KnownHosts), "-i", c.SSHKey, "-p", strconv.Itoa(c.Port),
 		"--", c.Host, "dibs-backup")
