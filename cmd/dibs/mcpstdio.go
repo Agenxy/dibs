@@ -206,11 +206,7 @@ func runBridge(_ []string) error {
 	// by the time they matter.
 	restoreCarried(ctx, streamClient, url, secret, out, &streams, &watcher, sockets, timing)
 	bootstrap := &bridgeBootstrap{ctx: ctx, client: client, endpoint: url, secret: secret, out: out, streams: &streams}
-	if carried, ok := carriedState(); ok && carried.BootstrapOpening != "" {
-		bootstrap.opening = []byte(carried.BootstrapOpening)
-		bootstrap.beginOffline()
-		slog.Info("restored offline board discovery after bridge upgrade")
-	}
+	bootstrap.restoreOpening()
 
 	for {
 		if ctx.Err() != nil {

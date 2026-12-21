@@ -145,7 +145,12 @@ func coldStartRecovery(t *testing.T, bin, method, outage string) {
 		coldToolValue(t, peer.reply(t, 2, 8*time.Second))
 	}
 	b.note(t, "notifications/tools/list_changed", 8*time.Second)
-	b.note(t, "notifications/subscriptions/acknowledged", 8*time.Second)
+	ack := b.note(t, "notifications/subscriptions/acknowledged", 8*time.Second)
+	ackParams, _ := ack["params"].(map[string]any)
+	ackMeta, _ := ackParams["_meta"].(map[string]any)
+	if ackMeta["io.modelcontextprotocol/subscriptionId"] != float64(9) {
+		t.Fatalf("subscription was not the caller's original request: %v", ack)
+	}
 	// The original process and pipes must now register and read its own mail.
 	b.send(t, 4, "tools/call", map[string]any{"_meta": meta, "name": "register", "arguments": map[string]any{
 		"name": "cold-recipient", "nonce": "online-fixture-b5f8c4a8c2d7", "description": "cold startup recipient",
@@ -356,10 +361,15 @@ func newColdBridge(t *testing.T, bin, dir, address string) *coldBridge {
 	t.Cleanup(func() {
 		_ = in.Close()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Errorf("bridge exited on EOF with error: %v", err)
+			}
 		case <-time.After(4 * time.Second):
 			cancel()
-			<-done
+			if err := <-done; err != nil {
+				t.Logf("forced bridge cleanup: %v", err)
+			}
 			t.Error("bridge did not exit on EOF")
 		}
 		cancel()

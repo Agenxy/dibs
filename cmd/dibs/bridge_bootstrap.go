@@ -40,6 +40,14 @@ type bridgeBootstrap struct {
 
 type bootstrapFallback struct{ error }
 
+func (b *bridgeBootstrap) restoreOpening() {
+	if carried, ok := carriedState(); ok && carried.BootstrapOpening != "" {
+		b.opening = []byte(carried.BootstrapOpening)
+		b.beginOffline()
+		slog.Info("restored offline board discovery after bridge upgrade")
+	}
+}
+
 func (b *bridgeBootstrap) handoffOpening() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
