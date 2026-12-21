@@ -472,6 +472,7 @@ func (e *Engine) deliverHookDigest(
 		return core.Result{"error": err}
 	}
 	e.markInformationalNoticesDelivered(event, l.ID, noticeKeys)
+	e.rememberRestartPresentation(l, wake, noticeKeys, announceKeys)
 	e.noteDeliveringHook(l, event, now)
 	return e.hookOutput(out, strict, event)
 }

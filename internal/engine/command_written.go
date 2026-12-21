@@ -45,6 +45,7 @@ func (e *Engine) recordCommandWritten(cmd wakePlan, started time.Time) {
 		if err != nil {
 			return core.Result{"error": err}
 		}
+		e.rememberRestartWake(l, cmd.commandKeys)
 		if queued {
 			e.noteQueuedMailOffer(cmd, started, unread)
 		}
@@ -84,6 +85,7 @@ func (e *Engine) resetCommandIncarnation(agent, epoch string) {
 	if e.commandEpoch[agent] == epoch {
 		return // a retry of this observation keeps already recovered items deduplicated
 	}
+	e.resetRestartWakes(agent)
 	if e.commandEpoch == nil {
 		e.commandEpoch = map[string]string{}
 	}

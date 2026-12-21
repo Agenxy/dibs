@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package engine
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"maps"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/agenxy/dibs/internal/core"
+)
+
+type restartWakeFence struct {
+	Created uint64 `json:"created"`
+	Session string `json:"session"`
+}
+
+type restartWakeReceipts struct {
+	Node  string                      `json:"node"`
+	Items map[string]restartWakeFence `json:"items"`
+}
+
+// This is suppression evidence, not a mailbox read or ledger state. Only the
+// startup decision uses it. In particular, a socket write without new-turn
+// evidence cannot retire a lost wake or its existing Stop fallback.
+type restartWakeMemory struct {
+	path  string
+	items map[string]restartWakeFence // writer-owned
+	saves chan restartWakeReceipts    // latest snapshot wins
+}
+
+const restartWakeFileLimit = 16 << 20
+
+// SetRestartWakeFile loads the board's derived wake receipts before Run.
+func (e *Engine) SetRestartWakeFile(path string) {
+	e.restartWakes.path = path
+	if path == "" {
+		return
+	}
+	file, err := os.Open(path) // #nosec G304 -- board-owned data directory.
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil {
+		slog.Warn("cannot read restart wake receipts", "err", err)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(file, restartWakeFileLimit+1))
+	var saved restartWakeReceipts
+	if err != nil || len(raw) > restartWakeFileLimit ||
+		json.Unmarshal(raw, &saved) != nil || saved.Node != e.state.NodeID {
+		slog.Warn("ignoring unavailable restart wake receipts; an unconfirmed wake may repeat")
+		return
+	}
+	e.restartWakes.items = saved.Items
+}
+
+func (m *restartWakeMemory) start() func() {
+	if m.path == "" {
+		return func() {}
+	}
+	m.saves = make(chan restartWakeReceipts, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for state := range m.saves {
+			m.save(state)
+		}
+	}()
+	return func() { close(m.saves); <-done }
+}
+
+func (m *restartWakeMemory) save(state restartWakeReceipts) {
+	raw, err := json.Marshal(state)
+	if err == nil && len(raw) <= restartWakeFileLimit {
+		tmp := m.path + ".tmp"
+		if err := os.WriteFile(tmp, raw, 0o600); err == nil { // #nosec G703 -- same directory as the board's receipt file.
+			if err := os.Rename(tmp, m.path); err == nil { // #nosec G703 -- atomically replace the board-owned file.
+				return
+			}
+		}
+	}
+	slog.Warn("cannot save restart wake receipts; an unconfirmed wake may repeat")
+}
+
+func (e *Engine) saveRestartWakes() {
+	m := &e.restartWakes
+	if m.saves == nil {
+		return
+	}
+	select {
+	case <-m.saves: // coalesce if disk is still writing an older snapshot
+	default:
+	}
+	m.saves <- restartWakeReceipts{Node: e.state.NodeID, Items: maps.Clone(m.items)}
+}
+
+func (e *Engine) rememberRestartWake(l *core.Agent, keys []string) {
+	if len(keys) == 0 || e.restartWakes.saves == nil {
+		return
+	}
+	m := &e.restartWakes
+	if m.items == nil {
+		m.items = map[string]restartWakeFence{}
+	}
+	fence := restartWakeFence{l.CreatedSerial, socketSessionKey(l)}
+	changed := false
+	for _, key := range keys {
+		if old, exists := m.items[key]; !exists || old != fence {
+			m.items[key] = fence
+			changed = true
+		}
+	}
+	if changed {
+		e.saveRestartWakes()
+	}
+}
+
+func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, announcements []string) {
+	if e.restartWakes.saves == nil {
+		return
+	}
+	var keys []string
+	for kind, items := range map[string][]string{"mail:": mail, "notice:": notices, "announcement:": announcements} {
+		for _, item := range items {
+			keys = append(keys, kind+item)
+		}
+	}
+	e.rememberRestartWake(l, keys)
+}
+
+func (e *Engine) pruneRestartWakes(live map[string]bool) {
+	old := len(e.restartWakes.items)
+	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool { return !live[key] })
+	if len(e.restartWakes.items) != old {
+		e.saveRestartWakes()
+	}
+}
+
+func (e *Engine) resetRestartWakes(agent string) {
+	old := len(e.restartWakes.items)
+	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool {
+		_, item, _ := strings.Cut(key, ":")
+		return strings.HasPrefix(item, agent+"\x00")
+	})
+	if len(e.restartWakes.items) != old {
+		e.saveRestartWakes()
+	}
+}
+
+func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
+	if l.Retired() || e.WakePolicy() == WakeNone {
+		return false
+	}
+	fence := restartWakeFence{l.CreatedSerial, socketSessionKey(l)}
+	unsent := func(kind string, serial uint64) bool {
+		got, exists := e.restartWakes.items[kind+noticeKey(l.ID, serial)]
+		return !exists || got != fence
+	}
+	for _, m := range e.state.Inbox(l.ID) {
+		if e.restartUnseenMail(l.ID, m) && unsent("mail:", m.Serial) {
+			return true
+		}
+	}
+	for _, n := range e.takeNotices(l.ID) {
+		if !n.Delivered && e.socketActionableNotice(n) && unsent("notice:", n.Serial) {
+			return true
+		}
+	}
+	_, keys := e.dueAnnouncements(l.ID, now)
+	for _, key := range keys {
+		if got, exists := e.restartWakes.items["announcement:"+key]; !exists || got != fence {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) restartUnseenMail(agent string, m *core.Message) bool {
+	return m.UnconsumedEnvelope() && !e.messagePresented(agent, m) && !m.FYIPresented() && e.socketActionableMessage(m)
+}

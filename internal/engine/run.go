@@ -12,6 +12,7 @@ import (
 // Run drives the loop until ctx is done. Call in exactly one goroutine.
 func (e *Engine) Run(ctx context.Context) {
 	defer close(e.done)
+	defer e.restartWakes.start()()
 	e.refreshHumanHostRouting()
 	// A committed advice send still has to save its derived suppression
 	// memory. Closing Done first would let the daemon exit in that window and

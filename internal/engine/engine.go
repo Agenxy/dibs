@@ -124,9 +124,10 @@ type Engine struct {
 	antigravityHubEpoch     string
 	antigravityWatchStarted bool
 	commandWritten          map[string]bool // per original command item, derived and writer-owned
+	restartWakes            restartWakeMemory
 	nativeUnknown           map[string]bool // unconfirmed input in this receiving incarnation
 	socketWritten           map[string]bool // per original item; not a receiver acceptance receipt
-	writtenPrunedAt         time.Time       // last full prune of the three receipt maps above
+	writtenPrunedAt         time.Time       // last full prune of the delivery receipt maps above
 	wakeBursts              map[string]*wakeBurst
 	wakeContext             context.Context
 	noticePresented         map[string]time.Time

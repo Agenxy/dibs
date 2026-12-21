@@ -80,7 +80,7 @@ func (e *Engine) pruneSocketWritten() {
 	// was run on every tick and rebuilt every retained item of every row to
 	// do it, which was most of an idle daemon's CPU.
 	now := time.Now()
-	if len(e.socketWritten)+len(e.commandWritten)+len(e.nativeUnknown) == 0 ||
+	if len(e.socketWritten)+len(e.commandWritten)+len(e.nativeUnknown)+len(e.restartWakes.items) == 0 ||
 		now.Sub(e.writtenPrunedAt) < writtenPruneEvery {
 		e.pruneCommandEpochs()
 		return
@@ -107,6 +107,7 @@ func (e *Engine) pruneSocketWritten() {
 		}
 	}
 	e.pruneCommandWritten(live)
+	e.pruneRestartWakes(live)
 	for key := range e.socketWritten {
 		if !live[key] {
 			delete(e.socketWritten, key)
