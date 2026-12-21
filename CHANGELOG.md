@@ -23,6 +23,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A relocated hub can return to its original computer without discarding the
+  newer board. Repeated moves require fresh identity from that computer's
+  running Supgang; copied identities never clear the departed-host guard.
+  A durable pending-relocation marker blocks ordinary starts and unfencing
+  until an interrupted move is completed safely with `-relocate`.
 - Acknowledging an expired request clears it for the recipient. Board restarts
   recover unsent wakes and skip notices already presented or accepted by a wake route.
 - The daemon no longer re-reads every saved Claude app session each time it

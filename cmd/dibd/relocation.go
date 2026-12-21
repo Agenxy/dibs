@@ -55,7 +55,7 @@ func boardForkRefusal(reason error, hint string) error {
 		"nothing can merge a fork (docs/STANDBY.md). %s", reason, hint)
 }
 
-func prepareBoardDirectory(dir string, check bool) error {
+func prepareBoardDirectory(dir string, check, relocate bool) error {
 	if err := rejectJoinedDaemon(dir); err != nil {
 		return err
 	}
@@ -71,12 +71,18 @@ func prepareBoardDirectory(dir string, check bool) error {
 			return err
 		}
 	}
+	if err := checkPendingRelocationStart(dir, relocate && !check); err != nil {
+		return err
+	}
 	return checkFencedBoard(dir)
 }
 
 // Repeat both checks under the lock shared with the client-profile publisher.
-func checkBoardServingMode(dir string) error {
+func checkBoardServingMode(dir string, relocate bool) error {
 	if err := rejectJoinedDaemon(dir); err != nil {
+		return err
+	}
+	if err := checkPendingRelocationStart(dir, relocate); err != nil {
 		return err
 	}
 	return checkFencedBoard(dir)
@@ -102,6 +108,9 @@ func unfenceBoard(opts *daemonOpts) error {
 		return errors.New("-unfence is an offline rollback action; use dibd -unfence -dir <restored-dir> on its own")
 	}
 	dir := *opts.dir
+	if err := checkPendingRelocationStart(dir, false); err != nil {
+		return err
+	}
 	if err := rejectJoinedDaemon(dir); err != nil {
 		return err
 	}
@@ -115,6 +124,9 @@ func unfenceBoard(opts *daemonOpts) error {
 		return fmt.Errorf("cannot lock %s for rollback; stop its local daemon and retry: %w", dir, err)
 	}
 	defer unlock()
+	if err := checkPendingRelocationStart(dir, false); err != nil {
+		return err
+	}
 	if err := paths.RemoveBoardFence(dir); err != nil {
 		return fmt.Errorf("cannot clear the hub fence at %s; check the restored directory in docs/STANDBY.md: %w", dir, err)
 	}
@@ -126,10 +138,21 @@ func unfenceBoard(opts *daemonOpts) error {
 // on -relocate records the ids the directory remembered as departed. It
 // returns whether this start is a relocation.
 func checkRelocation(dir string, relocate bool, ledgerNode string) (bool, error) {
+	pending, err := readPendingRelocation(dir)
+	if err != nil {
+		return false, relocationRecoveryError(dir, err)
+	}
 	here := machineid.Fingerprint()
 	recorded := readTrimmed(filepath.Join(dir, machineFile))
 	moved := here != "" && recorded != "" && recorded != here
 	switch {
+	case pending != nil:
+		if !relocate {
+			return false, relocationRecoveryError(dir, errors.New("relocation is incomplete"))
+		}
+		if pending.ToMachine != here {
+			return false, relocationRecoveryError(dir, errors.New("pending relocation belongs to another computer"))
+		}
 	case !relocate && moved:
 		return false, boardForkRefusal(errMovedWithoutRelocate, "If the old computer is fenced (its "+
 			"daemon stopped, its service disabled, its directory moved aside) and the hub is "+
@@ -145,24 +168,28 @@ func checkRelocation(dir string, relocate bool, ledgerNode string) (bool, error)
 			"served on this computer. Drop -relocate: it would record this computer's own " +
 			"identity as departed")
 	}
-	departed, err := recordDeparture(dir, ledgerNode)
+	departed, err := applyRelocation(dir, ledgerNode, recorded, here, pending)
 	if err != nil {
 		return false, err
-	}
-	if here != "" {
-		writeMachine(dir, here)
 	}
 	slog.Warn("this board has moved to this computer; the computer it left keeps its agents "+
 		"under its own id and rejoins as a joined host", "departed", strings.Join(departed, ","))
 	return true, nil
 }
 
-// recordDeparture records every id dir remembered for the computer it left
-// as departed, and forgets them as this computer's own.
-func recordDeparture(dir, ledgerNode string) ([]string, error) {
-	departed := departedIDs(dir)
-	remembered := supgang.RememberedNodeID(dir)
-	for _, id := range []string{remembered, readTrimmed(filepath.Join(dir, "host_id"))} {
+// departureHostIDs captures the old computer's ids BEFORE any of its files
+// are removed. A pending relocation keeps this exact set across interruption.
+func departureHostIDs(dir, ledgerNode string) ([]string, error) {
+	var departed []string
+	remembered, err := relocationIdentityFile(dir, supgang.NodeIDFile)
+	if err != nil {
+		return nil, err
+	}
+	host, err := relocationIdentityFile(dir, "host_id")
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range []string{remembered, host} {
 		departed = appendID(departed, id)
 	}
 	// Without Supgang the old computer served under the ledger's node id,
@@ -172,21 +199,17 @@ func recordDeparture(dir, ledgerNode string) ([]string, error) {
 	if remembered == "" {
 		departed = appendID(departed, ledgerNode)
 	}
-	if err := writeLines(filepath.Join(dir, departedFile), departed); err != nil {
-		return nil, fmt.Errorf("-relocate: recording the departed host ids: %w", err)
-	}
-	for _, name := range []string{supgang.NodeIDFile, "host_id", supgang.PendingNodeIDFile} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("-relocate: removing %s: %w", name, err)
-		}
-	}
 	return departed, nil
 }
 
 // checkHostIsNotDeparted refuses to serve under an id a computer this board
 // moved away from still holds.
 func checkHostIsNotDeparted(eng *engine.Engine, dir string) error {
-	if !slices.Contains(departedIDs(dir), eng.HostID()) {
+	departed, err := relocationDepartedHosts(dir)
+	if err != nil {
+		return relocationRecoveryError(dir, err)
+	}
+	if !slices.Contains(departed, eng.HostID()) {
 		return nil
 	}
 	return fmt.Errorf("this computer has no host identity of its own yet: the only one "+

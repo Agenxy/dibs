@@ -171,22 +171,67 @@ hub if it should receive joined-host wakes.
 
 ### Roll back to a local board
 
-Stop the joined host bridge and close or restart the harness bridges. Move
-the joined directory aside as a unit. Before serving the relocated ledger
-locally again, fence the promoted hub using the procedure above. Restore a
-consistent stopped copy of the current board if its post-promotion writes
-must be retained. If deliberately returning to the older cut, restore the
-original fenced directory and account for the writes made after promotion.
-Restore the directory to the original path selected by the service pin. If it
-carries `relocated-hub.json`, clear its fence explicitly after confirming the
-promoted hub is fenced:
+**To retain newer mail and claims, return the current board, not the original
+fenced cut.** The order is:
+
+1. Stop the joined host bridge and close the harness bridges on the returning
+   computer. Retire its forward **before** stopping the promoted hub: an open
+   forward must not lead a client back to a newly restored local listener.
+2. Fence the promoted hub using the procedure above. Verify its daemon has
+   exited; take the whole consistent stopped directory, excluding `lock`,
+   `dibd.sock` and `dibd.log`. Do not mix individual identity, key, ledger or
+   snapshot files from the original cut into it.
+3. Move the returning computer's joined profile aside as a unit. Restore the
+   **current** stopped board to the original path selected by its service pin.
+   Adjust its configured listener address if necessary.
+4. Start this computer's own Supgang and check that it is running. A repeated
+   relocation, including a return to an earlier computer, requires a fresh
+   response from the local running Supgang. Remembered ids, copied `host_id`
+   files and the ledger node id are not proof. The first move still permits a
+   computer without Supgang; repeated moves and interrupted-move recovery do not.
+5. With the other hub still fenced, start once with:
+
+```console
+dibd -relocate -dir <restored-current-dir>
+```
+
+Only the freshly confirmed local id is removed from the departed set. The
+computer being left is recorded as departed: its agents remain remote, while
+the returning computer's agents become local again without rewriting their
+identities, claims or mail. Run `dibs doctor`, verify both periods' mail and
+claims, then put the local service back into use. Do not run two writers.
+
+#### Interrupted relocation
+
+`relocation-pending.json` is a durable transaction marker, separate from the
+join fence below. It preserves the source host ids before any identity file is
+removed. A normal start, replay check, or `-unfence` refuses while this marker
+exists; it names the exact `dibd -relocate -dir …` recovery command. Keep the
+other hub fenced, make the local Supgang answer, and repeat that command. It
+also works when the machine fingerprint was already updated before the crash.
+The marker is cleared last, after identity settles and before serving or
+writing a ledger operation. An unreadable or malformed marker refuses; do not
+guess its contents or remove it to make a daemon start.
+
+**Use the same version on both computers. Older `dibd` versions ignore the
+pending-relocation marker.** Downgrading a half-finished move is not a recovery
+procedure, and no guard here can make an older reader honor a new marker.
+
+#### Lossy fallback: the original fenced cut
+
+If deliberately discarding post-promotion writes, restore the **original**
+fenced directory instead. This is a lossy fallback, not the no-loss order
+above: newer mail and claims are absent, and must be accounted for explicitly.
+After the promoted hub is fenced, if that original cut carries
+`relocated-hub.json`, clear only its join fence:
 
 ```console
 dibd -unfence -dir <restored-dir>
 ```
 
-This command clears only the local marker and exits. Start the local daemon
-through its service and run `dibs doctor`. If abandoning the
+This command clears only the join fence and exits; it cannot bypass a pending
+relocation transaction. Start the local daemon through its service and run
+`dibs doctor`. If abandoning the
 joined profile permanently, revoke its enrollment on the hub before removing
 its saved credential.
 
