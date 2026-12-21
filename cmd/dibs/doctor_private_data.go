@@ -190,10 +190,23 @@ func (d *diagnosis) auditPrivateEntry(
 		err = localtransport.CheckDir(path, false)
 	}
 	if err != nil {
+		if d.willTightenSelectedIPC(root, path, entry) {
+			return
+		}
 		findings.add("problem", folder, privateFindingCause(entry, err), path)
 	} else if strings.Contains(entry.Name(), ".fallback-") && isPrivateServiceLog(entry.Name()) {
 		d.note("private service fallback log: " + path)
 	}
+}
+
+// IPC preflight reports the selected root's verified cutover plan as a
+// warning. The audit still checks every object inside that root.
+func (d *diagnosis) willTightenSelectedIPC(root privateAuditRoot, path string, entry fs.DirEntry) bool {
+	if !d.ipcPreflight || !root.profile || path != d.dataDir || !entry.IsDir() {
+		return false
+	}
+	status, err := localtransport.InspectDirectory(path)
+	return err == nil && status.WillTighten
 }
 
 func isPrivateServiceLog(name string) bool {

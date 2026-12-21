@@ -246,3 +246,20 @@ func TestDoctorBackupLogsRequireOneLinkEvenAtPrivateMode(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorIPCPreflightAuditsFilesBeforeAPlannedRootTightening(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	usedDoctorFile(t, filepath.Join(dir, "private-session-copy"), 0o644)
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Problems != 1 || !strings.Contains(out, "will be tightened from 0755") ||
+		!strings.Contains(out, "non-private file mode") || !strings.Contains(out, "private-session-copy") {
+		t.Fatalf("planned cutover must keep auditing the profile's files: %v %s", err, out)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("preflight changed the pending root: %v", err)
+	}
+}
