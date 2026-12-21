@@ -1153,7 +1153,21 @@ func fleetSnapshotAt(addr string) (fleet, error) {
 // liveness answers before replay finishes, and an upgrade that reported success
 // while the board was still rebuilding would be reporting the wrong thing.
 func waitForBoard(addr string, limit time.Duration, launchFailure func() error) (fleet, error) {
-	deadline := time.Now().Add(limit)
+	return waitForBoardProbe(addr, limit, launchFailure, fleetSnapshotAt)
+}
+
+// External clock boundaries let readiness tests simulate long healthy replay
+// without sleeping. Both initial registration and upgrade use this same wait.
+var (
+	waitForBoardNow   = time.Now
+	waitForBoardPause = time.Sleep
+)
+
+func waitForBoardProbe(
+	addr string, limit time.Duration, launchFailure func() error,
+	probe func(string) (fleet, error),
+) (fleet, error) {
+	deadline := waitForBoardNow().Add(limit)
 	var last error
 	for {
 		if launchFailure != nil {
@@ -1161,16 +1175,19 @@ func waitForBoard(addr string, limit time.Duration, launchFailure func() error) 
 				return fleet{}, err
 			}
 		}
-		f, err := fleetSnapshotAt(addr)
+		f, err := probe(addr)
 		if err == nil {
 			return f, nil
 		}
 		last = err
-		if time.Now().After(deadline) {
+		if errors.Is(err, errAppServiceWrongBoard) {
+			return f, err
+		}
+		if waitForBoardNow().After(deadline) {
 			return f, fmt.Errorf("nothing served the board on %s within %s: %w",
 				originFor(addr), limit, last)
 		}
-		time.Sleep(250 * time.Millisecond)
+		waitForBoardPause(250 * time.Millisecond)
 	}
 }
 

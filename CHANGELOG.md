@@ -13,11 +13,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or non-owner copies cannot relocate the background-item record. Configure
   and upgrade select the intended installed copy; doctor reports a different
   owner without calling ServiceManagement.
-- Configure repairs a missing background-item record with a retained failed
+- Configure and upgrade repair a missing background-item record with a retained failed
   launchd job, verifies removal before replacement, and requires the repaired
   board's daemon to run from the selected installed bundle. Guarded exact-job
   bootout is a bounded fallback, never a diagnostic action. Doctor and local
   connection errors name failed spawns and the configure repair command.
+  First registration allows the normal 90-second board replay budget and still
+  detects fresh launch refusals. Explicit removal decides ownership before
+  stopping the board and clears its receipt only after confirmed job removal.
 
 ## [0.0.36] - 2026-12-20
 

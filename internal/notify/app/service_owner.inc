@@ -34,10 +34,18 @@ func requireNativeServiceOwner() throws {
     }
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: receipt)) as? [String: Any]
     guard object?["version"] as? Int == 1, let selected = object?["app"] as? String,
-          selected == Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL.path else {
+          nativeServiceOwnerPath(selected, matches: Bundle.main.bundleURL) else {
         throw NSError(domain: "DibsServiceOwner", code: 3,
                       userInfo: [NSLocalizedDescriptionKey: "this bundle is not the selected installed service owner; run dibs configure --service from the intended installed copy; no ServiceManagement call was made"])
     }
+}
+
+func nativeServiceOwnerPath(_ selected: String, matches app: URL) -> Bool {
+    guard selected.hasPrefix("/") else { return false }
+    // Go's realpath retains /private, while Foundation can elide it. Apply
+    // the same normalization on BOTH sides, without admitting another copy.
+    return URL(fileURLWithPath: selected).resolvingSymlinksInPath().standardizedFileURL.path
+        == app.resolvingSymlinksInPath().standardizedFileURL.path
 }
 
 // The synchronous unregister API returns before the old process is reaped.
@@ -47,22 +55,33 @@ func requireNativeServiceOwner() throws {
 func unregisterNativeService(_ service: SMAppService) throws {
     let result = NativeServiceRemovalResult()
     service.unregister(completionHandler: { error in result.complete(error) })
-    guard result.done.wait(timeout: .now() + 8) == .success else {
-        throw NSError(domain: "DibsServiceOwner", code: 4,
-                      userInfo: [NSLocalizedDescriptionKey: "service unregister completion is unknown after eight seconds; run dibs doctor before retrying configure --service"])
+    let deadline = ProcessInfo.processInfo.systemUptime + 8
+    while !result.isComplete() {
+        guard ProcessInfo.processInfo.systemUptime < deadline else {
+            throw NSError(domain: "DibsServiceOwner", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "service unregister completion is unknown after eight seconds; run dibs doctor before retrying configure --service"])
+        }
+        // No delivery queue is promised by the API. Keep the main queue and
+        // run-loop sources serviceable instead of blocking them on a semaphore.
+        _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
     }
     if let error = result.failure() { throw error }
 }
 
 final class NativeServiceRemovalResult: @unchecked Sendable {
-    let done = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var error: Error?
+    private var completed = false
     func complete(_ error: Error?) {
         lock.lock()
         self.error = error
+        completed = true
         lock.unlock()
-        done.signal()
+    }
+    func isComplete() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return completed
     }
     func failure() -> Error? {
         lock.lock()

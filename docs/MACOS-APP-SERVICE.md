@@ -122,6 +122,12 @@ Copies predating these guards do not honor the receipt: update or remove such
 copies before relying on coexistence. This change cannot constrain an older
 executable or another same-account caller that invokes Apple's API directly.
 
+Explicit removal decides ownership before stopping the board. A restored copy
+can adopt a missing receipt or a receipt whose app no longer exists; another
+existing owner's receipt refuses without stopping anything. The receipt is
+cleared only after the job's absence is positively confirmed. Uncertain removal
+keeps it and returns a corrective error; removal does not register a replacement.
+
 On 2026-12-20 the operator's unified logs established that a scratch production-ID
 app caused BTM to replace the installed record's URL with its temporary path.
 After restart and temporary-directory cleanup, launchd retained a failed job;
@@ -129,7 +135,8 @@ BTM garbage collection then removed the record. Thus status no longer enabled
 did not imply that no loaded job remained. The initial stale-cdhash and boot-load
 hypotheses were not the cause established by those logs.
 
-Configure routes that missing-record/loaded-job state through cutover. It tries
+Configure and upgrade route that missing-record/loaded-job state through the
+shared cutover, classifying it before stopping anything. It tries
 unregister and confirms absence; if the failed job remains, recreates the record
 and unregisters again, then confirms absence. Only then may it boot out the exact
 current user's service label, after a fresh known failed/nonrunning, no-PID check
@@ -139,10 +146,32 @@ wildcard or kickstart is used. Replacement is registered only after removal and
 must serve the board with its registered PID running the selected bundled daemon.
 Failure remains nonzero. The native unregister helper waits for Apple's
 completion boundary, at most eight seconds, before another registration.
+The helper pumps its main runloop while waiting instead of blocking the queue
+that may deliver the callback. Initial registration uses the same 90-second
+board-readiness budget and fresh-launch-refusal checks as upgrade. The separate
+folder-acquisition helper's readiness wait remains bounded to ten seconds.
 
 Private configure fixtures and native throwaway-ID guard tests exercise these
 branches without touching the production job/profile. They are not a real
 restart, installed migration or always-on hub acceptance receipt.
+
+### Preview lifecycle, measured 2026-12-20
+
+On a second Mac running macOS 27.2, the shipping notifier source was built
+ad-hoc with preview identity `org.agenxy.dibs.preview.083f966464a7dafaa1253ca1`
+and a harmless bundled receipt-writing worker. Register → unregister → register
+→ unregister completed successfully, with two actual worker launches from the
+selected app. Both unregister completion waits returned `not-registered` in
+about 0.1 seconds. A copied app's status call refused at the owner guard before
+ServiceManagement. Go's `/private` path spelling and Foundation's normalized
+spelling were compared symmetrically; different-copy refusal remained intact.
+
+The notifier SHA-256 was
+`9d02ceebf6424e31cc923563eca0626909e77e34e16f1a4d4669c78e12ddb71e`.
+Both exact preview jobs were confirmed absent before the owned fixture files
+were removed (including the first guard-refused setup). No production label or
+board profile was touched. Background-item history was not queried or claimed
+removed. This proves the preview API lifecycle, not production restart recovery.
 
 ## Measurements on macOS 27.0, build 26A428, Darwin 27.0.0
 

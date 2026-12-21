@@ -113,3 +113,36 @@ func requireServiceOwner(app string) error {
 	}
 	return nil
 }
+
+// Removal is explicit authority, but cannot steal an existing other install's
+// service after stopping its board. Decide/adopt before any process mutation.
+func selectRemovalOwner(app string) error {
+	owner, err := readServiceOwner()
+	if err != nil {
+		return err
+	}
+	canonical, err := filepath.EvalSymlinks(app)
+	if err != nil {
+		return err
+	}
+	if owner != "" && owner != canonical {
+		if _, err := os.Stat(owner); err == nil {
+			return fmt.Errorf("another installed copy owns this service: %s; use that copy to remove it, "+
+				"or explicitly configure the intended copy first; the board was left running", owner)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("cannot inspect the selected owner %s: %w; the board was left running", owner, err)
+		}
+	}
+	return selectServiceOwner(app)
+}
+
+func clearServiceOwner(app string) error {
+	if err := requireServiceOwner(app); err != nil {
+		return err
+	}
+	file, err := serviceOwnerFile()
+	if err != nil {
+		return err
+	}
+	return os.Remove(file)
+}

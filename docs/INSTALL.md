@@ -255,6 +255,9 @@ for the removal checks and the limits of prompt-free registration diagnosis.
 
 Before removing the installed app, run `dibs configure --service --remove` to
 unregister its background service. This keeps the board and its directory pin.
+Removal refuses another existing owner before stopping the board. A restored
+copy can adopt absent ownership or a missing former app; its owner receipt is
+cleared only after confirmed job removal.
 If you already removed the Homebrew app, restore it with
 `brew install --cask agenxy/tap/dibs`, run the removal command, then
 `brew uninstall --cask dibs`. Restoration briefly starts the service. A leftover

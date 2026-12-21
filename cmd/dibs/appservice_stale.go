@@ -21,7 +21,6 @@ func (p *appServicePlan) needsExistingCutover() (bool, error) {
 		return false, errors.New("cannot inspect the loaded Dibs job before registration; " +
 			"run dibs doctor, then retry dibs configure --service; nothing was started")
 	}
-	p.staleJob = !job.absent && job.pid == 0 && (job.state == "spawn failed" || job.state == "not running")
 	return !job.absent, nil
 }
 

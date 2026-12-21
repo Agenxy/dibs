@@ -493,20 +493,37 @@ func configureAppService(installed, selected string) (bool, error) {
 	if err := p.writePin(p.dir); err != nil {
 		return true, err
 	}
-	if err := p.start(); err != nil {
+	if err := p.initialRegistration(); err != nil {
 		return true, err
+	}
+	fmt.Println("Dibs background service is enabled; its board directory is " + p.dir)
+	requestInstalledFolderAccess(p.dir)
+	return true, nil
+}
+
+var errAppServiceWrongBoard = errors.New("the serving board is not verified as this machine; run dibs doctor")
+
+func (p *appServicePlan) initialRegistration() error {
+	startup := &plan{app: p}
+	if err := startup.startAppService(); err != nil {
+		return err
 	}
 	address := configuredAddr(p.dir)
 	if address == "" {
 		address = defaultAddr
 	}
-	if err := waitForAppServiceBoard(p.dir, originFor(address)); err != nil {
-		return true, fmt.Errorf("background service registration did not produce a serving board: %w; "+
+	probe := func(addr string) (fleet, error) {
+		board, err := appServiceBoard(p.dir, originFor(addr))
+		if err == nil && (board.Node == "" || !servedFromHere(p.dir, board.Node)) {
+			err = errAppServiceWrongBoard
+		}
+		return fleet{Serial: board.Serial, Agents: len(board.Agents)}, err
+	}
+	if _, err := waitForBoardProbe(address, 90*time.Second, startup.launchFailure, probe); err != nil {
+		return fmt.Errorf("background service registration did not produce a serving board: %w; "+
 			"run dibs doctor, then dibs configure --service", err)
 	}
-	fmt.Println("Dibs background service is enabled; its board directory is " + p.dir)
-	requestInstalledFolderAccess(p.dir)
-	return true, nil
+	return nil
 }
 
 func requestInstalledFolderAccess(dir string) {
