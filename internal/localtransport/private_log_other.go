@@ -12,3 +12,5 @@ import (
 
 func OpenPrivateLog(string) (*os.File, error) { return nil, errors.New(UnsupportedHint) }
 func PrivateLog(string) error                 { return errors.New(UnsupportedHint) }
+
+func PrivateSingleLinkFile(string) error { return errors.New(UnsupportedHint) }

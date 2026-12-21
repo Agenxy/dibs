@@ -17,6 +17,7 @@ import (
 )
 
 func TestCodexPluginRetainsVerifiedStableCommandAcrossPackageUpgrade(t *testing.T) {
+	t.Parallel() // private images, symlinks, homes and child command environments
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix package-manager symlink fixture")
 	}
@@ -30,9 +31,7 @@ func TestCodexPluginRetainsVerifiedStableCommandAcrossPackageUpgrade(t *testing.
 	image1, image2 := filepath.Join(root, "image-1", "dibs"), filepath.Join(root, "image-2", "dibs")
 	codex := filepath.Join(root, "codex-fixture")
 	for _, build := range []struct{ output, source string }{{image1, "."}, {codex, "./testdata/codexplugin"}} {
-		if out, err := exec.Command("go", "build", "-o", build.output, build.source).CombinedOutput(); err != nil {
-			t.Fatalf("setup build: %v %s", err, out)
-		}
+		buildCLIFixture(t, build.output, build.source)
 		arg := "--help"
 		if build.output == codex {
 			arg = "--version"

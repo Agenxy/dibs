@@ -24,15 +24,14 @@ import (
 )
 
 func TestDoctorInstalledCodexHookTrustIsAProblemThroughCommand(t *testing.T) {
+	t.Parallel() // private listener and re-exec'd doctor process for each home
 	bin := t.TempDir()
 	name := "codex"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	codex := filepath.Join(bin, name)
-	if out, err := exec.Command("go", "build", "-o", codex, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("fixture build: %v %s", err, out)
-	}
+	buildCLIFixture(t, codex, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(codex, "--version"))
 	board := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

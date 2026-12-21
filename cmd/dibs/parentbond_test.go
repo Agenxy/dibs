@@ -147,9 +147,7 @@ func dataDirWithSecret(t *testing.T) string {
 func buildBridge(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir() + "/dibs"
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("building the bridge: %v: %s", err, out)
-	}
+	buildCLIFixture(t, bin, ".")
 	testexec.PrepareExecutable(t, exec.Command(bin, "--version"))
 	return bin
 }

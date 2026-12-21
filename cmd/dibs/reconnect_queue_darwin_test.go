@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
@@ -38,10 +36,8 @@ func reconnectQueueFixture(t *testing.T) string {
 		reconnectQueue.path = filepath.Join(dir, "codex")
 		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 		defer cancel()
-		cmd := procexec.Command(ctx, "go", "build", "-o", reconnectQueue.path, "../../internal/wakeexec/testdata/codexqueue")
-		cmd.Dir = serviceFixtureSource
-		if out, err := cmd.CombinedOutput(); err != nil {
-			reconnectQueue.err = fmt.Errorf("build reconnect queue fixture: %w: %s", err, out)
+		if err := cliFixtureBuilds.copy(t, ctx, reconnectQueue.path, "../../internal/wakeexec/testdata/codexqueue"); err != nil {
+			reconnectQueue.err = err
 			return
 		}
 		if err := os.Chmod(reconnectQueue.path, 0o500); err != nil {

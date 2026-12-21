@@ -43,29 +43,31 @@ type brokerPost struct {
 }
 
 type brokerEvent struct {
-	Version int         `json:"v"`
-	ID      string      `json:"id"`
-	Event   string      `json:"event"`
-	Action  string      `json:"action"`
-	Receipt ReceiptData `json:"receipt"`
-	Error   string      `json:"error"`
-	Reply   int         `json:"reply"`
-	Text    string      `json:"text"`
-	Choice  string      `json:"choice"`
+	Version       int         `json:"v"`
+	ID            string      `json:"id"`
+	Event         string      `json:"event"`
+	Action        string      `json:"action"`
+	Receipt       ReceiptData `json:"receipt"`
+	Error         string      `json:"error"`
+	Reply         int         `json:"reply"`
+	SystemNotices int         `json:"systemNotices"`
+	Text          string      `json:"text"`
+	Choice        string      `json:"choice"`
 }
 
 // These anonymous pipes are the only answer transport. There is deliberately
 // no action command, socket, named pipe, file mailbox or public IPC endpoint.
 // The process and pending map are derived; losing them never invents a verdict.
 type nativeBroker struct {
-	mu      sync.Mutex
-	writeMu sync.Mutex
-	input   io.WriteCloser
-	pending map[string]chan brokerEvent
-	done    chan struct{}
-	ready   chan error
-	err     error
-	reply   bool
+	mu            sync.Mutex
+	writeMu       sync.Mutex
+	input         io.WriteCloser
+	pending       map[string]chan brokerEvent
+	done          chan struct{}
+	ready         chan error
+	err           error
+	reply         bool
+	systemNotices bool
 }
 
 var nativeBrokerProcess struct {
@@ -152,6 +154,7 @@ func (b *nativeBroker) deliver(event brokerEvent) error {
 	if event.Event == "ready" {
 		b.mu.Lock()
 		b.reply = event.Reply == 1
+		b.systemNotices = event.SystemNotices == 1
 		b.mu.Unlock()
 		select {
 		case b.ready <- nil:
@@ -236,9 +239,13 @@ func brokerExchange(ctx context.Context, h string, post brokerPost, receipt Deli
 	}
 	b.mu.Lock()
 	supported := b.reply
+	systemNotices := b.systemNotices
 	b.mu.Unlock()
 	if post.ReplyKind != "" && !supported {
 		return brokerEvent{}, ErrReplyUnavailable
+	}
+	if isOutageID(post.ID) && !systemNotices {
+		return brokerEvent{}, fmt.Errorf("native notifier does not support passive system notices")
 	}
 	if ctx.Err() != nil {
 		return brokerEvent{}, nil

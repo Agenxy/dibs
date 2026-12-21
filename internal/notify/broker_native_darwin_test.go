@@ -100,7 +100,24 @@ func TestNativeBrokerOwnsConcurrentAsks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	read("ready", "")
+	ready := read("ready", "")
+	if ready["systemNotices"] != float64(1) {
+		t.Fatal("shipped notifier did not advertise its passive notice contract", ready)
+	}
+	systemID := "dibs.system.outage." + strings.Repeat("a", 64)
+	write(map[string]any{"type": "post", "id": systemID, "title": OutageTitle, "excerpt": OutageBody})
+	posted := read("posted", systemID)
+	if posted["receipt"].(map[string]any)["interruption_level"] != "active" {
+		t.Fatal("system notice became time-sensitive", posted)
+	}
+	write(map[string]any{"type": "post", "id": systemID, "title": OutageTitle, "excerpt": OutageBody, "buttons": []string{"Approve"}})
+	read("failed", systemID)
+	write(map[string]any{"type": "withdraw-banner", "id": systemID})
+	// A subsequent post is the ordered acknowledgement that keyed cleanup ran;
+	// no fabricated OS-removal receipt or recovery banner is required.
+	write(map[string]any{"type": "post", "id": systemID, "title": OutageTitle, "excerpt": OutageBody})
+	read("posted", systemID)
+	write(map[string]any{"type": "withdraw-banner", "id": systemID})
 	// The production image ignores the fixture-only path override. It may see
 	// the real notifier, but can never mistake our private fixture lock for it.
 	productionStatus := procexec.Command(ctx, production, "--broker-status")

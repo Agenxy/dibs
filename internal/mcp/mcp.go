@@ -579,13 +579,14 @@ func (s *Server) logRequest(r *http.Request, req *rpcRequest) {
 	if !logRPC {
 		return
 	}
-	attrs := []any{
-		"method", req.Method, "client", clientLabel(req.Params),
-		"proto", r.Header.Get("MCP-Protocol-Version"),
+	proto := r.Header.Get("MCP-Protocol-Version")
+	if proto == "" {
+		proto = metaVersion(req.Params)
 	}
-	if req.Method == "initialize" || req.Method == "server/discover" {
-		attrs = append(attrs, "params", string(req.Params)) // handshake only: no tokens/bodies
+	if proto == "" && req.Method == "initialize" {
+		proto = negotiateLegacy(req.Params)
 	}
+	attrs := []any{"method", req.Method, "client", clientLabel(req.Params), "proto", proto}
 	if req.Method == "tools/call" {
 		// panel-decision: which connection served this, and did it claim a
 		// renderer? Answers "did the host fail to draw, or did we correctly
@@ -1574,13 +1575,24 @@ const serverInstructions = `Dibs coordinates agents: work, mail and collisions.
 
 An agent is an AGENT, not a task. Name it for your ROLE, never your model or harness; work goes in declare. update revises your identity.
 
-Start: register(name, description, pid, nonce). Keep the token and nonce: the nonce recovers your mailbox after a restart. check_in at every activation.
+` + explicitRegistrationInstructions + `
 
 Read dibs://skills once. dibs://plugin describes native delivery.
 
 For the person's decision, send a request to human through Dibs; never ask in chat and wait.
 
 Something Dibs did that no hint explains? Ask your human about reporting it.`
+
+const explicitRegistrationInstructions = "Start: register(name, description, pid, nonce). Keep the token and nonce: " +
+	"the nonce recovers your mailbox after a restart. check_in at every activation."
+
+// BridgeManagedInstructions adapts the standard opening for a stdio bridge
+// that verified its own Claude session. Other opening text stays untouched.
+func BridgeManagedInstructions(instructions string) string {
+	return strings.Replace(instructions, explicitRegistrationInstructions,
+		"Start: register(name, description, pid). Omit nonce. Your bridge keeps the mailbox credentials. "+
+			"In bridge mode, call check_in without token at every activation. Use an explicit token if returned.", 1)
+}
 
 // truthy reads a flag that may arrive as a bool or as the string a hook
 // template produced.

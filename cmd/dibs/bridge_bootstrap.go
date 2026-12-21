@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,19 +27,31 @@ const bootstrapProbe = `{"jsonrpc":"2.0","id":"dibs-bootstrap","method":"server/
 // A local catalog keeps the harness connected, not the board. Only read-only
 // discovery is retried in the background; no failed tool call is retained.
 type bridgeBootstrap struct {
-	ctx      context.Context
-	client   *http.Client
-	endpoint string
-	secret   string
-	out      *syncWriter
-	streams  *sync.WaitGroup
-	mu       sync.Mutex
-	offline  bool
-	running  bool
-	opening  []byte
+	ctx             context.Context
+	client          *http.Client
+	endpoint        string
+	secret          string
+	out             *syncWriter
+	streams         *sync.WaitGroup
+	managed         bool
+	route           *bridgeRoute
+	mu              sync.Mutex
+	offline         bool
+	running         bool
+	opening         []byte
+	managedHandoffs map[string]string
+	managedRoutes   sync.Map // digest to the verified route that issued the token
+	managedCatalog  bool
 }
 
 type bootstrapFallback struct{ error }
+
+func (b *bridgeBootstrap) workerContext() context.Context {
+	if b.managed {
+		return context.WithValue(b.ctx, backgroundCredentialContext{}, b)
+	}
+	return b.ctx
+}
 
 func (b *bridgeBootstrap) restoreOpening() {
 	if carried, ok := carriedState(); ok && carried.BootstrapOpening != "" {
@@ -60,32 +73,136 @@ func (b *bridgeBootstrap) handoffOpening() string {
 	return string(b.opening)
 }
 
+func (b *bridgeBootstrap) publishPrincipalLane(route *bridgeRoute) {
+	if scope := nativeClaudeCredentialScope(); scope != "" {
+		profile, _, err := route.current(false)
+		if err != nil {
+			slog.Debug("managed Claude credentials unavailable for selected board profile")
+			return
+		}
+		if err := publishPrincipalLane(profile.dir, strings.TrimPrefix(scope, "claude:")); err != nil {
+			slog.Debug("managed Claude credential lane could not be published")
+		}
+	}
+}
+
+type managedCatalogContext struct{}
+
+func (b *bridgeBootstrap) savedManagedCredential() (string, bridgeCredential, bridgeCredentialRoute) {
+	if !b.managed || b.route == nil {
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
+	}
+	scope := nativeClaudeCredentialScope()
+	if scope == "" {
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
+	}
+	where, err := credentialRouteFor(b.route)
+	if err != nil {
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
+	}
+	store := where.store(scope)
+	record, err := store.change(nil)
+	if err != nil || record.Agent == "" || record.Transport != where.activation() {
+		return "", bridgeCredential{}, bridgeCredentialRoute{}
+	}
+	return store.key, record, where
+}
+
+func (b *bridgeBootstrap) exposesManagedCatalog() bool {
+	if !b.managed || b.route == nil {
+		return false
+	}
+	scope := nativeClaudeCredentialScope()
+	if scope == "" {
+		return false
+	}
+	where, err := credentialRouteFor(b.route)
+	if err != nil {
+		return false
+	}
+	return ownPrincipalLane(where.profile.dir, strings.TrimPrefix(scope, "claude:"))
+}
+
+func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct{}) ([]byte, *http.Request, error) {
+	if b.managed {
+		b.publishPrincipalLane(b.route)
+	}
+	line, custody, refusal := b.prepareBridgeCredential(line)
+	if refusal != nil {
+		b.out.line(refusal)
+		return nil, nil, nil
+	}
+	var statedNonce bool
+	line = enrichRegisterWithCustody(enrichBridgeProcessWithCompletion(line, stampMissing), &statedNonce,
+		custody != nil && custody.lifecycle, custody != nil && custody.secondary)
+	if b.managed && startupRequest(line) {
+		b.publishPrincipalLane(b.route)
+	}
+	if answeredLocally(line, b.out) {
+		return nil, nil, nil
+	}
+	req, err := bridgePostRequest(b.endpoint, b.secret, line, statedNonce)
+	if err != nil {
+		return nil, nil, err
+	}
+	if custody != nil && custody.route.profile.joined {
+		custody.joinedCache = &b.route.joined
+	}
+	return line, configureCredentialRequest(req, custody), nil
+}
+
 func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byte, []byte)) {
+	method := methodOf(line)
+	view := managedOpeningMethod(method) && b.exposesManagedCatalog()
 	b.mu.Lock()
-	if method := methodOf(line); method == "server/discover" || method == "initialize" {
+	if method == "server/discover" || method == "initialize" {
 		b.opening = bytes.Clone(line)
 	}
 	offline := b.offline
 	b.mu.Unlock()
 	if offline {
 		if reply, ok := mcp.BootstrapReply(line); ok {
-			b.writeBootstrap(line, reply, saw)
+			b.writeBootstrap(line, reply, saw, view)
 		} else if reply := boardStartingReply(line); reply != nil {
 			b.out.line(reply)
 		}
 		return
 	}
+	if view {
+		req = req.WithContext(context.WithValue(req.Context(), managedCatalogContext{}, true))
+	}
+	if method == "tools/list" {
+		b.managedCatalog = view
+	}
+	if call := credentialCallFrom(req); call != nil && call.lifecycle {
+		next := saw
+		saw = func(sent, reply []byte) {
+			token := agentTokenIn(reply)
+			b.rememberManagedHandoff(call.store.key, token, call.route)
+			if !b.managedCatalog && token != "" && b.exposesManagedCatalog() {
+				b.managedCatalog = true
+				b.out.line(toolsChangedNote)
+			}
+			if next != nil {
+				next(sent, reply)
+			}
+		}
+	}
 	forwardWith(b.client, req, line, b.out, saw, b.exchange)
 }
 
-func (b *bridgeBootstrap) writeBootstrap(line, reply []byte, saw func([]byte, []byte)) {
+func (b *bridgeBootstrap) writeBootstrap(line, reply []byte, saw func([]byte, []byte), view bool) {
 	if reply == nil {
 		return
 	}
-	if claudeChannel {
-		reply = withChannelCapability(line, reply)
+	if view {
+		reply = managedOpeningReply(methodOf(line), reply)
 	}
-	if b.out.writeLine(reply) == nil && saw != nil {
+	written := reply
+	if claudeChannel {
+		written = withChannelCapability(line, written)
+	}
+	if b.out.writeLine(written) == nil && saw != nil {
 		saw(line, reply)
 	}
 }
@@ -285,4 +402,19 @@ func boardStartingReply(line []byte) []byte {
 		"data": map[string]any{"hint": "retry this call after the board returns; this call was not sent, queued or applied"},
 	}})
 	return reply
+}
+
+// Only the request loop and in-place upgrade access this map. Remember a
+// managed token even when publishing its recovery record failed, so that a
+// failed store can never cause a credential to be copied into exec state.
+func (b *bridgeBootstrap) rememberManagedHandoff(ref, token string, route bridgeCredentialRoute) {
+	if ref == "" || token == "" {
+		return
+	}
+	if b.managedHandoffs == nil {
+		b.managedHandoffs = map[string]string{}
+	}
+	digest := fmtNonceDigest(token)
+	b.managedHandoffs[digest] = ref
+	b.managedRoutes.Store(digest, route)
 }

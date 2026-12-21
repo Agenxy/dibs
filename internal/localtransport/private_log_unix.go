@@ -58,6 +58,13 @@ func singleOwnedFile(path string, info os.FileInfo, kind string) error {
 // PrivateLog is the read-only counterpart: it reports every condition that
 // makes the normal log unusable without creating, opening for write or chmod.
 func PrivateLog(path string) error {
+	return PrivateSingleLinkFile(path)
+}
+
+// PrivateSingleLinkFile qualifies a stored derived receipt without reading or
+// modifying it. A second hard link must not turn a receipt write into a write
+// through an external alias.
+func PrivateSingleLinkFile(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -66,7 +73,7 @@ func PrivateLog(path string) error {
 		return err
 	}
 	if info.Mode().Perm() != 0o600 {
-		return fmt.Errorf("service log %s requires mode 0600", path)
+		return fmt.Errorf("private stored file %s requires mode 0600", path)
 	}
 	return checkCredentialACL(path, info)
 }

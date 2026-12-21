@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -182,9 +183,12 @@ func TestBridgesTakingDifferentBranchesStillAgreeOnOneIdentity(t *testing.T) {
 	if err := os.WriteFile(src, []byte(prog), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-o", supgang.Command, src) // #nosec G204 -- paths this test created
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Skipf("cannot build the stand-in Supgang here: %v\n%s", err, out)
+	if err := cliFixtureBuilds.copy(t, t.Context(), supgang.Command, src); err != nil {
+		var compileErr *fixtureCompileError
+		if errors.As(err, &compileErr) {
+			t.Skipf("cannot build the stand-in Supgang here: %v", err)
+		}
+		t.Fatal(err)
 	}
 	testexec.PrepareExecutable(t, exec.Command(supgang.Command, "--dibs-test-prepare"))
 
@@ -241,9 +245,12 @@ func TestASupgangAnswerIsPublishedWhereAMintedOneWouldBe(t *testing.T) {
 	if err := os.WriteFile(src, []byte(prog), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-o", supgang.Command, src) // #nosec G204 -- paths this test created
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Skipf("cannot build the stand-in Supgang here: %v\n%s", err, out)
+	if err := cliFixtureBuilds.copy(t, t.Context(), supgang.Command, src); err != nil {
+		var compileErr *fixtureCompileError
+		if errors.As(err, &compileErr) {
+			t.Skipf("cannot build the stand-in Supgang here: %v", err)
+		}
+		t.Fatal(err)
 	}
 	testexec.PrepareExecutable(t, exec.Command(supgang.Command, "--dibs-test-prepare"))
 

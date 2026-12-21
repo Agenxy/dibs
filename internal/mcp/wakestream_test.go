@@ -80,6 +80,9 @@ func TestAHostBridgeStreamIsAcknowledgedForItsHostAlone(t *testing.T) {
 				"however much the request asked for", subs)
 		}
 		meta, _ := params["_meta"].(map[string]any)
+		if meta["com.dibs/wake_keepalive_ms"] != float64(25000) {
+			t.Errorf("wake keepalive interval not advertised in the production ACK: %v", meta)
+		}
 		hs, _ := meta[WakeHarnessesMetaKey].([]any)
 		if meta[HostMetaKey] != "laptop" || len(hs) != 2 {
 			t.Errorf("_meta = %v: the ack should echo the host and harnesses the hub recorded", meta)

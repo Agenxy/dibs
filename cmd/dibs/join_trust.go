@@ -23,6 +23,9 @@ import (
 type forwardTrust struct {
 	authority string
 	pem       string
+	joined    bool
+	pinned    string
+	own       string
 }
 
 func forwardTrustName(authority string) string {
@@ -73,7 +76,11 @@ func forwardTrustFor(dir string, r *http.Request) (forwardTrust, error) {
 
 func (f forwardTrust) configure(config *tls.Config, dir string) error {
 	if f.authority == "" {
-		config.RootCAs = trustedPoolIn(dir)
+		if f.joined {
+			config.RootCAs = trustedPoolFrom([]byte(f.pinned), []byte(f.own))
+		} else {
+			config.RootCAs = trustedPoolIn(dir)
+		}
 		return nil
 	}
 	block, extra := pem.Decode([]byte(f.pem))
@@ -89,6 +96,25 @@ func (f forwardTrust) configure(config *tls.Config, dir string) error {
 	config.RootCAs = roots
 	config.ServerName = boardconfig.JoinTLSName
 	return nil
+}
+
+// Use the same trust bytes for joined identity verification, the cache key,
+// and the actual TLS transport. A changed pin replaces the transport pool.
+func joinedTrustFor(dir string, r *http.Request) (forwardTrust, error) {
+	f, err := forwardTrustFor(dir, r)
+	if err != nil {
+		return f, err
+	}
+	f.joined = true
+	if f.authority == "" {
+		pinned, own := boardTrustRoots(dir)
+		f.pinned, f.own = string(pinned), string(own)
+	}
+	return f, nil
+}
+
+func (f forwardTrust) fingerprint() [sha256.Size]byte {
+	return sha256.Sum256([]byte(f.authority + "\x00" + f.pem + "\x00" + f.pinned + "\x00" + f.own))
 }
 
 func (f forwardTrust) badTrust() error {

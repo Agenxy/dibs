@@ -230,11 +230,12 @@ tasks:
       DIBS_NOTIFY: "off"
     desc: Full test suite with race detector
     cmds:
-      # #544 reduced measured CLI race cost from 574.498s to 369.565s.
-      # Fifteen minutes gives 2.44x that measured cost (530.435s spare),
-      # preserving each product deadline and assertion. See #544 for load
-      # context and remaining bounded waits; this is a package budget.
-      - go test -race -timeout=15m ./...
+      # The CLI's deliberate waits exhausted a single package's 15m budget.
+      # Keep every other package in the ordinary race invocation; compile the
+      # CLI once and run its complete inventory in three private processes.
+      # Every process keeps 15m. No product wait or assertion is shortened.
+      - go run ./tools/clishards -others
+      - go run ./tools/clishards
 
   review:release:
     desc: "Pre-release review: a different model reads everything since the last tag"
@@ -292,7 +293,8 @@ tasks:
     # A fixed stable stamp is a regression fixture, not a claimed release:
     # every local/main/PR gate must exercise this branch before another tag.
     cmds:
-      - go test -race -timeout=15m -count=1 -ldflags "-X github.com/agenxy/dibs/internal/build.Version=0.0.10" ./cmd/dibd/ ./cmd/dibs/ ./internal/selfupdate/ ./internal/build/
+      - go test -race -timeout=15m -count=1 -ldflags "-X github.com/agenxy/dibs/internal/build.Version=0.0.10" ./cmd/dibd/ ./internal/selfupdate/ ./internal/build/
+      - go run ./tools/clishards -stamp 0.0.10
 
   test:minimal:
     desc: "The stripped diagnostic panel: a serving mode the default suite never enters"
@@ -547,7 +549,9 @@ tasks:
   lint:
     desc: golangci-lint v2, zero warnings
     cmds:
-      - golangci-lint run
+      # Other agents/repos share the linter's file lock. Wait for that owner;
+      # retain serialization and every check instead of refusing admission.
+      - golangci-lint run --allow-serial-runners
 
   fmt:
     desc: Format (gofumpt via golangci-lint)

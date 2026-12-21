@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
@@ -29,9 +28,7 @@ func TestAppServerDeadlineStopsWithOnlyStdoutRetained(t *testing.T) {
 func testAppServerRetainedStdout(t *testing.T, stdoutOnly bool, phase string) {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "codex")
-	if out, err := procexec.Command(t.Context(), "go", "build", "-o", binary, "./testdata/codexplugin").CombinedOutput(); err != nil {
-		t.Fatalf("setup: fixture build: %s %v", out, err)
-	}
+	buildCLIFixture(t, binary, "./testdata/codexplugin")
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

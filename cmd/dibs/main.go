@@ -96,6 +96,9 @@ is not a mystery):
                            (--service writes the unit that keeps it running)
   dibs human-relay        legacy compatibility only; joined GUI hosts use
                            host-bridge automatically, not a separate setup step
+  dibs hook-principal     Claude Code PreToolUse hook: stamps a tool call for
+                           bridge-managed mailbox access. Reads the hook payload
+                           on stdin; called by the integration, not manually
   dibs hook-poll          the wake path for a harness whose hooks are subprocesses (Gemini CLI)
   dibs hook-session       SessionStart hook: reports this session and its
                            transcript to the board. A subprocess rather than an
@@ -268,6 +271,8 @@ func cliMain() {
 		err = adminCmd(os.Args[2:])
 	case "await":
 		err = await(os.Args[2:])
+	case "hook-principal":
+		hookPrincipal()
 	case "hook-spawn":
 		err = hookSpawn(os.Args[2:])
 	case "probe":
@@ -401,7 +406,7 @@ var commands = []string{
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
 	"web", "admin", "invite", "host", "service", "link",
 	"desktop-approvals", "antigravity-plugin",
-	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-spawn", "hook-poll", "hook-session",
+	"mcp-config", "mcp-stdio", "host-bridge", "human-relay", "hook-principal", "hook-spawn", "hook-poll", "hook-session",
 	"identity",
 	"stop", "upgrade", "trust", "fingerprint",
 }

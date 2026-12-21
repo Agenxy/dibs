@@ -250,14 +250,17 @@ func stageDefaultJoin(stage, from, remote, host string) error {
 
 // Verify the fenced profile's HostID and read the hub's node ID over pinned HTTPS.
 func verifyJoinHost(dir, remote, host string) (string, error) {
+	return verifyJoinIdentity(daemonClientIn(dir, 5*time.Second), remote, host, nil)
+}
+
+func verifyJoinIdentity(client *http.Client, remote, host string, authority *bridgeCredentialCall) (string, error) {
+	defer client.CloseIdleConnections()
 	req, err := http.NewRequest(http.MethodGet, remote+hostauth.IdentityPath, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("X-Dibs-Local", "joined-host-profile")
-	client := daemonClientIn(dir, 5*time.Second)
-	defer client.CloseIdleConnections()
-	resp, err := client.Do(req)
+	resp, err := client.Do(configureCredentialRequest(req, authority))
 	if err != nil {
 		return "", fmt.Errorf("cannot verify the hub and host credential: %w", err)
 	}
