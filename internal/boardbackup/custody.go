@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"filippo.io/age"
 	"github.com/agenxy/dibs/internal/machineid"
@@ -30,13 +31,17 @@ type Enrollment struct {
 	Storage   string `json:"storage"`
 	Custody   string `json:"custody"`
 	Recipient string `json:"recipient"`
+	Signer    string `json:"signer"`
 }
 
 // MakeRecoveryKey creates a private key and public enrollment on a third
 // computer. Only the enrollment file belongs on the hub.
-func MakeRecoveryKey(dir, hub, storage string) error {
-	enrollment := Enrollment{Version: 1, Hub: hub, Storage: storage, Custody: machineid.Fingerprint()}
+func MakeRecoveryKey(dir, hub, storage, signer string) error {
+	enrollment := Enrollment{Version: 1, Hub: hub, Storage: storage, Custody: machineid.Fingerprint(), Signer: signer}
 	if err := enrollment.checkHosts(); err != nil {
+		return err
+	}
+	if _, err := parseSigner(signer); err != nil {
 		return err
 	}
 	identity, err := age.GenerateHybridIdentity()
@@ -67,7 +72,7 @@ func MakeRecoveryKey(dir, hub, storage string) error {
 func (e Enrollment) checkHosts() error {
 	for _, id := range []string{e.Hub, e.Storage, e.Custody} {
 		decoded, err := hex.DecodeString(id)
-		if err != nil || len(decoded) != 16 {
+		if err != nil || len(decoded) != 16 || id != strings.ToLower(id) {
 			return errors.New("backup setup requires each participant's Dibs machine fingerprint")
 		}
 	}
@@ -93,7 +98,8 @@ func ReadEnrollment(path string) (Enrollment, error) {
 	if _, err := e.ageRecipient(); err != nil {
 		return e, err
 	}
-	return e, nil
+	_, err := parseSigner(e.Signer)
+	return e, err
 }
 
 func (e Enrollment) ageRecipient() (*age.HybridRecipient, error) {

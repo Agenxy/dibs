@@ -5,6 +5,7 @@ package boardbackup
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -21,17 +22,13 @@ import (
 
 const maxRestoredBytes = 128 << 30
 
-// Receipt describes a fully replay-verified ciphertext before transfer.
-type Receipt struct {
-	SHA256 string   `json:"sha256"`
-	Bytes  int64    `json:"bytes"`
-	Cut    Manifest `json:"cut"`
-}
-
 // Export asks the local owner socket for a cut and writes only ciphertext to
 // its destination. A finished archive is published after decrypting and
 // replaying those exact bytes with a fresh, in-memory verification key.
 func Export(ctx context.Context, dir, dest string, enrollment Enrollment) (Receipt, error) {
+	if err := CheckCustodyAbsent(dir); err != nil {
+		return Receipt{}, err
+	}
 	if err := enrollment.CheckHub(); err != nil {
 		return Receipt{}, err
 	}
@@ -39,12 +36,17 @@ func Export(ctx context.Context, dir, dest string, enrollment Enrollment) (Recei
 	if err != nil {
 		return Receipt{}, err
 	}
+	key, err := readEnrolledSigner(dir, enrollment.Signer)
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer clear(key)
 	response, err := requestCapture(ctx, dir)
 	if err != nil {
 		return Receipt{}, err
 	}
 	defer func() { _ = response.Body.Close() }()
-	return exportArchive(ctx, dest, recipient, response.Body, func() error {
+	return exportArchive(ctx, dest, recipient, key, response.Body, func() error {
 		if response.Trailer.Get(CompleteHeader) != "yes" {
 			return errors.New("the daemon did not complete the backup cut")
 		}
@@ -75,7 +77,8 @@ func requestCapture(ctx context.Context, dir string) (*http.Response, error) {
 }
 
 func exportArchive(
-	ctx context.Context, dest string, recipient *age.HybridRecipient, src io.Reader, complete func() error,
+	ctx context.Context, dest string, recipient *age.HybridRecipient, key ed25519.PrivateKey,
+	src io.Reader, complete func() error,
 ) (Receipt, error) {
 	out, err := os.CreateTemp(filepath.Dir(dest), ".dibs-age-")
 	if err != nil {
@@ -84,6 +87,9 @@ func exportArchive(
 	defer func() { _ = out.Close(); _ = os.Remove(out.Name()) }()
 	receipt, err := sealAndVerify(ctx, out, recipient, src, complete)
 	if err != nil {
+		return Receipt{}, err
+	}
+	if err := receipt.sign(key); err != nil {
 		return Receipt{}, err
 	}
 	if err := os.Link(out.Name(), dest); err != nil {
@@ -129,10 +135,12 @@ func sealAndVerify(
 	if err != nil {
 		return Receipt{}, fmt.Errorf("verify completed encrypted backup: %w", err)
 	}
-	return Receipt{SHA256: hex.EncodeToString(digest.Sum(nil)), Bytes: count, Cut: cut}, nil
+	return Receipt{SHA256: hex.EncodeToString(digest.Sum(nil)), Bytes: count, Cut: receiptCut(cut)}, nil
 }
 
-func decryptAndVerify(ctx context.Context, src io.Reader, identity *age.HybridIdentity, stage string) (Manifest, error) {
+func decryptAndVerify(
+	ctx context.Context, src io.Reader, identity *age.HybridIdentity, stage string,
+) (Manifest, error) {
 	unsealed, err := age.Decrypt(contextReader{ctx, src}, identity)
 	if err != nil {
 		return Manifest{}, err

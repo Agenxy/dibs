@@ -24,22 +24,29 @@ import (
 const RestoreMarker = "backup-restore.json"
 
 type restoreGuard struct {
-	State string   `json:"state"`
-	Cut   Manifest `json:"cut"`
+	State string     `json:"state"`
+	Cut   ReceiptCut `json:"cut"`
 }
 
 // Restore decrypts and strictly verifies a selected archive in a new,
 // private board directory. It does not start a service.
-func Restore(ctx context.Context, archive, key, digest, dir string) (Manifest, error) {
-	decoded, err := hex.DecodeString(digest)
-	if err != nil || len(decoded) != sha256.Size {
-		return Manifest{}, errors.New("restore requires the SHA-256 from the verified backup receipt")
+func Restore(ctx context.Context, archive, key string, receipt Receipt, dir string) (Manifest, error) {
+	enrollment, err := ReadEnrollment(filepath.Join(filepath.Dir(key), EnrollmentFile))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("read trusted recovery enrollment beside the private key: %w", err)
+	}
+	if err := VerifyReceipt(receipt, enrollment.Signer); err != nil {
+		return Manifest{}, err
 	}
 	ciphertext, err := os.Open(archive) // #nosec G304 -- operator-selected ciphertext archive
 	if err != nil {
 		return Manifest{}, err
 	}
 	defer func() { _ = ciphertext.Close() }()
+	info, err := ciphertext.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != receipt.Bytes {
+		return Manifest{}, errors.New("backup ciphertext length does not match its signed receipt")
+	}
 	keyBytes, err := localtransport.ReadPrivateFile(key)
 	if err != nil {
 		return Manifest{}, err
@@ -55,7 +62,7 @@ func Restore(ctx context.Context, archive, key, digest, dir string) (Manifest, e
 		return Manifest{}, err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	cut, err := restoreToNewDirectory(ctx, ciphertext, identity, strings.ToLower(digest), stage)
+	cut, err := restoreToNewDirectory(ctx, ciphertext, identity, receipt, stage)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -66,7 +73,7 @@ func Restore(ctx context.Context, archive, key, digest, dir string) (Manifest, e
 }
 
 func restoreToNewDirectory(
-	ctx context.Context, src io.Reader, identity *age.HybridIdentity, digest, dir string,
+	ctx context.Context, src io.Reader, identity *age.HybridIdentity, receipt Receipt, dir string,
 ) (Manifest, error) {
 	marker := filepath.Join(dir, RestoreMarker)
 	if err := writeNewFile(marker, []byte(`{"state":"extracting"}`)); err != nil {
@@ -80,10 +87,11 @@ func restoreToNewDirectory(
 	if err != nil {
 		return Manifest{}, err
 	}
-	if hex.EncodeToString(h.Sum(nil)) != digest {
-		return Manifest{}, errors.New("backup ciphertext SHA-256 does not match its receipt")
+	if hex.EncodeToString(h.Sum(nil)) != receipt.SHA256 || cut.Node != receipt.Cut.Node ||
+		cut.Serial != receipt.Cut.Serial || cut.Head != receipt.Cut.Head || !cut.At.Equal(receipt.Cut.At) {
+		return Manifest{}, errors.New("backup ciphertext or replay cut does not match its signed receipt")
 	}
-	data, err := json.Marshal(restoreGuard{State: "verified", Cut: cut})
+	data, err := json.Marshal(restoreGuard{State: "verified", Cut: receiptCut(cut)})
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -131,7 +139,7 @@ func CheckRestoreStart(dir string, relocate bool) error {
 	} else if err != nil {
 		return fmt.Errorf("cannot validate restored board: %w", err)
 	}
-	if guard.State != "verified" || guard.Cut.Version != 1 || guard.Cut.Node == "" {
+	if guard.State != "verified" || guard.Cut.Node == "" {
 		return errors.New("this backup restore is incomplete; extract into another new directory")
 	}
 	if !relocate {

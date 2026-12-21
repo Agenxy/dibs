@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,8 +23,8 @@ func TestBackupInventoryNamesOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := UnknownNames(dir)
-	if err != nil || !reflect.DeepEqual(got, []string{"unknown-credential"}) {
+	got, err := InspectInventory(dir)
+	if err != nil || got.Unknown != 1 || !reflect.DeepEqual(got.Sample, []string{"unknown-credential"}) {
 		t.Fatalf("inventory: %v %v", got, err)
 	}
 }
@@ -64,6 +65,7 @@ func TestBoardPathWritersHaveBackupClassification(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	checkNotifierLockWriter(t, repo)
 	if checked < 20 {
 		t.Fatalf("inventory guard only inspected %d board paths", checked)
 	}
@@ -77,22 +79,65 @@ func checkBoardPathJoins(t *testing.T, path string, checked *int) error {
 		return err
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
-		join, ok := n.(*ast.CallExpr)
-		if !ok || len(join.Args) < 2 || !selectorIs(join.Fun, "filepath", "Join") ||
-			!dataDirectoryExpression(join.Args[0], path) {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
 			return true
 		}
-		name := stringLiteral(join.Args[1])
+		name := boardPathName(call, path)
 		if name == "" || name == "." || name == ".." {
 			return true
 		}
 		*checked++
 		if _, ok := classification(name); !ok {
-			t.Errorf("%s writes or reads a board path with no backup classification: %q", set.Position(join.Pos()), name)
+			t.Errorf("%s writes or reads a board path with no backup classification: %q", set.Position(call.Pos()), name)
 		}
 		return true
 	})
 	return nil
+}
+
+func boardPathName(call *ast.CallExpr, path string) string {
+	if len(call.Args) >= 2 && selectorIs(call.Fun, "filepath", "Join") && dataDirectoryExpression(call.Args[0], path) {
+		return stringLiteral(call.Args[1])
+	}
+	switch filepath.Base(path) {
+	case "client_drift.go":
+		if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "publishBoardDrift" {
+			return stringLiteral(call.Args[3]) + "-notice.json"
+		}
+	case "admin_presence.go":
+		if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "publishProfileFile" {
+			return stringLiteral(call.Args[1])
+		}
+	case "receipt.go":
+		if selectorIs(call.Fun, "os", "MkdirTemp") {
+			return strings.ReplaceAll(stringLiteral(call.Args[1]), "*", "123")
+		}
+	case "record.go":
+		if selectorIs(call.Fun, "root", "Rename") {
+			return stringLiteral(call.Args[1])
+		}
+	}
+	return ""
+}
+
+func checkNotifierLockWriter(t *testing.T, repo string) {
+	t.Helper()
+	path := filepath.Join(repo, "internal", "notify", "app", "notify_darwin.swift")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := regexp.MustCompile(`"\/\.dibs\/([^"/]+)"`)
+	matches := writer.FindAllSubmatch(source, -1)
+	if len(matches) == 0 {
+		t.Fatal("could not locate the notifier's home-directory writer")
+	}
+	for _, match := range matches {
+		if _, ok := classification(string(match[1])); !ok {
+			t.Errorf("native notifier writes an unclassified path: %q", match[1])
+		}
+	}
 }
 
 func selectorIs(expr ast.Expr, pkg, method string) bool {
@@ -119,6 +164,18 @@ func dataDirectoryExpression(expr ast.Expr, path string) bool {
 }
 
 func stringLiteral(expr ast.Expr) string {
+	if id, ok := expr.(*ast.Ident); ok && id.Obj != nil && id.Obj.Kind == ast.Con {
+		if spec, ok := id.Obj.Decl.(*ast.ValueSpec); ok {
+			for i, name := range spec.Names {
+				if name == id && i < len(spec.Values) {
+					return stringLiteral(spec.Values[i])
+				}
+				if name.Name == id.Name && i < len(spec.Values) {
+					return stringLiteral(spec.Values[i])
+				}
+			}
+		}
+	}
 	literal, ok := expr.(*ast.BasicLit)
 	if !ok || literal.Kind != token.STRING {
 		return ""

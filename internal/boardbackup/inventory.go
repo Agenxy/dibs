@@ -18,6 +18,7 @@ const (
 	retainedBlobs
 	filteredNonces
 	omitted
+	operatorFile
 )
 
 type fileClass struct {
@@ -84,28 +85,44 @@ var dataFiles = map[string]fileClass{
 	"backup-config.json":             {omitted, "job configuration belongs to the active hub"},
 	"backup-status.json":             {omitted, "job health belongs to the active hub"},
 	"backup-recovery.agekey":         {omitted, "key custody must stay on a third computer"},
-	".backup-record-":                {omitted, "private configuration publication temporary"},
+	"backup.log":                     {omitted, "daily backup supervisor log"},
 	".backup-run.lock":               {omitted, "backup scheduler lock"},
 	".backup-work":                   {omitted, "private temporary daily spool"},
+
+	"backup-signing.key":              {omitted, "hub-only backup receipt signer"},
+	"claude-plugin-notice.json":       {omitted, "local plugin drift notification receipt"},
+	"codex-hook-approval-notice.json": {omitted, "local hook approval notification receipt"},
+	"cli-admin.session":               {omitted, "this user's short-lived CLI admin session"},
+	"guest-release.json":              {omitted, "cached release metadata rebuilt by selfupdate"},
+	"notifier.lock":                   {omitted, "local notifier lifetime process lock"},
+	"resolved_host_id":                {operatorFile, "observed local profile artifact with no writer in this source"},
+	"resolved_origin":                 {operatorFile, "observed local profile artifact with no writer in this source"},
+	"queued-wakes-aside":              {operatorFile, "retained local queue diagnostics"},
+	"dibd-manual.log":                 {operatorFile, "local daemon log"},
 
 	".nonces-scoped-pending": {omitted, "in-flight credential replacement"},
 	".nonces-legacy-pending": {omitted, "in-flight credential replacement"},
 	"rollback":               {omitted, "old binaries and release assets"},
 }
 
+var operatorPrefixes = []string{"dibs.toml.bak-", "solis-forward."}
+
 var dataPrefixes = map[string]string{
-	"rollback-":         "old binaries and release assets",
-	".rollback-":        "old binaries and release assets",
-	".ledger-":          "in-flight ledger replacement",
-	".snapshot-":        "in-flight snapshot replacement",
-	".dibs-age-":        "in-flight encrypted output",
-	".dibs-verified-":   "in-flight backup verification",
-	".backup-record-":   "private configuration publication temporary",
-	".dibs-restore-":    "in-flight restore staging",
-	".relocation-":      "in-flight relocation metadata",
-	".relocated-hub-":   "in-flight relocation metadata",
-	".service-":         "in-flight local service metadata",
-	"dibs.toml.before-": "old local settings",
+	"notification-receipt-": "private temporary reply socket directory",
+	".client-drift-":        "in-flight client drift receipt replacement",
+	".guest-release-":       "in-flight release cache replacement",
+	"rollback-":             "old binaries and release assets",
+	".rollback-":            "old binaries and release assets",
+	".ledger-":              "in-flight ledger replacement",
+	".snapshot-":            "in-flight snapshot replacement",
+	".dibs-age-":            "in-flight encrypted output",
+	".dibs-verified-":       "in-flight backup verification",
+	".backup-record-":       "private configuration publication temporary",
+	".dibs-restore-":        "in-flight restore staging",
+	".relocation-":          "in-flight relocation metadata",
+	".relocated-hub-":       "in-flight relocation metadata",
+	".service-":             "in-flight local service metadata",
+	"dibs.toml.before-":     "old local settings",
 }
 
 func classification(name string) (fileClass, bool) {
@@ -115,6 +132,11 @@ func classification(name string) (fileClass, bool) {
 	for prefix, reason := range dataPrefixes {
 		if strings.HasPrefix(name, prefix) {
 			return fileClass{omitted, reason}, true
+		}
+	}
+	for _, prefix := range operatorPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return fileClass{operatorFile, "local operator file"}, true
 		}
 	}
 	if NumericTemp(name, ".backup-stage-") {
@@ -145,17 +167,38 @@ func NumericTemp(name, prefix string) bool {
 	return err == nil
 }
 
-// UnknownNames lists only the names of unclassified directory entries.
-func UnknownNames(dir string, declared ...string) ([]string, error) {
+// Inventory reports counts and a small, bounded sample of unclassified names.
+// Operator files are counted separately to avoid routine backup warnings.
+type Inventory struct {
+	Unknown  int
+	Sample   []string
+	Operator int
+}
+
+const inventorySampleSize = 8
+
+// InspectInventory reads names only, including when thousands of files are present.
+func InspectInventory(dir string, declared ...string) (Inventory, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return Inventory{}, err
 	}
-	var unknown []string
+	var result Inventory
 	for _, entry := range entries {
-		if _, ok := classification(entry.Name()); !ok && !slices.Contains(declared, entry.Name()) {
-			unknown = append(unknown, entry.Name())
+		name := entry.Name()
+		if class, ok := classification(name); ok {
+			if class.kind == operatorFile {
+				result.Operator++
+			}
+			continue
+		}
+		if slices.Contains(declared, name) {
+			continue
+		}
+		result.Unknown++
+		if len(result.Sample) < inventorySampleSize {
+			result.Sample = append(result.Sample, name)
 		}
 	}
-	return unknown, nil
+	return result, nil
 }

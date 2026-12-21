@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/appfirewall"
-	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/humanauth"
@@ -155,6 +154,7 @@ func (d *diagnosis) prose(line string) {
 }
 
 func (d *diagnosis) runLocal(dir string, verbose bool) error {
+	d.checkBackup(dir, time.Now())
 	ok, bad, warn := d.ok, d.bad, d.warn
 
 	// ── the daemon ───────────────────────────────────────────────────────
@@ -213,9 +213,6 @@ func (d *diagnosis) runLocal(dir string, verbose bool) error {
 		return earlyDoctorResult(d.probs, d.warns)
 	}
 	ok("daemon answering on " + addr())
-	if unknown, err := boardbackup.UnknownNames(dir); err == nil && len(unknown) != 0 {
-		warn("backup has unclassified board files: "+strings.Join(unknown, ", "), "review the backup inventory")
-	}
 
 	var tl struct {
 		Result struct {

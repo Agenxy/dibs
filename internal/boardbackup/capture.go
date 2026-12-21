@@ -35,13 +35,14 @@ const (
 
 // Manifest identifies the exact committed board prefix and its replay limits.
 type Manifest struct {
-	Version int         `json:"version"`
-	Node    string      `json:"node"`
-	Serial  uint64      `json:"serial"`
-	Head    string      `json:"head"`
-	At      time.Time   `json:"at"`
-	Limits  core.Limits `json:"limits"`
-	Unknown []string    `json:"unknown_top_level,omitempty"`
+	Version      int         `json:"version"`
+	Node         string      `json:"node"`
+	Serial       uint64      `json:"serial"`
+	Head         string      `json:"head"`
+	At           time.Time   `json:"at"`
+	Limits       core.Limits `json:"limits"`
+	UnknownCount int         `json:"unknown_top_level_count,omitempty"`
+	Unknown      []string    `json:"unknown_top_level,omitempty"`
 }
 
 type archiveFile struct {
@@ -177,7 +178,9 @@ func (c *Capture) Close() {
 func (c *Capture) RequiredSpace() (uint64, error) {
 	var total uint64 = 1 << 20 // manifest and filesystem metadata
 	for _, file := range c.files {
-		total += uint64(file.size)
+		if file.size > 0 {
+			total += uint64(file.size)
+		}
 	}
 	err := fs.WalkDir(c.root.FS(), "blobs", func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -185,7 +188,9 @@ func (c *Capture) RequiredSpace() (uint64, error) {
 		}
 		info, err := d.Info()
 		if err == nil && info.Mode().IsRegular() {
-			total += uint64(info.Size())
+			if size := info.Size(); size > 0 {
+				total += uint64(size)
+			}
 		}
 		return err
 	})
@@ -195,11 +200,12 @@ func (c *Capture) RequiredSpace() (uint64, error) {
 // Stage copies the captured prefix to a private directory, replays it, copies
 // only the replayed blob set and verifies it before any archive is sent.
 func (c *Capture) Stage(ctx context.Context, stage string) error {
-	var err error
-	c.Manifest.Unknown, err = UnknownNames(c.root.Name(), c.declared...)
+	inventory, err := InspectInventory(c.root.Name(), c.declared...)
 	if err != nil {
 		return err
 	}
+	c.Manifest.UnknownCount = inventory.Unknown
+	c.Manifest.Unknown = inventory.Sample
 	for _, file := range c.files {
 		if dataFiles[file.name].kind == filteredNonces {
 			continue

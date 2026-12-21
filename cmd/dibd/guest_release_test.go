@@ -30,7 +30,7 @@ const daemonFixtureHomeEnv = "DIBS_TEST_DAEMON_FIXTURE_HOME"
 // This recording executable proves process/issuer wiring, NOT cryptography.
 // The real historical signed bundle has a separate network-denied probe.
 func TestMain(m *testing.M) {
-	if response, ok := os.LookupEnv("DIBS_TEST_RELOCATION_SUPGANG_RESPONSE"); ok {
+	if response, ok := os.LookupEnv("DIBS_TEST_RELOCATION_SUPGANG_RESPONSE"); ok && filepath.Base(os.Args[0]) == "supgang" {
 		os.Exit(fakeRelocationSupgang(response))
 	}
 	if response, ok := os.LookupEnv("DIBS_TEST_LINK_SUPGANG_RESPONSE"); ok {

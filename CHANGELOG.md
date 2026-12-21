@@ -5,6 +5,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Daily encrypted live-board backups on macOS and Linux. The hub verifies the
+  encrypted cut before sending it, and restore checks a signed receipt and
+  leaves the board cold until explicit relocation. `dibs doctor` reports
+  failed or stale backups.
+
+### Fixed
+
+- A killed credential cache writer no longer leaves its pending writes in the
+  way of the next recovery transaction.
+
 ## [0.0.40] - 2026-12-21
 
 ### Added

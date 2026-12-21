@@ -74,11 +74,18 @@ func filterNonces(src io.Reader, live map[string]bool) (map[string]string, error
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("trailing data in harness recovery cache")
 	}
+	retainNonceMetadata(selected, metadata, scopes)
+	return selected, nil
+}
+
+func retainNonceMetadata(selected, metadata map[string]string, scopes map[string]bool) {
 	for key, value := range metadata {
-		if strings.HasPrefix(key, "owner:v1:") && scopes[value] ||
-			scopes[strings.TrimPrefix(key, "scope:v1:")] {
+		scope, ok := strings.CutPrefix(key, "scope:v1:")
+		if !ok {
+			scope = value
+		}
+		if scopes[scope] {
 			selected[key] = value
 		}
 	}
-	return selected, nil
 }

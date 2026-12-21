@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 func TestLiveBackupCapturesCommittedPrefixOverOwnerIPC(t *testing.T) {
@@ -193,10 +195,10 @@ func backupToolCall(ctx context.Context, client *http.Client, url, name string, 
 	return decoded, err
 }
 
-func TestEncryptedBackupRestoresColdAndRefusesWrongDigest(t *testing.T) {
+func TestEncryptedBackupRestoresColdAndRefusesUnsignedReceipt(t *testing.T) {
 	dir := qShortDir(t)
-	addr, stop := qStartBoard(t, dir)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	addr, stop, _ := qStartBoardCaptured(t, dir, "PATH=/usr/bin:/bin")
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil)}
 	const liveNonce = "restored-live-recovery-fixture"
@@ -208,15 +210,24 @@ func TestEncryptedBackupRestoresColdAndRefusesWrongDigest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for i := range 2048 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("unclassified-fixture-%05d", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	custody := filepath.Join(t.TempDir(), "custody")
 	hub := machineid.Fingerprint()
+	signer, err := boardbackup.InitSigningKey(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	storage := strings.Repeat("b", 32)
-	if err := boardbackup.MakeRecoveryKey(custody, hub, storage); err == nil {
+	if err := boardbackup.MakeRecoveryKey(custody, hub, storage, signer); err == nil {
 		t.Fatal("the hub could mint its own recovery private key")
 	}
 	prior := os.Getenv(machineid.EnvOverride)
 	t.Setenv(machineid.EnvOverride, "backup-test-third-computer")
-	if err := boardbackup.MakeRecoveryKey(custody, hub, storage); err != nil {
+	if err := boardbackup.MakeRecoveryKey(custody, hub, storage, signer); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(machineid.EnvOverride, prior)
@@ -229,19 +240,37 @@ func TestEncryptedBackupRestoresColdAndRefusesWrongDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sender := backupFixtureTool(t, ctx, client, "http://"+addr, "register", map[string]any{"name": "post-cut-sender"})
+	backupFixtureTool(t, ctx, client, "http://"+addr, "send", map[string]any{
+		"token": sender["token"], "to": worker["agent_id"], "type": "notify", "body": "written after verified cut",
+	})
 	stop()
+	if err := os.Rename(dir, dir+"-fenced"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir + "-fenced") })
 
 	recovery := filepath.Join(custody, boardbackup.RecoveryIdentityFile)
-	target := filepath.Join(t.TempDir(), "restore")
-	if _, err := boardbackup.Restore(ctx, archive, recovery, strings.Repeat("a", 64), target); err == nil {
-		t.Fatal("restore accepted a digest different from the verified receipt")
+	target := filepath.Join(qShortDir(t), "restore")
+	wrong := receipt
+	wrong.SHA256 = strings.Repeat("a", 64)
+	if _, err := boardbackup.Restore(ctx, archive, recovery, wrong, target); err == nil || !strings.Contains(err.Error(), "not signed") {
+		t.Fatalf("restore accepted an altered receipt or failed for the wrong reason: %v", err)
+	}
+	unsigned := receipt
+	unsigned.Sig = nil
+	if _, err := boardbackup.Restore(ctx, archive, recovery, unsigned, target); err == nil || !strings.Contains(err.Error(), "not signed") {
+		t.Fatalf("restore accepted an unsigned receipt whose digest matched: %v", err)
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatal("a failed restore exposed a board directory")
 	}
-	cut, err := boardbackup.Restore(ctx, archive, recovery, receipt.SHA256, target)
+	cut, err := boardbackup.Restore(ctx, archive, recovery, receipt, target)
 	if err != nil || cut.Head != receipt.Cut.Head || cut.Serial != receipt.Cut.Serial {
 		t.Fatalf("restore did not reproduce the verified cut: %+v %v", cut, err)
+	}
+	if cut.UnknownCount != 2048 || len(cut.Unknown) != 8 {
+		t.Fatalf("unexpected bounded inventory: count %d and sample %q", cut.UnknownCount, cut.Unknown)
 	}
 	if err := prepareBoardDirectory(target, false, false); err == nil || !strings.Contains(err.Error(), "-relocate") {
 		t.Fatalf("restored directory did not stay cold: %v", err)
@@ -265,7 +294,44 @@ func TestEncryptedBackupRestoresColdAndRefusesWrongDigest(t *testing.T) {
 	if err := boardbackup.CheckRestoreCut(target, cut.Node, cut.Serial+1, cut.Head); err == nil {
 		t.Fatal("promotion accepted a replay beyond the verified cut")
 	}
-	if _, err := boardbackup.Restore(ctx, archive, recovery, receipt.SHA256, target); err == nil {
+	if _, err := boardbackup.Restore(ctx, archive, recovery, receipt, target); err == nil {
 		t.Fatal("restore overwrote an existing directory")
+	}
+	promoteBackupFixture(t, ctx, target, worker["token"].(string), cut.Node)
+}
+
+func promoteBackupFixture(t *testing.T, ctx context.Context, dir, token, sourceHost string) {
+	t.Helper()
+	helper := filepath.Join(t.TempDir(), "supgang")
+	if err := os.WriteFile(helper, testexec.NativeFixtureImage(t), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prepare := exec.Command(helper, "--dibs-test-prepare")
+	prepare.Env = nativeProbeEnv(t.TempDir(), "", "")
+	testexec.PrepareExecutable(t, prepare)
+	host := strings.Repeat("c", 64)
+	addr, stop, _ := qStartBoardCaptured(t, dir,
+		"DIBS_Q_RELOCATE=1", "DIBS_MACHINE_ID=backup-destination-fixture", "DIBS_NOTIFY=off",
+		"PATH="+filepath.Dir(helper)+":/usr/bin:/bin",
+		`DIBS_TEST_RELOCATION_SUPGANG_RESPONSE={"schema":"supgang.status/v4","status":"ok","node_id":"`+host+`","service":"running"}`)
+	defer stop()
+	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil)}
+	inbox := backupFixtureTool(t, ctx, client, "http://"+addr, "inbox", map[string]any{"token": token})
+	raw, err := json.Marshal(inbox)
+	if err != nil || bytes.Contains(raw, []byte("written after verified cut")) {
+		t.Fatalf("promoted board exposed a post-cut write: %s, %v", raw, err)
+	}
+	newcomer := backupFixtureTool(t, ctx, client, "http://"+addr, "register", map[string]any{
+		"name": "after-restore", "detail": true,
+	})
+	raw, err = json.Marshal(newcomer)
+	if err != nil || !bytes.Contains(raw, []byte(host)) {
+		t.Fatalf("promoted board did not bind its own host identity: %s, %v", raw, err)
+	}
+	if err := boardbackup.CheckRestoreStart(dir, false); err != nil {
+		t.Fatalf("committed relocation did not clear the cold marker: %v", err)
+	}
+	if !strings.Contains(readTrimmed(filepath.Join(dir, departedFile)), sourceHost) {
+		t.Fatal("promotion lost the source host fence")
 	}
 }
