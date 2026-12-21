@@ -500,7 +500,7 @@ func configureAppService(installed, selected string) (bool, error) {
 	if address == "" {
 		address = defaultAddr
 	}
-	if _, err := waitForBoard(address, 10*time.Second, nil); err != nil {
+	if err := waitForAppServiceBoard(p.dir, originFor(address)); err != nil {
 		return true, fmt.Errorf("background service registration did not produce a serving board: %w; "+
 			"run dibs doctor, then dibs configure --service", err)
 	}
@@ -523,23 +523,10 @@ func requestInstalledFolderAccess(dir string) {
 		address = live.addr
 	}
 	endpoint := originFor(address)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		board, err := appServiceBoard(dir, endpoint)
-		if err == nil {
-			if board.Node == "" || !servedFromHere(dir, board.Node) {
-				fmt.Fprintln(os.Stderr, "folder access was not requested: the serving board is not verified "+
-					"as this machine; run dibs doctor")
-				return
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			fmt.Fprintln(os.Stderr, "folder access was not requested: daemon startup did not "+
-				"finish:", err, "; run dibs doctor --request-folder-access")
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+	if err := waitForAppServiceBoard(dir, endpoint); err != nil {
+		fmt.Fprintln(os.Stderr, "folder access was not requested: daemon startup did not "+
+			"finish:", err, "; run dibs doctor --request-folder-access")
+		return
 	}
 	requested, err := requestFolderAccessAt(dir, endpoint)
 	if err != nil {
@@ -554,6 +541,26 @@ func requestInstalledFolderAccess(dir string) {
 	}
 	fmt.Println("Desktop, Documents and Downloads access requested from the daemon. " +
 		"Requested is not granted; check dibs doctor and System Settings → Privacy & Security → Files & Folders → Dibs.")
+}
+
+// Installation already resolved the profile to an absolute path. Carry that
+// exact selection through readiness too, not the caller's possibly relative
+// DIBS_DIR or foreign DIBS_ADDR. This is also the folder-read acquisition proof.
+func waitForAppServiceBoard(dir, endpoint string) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		board, err := appServiceBoard(dir, endpoint)
+		if err == nil {
+			if board.Node == "" || !servedFromHere(dir, board.Node) {
+				return errors.New("the serving board is not verified as this machine; run dibs doctor")
+			}
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func appServiceBoard(dir, endpoint string) (boardView, error) {

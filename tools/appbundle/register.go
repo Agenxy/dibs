@@ -6,8 +6,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"time"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 // An explicit installation step, never part of building a preview. Keep this
@@ -19,7 +20,7 @@ func registerInstalledBundle(app string) error {
 	const registrar = "/System/Library/Frameworks/CoreServices.framework/Frameworks/" +
 		"LaunchServices.framework/Support/lsregister"
 	// #nosec G204 -- fixed system registrar; app is the installer's output flag.
-	cmd := exec.CommandContext(ctx, registrar, "-f", app)
+	cmd := procexec.Command(ctx, registrar, "-f", app)
 	cmd.WaitDelay = time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("register installed app with LaunchServices: %w: %s", err, out)
