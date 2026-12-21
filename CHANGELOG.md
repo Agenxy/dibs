@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.41] - 2026-12-21
+
 ### Added
 
 - Joined host bridges attempt one passive local outage notice after five awake
