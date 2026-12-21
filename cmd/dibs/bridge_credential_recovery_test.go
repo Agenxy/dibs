@@ -51,12 +51,8 @@ func newCustodyFixture(t *testing.T, version string) (*recoveryStdio, string) {
 		"clientInfo":      map[string]any{"name": "claude-code", "version": version},
 	})
 	first := custodyFixtureCall(t, f, "register", map[string]any{"name": "old-worker"})
-	if first["rpc_error"] == nil {
-		t.Fatal("first receipt did not wait for independent confirmation")
-	}
-	second := custodyFixtureCall(t, f, "register", map[string]any{"name": "old-worker"})
-	id, ok := second["agent_id"].(string)
-	if !ok || id == "" || second["credential_mode"] != "bridge" || second["token"] != nil {
+	id, ok := first["agent_id"].(string)
+	if !ok || id == "" || first["credential_mode"] != "bridge" || first["token"] != nil {
 		t.Fatal("fixture did not establish the managed mailbox")
 	}
 	return f, id
@@ -137,13 +133,16 @@ func TestCustodyResumesSameMailboxAcrossVerifiedTransportChanges(t *testing.T) {
 	accepted.Store(key)
 	var board atomic.Value
 	board.Store("recovery-host")
+	var refuseAuthority atomic.Bool
+	var identityRequests atomic.Int32
 	daemon := mcp.New(f.eng)
 	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(hostauth.Header) != accepted.Load() {
+		if refuseAuthority.Load() || r.Header.Get(hostauth.Header) != accepted.Load() {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		if r.URL.Path == hostauth.IdentityPath {
+			identityRequests.Add(1)
 			_ = json.NewEncoder(w).Encode(hostauth.Identity{HostID: "fixture-host", NodeID: board.Load().(string)})
 			return
 		}
@@ -160,15 +159,24 @@ func TestCustodyResumesSameMailboxAcrossVerifiedTransportChanges(t *testing.T) {
 	writeJoinFixture(t, filepath.Join(f.dir, "dibs.toml"),
 		"addr = "+strconv.Quote(strings.TrimPrefix(hub.URL, "https://"))+"\nclient_transport = \"https\"\n")
 	assertCustodyResumes(t, f, id)
+	for range 4 {
+		assertCustodyCall(t, custodyFixtureCall(t, f, "check_in", map[string]any{}), true)
+	}
+	assertIdentityRequests(t, &identityRequests, 1)
 
+	// A refusal on the existing connection invalidates the cached authority
+	// even when the URL, host credential and TLS pin have stayed the same.
+	refuseAuthority.Store(true)
+	assertCustodyCall(t, custodyFixtureCall(t, f, "check_in", map[string]any{}), false)
+	refuseAuthority.Store(false)
 	board.Store("different-fixture-board")
 	refused := custodyFixtureCall(t, f, "resume", map[string]any{"nonce": bridgeCredentialValue})
 	if refused["token"] != nil || !strings.Contains(
 		string(marshalFixtureResult(t, refused["rpc_error"])), "select the mailbox's original board") {
 		t.Fatal("a verified but different board did not produce the original-board hint")
 	}
+	assertIdentityRequests(t, &identityRequests, 2)
 	board.Store("recovery-host")
-	assertCustodyCall(t, custodyFixtureCall(t, f, "check_in", map[string]any{}), true)
 
 	// The daemon allows one resume per mailbox per ten seconds.
 	time.Sleep(10 * time.Second)
@@ -176,6 +184,11 @@ func TestCustodyResumesSameMailboxAcrossVerifiedTransportChanges(t *testing.T) {
 	accepted.Store(replacement)
 	writeJoinFixture(t, filepath.Join(f.dir, hostauth.File), replacement)
 	assertCustodyResumes(t, f, id)
+	assertIdentityRequests(t, &identityRequests, 3)
+
+	trustDiagnosticServer(t, f.dir, hub)
+	f.exchange("tools/list", nil)
+	assertIdentityRequests(t, &identityRequests, 4)
 
 	time.Sleep(10 * time.Second)
 	if err := os.Remove(filepath.Join(f.dir, joinedHostMode)); err != nil {
@@ -184,6 +197,13 @@ func TestCustodyResumesSameMailboxAcrossVerifiedTransportChanges(t *testing.T) {
 	writeJoinFixture(t, filepath.Join(f.dir, "node_id"), "recovery-host\n")
 	writeJoinFixture(t, filepath.Join(f.dir, "dibs.toml"), string(original))
 	assertCustodyResumes(t, f, id)
+}
+
+func assertIdentityRequests(t *testing.T, requests *atomic.Int32, want int32) {
+	t.Helper()
+	if got := requests.Load(); got != want {
+		t.Fatalf("joined identity requests = %d, want %d", got, want)
+	}
 }
 
 func newCustodyHostCredential(t *testing.T) string {
@@ -251,10 +271,6 @@ func recoverLaneAfterSidecar(t *testing.T, f *recoveryStdio, session, name strin
 	t.Helper()
 	writeCustodySession(t, f.dir, session)
 	f.exchange("tools/list", nil)
-	first := custodySessionCall(t, f, session, "register", map[string]any{"name": name})
-	if first["rpc_error"] == nil {
-		t.Fatal("new native scope did not require another verified call")
-	}
 	saved := custodySessionCall(t, f, session, "register", map[string]any{"name": name})
 	id, _ := saved["agent_id"].(string)
 	if id == "" || saved["credential_mode"] != "bridge" || saved["token"] != nil {

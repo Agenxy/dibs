@@ -97,19 +97,35 @@ func ownCAFile() string { return filepath.Join(paths.DataDir(), "tls-ca.pem") }
 func trustedPool() *x509.CertPool { return trustedPoolIn(paths.DataDir()) }
 
 func trustedPoolIn(dir string) *x509.CertPool {
+	pinned, own := boardTrustRoots(dir)
+	return trustedPoolFrom(pinned, own)
+}
+
+func boardTrustRoots(dir string) (pinned, own []byte) {
+	var err error
 	// #nosec G304 -- the daemon's own data directory
-	pinned, pinErr := os.ReadFile(filepath.Join(dir, "trusted-certs.pem"))
+	pinned, err = os.ReadFile(filepath.Join(dir, "trusted-certs.pem"))
+	if err != nil {
+		pinned = nil
+	}
 	// #nosec G304 -- the daemon's own data directory
-	own, ownErr := os.ReadFile(filepath.Join(dir, "tls-ca.pem"))
-	if pinErr != nil && ownErr != nil {
+	own, err = os.ReadFile(filepath.Join(dir, "tls-ca.pem"))
+	if err != nil {
+		own = nil
+	}
+	return pinned, own
+}
+
+func trustedPoolFrom(pinned, own []byte) *x509.CertPool {
+	if len(pinned) == 0 && len(own) == 0 {
 		return nil
 	}
 	pool, err := x509.SystemCertPool()
 	if err != nil || pool == nil {
 		pool = x509.NewCertPool()
 	}
-	added := pinErr == nil && pool.AppendCertsFromPEM(pinned)
-	if ownErr == nil && pool.AppendCertsFromPEM(own) {
+	added := pool.AppendCertsFromPEM(pinned)
+	if pool.AppendCertsFromPEM(own) {
 		added = true
 	}
 	if !added {
@@ -124,6 +140,10 @@ func daemonClient(timeout time.Duration) *http.Client {
 }
 
 func daemonClientIn(dir string, timeout time.Duration) *http.Client {
+	return daemonClientForProfile(dir, timeout, nil)
+}
+
+func daemonClientForProfile(dir string, timeout time.Duration, profile *bridgeProfile) *http.Client {
 	c := &http.Client{Timeout: timeout, CheckRedirect: localtransport.RefuseRedirect}
 	rt := http.DefaultTransport
 	// Trust is read only after one request selects and verifies its private
@@ -143,7 +163,7 @@ func daemonClientIn(dir string, timeout time.Duration) *http.Client {
 	// bridge from a hook from any other Go program on the network, and
 	// the first question about a request ("which build is this?") had no
 	// answer in the log at all.
-	c.Transport = transport.Stamp(&guardedTransport{next: rt, dir: dir})
+	c.Transport = transport.Stamp(&guardedTransport{next: rt, dir: dir, bridgeProfile: profile})
 	return c
 }
 

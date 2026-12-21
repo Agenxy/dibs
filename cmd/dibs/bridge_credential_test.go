@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,8 +57,8 @@ func proveManagedCredentialStdio(t *testing.T, method string) {
 			"io.modelcontextprotocol/clientInfo":      info,
 		}}
 	}
-	f.exchange(method, params)
-	f.exchange("tools/list", nil)
+	assertCustodyOpening(t, f.exchange(method, params), true)
+	assertCustodyCatalog(t, f.exchange("tools/list", nil), true)
 	dir := principalDirectory(f.dir)
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal("the actual bridge did not qualify its private native lane", err)
@@ -77,10 +79,6 @@ func proveManagedCredentialStdio(t *testing.T, method string) {
 			t.Fatal("the actual receipt issuer did not stamp the call")
 		}
 		return hook.Specific.Input
-	}
-	first := f.call("register", receipt("register", false, map[string]any{"name": "fixture-parent"}))
-	if first["rpc_error"] == nil || first["token"] != nil {
-		t.Fatal("first receipt activated custody without independent confirmation")
 	}
 	parent := f.call("register", receipt("register", false, map[string]any{"name": "fixture-parent"}))
 	if parent["agent_id"] == nil || parent["credential_mode"] != "bridge" || parent["token"] != nil || parent["nonce"] != nil {
@@ -109,6 +107,93 @@ func proveManagedCredentialStdio(t *testing.T, method string) {
 	saved, err := localtransport.ReadPrivateSingleFile(filepath.Join(f.dir, scopedNonceStore))
 	if err != nil || !bytes.Contains(saved, []byte("credential:v1:")) {
 		t.Fatal("the managed identity was not persisted to the private scoped store")
+	}
+}
+
+func TestManagedCredentialUnqualifiedOpeningKeepsExplicitRegistration(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("verified Unix credentials")
+	}
+	f := newRecoveryStdioMode(t, "", "", true)
+	f.exchange("initialize", map[string]any{
+		"protocolVersion": "2025-11-25",
+		"clientInfo":      map[string]any{"name": "claude-code", "version": "2.1.219"},
+	})
+	assertCustodyOpening(t, f.exchange("server/discover", nil), false)
+	assertCustodyCatalog(t, f.exchange("tools/list", nil), false)
+	saved := f.call("register", map[string]any{"name": "legacy-explicit", "nonce": "fixture-explicit-recovery"})
+	if saved["agent_id"] == nil || saved["token"] == nil || saved["credential_mode"] == "bridge" {
+		t.Fatal("unqualified native registration stopped using explicit credentials")
+	}
+}
+
+func TestManagedCredentialOpeningKeepsExplicitRecoveryNonce(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("verified Unix credentials")
+	}
+	f := newRecoveryStdioMode(t, "", "", true)
+	t.Setenv("HOME", f.dir)
+	const name, nonce = "explicit-recovery-worker", "fixture-explicit-recovery"
+	saved := f.direct(t, "register", map[string]any{"name": name, "nonce": nonce})
+	assertCustodyOpening(t, f.exchange("initialize", map[string]any{
+		"protocolVersion": "2025-11-25",
+		"clientInfo":      map[string]any{"name": "claude-code", "version": "2.1.310"},
+	}), true)
+	recovered := custodyFixtureCall(t, f, "register", map[string]any{"name": name, "nonce": nonce})
+	if saved["agent_id"] == nil || recovered["agent_id"] != saved["agent_id"] ||
+		recovered["token"] == nil || recovered["credential_mode"] == "bridge" {
+		t.Fatal("qualified bridge did not retain explicit nonce recovery")
+	}
+}
+
+func assertCustodyOpening(t *testing.T, wire []byte, managed bool) {
+	t.Helper()
+	var env struct {
+		Result struct {
+			Instructions string
+		}
+	}
+	if err := json.Unmarshal(wire, &env); err != nil {
+		t.Fatal(err)
+	}
+	instructions := env.Result.Instructions
+	qualified := strings.Contains(instructions, "Omit nonce") &&
+		strings.Contains(instructions, "check_in without token")
+	explicit := strings.Contains(instructions, "pid, nonce") &&
+		strings.Contains(instructions, "Keep the token and nonce")
+	if qualified != managed || explicit == managed {
+		t.Fatal("opening instructions do not match the session’s credential mode")
+	}
+}
+
+func assertCustodyCatalog(t *testing.T, wire []byte, managed bool) {
+	t.Helper()
+	var env struct {
+		Result struct {
+			Tools []struct {
+				Name, Description string
+				InputSchema       struct {
+					Required   []string
+					Properties map[string]struct{ Description string }
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(wire, &env); err != nil {
+		t.Fatal(err)
+	}
+	var register, checkIn bool
+	for _, tool := range env.Result.Tools {
+		switch tool.Name {
+		case "register":
+			register = strings.Contains(tool.Description, "Omit nonce") == managed &&
+				strings.Contains(tool.InputSchema.Properties["nonce"].Description, "Omit for your bridge-managed mailbox") == managed
+		case "check_in":
+			checkIn = slices.Contains(tool.InputSchema.Required, "token") != managed
+		}
+	}
+	if !register || !checkIn {
+		t.Fatal("first catalog did not advertise the correct register and check-in credentials")
 	}
 }
 
@@ -217,13 +302,6 @@ func TestManagedRegistrationKeepsAStoredScopedMailbox(t *testing.T) {
 	args := map[string]any{"name": name, "cwd": project}
 	if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, "register", "", args, time.Now())) == 0 {
 		t.Fatal("could not stamp the registered lane")
-	}
-	first := f.call("register", args)
-	if first["rpc_error"] == nil {
-		t.Fatal("first receipt activated custody without independent confirmation")
-	}
-	if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, "register", "", args, time.Now())) == 0 {
-		t.Fatal("could not confirm the registered lane")
 	}
 	saved := f.call("register", args)
 	if saved["agent_id"] != prior["agent_id"] || saved["credential_mode"] != "bridge" || saved["token"] != nil {

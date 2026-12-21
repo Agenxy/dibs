@@ -42,6 +42,11 @@ type principalLane struct {
 
 func principalDirectory(dir string) string { return filepath.Join(dir, "bridge-principals") }
 
+func ownPrincipalLane(dir, session string) bool {
+	live, ok := readPrincipalLane(filepath.Join(principalDirectory(dir), "lane-"+session), session)
+	return ok && live == (principalLane{PID: os.Getpid(), Start: bridgeStarted()})
+}
+
 func publishPrincipalLane(dir, session string) error {
 	folder := principalDirectory(dir)
 	if err := localtransport.CheckDirectoryBoundary(dir); err != nil {

@@ -42,7 +42,6 @@ type bridgeBootstrap struct {
 	managedHandoffs map[string]string
 	managedRoutes   sync.Map // digest to the verified route that issued the token
 	managedCatalog  bool
-	principalSeen   string
 }
 
 type bootstrapFallback struct{ error }
@@ -110,8 +109,18 @@ func (b *bridgeBootstrap) savedManagedCredential() (string, bridgeCredential, br
 }
 
 func (b *bridgeBootstrap) exposesManagedCatalog() bool {
-	_, record, _ := b.savedManagedCredential()
-	return record.Agent != ""
+	if !b.managed || b.route == nil {
+		return false
+	}
+	scope := nativeClaudeCredentialScope()
+	if scope == "" {
+		return false
+	}
+	where, err := credentialRouteFor(b.route)
+	if err != nil {
+		return false
+	}
+	return ownPrincipalLane(where.profile.dir, strings.TrimPrefix(scope, "claude:"))
 }
 
 func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct{}) ([]byte, *http.Request, error) {
@@ -136,26 +145,34 @@ func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct
 	if err != nil {
 		return nil, nil, err
 	}
+	if custody != nil && custody.route.profile.joined {
+		custody.joinedCache = &b.route.joined
+	}
 	return line, configureCredentialRequest(req, custody), nil
 }
 
 func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byte, []byte)) {
+	method := methodOf(line)
+	view := managedOpeningMethod(method) && b.exposesManagedCatalog()
 	b.mu.Lock()
-	if method := methodOf(line); method == "server/discover" || method == "initialize" {
+	if method == "server/discover" || method == "initialize" {
 		b.opening = bytes.Clone(line)
 	}
 	offline := b.offline
 	b.mu.Unlock()
 	if offline {
 		if reply, ok := mcp.BootstrapReply(line); ok {
-			b.writeBootstrap(line, reply, saw)
+			b.writeBootstrap(line, reply, saw, view)
 		} else if reply := boardStartingReply(line); reply != nil {
 			b.out.line(reply)
 		}
 		return
 	}
-	if methodOf(line) == "tools/list" && b.exposesManagedCatalog() {
+	if view {
 		req = req.WithContext(context.WithValue(req.Context(), managedCatalogContext{}, true))
+	}
+	if method == "tools/list" {
+		b.managedCatalog = view
 	}
 	if call := credentialCallFrom(req); call != nil && call.lifecycle {
 		next := saw
@@ -174,14 +191,18 @@ func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byt
 	forwardWith(b.client, req, line, b.out, saw, b.exchange)
 }
 
-func (b *bridgeBootstrap) writeBootstrap(line, reply []byte, saw func([]byte, []byte)) {
+func (b *bridgeBootstrap) writeBootstrap(line, reply []byte, saw func([]byte, []byte), view bool) {
 	if reply == nil {
 		return
 	}
-	if claudeChannel {
-		reply = withChannelCapability(line, reply)
+	if view {
+		reply = managedOpeningReply(methodOf(line), reply)
 	}
-	if b.out.writeLine(reply) == nil && saw != nil {
+	written := reply
+	if claudeChannel {
+		written = withChannelCapability(line, written)
+	}
+	if b.out.writeLine(written) == nil && saw != nil {
 		saw(line, reply)
 	}
 }

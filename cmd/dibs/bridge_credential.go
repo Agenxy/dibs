@@ -14,10 +14,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agenxy/dibs/internal/harnessenv"
@@ -36,7 +38,14 @@ type bridgeCredentialRoute struct {
 	profile bridgeProfile
 	origin  string
 	board   string
+	host    string
 	digest  [sha256.Size]byte
+	trust   [sha256.Size]byte
+}
+
+type joinedCredentialCache struct {
+	mu    sync.Mutex
+	proof bridgeCredentialRoute
 }
 
 type bridgeCredentialCall struct {
@@ -49,9 +58,9 @@ type bridgeCredentialCall struct {
 	secondary   bool
 	session     string
 	childID     string
-	confirmed   bool
 	parentAgent string
 	background  bool
+	joinedCache *joinedCredentialCache
 }
 
 type bridgeCredentialContext struct{}
@@ -118,36 +127,79 @@ func credentialRouteFor(route *bridgeRoute) (bridgeCredentialRoute, error) {
 	if err != nil {
 		return bridgeCredentialRoute{}, err
 	}
-	key, board, err := verifiedCredentialBoard(profile, origin)
+	return route.credentialAuthority(profile, origin)
+}
+
+func (r *bridgeRoute) credentialAuthority(profile bridgeProfile, origin string) (bridgeCredentialRoute, error) {
+	if profile.joined {
+		return r.joined.verify(profile, origin)
+	}
+	if profile.kind != localtransport.Local {
+		return bridgeCredentialRoute{}, errors.New("managed credentials require a private local or joined profile")
+	}
+	key, err := localSecretIn(profile.dir)
+	if err != nil || key == "" {
+		return bridgeCredentialRoute{}, errors.New("managed credentials require local board authority")
+	}
+	data, err := localtransport.ReadPrivateSingleFile(filepath.Join(profile.dir, "node_id"))
+	board := strings.TrimSpace(string(data))
+	if err != nil || board == "" {
+		return bridgeCredentialRoute{}, errors.New("managed credentials require a verified board identity")
+	}
+	return bridgeCredentialRoute{profile: profile, origin: origin, board: board, digest: sha256.Sum256([]byte(key))}, nil
+}
+
+func joinedCredentialInputs(profile bridgeProfile, origin string) (bridgeCredentialRoute, error) {
+	base, err := url.Parse(origin)
+	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil {
+		return bridgeCredentialRoute{}, errors.New("managed custody requires a verified HTTPS joined board")
+	}
+	trust, err := joinedTrustFor(profile.dir, &http.Request{URL: base})
 	if err != nil {
 		return bridgeCredentialRoute{}, err
 	}
-	return bridgeCredentialRoute{profile, origin, board, sha256.Sum256([]byte(key))}, nil
+	key, err := readHostCredential(profile.dir)
+	if err != nil {
+		return bridgeCredentialRoute{}, err
+	}
+	return bridgeCredentialRoute{
+		profile: profile, origin: origin, host: identityOnDisk(profile.dir),
+		digest: sha256.Sum256([]byte(key)), trust: trust.fingerprint(),
+	}, nil
 }
 
-func verifiedCredentialBoard(profile bridgeProfile, origin string) (key, board string, err error) {
-	switch {
-	case profile.joined:
-		key, err = readHostCredential(profile.dir)
-		if err != nil {
-			return "", "", err
-		}
-		board, err = verifyJoinHost(profile.dir, origin, identityOnDisk(profile.dir))
-	case profile.kind == localtransport.Local:
-		key, err = localSecretIn(profile.dir)
-		if err != nil {
-			return "", "", err
-		}
-		var data []byte
-		data, err = localtransport.ReadPrivateSingleFile(filepath.Join(profile.dir, "node_id"))
-		board = strings.TrimSpace(string(data))
-	default:
-		return "", "", errors.New("managed credentials require a private local or joined profile")
+func (c *joinedCredentialCache) verify(profile bridgeProfile, origin string) (bridgeCredentialRoute, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	inputs, err := joinedCredentialInputs(profile, origin)
+	if err != nil {
+		c.proof = bridgeCredentialRoute{}
+		return bridgeCredentialRoute{}, err
 	}
-	if err == nil && (key == "" || board == "") {
-		err = errors.New("managed credentials require a verified board identity")
+	if previous := c.proof; previous.board != "" {
+		previous.board = ""
+		if previous == inputs {
+			return c.proof, nil
+		}
 	}
-	return key, board, err
+	c.proof = bridgeCredentialRoute{}
+	client := daemonClientForProfile(profile.dir, 5*time.Second, &profile)
+	board, err := verifyJoinIdentity(client, origin, inputs.host, &bridgeCredentialCall{route: inputs})
+	if err != nil {
+		return bridgeCredentialRoute{}, err
+	}
+	if current, err := joinedCredentialInputs(profile, origin); err != nil || current != inputs {
+		return bridgeCredentialRoute{}, errors.New("joined board authority changed during verification")
+	}
+	inputs.board = board
+	c.proof = inputs
+	return inputs, nil
+}
+
+func (c *joinedCredentialCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.proof = bridgeCredentialRoute{}
 }
 
 func (f bridgeCredentialRoute) store(scope string) bridgeCredentialStore {
@@ -157,7 +209,7 @@ func (f bridgeCredentialRoute) store(scope string) bridgeCredentialStore {
 func (f bridgeCredentialRoute) activation() string {
 	return fmtNonceDigest(strings.Join([]string{
 		string(f.profile.kind), f.profile.dir, f.origin,
-		hex.EncodeToString(f.digest[:]),
+		hex.EncodeToString(f.digest[:]), hex.EncodeToString(f.trust[:]),
 	}, "\x00"))
 }
 
@@ -170,11 +222,7 @@ func (f bridgeCredentialRoute) matchesCredential(r *http.Request) bool {
 	if f.profile.joined {
 		key = r.Header.Get(hostauth.Header)
 	}
-	return f.matchesAuthority(key, f.board)
-}
-
-func (f bridgeCredentialRoute) matchesAuthority(key, board string) bool {
-	return key != "" && board == f.board && f.digest == sha256.Sum256([]byte(key))
+	return key != "" && f.digest == sha256.Sum256([]byte(key))
 }
 
 func parseBridgeCredentialInput(line []byte) (bridgeCredentialInput, bool) {
@@ -262,13 +310,9 @@ func (b *bridgeBootstrap) prepareBridgeCredential(line []byte) ([]byte, *bridgeC
 	if !valid {
 		return in.unstampedCall(line, where, store, strings.TrimPrefix(scope, "claude:"))
 	}
-	confirmed := b.principalSeen == scope
-	if principal.ChildID == "" {
-		b.principalSeen = scope
-	}
 	call := bridgeCredentialCall{
 		route: where, store: store, session: principal.Session,
-		secondary: principal.ChildID != "", childID: principal.ChildID, confirmed: confirmed,
+		secondary: principal.ChildID != "", childID: principal.ChildID,
 	}
 	if in.tool == "register" || in.tool == "resume" {
 		return in.prepareLifecycle(line, call)
@@ -284,9 +328,8 @@ func (in bridgeCredentialInput) verifyPrincipal(
 	}
 	session := strings.TrimPrefix(scope, "claude:")
 	folder := principalDirectory(where.profile.dir)
-	live, ok := readPrincipalLane(filepath.Join(folder, "lane-"+session), session)
 	own := principalLane{PID: os.Getpid(), Start: bridgeStarted()}
-	if !ok || live != own {
+	if !ownPrincipalLane(where.profile.dir, session) {
 		return principalReceipt{}, false
 	}
 	return consumePrincipalReceipt(folder, session, own, in.tool, key, in.args, time.Now())

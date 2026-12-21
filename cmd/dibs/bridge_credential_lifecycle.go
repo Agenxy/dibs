@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/agenxy/dibs/internal/mcp"
 )
 
 func (in bridgeCredentialInput) prepareLifecycle(
@@ -29,7 +31,7 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	if call.secondary || in.separateMailbox(record, name, nonce) {
 		return in.prepareExplicitLifecycle(line, call, record, name, nonce)
 	}
-	if refusal := in.lifecycleRefusal(line, record, call.confirmed); refusal != nil {
+	if refusal := in.lifecycleRefusal(line, record); refusal != nil {
 		return nil, nil, refusal
 	}
 	seed, explicit, err := in.initialCredentialNonce(call, record, name)
@@ -55,11 +57,8 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	return encodeCredentialCall(line, in, call)
 }
 
-func (in bridgeCredentialInput) lifecycleRefusal(line []byte, record bridgeCredential, confirmed bool) []byte {
+func (in bridgeCredentialInput) lifecycleRefusal(line []byte, record bridgeCredential) []byte {
 	switch {
-	case in.tool == "register" && record.Nonce == "" && !confirmed:
-		return credentialRefusal(line, "the bridge needs another verified native call before taking custody",
-			"retry the same register call with the credential hook enabled")
 	case in.tool == "register" && record.Agent != "" && record.Token == "":
 		return credentialRefusal(line, "the board transport changed", resumeBridgeHint)
 	case in.tool == "resume" && record.Nonce == "":
@@ -74,8 +73,7 @@ func (in bridgeCredentialInput) separateMailbox(record bridgeCredential, name, n
 	return in.args["parent"] != nil || in.args["parent_nonce"] != nil ||
 		in.args["recover_from"] != nil || in.args["recovery_nonces"] != nil ||
 		(in.tool == "register" && record.Name != "" && name != "" && name != record.Name) ||
-		(nonce != "" && nonce != bridgeCredentialValue &&
-			!sameBridgeCredential(nonce, record.Nonce))
+		(nonce != "" && nonce != bridgeCredentialValue)
 }
 
 func (in bridgeCredentialInput) prepareExplicitLifecycle(
@@ -181,6 +179,10 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 		return credentialRefusal(line, "the bridge could not match the reply to this call",
 			"confirm the last result before retrying"), false
 	}
+	code := credentialErrorCode(reply)
+	if c.joinedCache != nil && joinCredentialError(code) {
+		c.joinedCache.clear()
+	}
 	id, token := agentIDIn(reply), agentTokenIn(reply)
 	switch {
 	case c.secondary:
@@ -197,9 +199,9 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 		}
 		return saved, true
 	case c.lifecycle:
-		return c.publicReply(line, reply, "the board did not confirm the managed registration"), false
+		return c.publicReply(line, reply, code, "the board did not confirm the managed registration"), false
 	default:
-		return c.publicReply(line, reply, "the board did not accept the managed call"), true
+		return c.publicReply(line, reply, code, "the board did not accept the managed call"), true
 	}
 }
 
@@ -286,13 +288,22 @@ func scrubCredentialLifecycle(reply []byte) []byte {
 	return line
 }
 
-func (c *bridgeCredentialCall) publicReply(line, reply []byte, message string) []byte {
+func joinCredentialError(code string) bool {
+	switch code {
+	case "E_HOST_CREDENTIAL", "E_HOST_SCOPE", "E_BAD_TOKEN", "E_BAD_NONCE":
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *bridgeCredentialCall) publicReply(line, reply []byte, code, message string) []byte {
 	for _, value := range []string{c.token, c.nonce} {
 		if value != "" && credentialLiteralIn(reply, value) {
 			return credentialRefusal(line, message, resumeBridgeHint)
 		}
 	}
-	switch credentialErrorCode(reply) {
+	switch code {
 	case "E_BAD_TOKEN", "E_BAD_NONCE":
 		return credentialRefusal(line, message, resumeBridgeHint)
 	}
@@ -333,12 +344,35 @@ func credentialLiteralIn(reply []byte, value string) bool {
 	return bytes.Contains(reply, quoted[1:len(quoted)-1]) || bytes.Contains(reply, nested[1:len(nested)-1])
 }
 
-func credentialToolList(reply []byte) []byte {
+func managedOpeningMethod(method string) bool {
+	return method == "tools/list" || method == "initialize" || method == "server/discover"
+}
+
+func managedOpeningReply(method string, reply []byte) []byte {
 	var env map[string]any
 	if json.Unmarshal(reply, &env) != nil {
 		return reply
 	}
-	result, _ := env["result"].(map[string]any)
+	result, ok := env["result"].(map[string]any)
+	if !ok {
+		return reply
+	}
+	if method == "tools/list" {
+		managedToolList(result)
+	} else if instructions, ok := result["instructions"].(string); ok {
+		result["instructions"] = mcp.BridgeManagedInstructions(instructions)
+	}
+	if method != "initialize" {
+		result["ttlMs"], result["cacheScope"] = 0, "private"
+	}
+	wire, err := json.Marshal(env)
+	if err != nil {
+		return reply
+	}
+	return wire
+}
+
+func managedToolList(result map[string]any) {
 	tools, _ := result["tools"].([]any)
 	for _, raw := range tools {
 		tool, _ := raw.(map[string]any)
@@ -352,18 +386,13 @@ func credentialToolList(reply []byte) []byte {
 		adjustManagedCredentialSchema(schema, properties, optional)
 		switch name {
 		case "register":
-			tool["description"] = "Register or recover your own Dibs mailbox. The bridge stores the session's credentials. " +
-				"A separate agent using this bridge receives its own explicit credentials."
+			tool["description"] = "Register your role on Dibs. Omit nonce for your own mailbox. " +
+				"The bridge keeps its credentials. A separate agent or an explicit nonce uses explicit credentials."
 		case "resume":
 			tool["description"] = "Recover the bridge's existing mailbox. " +
 				"Omit nonce and resume_id to let the bridge handle the retry."
 		}
 	}
-	wire, err := json.Marshal(env)
-	if err != nil {
-		return reply
-	}
-	return wire
 }
 
 func adjustManagedCredentialSchema(schema, properties map[string]any, optional map[string]bool) {

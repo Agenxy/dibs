@@ -55,6 +55,7 @@ type bridgeRoute struct {
 	profile    bridgeProfile
 	origin     string
 	generation uint64 // changes when profile selection changes or is explicitly refreshed
+	joined     joinedCredentialCache
 }
 
 func newBridgeRoute() (*bridgeRoute, error) {
@@ -75,6 +76,7 @@ func (r *bridgeRoute) current(refresh bool) (bridgeProfile, string, error) {
 		return bridgeProfile{}, "", err
 	}
 	if profile != r.profile || refresh {
+		r.joined.clear()
 		r.profile, r.origin = profile, resolveBoardOrigin(profile.base, profile.peer)
 		r.generation++
 	}
@@ -107,8 +109,8 @@ func (t *bridgeDirectoryTransport) RoundTrip(req *http.Request) (*http.Response,
 			return nil, errors.New("the managed credential's board selection changed")
 		}
 		if call.background {
-			key, node, err := verifiedCredentialBoard(profile, origin)
-			if err != nil || !call.route.matchesAuthority(key, node) {
+			verified, err := t.route.credentialAuthority(profile, origin)
+			if err != nil || call.route != verified {
 				return nil, errors.New("the managed worker's board authority changed")
 			}
 		}
@@ -138,7 +140,16 @@ func (t *bridgeDirectoryTransport) RoundTrip(req *http.Request) (*http.Response,
 	}
 	roundTripper := t.next
 	t.mu.Unlock()
-	return roundTripper.RoundTrip(next)
+	resp, err := roundTripper.RoundTrip(next)
+	if profile.joined && joinedAuthorityRefused(resp, err) {
+		t.route.joined.clear()
+	}
+	return resp, err
+}
+
+func joinedAuthorityRefused(resp *http.Response, err error) bool {
+	return err != nil || resp != nil &&
+		(resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden)
 }
 
 func (p bridgeProfile) verify() error {

@@ -319,7 +319,7 @@ func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncW
 	}
 	resp, err := exchange(client, req, line)
 	if err != nil {
-		writeFailedExchange(line, err, out, saw)
+		writeFailedExchange(req, line, err, out, saw)
 		return
 	}
 	body, rerr := io.ReadAll(resp.Body)
@@ -356,7 +356,7 @@ func writeBridgeReply(
 		maintain = rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
 	}
 	if view, _ := req.Context().Value(managedCatalogContext{}).(bool); view {
-		body = credentialToolList(body)
+		body = managedOpeningReply(methodOf(line), body)
 		written = body
 	}
 	written = withClientVersionNotice(line, written, daemonBuild)
@@ -373,13 +373,17 @@ func writeBridgeReply(
 	}
 }
 
-func writeFailedExchange(line []byte, err error, out *syncWriter, saw func([]byte, []byte)) {
+func writeFailedExchange(req *http.Request, line []byte, err error, out *syncWriter, saw func([]byte, []byte)) {
 	reply := unreachableReply(line, err)
-	if reply == nil || out.writeLine(reply) != nil {
+	if reply == nil {
 		return
 	}
 	var bootstrap *bootstrapFallback
-	if errors.As(err, &bootstrap) && saw != nil {
+	provisional := errors.As(err, &bootstrap)
+	if view, _ := req.Context().Value(managedCatalogContext{}).(bool); provisional && view {
+		reply = managedOpeningReply(methodOf(line), reply)
+	}
+	if out.writeLine(reply) == nil && provisional && saw != nil {
 		// Successful stdout is catalog evidence, even though this was not
 		// a board connection. Never infer it from a failed stdout write.
 		saw(line, reply)
