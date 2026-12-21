@@ -16,7 +16,7 @@ import (
 
 func TestBackupScheduleRunsOneUserCalendarJob(t *testing.T) {
 	bin := "/tools/board & operator/dibs"
-	dir := "/boards/fleet & work"
+	dir := "/boards/$fleet & work"
 	plist := backupLaunchAgent("test.dibs.backup", bin, dir, 3, 30)
 	x := xml.NewDecoder(strings.NewReader(plist))
 	for {
@@ -36,7 +36,10 @@ func TestBackupScheduleRunsOneUserCalendarJob(t *testing.T) {
 		}
 	}
 	service, timer := backupSystemdUnits(bin, dir, 3, 30)
-	for _, needle := range []string{`Environment="DIBS_DIR=/boards/fleet & work"`, `ExecStart="/tools/board & operator/dibs" backup run`} {
+	for _, needle := range []string{
+		`Environment="DIBS_DIR=/boards/$fleet & work"`,
+		`ExecStart="/tools/board & operator/dibs" backup run`,
+	} {
 		if !strings.Contains(service, needle) {
 			t.Fatalf("systemd job is missing %s", needle)
 		}

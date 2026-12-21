@@ -128,6 +128,8 @@ func backupJobPath(dir string) string {
 }
 
 func backupSystemdUnits(bin, dir string, hour, minute int) (string, string) {
+	// Environment= expands specifiers but leaves dollar signs literal.
+	environment := strings.ReplaceAll(systemdArg("DIBS_DIR="+dir), "$$", "$")
 	service := fmt.Sprintf(`[Unit]
 Description=Verify and store the daily Dibs backup
 
@@ -135,7 +137,7 @@ Description=Verify and store the daily Dibs backup
 Type=oneshot
 Environment=%s
 ExecStart=%s backup run
-`, systemdArg("DIBS_DIR="+dir), systemdArg(bin))
+`, environment, systemdArg(bin))
 	timer := fmt.Sprintf(`[Unit]
 Description=Run the daily Dibs backup
 
