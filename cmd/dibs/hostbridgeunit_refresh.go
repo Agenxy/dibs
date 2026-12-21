@@ -26,6 +26,9 @@ func publishBridgeUnit(target, body, dir string) (bool, error) {
 		return false, fmt.Errorf("bridge unit %s is not a protected owned regular file; "+
 			"inspect its owner, links and modes", target)
 	}
+	if err := localtransport.AuthorityFile(target); err != nil {
+		return false, err
+	}
 	// #nosec G304,G703 -- fixed generated-unit path selected by this profile.
 	before, err := os.ReadFile(target)
 	if err != nil {
@@ -146,6 +149,11 @@ func atomicUnitFile(path string, body []byte) error {
 	_, werr := f.Write(body)
 	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
 		return err
+	}
+	if localtransport.Supported() {
+		if err := localtransport.PrivateFile(f.Name(), false); err != nil {
+			return err
+		}
 	}
 	// #nosec G703 -- generated unit/backup path under this user's service directory, published atomically.
 	return os.Rename(f.Name(), path)

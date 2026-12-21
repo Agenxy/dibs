@@ -20,8 +20,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   diagnostics keeps logging failures from stopping coordination. Independent
   crash output preserves panic traces in the safe log.
 - Generated macOS bridge units can refresh their logging policy without
-  retargeting their recorded board, data directory or binary. Hand edits
-  refuse, the old unit is backed up privately, and reload remains explicit.
+  retargeting their recorded board, data directory or binary. Hand edits and
+  other accounts' write authority refuse; the old unit is backed up privately,
+  and reload remains explicit.
 
 ## [0.0.40] - 2026-12-21
 

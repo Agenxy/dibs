@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/ui"
 )
@@ -1336,8 +1337,12 @@ func unitIsWritable(unit string) error {
 	if err != nil {
 		return fmt.Errorf("unit parent cannot publish a private replacement: %w", err)
 	}
+	var privateErr error
+	if localtransport.Supported() {
+		privateErr = localtransport.PrivateFile(probe.Name(), false)
+	}
 	// #nosec G703 -- remove only the exact private probe created above.
-	return errors.Join(probe.Close(), os.Remove(probe.Name()))
+	return errors.Join(privateErr, probe.Close(), os.Remove(probe.Name()))
 }
 
 // checkArgs is what `dibd -check` is asked, separated so a test can read it.

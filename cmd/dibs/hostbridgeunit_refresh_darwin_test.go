@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,6 +48,23 @@ func TestBridgeServiceRefreshPreservesRecordedIdentityAndHandEdits(t *testing.T)
 	}
 	if err := os.WriteFile(target, []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const grant = "everyone allow write"
+	if out, err := exec.Command("/bin/chmod", "+a", grant, target).CombinedOutput(); err != nil {
+		t.Fatalf("setup: add actual fixture write ACL: %v %s", err, out)
+	}
+	if err := hostBridgeUnit(); err == nil || !strings.Contains(err.Error(), "ACL") {
+		t.Fatal("generated-looking unit with another account's write authority was accepted:", err)
+	}
+	listing, err := exec.Command("/bin/ls", "-le", target).CombinedOutput()
+	if err != nil || !strings.Contains(string(listing), grant) {
+		t.Fatal("refusal stripped the ACL")
+	}
+	if out, err := exec.Command("/bin/chmod", "-a", grant, target).CombinedOutput(); err != nil {
+		t.Fatalf("setup: remove only our fixture grant: %v %s", err, out)
 	}
 	if err := hostBridgeUnit(); err != nil {
 		t.Fatal("normal command cannot refresh generated old unit:", err)
