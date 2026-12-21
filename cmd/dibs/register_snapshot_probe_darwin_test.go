@@ -20,8 +20,9 @@ import (
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
-// The overlay stalls only the real native table boundary, not bridgeSurface,
-// the HTTP reply, or a replacement registration algorithm.
+// The ordinary overlay stalls the real native table boundary, not bridgeSurface
+// or a replacement registration algorithm. Labelled controls add unrelated
+// reply latency or actually pay an extra independent native inventory budget.
 func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -47,7 +48,26 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 		}
 		replacements[original] = path
 	}
-	write("internal/procinfo/snapshot_darwin.go", `"fmt"`, `"fmt"; "os"; "runtime"`, "")
+	write("internal/procinfo/snapshot_darwin.go", `"fmt"`, `"fmt"; "os"; "runtime"; "strings"`, "")
+	// Attribute budgets at the real tool entry, before WithSnapshotBudget can
+	// share them. Background inventories and the fixture's sender registration
+	// must not inflate the worker request's receipt.
+	const requestBudget = `ctx = procinfo.WithSnapshotBudget(ctx)`
+	write("internal/mcp/mcp.go", requestBudget,
+		`ctx = procinfo.SnapshotProbeRequest(ctx, call.Name, a.Name)`+"\n\t"+requestBudget+
+			"\n\tprocinfo.SnapshotProbeExtraInventory(ctx)\n\tdefer procinfo.SnapshotProbeSlowReply(ctx)", "")
+	const budgetContext = `func SnapshotBudgetContext(parent context.Context) (context.Context, context.CancelFunc) {`
+	write("internal/procinfo/snapshot_budget.go", budgetContext,
+		budgetContext+"\n parent = snapshotProbeParent(parent)", snapshotProbeBudget)
+	budgetSource := replacements[filepath.Join(root, "internal/procinfo/snapshot_budget.go")]
+	budgetBytes, err := os.ReadFile(budgetSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budgetBytes = []byte(strings.Replace(string(budgetBytes), `"context"`, `"context"; "fmt"; "os"`, 1))
+	if err := os.WriteFile(budgetSource, budgetBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	kernel := filepath.Join(root, "internal/procinfo/snapshot_darwin.go")
 	source, err := os.ReadFile(replacements[kernel])
 	if err != nil {
@@ -58,6 +78,11 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 		t.Fatal("setup: native snapshot boundary changed")
 	}
 	observed := strings.Replace(string(source), native, "snapshotProbeKernel()", 1) + snapshotProbeKernel
+	if strings.Count(observed, "defer cancel()") != 1 {
+		t.Fatal("setup: native snapshot wait boundary changed")
+	}
+	observed = strings.Replace(observed, "defer cancel()",
+		"defer func() { snapshotProbeBudget(parent, ctx); cancel() }()", 1)
 	if err := os.WriteFile(replacements[kernel], []byte(observed), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +121,7 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 	build(binary, "./cmd/dibs")
 	relay := filepath.Join(dir, "snapshot-relay.test")
 	build(relay, "./internal/mcp")
-	for _, mode := range []string{"background", "retention", "daemon", "relay", "shutdown"} {
+	for _, mode := range []string{"background", "retention", "daemon", "daemon-slow-reply", "daemon-two-budgets", "relay", "shutdown"} {
 		t.Run(mode, func(t *testing.T) {
 			receipt := filepath.Join(t.TempDir(), "kernel-receipt")
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -119,6 +144,15 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 				t.Fatalf("setup: real native stall was not entered: %q %v\n%s", proof, err, out)
 			}
 			t.Logf("native stall receipt: %s\n%s", proof, out)
+			if mode == "daemon-two-budgets" {
+				// This mutation discards the shared deadline at the real native
+				// wait boundary. The real request then pays independent budgets;
+				// the same assertion that accepts the unmodified path must fail.
+				if runErr == nil || !strings.Contains(string(out), "request received multiple native inventory budgets") {
+					t.Fatalf("two-budget control did not trip the real assertion: %v\n%s", runErr, out)
+				}
+				return
+			}
 			if runErr != nil {
 				t.Fatalf("real stdio registration lost its existing reply budget: %v", runErr)
 			}
@@ -138,6 +172,25 @@ func TestRegisterSnapshotBudgetProbeInner(t *testing.T) {
 	f := newEconomyFixtureAt(t, sid, sock, nil, economyIdentity{session: sid, socket: sock})
 	if f.worker == "" {
 		t.Fatal("setup: actual registration returned no credential")
+	}
+	mode := os.Getenv("DIBS_TEST_SNAPSHOT_MODE")
+	if strings.HasPrefix(mode, "daemon") {
+		proof, err := os.ReadFile(os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		budgets := map[string]bool{}
+		for _, line := range strings.Split(string(proof), "\n") {
+			if budget, ok := strings.CutPrefix(line, "worker-budget "); ok {
+				budgets[budget] = true
+			}
+		}
+		if len(budgets) == 0 {
+			t.Fatalf("setup: real worker registration recorded no native budget: %s", proof)
+		}
+		if len(budgets) != 1 {
+			t.Errorf("request received multiple native inventory budgets: %d\n%s", len(budgets), proof)
+		}
 	}
 	if os.Getenv("DIBS_TEST_SNAPSHOT_MODE") == "retention" {
 		// The next real request is a barrier: the sequential bridge loop has
@@ -209,7 +262,7 @@ const snapshotProbeKernel = `
 func snapshotProbeKernel() ([]byte,error) {
  mode:=os.Getenv("DIBS_TEST_SNAPSHOT_MODE")
  bridge:=os.Getenv("DIBS_TEST_SOCKET_ECONOMY_BRIDGE")=="1"
- if ((mode=="daemon" || mode=="relay" || mode=="shutdown") && !bridge) || ((mode=="background" || mode=="retention") && bridge) {
+ if ((strings.HasPrefix(mode,"daemon") || mode=="relay" || mode=="shutdown") && !bridge) || ((mode=="background" || mode=="retention") && bridge) {
   receipt:=os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT")
   f,err:=os.OpenFile(receipt,os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600)
   if err!=nil {panic(err)}
@@ -221,5 +274,55 @@ func snapshotProbeKernel() ([]byte,error) {
   <-time.After(6*time.Second) // intentionally ignores ctx, like an uninterruptible kernel call
  }
  return unix.SysctlRaw("kern.proc.all")
+}
+`
+
+// These functions exist only in the compiled overlay, never the shipped code.
+// The receipt counts distinct absolute deadlines, not elapsed wall time or
+// kernel calls: a second caller can pay a fresh budget waiting on the first
+// caller's occupied native slot without entering the kernel a second time.
+const snapshotProbeBudget = `
+type snapshotProbeRequestKey struct{}
+
+func SnapshotProbeRequest(ctx context.Context, tool, name string) context.Context {
+ if tool=="register" && name=="worker" {
+  return context.WithValue(ctx,snapshotProbeRequestKey{},true)
+ }
+ return ctx
+}
+
+func snapshotProbeParent(parent context.Context) context.Context {
+ if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-two-budgets" && parent.Value(snapshotProbeRequestKey{})==true {
+  // Fault control: sibling inventories no longer inherit their request's
+  // absolute deadline, so each pays a new nativeSnapshotBudget.
+  return context.WithValue(parent,snapshotBudgetKey{},nil)
+ }
+ return parent
+}
+
+func SnapshotProbeExtraInventory(ctx context.Context) {
+ if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-two-budgets" && ctx.Value(snapshotProbeRequestKey{})==true {
+  // Actually pay a first stalled inventory budget before the request's
+  // normal identity inventory. No synthetic counter increment.
+  _,_ = Snapshot(ctx)
+ }
+}
+
+func SnapshotProbeSlowReply(ctx context.Context) {
+ if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-slow-reply" && ctx.Value(snapshotProbeRequestKey{})==true {
+  // Real response latency unrelated to native inventory is not evidence
+  // that registration paid another budget. The ordinary 5s hang guard stays.
+  time.Sleep(2*time.Second)
+ }
+}
+
+func snapshotProbeBudget(parent, wait context.Context) {
+ if parent.Value(snapshotProbeRequestKey{})!=true {return}
+ deadline,ok:=wait.Deadline()
+ if !ok {panic("native inventory returned no deadline")}
+ f,err:=os.OpenFile(os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT"),os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600)
+ if err!=nil {panic(err)}
+ if _,err=fmt.Fprintf(f,"worker-budget %d\n",deadline.UnixNano());err!=nil {panic(err)}
+ if err=f.Close();err!=nil {panic(err)}
 }
 `

@@ -7,6 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The native-registration regression probe counts distinct request inventory
+  budgets instead of treating scheduler delays as evidence of duplicate work;
+  an independent-budget fault control still fails the same assertion.
 - Acknowledging an expired request clears it for the recipient. Board restarts
   recover unsent wakes and skip notices already presented or accepted by a wake route.
 

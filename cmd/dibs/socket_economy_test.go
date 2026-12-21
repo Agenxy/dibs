@@ -232,9 +232,6 @@ func (f *economyFixture) stdio(t *testing.T, name string, args map[string]any) m
 	defer func() {
 		elapsed := time.Since(started)
 		t.Logf("real stdio tool %s elapsed=%s", name, elapsed)
-		if os.Getenv("DIBS_TEST_SNAPSHOT_MODE") == "daemon" && name == "register" && elapsed > 1800*time.Millisecond {
-			t.Errorf("one request paid more than one native inventory budget: %s", elapsed)
-		}
 	}()
 	req := map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
