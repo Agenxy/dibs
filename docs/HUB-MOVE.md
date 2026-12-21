@@ -417,8 +417,11 @@ command at this baseline; its whole gate, hosted Linux proof and merge are
 pending. Read `docs/BACKUP.md` in that candidate before using its commands.
 Copy the verified cold output privately to the destination, then apply the
 supervisor/writer/data fence and promotion procedure above. A promoted hub
-needs a fresh signing key and enrollment; retain the previous public enrollment
-with the recovery key for older archives. Require an actual recovery-key
+needs a fresh signing key and enrollment and its **own archive directory** on
+the receiver. Do not reuse the old hub's folder: first-day retention by the
+new signer must not push out the old hub's final verified copy. Retain that
+old folder and its previous public enrollment with the recovery key for older
+archives. Require an actual recovery-key
 drill, authenticated retained-blob reads and exact node/serial/head verification
 before relying on it. A daily success targets up to 24 hours of lost writes;
 after any missed backup use the actual verified age, not the schedule.
