@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.36] - 2026-12-20
+
 ### Fixed
 
 - Codex seats on joined hosts recover an existing stuck-turn diagnosis when
