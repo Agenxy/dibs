@@ -270,7 +270,8 @@ changing their modes or stripping ACLs. It audits the selected profile,
 default/joined profiles, service settings and the current project's Dibs
 monitor state. Add custom monitor/credential paths or backup archives with
 repeatable `--private-path <absolute-private-Dibs-path>`. The metadata scan
-groups problems by cause and folder, with counts and at most three examples.
+groups problems by cause and folder. Each finding shows up to eight names and
+the number of other affected objects.
 Retained software rollback directories use the backup inventory: their
 top-level owner/type and private parent are checked, and their public program
 contents are summarized without consuming the private-state scan budget.

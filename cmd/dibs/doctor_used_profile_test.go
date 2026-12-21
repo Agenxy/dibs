@@ -123,18 +123,32 @@ func TestDoctorProgramCopiesDoNotExhaustPrivateStateBudget(t *testing.T) {
 }
 
 func TestDoctorPrivateFindingsAreGroupedAndBounded(t *testing.T) {
-	dir := usedDoctorProfile(t)
-	folder := filepath.Join(dir, "session-cache")
-	if err := os.Mkdir(folder, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for i := range 32 {
-		usedDoctorFile(t, filepath.Join(folder, fmt.Sprintf("token-%03d", i)), 0o644)
-	}
-	report, out, err := usedDoctorReport(t)
-	if err == nil || report.Problems != 1 || !strings.Contains(out, "32") || strings.Count(out, "token-") > 3 {
-		t.Fatalf("same folder/cause must produce one counted problem and <=3examples: problems=%d examples=%d err=%v",
-			report.Problems, strings.Count(out, "token-"), err)
+	for _, tc := range []struct {
+		count   int
+		samples int
+		suffix  string
+	}{{7, 7, ""}, {32, 8, "(+24 more)"}} {
+		t.Run(fmt.Sprint(tc.count), func(t *testing.T) {
+			dir := usedDoctorProfile(t)
+			folder := filepath.Join(dir, "session-cache")
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for i := range tc.count {
+				usedDoctorFile(t, filepath.Join(folder, fmt.Sprintf("token-%03d", i)), 0o644)
+			}
+			report, out, err := usedDoctorReport(t)
+			objects := fmt.Sprintf("(%d objects)", tc.count)
+			if err == nil || report.Problems != 1 || !strings.Contains(out, objects) ||
+				strings.Count(out, "token-") != tc.samples {
+				t.Fatalf("same folder/cause must produce one problem showing %d names; problems=%d output=%q err=%v",
+					tc.samples, report.Problems, out, err)
+			}
+			if tc.suffix == "" && strings.Contains(out, " more)") ||
+				tc.suffix != "" && !strings.Contains(out, tc.suffix) {
+				t.Fatalf("unexpected remaining-object count in %q", out)
+			}
+		})
 	}
 }
 
@@ -230,5 +244,22 @@ func TestDoctorBackupLogsRequireOneLinkEvenAtPrivateMode(t *testing.T) {
 				t.Fatal("scheduled backup log bypassed one-link privacy rule")
 			}
 		})
+	}
+}
+
+func TestDoctorIPCPreflightAuditsFilesBeforeAPlannedRootTightening(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	usedDoctorFile(t, filepath.Join(dir, "private-session-copy"), 0o644)
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Problems != 1 || !strings.Contains(out, "will be tightened from 0755") ||
+		!strings.Contains(out, "non-private file mode") || !strings.Contains(out, "private-session-copy") {
+		t.Fatalf("planned cutover must keep auditing the profile's files: %v %s", err, out)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("preflight changed the pending root: %v", err)
 	}
 }

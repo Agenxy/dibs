@@ -160,6 +160,29 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	return o, registerScorerFlagsOn(fs)
 }
 
+// prepareServingFiles sets up writable profile state for a serving daemon.
+// A replay check leaves the directory, certificates and log descriptors alone.
+func prepareServingFiles(dir string, appService bool) error {
+	var tightening *localtransport.DirectoryTightening
+	if localtransport.Supported() {
+		prepared, err := localtransport.PrepareDirectory(dir, time.Now())
+		if err != nil {
+			return err
+		}
+		tightening = prepared
+	}
+	if appService || os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(dir, "dibd.log") {
+		appServiceLogs(dir)
+	}
+	tightenStoredCertificates(dir)
+	if tightening != nil {
+		slog.Warn("tightened private data directory", "path", dir,
+			"old_mode", tightening.FromMode, "new_mode", "0700", "at", tightening.At,
+			"notice_error", tightening.NoticeError)
+	}
+	return nil
+}
+
 func run() error {
 	startedAt := time.Now()
 	// `-man` before anything else: it must work with no data directory, no
@@ -215,24 +238,10 @@ func run() error {
 	if err := checkPrivateTLSKey(cfg.TLSKey); err != nil {
 		return err
 	}
-	var directoryTightening *localtransport.DirectoryTightening
-	if localtransport.Supported() && !*check {
-		prepared, err := localtransport.PrepareDirectory(*dir, time.Now())
-		if err != nil {
+	if !*check {
+		if err := prepareServingFiles(*dir, *opts.appService); err != nil {
 			return err
 		}
-		directoryTightening = prepared
-	}
-	if !*check && (*opts.appService || os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(*dir, "dibd.log")) {
-		appServiceLogs(*dir)
-	}
-	if !*check {
-		tightenStoredCertificates(*dir)
-	}
-	if directoryTightening != nil {
-		slog.Warn("tightened private data directory", "path", *dir,
-			"old_mode", directoryTightening.FromMode, "new_mode", "0700", "at", directoryTightening.At,
-			"notice_error", directoryTightening.NoticeError)
 	}
 
 	// Bounded in-memory log tail: the daemon can answer "what just happened?"

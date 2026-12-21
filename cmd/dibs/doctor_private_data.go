@@ -190,10 +190,23 @@ func (d *diagnosis) auditPrivateEntry(
 		err = localtransport.CheckDir(path, false)
 	}
 	if err != nil {
+		if d.willTightenSelectedIPC(root, path, entry) {
+			return
+		}
 		findings.add("problem", folder, privateFindingCause(entry, err), path)
 	} else if strings.Contains(entry.Name(), ".fallback-") && isPrivateServiceLog(entry.Name()) {
 		d.note("private service fallback log: " + path)
 	}
+}
+
+// IPC preflight reports the selected root's verified cutover plan as a
+// warning. The audit still checks every object inside that root.
+func (d *diagnosis) willTightenSelectedIPC(root privateAuditRoot, path string, entry fs.DirEntry) bool {
+	if !d.ipcPreflight || !root.profile || path != d.dataDir || !entry.IsDir() {
+		return false
+	}
+	status, err := localtransport.InspectDirectory(path)
+	return err == nil && status.WillTighten
 }
 
 func isPrivateServiceLog(name string) bool {
@@ -209,6 +222,8 @@ type privateFinding struct {
 	examples []string
 }
 
+const privateFindingSampleLimit = 8
+
 type privateFindings map[privateFindingKey]*privateFinding
 
 func (all privateFindings) add(level, folder, cause, path string) {
@@ -219,7 +234,7 @@ func (all privateFindings) add(level, folder, cause, path string) {
 		all[key] = f
 	}
 	f.count++
-	if len(f.examples) < 3 {
+	if len(f.examples) < privateFindingSampleLimit {
 		f.examples = append(f.examples, path)
 	}
 }
@@ -237,6 +252,9 @@ func (all privateFindings) report(d *diagnosis) {
 		f := all[key]
 		what := fmt.Sprintf("private Dibs data: %s in %s (%d objects); examples: %s",
 			key.cause, key.folder, f.count, strings.Join(f.examples, ", "))
+		if remaining := f.count - len(f.examples); remaining > 0 {
+			what += fmt.Sprintf(" (+%d more)", remaining)
+		}
 		fix := "Inspect ownership, links and ACLs; private directories require 0700, regular files 0600, " +
 			"and service logs one link. This read-only audit changes nothing; never repair through a link or strip ACLs blindly."
 		if key.level == "warning" {

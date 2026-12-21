@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 type (
@@ -126,7 +126,7 @@ func policyCommand(name string, args ...string) ([]byte, error) {
 	defer cancel()
 	// Fixed system executable, no shell; account is an argv value, not code.
 	// #nosec G204 -- callers select only /usr/bin/id and /usr/bin/sudo.
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := procexec.Command(ctx, name, args...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=C"}
 	data, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {

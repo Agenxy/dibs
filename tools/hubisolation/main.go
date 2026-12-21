@@ -8,7 +8,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"flag"
@@ -21,6 +20,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/transport"
 )
 
 type pathsFlag []string
@@ -160,9 +162,9 @@ func networkChecks(primary, join int, primaryTLS bool, ca string) []result {
 				results = append(results, result{name, "cannot verify public CA", false})
 				continue
 			}
-			tr := &http.Transport{TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: endpoint.server,
-			}}
+			config := transport.BoardTLSConfig(nil)
+			config.RootCAs, config.ServerName = pool, endpoint.server
+			tr := &http.Transport{TLSClientConfig: config}
 			scheme := "http"
 			if endpoint.tls {
 				scheme = "https"
@@ -236,7 +238,7 @@ func sudoCheck() result {
 	// This half proves noninteractive execution is refused, NOT absence of
 	// grants. On macOS the password check happens before policy evaluation.
 	// The owner receipt holds the independent no-grants proof.
-	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "/usr/bin/id", "-u")
+	cmd := procexec.Command(ctx, "/usr/bin/sudo", "-n", "/usr/bin/id", "-u")
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=C"}
 	data, err := cmd.CombinedOutput()
 	return sudoResult(data, err, ctx.Err())
