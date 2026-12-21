@@ -28,6 +28,26 @@ func staticTools() map[string]any {
 	return cacheable(map[string]any{"tools": agentTools()}, ttlStatic, scopePublic)
 }
 
+func staticOpening(method string, params json.RawMessage) map[string]any {
+	switch method {
+	case "server/discover", "initialize":
+		return staticDiscovery(method, params)
+	case "tools/list":
+		return staticTools()
+	case "resources/list":
+		return staticResources()
+	case "prompts/list":
+		return listPrompts()
+	case "resources/templates/list":
+		// The advertised resources surface has no templates, online or off.
+		return cacheable(map[string]any{"resourceTemplates": []map[string]any{}}, ttlStatic, scopePublic)
+	case "ping":
+		return map[string]any{}
+	default:
+		return nil
+	}
+}
+
 // BootstrapReply exposes only the compiled opening surface. Callers may use it
 // when a board is absent or has not answered, never to hide a specific refusal.
 // No engine, credential, session or board state is read or created here.
@@ -36,13 +56,8 @@ func BootstrapReply(line []byte) ([]byte, bool) {
 	if json.Unmarshal(line, &req) != nil {
 		return nil, false
 	}
-	var result map[string]any
-	switch req.Method {
-	case "server/discover", "initialize":
-		result = staticDiscovery(req.Method, req.Params)
-	case "tools/list":
-		result = staticTools()
-	default:
+	result := staticOpening(req.Method, req.Params)
+	if result == nil {
 		return nil, false
 	}
 	if len(req.ID) == 0 {
@@ -63,7 +78,7 @@ func BootstrapReply(line []byte) ([]byte, bool) {
 		// Private, uncached bootstrap evidence: the real board can have a
 		// different catalog, and its instructions win on the next discovery.
 		result["_meta"] = map[string]any{"com.dibs/bootstrap": true, "com.dibs/boardStatus": "not_answering"}
-		if req.Method != "initialize" {
+		if req.Method != "initialize" && req.Method != "ping" {
 			result["ttlMs"], result["cacheScope"] = 0, scopePrivate
 		}
 		reply = map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": tagResult(result, version)}

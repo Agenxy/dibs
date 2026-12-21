@@ -641,51 +641,12 @@ func (s *Server) dispatch(
 	case "initialize": // legacy path (SEP-2575 dual-version); echo the client's version
 		return invitedDiscovery(ctx, staticDiscovery(req.Method, req.Params)), nil
 	case "ping": // legacy path only (removed in 2026-07-28)
-		return map[string]any{}, nil
+		return staticOpening(req.Method, req.Params), nil
 	case "tools/list":
 		// Identical for every caller and fixed for the life of the process.
 		return staticTools(), nil
 	case "resources/list":
-		// The DESCRIPTORS are static; what they point at is not, and each read
-		// carries its own hint.
-		return cacheable(map[string]any{"resources": []map[string]any{
-			{
-				"uri": "dibs://board", "name": "board", "description": "Full public board: all agents, slots, claims",
-				"mimeType": "application/json",
-			},
-			{
-				"uri": "dibs://inbox", "name": "inbox", "description": "Your agent's mailbox: subscribe via " +
-					"subscriptions/listen to be notified of new mail (requires an agent token in _meta['" +
-					metaTokenKey + "'])",
-				"mimeType": "application/json",
-			},
-			{
-				"uri": "dibs://skills", "name": "skills",
-				"description": "How to work with Dibs well: the counterintuitive parts, the " +
-					"mistakes that look like success, and the defaults that are not what you would " +
-					"guess. Read this once on your first connection: it is short, and it is the " +
-					"difference between using the protocol and using it correctly.",
-				"mimeType": "text/markdown",
-			},
-			{
-				"uri": "dibs://staff", "name": "staff",
-				"description": "For COORDINATORS and ADMINS: what the role lets you do, what it " +
-					"deliberately does not, and the two-step reconciliation for an agent that " +
-					"forked a sibling. Ordinary agents do not need it; role-holders do, and " +
-					"`prune`'s own description understates what a coordinator may prune.",
-				"mimeType": "text/markdown",
-			},
-			{
-				"uri": "dibs://plugin", "name": "plugin",
-				"description": "The Dibs plugin for YOUR harness: the actual files, plus " +
-					"an ordered setup procedure where every step carries its own check. " +
-					"Read it once on your first connection: on some harnesses it turns mail " +
-					"from something you must remember to poll for into something that " +
-					"arrives in your session, and nothing else advertises that it exists.",
-				"mimeType": "application/json",
-			},
-			uiResourceDescriptor(),
-		}}, ttlStatic, scopePublic), nil
+		return staticResources(), nil
 	case "resources/templates/list":
 		// Dibs has no templated resources: every URI it serves is concrete.
 		//
@@ -695,8 +656,7 @@ func (s *Server) dispatch(
 		// to the model as "MCP server 'agents' was not ready for this step",
 		// which reads as a broken server, mid-task, for a question that has a
 		// perfectly good empty answer.
-		return cacheable(map[string]any{"resourceTemplates": []map[string]any{}},
-			ttlStatic, scopePublic), nil
+		return staticOpening(req.Method, req.Params), nil
 	case "resources/read":
 		var p struct {
 			URI  string         `json:"uri"`

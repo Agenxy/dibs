@@ -318,9 +318,7 @@ func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncW
 	}
 	resp, err := exchange(client, req, line)
 	if err != nil {
-		if reply := unreachableReply(line, err); reply != nil {
-			out.line(reply)
-		}
+		writeFailedExchange(line, err, out, saw)
 		return
 	}
 	body, rerr := io.ReadAll(resp.Body)
@@ -353,6 +351,19 @@ func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncW
 		if writeErr == nil && maintain != nil {
 			maintain()
 		}
+	}
+}
+
+func writeFailedExchange(line []byte, err error, out *syncWriter, saw func([]byte, []byte)) {
+	reply := unreachableReply(line, err)
+	if reply == nil || out.writeLine(reply) != nil {
+		return
+	}
+	var bootstrap *bootstrapFallback
+	if errors.As(err, &bootstrap) && saw != nil {
+		// Successful stdout is catalog evidence, even though this was not
+		// a board connection. Never infer it from a failed stdout write.
+		saw(line, reply)
 	}
 }
 
@@ -732,7 +743,8 @@ const startupGrace = 25 * time.Second
 
 func startupRequest(body []byte) bool {
 	switch methodOf(body) {
-	case "server/discover", "initialize", "tools/list":
+	case "server/discover", "initialize", "tools/list", "resources/list",
+		"resources/templates/list", "prompts/list", "ping":
 		return true
 	default:
 		return false

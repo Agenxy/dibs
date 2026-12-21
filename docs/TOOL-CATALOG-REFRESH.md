@@ -48,7 +48,8 @@ a new chat. Bounded recovery also works with the tools the stale chat has.
 ### Starting while the board is absent
 
 `dibs mcp-stdio` can answer `server/discover` (2026-07-28), retained `initialize`,
-and `tools/list` from the same compiled definitions as the daemon. It does so
+and opening `tools/list`, `prompts/list`, resource descriptors/templates and
+legacy `ping` from the same compiled definitions as the daemon. It does so
 only after a typed missing listener or five seconds without HTTP response
 headers. The bootstrap result is explicitly marked in `_meta` as a board that
 is `not_answering`, not an authenticated board connection. Existing credential,
@@ -69,6 +70,7 @@ so it cannot lose recovery or start forwarding known-offline writes.
 
 After recovery, a catalog differing from the compiled one emits
 `notifications/tools/list_changed`; subsequent lists come from the actual board.
+Changed resource descriptors likewise emit `notifications/resources/list_changed`.
 This proves emission and served bytes, not host adoption (see the measurements
 above). Subsequent discovery returns the board's current instructions. MCP has
 no instructions-changed notification, so a legacy host that caches its original
@@ -80,13 +82,16 @@ unsolicited handshake reply, harness reload or settings change fills that gap.
 The historical handoff `tools_hash` identifies the binary's tool schema for
 notification emission. It does not identify what the harness requested.
 Separate additive `served_tools_hash` and `served_tools_revision` fields carry
-the complete actual daemon reply successfully written to stdout. Errors,
+the complete catalog successfully written to stdout, whether served by the
+daemon or the explicitly marked compiled bootstrap. Errors,
 partial pages, mismatched IDs and failed writes cannot advance that evidence.
 An older image's binary hash never becomes served-list evidence by inference.
 
 The existing metadata worker posts completion after a list is served, even if
 the host makes no later call. Requests carry the same process-incarnation and
 catalog observation; a delayed older revision cannot erase newer evidence.
+Recovery discovery refreshes that observation after an offline list, so an
+identical board catalog does not produce an unknown/different-catalog warning.
 The daemon accepts only local, same-host, non-invited metadata and keeps at most
 512 observations. It grants no identity or session authority, consumes no mail,
 and advances no coordination/contact clock. Doctor uses one process inventory

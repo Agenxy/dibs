@@ -11,8 +11,9 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 )
 
-// This records the daemon's complete catalog after a successful stdout write.
-// Local presentation advice does not change the daemon's catalog fingerprint.
+// This records the complete catalog after a successful stdout write, from the
+// daemon or an explicitly marked compiled bootstrap. Both are bytes the harness
+// holds; neither proves host adoption or that the board was connected.
 var servedCatalog struct {
 	sync.Mutex
 	hash     string

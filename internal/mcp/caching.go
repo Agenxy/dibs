@@ -87,6 +87,13 @@ func ToolsFingerprint() string {
 // compares and logs this identity; neither needs to marshal the catalog again.
 var localToolsFingerprint = sync.OnceValue(func() string { return FingerprintTools(agentTools()) })
 
+// ResourcesFingerprint identifies the compiled descriptors, not resource data.
+func ResourcesFingerprint() string { return localResourcesFingerprint() }
+
+var localResourcesFingerprint = sync.OnceValue(func() string {
+	return FingerprintTools(staticResources()["resources"])
+})
+
 // FingerprintTools hashes the complete served catalog, including descriptions
 // and schemas. A bridge must hash its daemon's reply, not its own binary.
 func FingerprintTools(tools any) string {

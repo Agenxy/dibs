@@ -69,7 +69,7 @@ func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byt
 	b.mu.Unlock()
 	if offline {
 		if reply, ok := mcp.BootstrapReply(line); ok {
-			b.writeBootstrap(line, reply)
+			b.writeBootstrap(line, reply, saw)
 		} else if reply := boardStartingReply(line); reply != nil {
 			b.out.line(reply)
 		}
@@ -78,14 +78,16 @@ func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byt
 	forwardWith(b.client, req, line, b.out, saw, b.exchange)
 }
 
-func (b *bridgeBootstrap) writeBootstrap(line, reply []byte) {
+func (b *bridgeBootstrap) writeBootstrap(line, reply []byte, saw func([]byte, []byte)) {
 	if reply == nil {
 		return
 	}
 	if claudeChannel {
 		reply = withChannelCapability(line, reply)
 	}
-	b.out.line(reply)
+	if b.out.writeLine(reply) == nil && saw != nil {
+		saw(line, reply)
+	}
 }
 
 // The deadline is for discovery only. A timeout after any HTTP response is
@@ -171,8 +173,8 @@ func (b *bridgeBootstrap) recover() {
 			b.mu.Unlock()
 			if err != nil {
 				slog.Warn("Dibs board recovery was refused; the next call reports its error", "err", err)
-			} else if changed {
-				b.out.line(toolsChangedNote)
+			} else {
+				changed.announce(b.out)
 			}
 			return
 		}
@@ -182,35 +184,59 @@ func (b *bridgeBootstrap) recover() {
 	}
 }
 
-func (b *bridgeBootstrap) probe() (bool, error) {
+type bootstrapChanges struct{ tools, resources bool }
+
+func (c bootstrapChanges) announce(out *syncWriter) {
+	if c.tools {
+		out.line(toolsChangedNote)
+	}
+	if c.resources {
+		out.line([]byte(`{"jsonrpc":"2.0","method":"notifications/resources/list_changed"}`))
+	}
+}
+
+func (b *bridgeBootstrap) probe() (bootstrapChanges, error) {
 	b.mu.Lock()
 	line := bytes.Clone(b.opening)
 	b.mu.Unlock()
 	if len(line) == 0 {
 		line = []byte(bootstrapProbe)
 	}
+	// The opening was captured before offline tools/list. Report the exact
+	// catalog written since then, even if the harness makes no later call.
+	line = enrichBridgeProcess(line)
 	var req map[string]any
 	if err := json.Unmarshal(line, &req); err != nil {
-		return false, err
+		return bootstrapChanges{}, err
 	}
 	req["id"] = "dibs-bootstrap" // never forwarded to stdout
 	if _, err := b.readProbe(req); err != nil {
-		return false, err
+		return bootstrapChanges{}, err
 	}
 	var params map[string]any
 	if p, ok := req["params"].(map[string]any); ok {
 		params = map[string]any{"_meta": p["_meta"]}
 	}
 	req["method"], req["params"] = "tools/list", params
+	tools, err := b.probeCatalog(req, "tools/list", "tools", mcp.ToolsFingerprint())
+	if err != nil {
+		return bootstrapChanges{}, err
+	}
+	resources, err := b.probeCatalog(req, "resources/list", "resources", mcp.ResourcesFingerprint())
+	return bootstrapChanges{tools: tools, resources: resources}, err
+}
+
+func (b *bridgeBootstrap) probeCatalog(req map[string]any, method, field, compiled string) (bool, error) {
+	req["method"] = method
 	result, err := b.readProbe(req)
 	if err != nil {
 		return false, err
 	}
-	tools, ok := result["tools"].([]any)
+	rows, ok := result[field].([]any)
 	if !ok {
-		return false, errors.New("board recovery tools/list has no catalog")
+		return false, errors.New("board recovery " + method + " has no catalog")
 	}
-	return result["nextCursor"] != nil || mcp.FingerprintTools(tools) != mcp.ToolsFingerprint(), nil
+	return result["nextCursor"] != nil || mcp.FingerprintTools(rows) != compiled, nil
 }
 
 func (b *bridgeBootstrap) readProbe(message map[string]any) (map[string]any, error) {

@@ -131,12 +131,16 @@ func coldStartRecovery(t *testing.T, bin, method, outage string) {
 		// next tool call working would miss the silently abandoned listen.
 		time.Sleep(11 * time.Second)
 	}
+	answeredAt := time.Now()
 	if outage == "missing-socket" {
 		board = newLocalTestServer(t, dir, handler)
 	} else {
 		release.Do(func() { close(ready) })
 	}
 	b.awaitBoard(t, method, params)
+	if outage == "late-reply" && time.Since(answeredAt) > time.Second {
+		t.Fatalf("healthy board recovery took %s after responses resumed, want <=1s", time.Since(answeredAt))
+	}
 	if peer != nil {
 		peer.awaitBoard(t, method, params)
 		peer.send(t, 2, "tools/call", map[string]any{"_meta": meta, "name": "register", "arguments": map[string]any{
@@ -145,6 +149,7 @@ func coldStartRecovery(t *testing.T, bin, method, outage string) {
 		coldToolValue(t, peer.reply(t, 2, 8*time.Second))
 	}
 	b.note(t, "notifications/tools/list_changed", 8*time.Second)
+	b.note(t, "notifications/resources/list_changed", 8*time.Second)
 	ack := b.note(t, "notifications/subscriptions/acknowledged", 8*time.Second)
 	ackParams, _ := ack["params"].(map[string]any)
 	ackMeta, _ := ackParams["_meta"].(map[string]any)
@@ -159,6 +164,9 @@ func coldStartRecovery(t *testing.T, bin, method, outage string) {
 	token, _ := registered["token"].(string)
 	if token == "" {
 		t.Fatalf("same bridge did not register when the board returned: %v", registered)
+	}
+	if outage == "late-reply" && time.Since(answeredAt) > time.Second {
+		t.Fatalf("tool calls stayed unavailable %s after the board became healthy, want <=1s", time.Since(answeredAt))
 	}
 	b.send(t, 5, "tools/call", map[string]any{"_meta": meta, "name": "send", "arguments": map[string]any{
 		"token": token, "to": "cold-recipient", "type": "notify", "body": "same-process recovery",
@@ -189,6 +197,11 @@ func coldStartRecovery(t *testing.T, bin, method, outage string) {
 	actualList, err := json.Marshal(b.reply(t, 10, 8*time.Second))
 	if err != nil || !strings.Contains(string(actualList), "board_only_fixture_tool") {
 		t.Fatalf("next tools/list retained compiled catalog: %s (%v)", actualList, err)
+	}
+	b.send(t, 15, "resources/list", map[string]any{"_meta": meta})
+	actualResources, err := json.Marshal(b.reply(t, 15, 8*time.Second))
+	if err != nil || !strings.Contains(string(actualResources), "board_only_fixture_resource") {
+		t.Fatalf("next resources/list retained compiled descriptors: %s (%v)", actualResources, err)
 	}
 	if outage == "missing-socket" {
 		board.Close()
@@ -259,10 +272,14 @@ func coldCatalogHandler(next http.Handler) http.Handler {
 			return
 		}
 		if result, ok := reply["result"].(map[string]any); ok {
-			if methodOf(body) == "tools/list" {
+			switch methodOf(body) {
+			case "tools/list":
 				tools, _ := result["tools"].([]any)
 				result["tools"] = append(tools, map[string]any{"name": "board_only_fixture_tool", "inputSchema": map[string]any{"type": "object"}})
-			} else {
+			case "resources/list":
+				resources, _ := result["resources"].([]any)
+				result["resources"] = append(resources, map[string]any{"uri": "dibs://board_only_fixture_resource", "name": "board_only_fixture_resource"})
+			case "server/discover", "initialize":
 				result["instructions"] = "authoritative fixture board instructions"
 			}
 		}
@@ -301,6 +318,7 @@ type coldBridge struct {
 	notes      []map[string]any
 	probeID    int
 	stderrPath string
+	pid        int
 }
 
 func newColdBridge(t *testing.T, bin, dir, address string) *coldBridge {
@@ -379,7 +397,7 @@ func newColdBridge(t *testing.T, bin, dir, address string) *coldBridge {
 			t.Logf("bridge stderr: %s", body)
 		}
 	})
-	return &coldBridge{in: in, replies: replies, seen: map[float64]bool{}, probeID: 100, stderrPath: log.Name()}
+	return &coldBridge{in: in, replies: replies, seen: map[float64]bool{}, probeID: 100, stderrPath: log.Name(), pid: cmd.Process.Pid}
 }
 
 func (b *coldBridge) send(t *testing.T, id int, method string, params map[string]any) {

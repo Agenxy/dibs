@@ -9,7 +9,7 @@ import (
 )
 
 func TestCompiledBootstrapHasTheDaemonCatalogAndEra(t *testing.T) {
-	for _, method := range []string{"server/discover", "initialize", "tools/list"} {
+	for _, method := range []string{"server/discover", "initialize", "tools/list", "resources/list", "resources/templates/list", "prompts/list", "ping"} {
 		for _, modern := range []bool{true, false} {
 			params := map[string]any{"protocolVersion": "2025-06-18"}
 			if modern {
@@ -37,8 +37,11 @@ func TestCompiledBootstrapHasTheDaemonCatalogAndEra(t *testing.T) {
 			if method == "tools/list" && FingerprintTools(reply.Result["tools"]) != ToolsFingerprint() {
 				t.Fatal("bootstrap drifted from the daemon's compiled tool surface")
 			}
-			if method != "tools/list" && reply.Result["instructions"] != serverInstructions {
+			if (method == "server/discover" || method == "initialize") && reply.Result["instructions"] != serverInstructions {
 				t.Fatal("bootstrap copied instead of sharing the daemon's instructions")
+			}
+			if method == "resources/list" && FingerprintTools(reply.Result["resources"]) != ResourcesFingerprint() {
+				t.Fatal("bootstrap drifted from the daemon's static descriptors")
 			}
 			if method == "initialize" && reply.Result["protocolVersion"] != "2025-06-18" {
 				t.Fatal("legacy initialization did not echo a supported requested version")
@@ -50,6 +53,9 @@ func TestCompiledBootstrapHasTheDaemonCatalogAndEra(t *testing.T) {
 func TestCompiledBootstrapCannotExecuteAndKeepsProtocolRefusals(t *testing.T) {
 	if _, handled := BootstrapReply([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"register"}}`)); handled {
 		t.Fatal("bootstrap accepted a tool call")
+	}
+	if _, handled := BootstrapReply([]byte(`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"dibs://board"}}`)); handled {
+		t.Fatal("bootstrap fabricated resource content")
 	}
 	for _, line := range []string{
 		`{"id":1,"method":"tools/list"}`,

@@ -332,7 +332,7 @@ func lateStartupServer(t *testing.T, dir, addr string) *startupTestServer {
 }
 
 // startupEngine runs a real engine over a ledger in dir until the test ends.
-func startupEngine(t *testing.T, dir string) *engine.Engine {
+func startupEngine(t *testing.T, dir string, host ...string) *engine.Engine {
 	t.Helper()
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -343,6 +343,9 @@ func startupEngine(t *testing.T, dir string) *engine.Engine {
 		t.Fatal(err)
 	}
 	eng := engine.New(core.NewState("startup", core.DefaultLimits()), led, nil)
+	if len(host) > 0 {
+		eng.SetHostID(host[0])
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go eng.Run(ctx)
 	t.Cleanup(func() { cancel(); _ = led.Close() })
