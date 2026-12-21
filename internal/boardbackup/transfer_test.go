@@ -187,9 +187,21 @@ func serveBackupSSHFixture(
 			_, _ = fmt.Fprintln(channel.Stderr(), err)
 		}
 		_, sent := channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
-		return errors.Join(err, sent)
+		return errors.Join(err, sent, closeAfterClient(sshConn, channel))
 	}
 	return errors.New("client did not invoke the backup command")
+}
+
+// closeAfterClient ends the session the way sshd does: the client disconnects
+// first. Closing the TCP connection straight after exit-status races OpenSSH's
+// own disconnect, and a client that loses that race exits 255 over a completed
+// command. The connection deadline bounds the wait.
+func closeAfterClient(conn *ssh.ServerConn, channel ssh.Channel) error {
+	if err := channel.Close(); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	_ = conn.Wait() // The client's own disconnect is reported as an error.
+	return nil
 }
 
 func backupCaptureFixture(t *testing.T) (string, *atomic.Int32) {
