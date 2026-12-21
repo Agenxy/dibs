@@ -116,7 +116,7 @@ var dataPrefixes = map[string]string{
 	".ledger-":              "in-flight ledger replacement",
 	".snapshot-":            "in-flight snapshot replacement",
 	".dibs-age-":            "in-flight encrypted output",
-	".dibs-verified-":       "in-flight backup verification",
+	".dibs-verified-":       "legacy in-flight backup verification",
 	".backup-record-":       "private configuration publication temporary",
 	".dibs-restore-":        "in-flight restore staging",
 	".relocation-":          "in-flight relocation metadata",
@@ -139,7 +139,7 @@ func classification(name string) (fileClass, bool) {
 			return fileClass{operatorFile, "local operator file"}, true
 		}
 	}
-	if NumericTemp(name, ".backup-stage-") {
+	if NumericTemp(name, StagePrefix) {
 		return fileClass{omitted, "private in-flight backup staging"}, true
 	}
 	if NumericTemp(name, ".nonces-") {

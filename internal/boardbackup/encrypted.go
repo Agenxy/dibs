@@ -26,6 +26,9 @@ const maxRestoredBytes = 128 << 30
 // its destination. A finished archive is published after decrypting and
 // replaying those exact bytes with a fresh, in-memory verification key.
 func Export(ctx context.Context, dir, dest string, enrollment Enrollment) (Receipt, error) {
+	if err := localtransport.CheckDir(dir, false); err != nil {
+		return Receipt{}, err
+	}
 	if err := CheckCustodyAbsent(dir); err != nil {
 		return Receipt{}, err
 	}
@@ -46,7 +49,7 @@ func Export(ctx context.Context, dir, dest string, enrollment Enrollment) (Recei
 		return Receipt{}, err
 	}
 	defer func() { _ = response.Body.Close() }()
-	return exportArchive(ctx, dest, recipient, key, response.Body, func() error {
+	return exportArchive(ctx, dir, dest, recipient, key, response.Body, func() error {
 		if response.Trailer.Get(CompleteHeader) != "yes" {
 			return errors.New("the daemon did not complete the backup cut")
 		}
@@ -77,7 +80,7 @@ func requestCapture(ctx context.Context, dir string) (*http.Response, error) {
 }
 
 func exportArchive(
-	ctx context.Context, dest string, recipient *age.HybridRecipient, key ed25519.PrivateKey,
+	ctx context.Context, boardDir, dest string, recipient *age.HybridRecipient, key ed25519.PrivateKey,
 	src io.Reader, complete func() error,
 ) (Receipt, error) {
 	out, err := os.CreateTemp(filepath.Dir(dest), ".dibs-age-")
@@ -85,7 +88,7 @@ func exportArchive(
 		return Receipt{}, err
 	}
 	defer func() { _ = out.Close(); _ = os.Remove(out.Name()) }()
-	receipt, err := sealAndVerify(ctx, out, recipient, src, complete)
+	receipt, err := sealAndVerify(ctx, boardDir, out, recipient, src, complete)
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -102,7 +105,8 @@ func exportArchive(
 }
 
 func sealAndVerify(
-	ctx context.Context, out *os.File, recipient *age.HybridRecipient, src io.Reader, complete func() error,
+	ctx context.Context, boardDir string, out *os.File, recipient *age.HybridRecipient,
+	src io.Reader, complete func() error,
 ) (Receipt, error) {
 	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
@@ -126,7 +130,9 @@ func sealAndVerify(
 	if err != nil {
 		return Receipt{}, err
 	}
-	stage, err := os.MkdirTemp(filepath.Dir(out.Name()), ".dibs-verified-")
+	// The output path can be on a mounted archive filesystem. Plaintext
+	// verification files belong in the hub's own private board directory.
+	stage, err := os.MkdirTemp(boardDir, StagePrefix)
 	if err != nil {
 		return Receipt{}, err
 	}

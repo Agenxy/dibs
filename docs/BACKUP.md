@@ -59,7 +59,7 @@ counts unclassified top-level entries and includes a short sample of names.
 
 The hub uses age to encrypt for the recovery key and a one-use verification
 key. It decrypts the finished ciphertext with the one-use key and checks replay
-and blobs before signing and sending it. The receiver fsyncs and hashes the
+and blobs in the private board directory before signing and sending it. The receiver fsyncs and hashes the
 stored ciphertext before publication. It keeps one archive per UTC day and
 prunes the oldest beyond its configured limit after a successful publish.
 `dibs doctor` reports a missing backup, the latest failure, or a verified cut

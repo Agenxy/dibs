@@ -96,7 +96,7 @@ func (h *backupCaptureHandler) serve(w http.ResponseWriter, r *http.Request) {
 func (h *backupCaptureHandler) capture(ctx context.Context, w http.ResponseWriter) error {
 	// Keep temporary files owned by the board account. The handler returns
 	// header/trailer success only if this generation survives the whole copy.
-	stage, err := os.MkdirTemp(h.dir, ".backup-stage-")
+	stage, err := os.MkdirTemp(h.dir, boardbackup.StagePrefix)
 	if err != nil {
 		http.Error(w, "could not create private backup staging", http.StatusInternalServerError)
 		return err
@@ -172,7 +172,7 @@ func cleanupBackupStages(dir string) {
 		return
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || !boardbackup.NumericTemp(entry.Name(), ".backup-stage-") {
+		if !entry.IsDir() || !boardbackup.NumericTemp(entry.Name(), boardbackup.StagePrefix) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())

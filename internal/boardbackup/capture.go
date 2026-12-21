@@ -29,6 +29,7 @@ const (
 	CapturePath     = "/local/backup/capture"
 	CompleteHeader  = "Dibs-Backup-Complete"
 	ManifestName    = "backup-manifest.json"
+	StagePrefix     = ".backup-stage-"
 	ledgerName      = "ledger.jsonl"
 	maxControlBytes = 16 << 20
 )
