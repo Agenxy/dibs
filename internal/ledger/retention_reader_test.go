@@ -46,8 +46,10 @@ func TestRetentionFeatureRefusesActualPredecessor(t *testing.T) {
 	if _, err := writer.Replay(state); err != nil || state.Serial != 10 || len(state.Spaces["history"].Posts) != 5 {
 		t.Fatal("setup: reopened writer must replay before appending:", err)
 	}
-	apply(t, state, writer, &core.Op{Kind: core.OpRequireV24Features,
-		RequiredFeatures: []string{core.FeatureRetentionInputs}}, t0.Add(time.Minute))
+	apply(t, state, writer, &core.Op{
+		Kind:             core.OpRequireV24Features,
+		RequiredFeatures: []string{core.FeatureRetentionInputs},
+	}, t0.Add(time.Minute))
 	op := &core.Op{Kind: core.OpSpacePost, Token: "writer", Space: "history", Body: "new-format tail"}
 	op.Retention = core.PlanRetentionInputs(op, limits)
 	if err := state.Admit(op); err != nil {
