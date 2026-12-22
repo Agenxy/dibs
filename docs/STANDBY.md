@@ -222,6 +222,9 @@ guess its contents or remove it to make a daemon start.
 pending-relocation marker.** Downgrading a half-finished move is not a recovery
 procedure, and no guard here can make an older reader honor a new marker.
 
+A restore uses the credential pairs valid at the selected backup's cut.
+Restoring an older backup can reactivate pairs that were rotated afterward.
+
 #### Lossy fallback: the original fenced cut
 
 If deliberately discarding post-promotion writes, restore the **original**

@@ -588,7 +588,7 @@ func (p *pumpState) seen(ev core.Event) bool {
 // deliver forwards one event the stream follows and advances the position.
 func (p *pumpState) deliver(ev core.Event) bool {
 	agentID, wantInbox, wantBoard := p.wants()
-	if uri := matchedURI(ev, agentID, wantInbox, wantBoard); uri != "" {
+	if uri := matchedURI(ev, agentID, wantInbox, wantBoard); uri != "" || ev.Type == core.AgentCredentialsRotated {
 		if p.standing != nil {
 			live, held := p.standing()
 			if !live {

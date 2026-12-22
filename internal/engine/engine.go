@@ -569,6 +569,9 @@ func (e *Engine) execWithReceipt(
 	if err := e.admitAddressedOp(op); err != nil {
 		return nil, err
 	}
+	if op.Kind == core.OpRotateAgentCredentials {
+		return e.rotateOwnCredentials(op, now)
+	}
 	recovery, err := e.prepareCredentialRecovery(op)
 	if err != nil {
 		return nil, err
@@ -1002,10 +1005,9 @@ func (e *Engine) execWithReceipt(
 	e.finishCredentialRecovery(recovery, op, res)
 	e.addAdoptionMergeHint(res, actor, op)
 	if op.Kind == core.OpUpdate && actor != nil {
-		res["name_aliases"] = e.nameAliases.Names(e.state, actor.ID)
 		// Order name confirmations against roster replies so a delayed
 		// update reply cannot overwrite a newer cached name.
-		res["serial"] = e.state.Serial
+		res["name_aliases"], res["serial"] = e.nameAliases.Names(e.state, actor.ID), e.state.Serial
 	}
 	e.addQueueCheckpoint(res, actor, op, now)
 	if op.Kind == core.OpRespond && res != nil && (op.Disposition == "approve" || op.Disposition == "queue") {

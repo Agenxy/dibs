@@ -49,19 +49,20 @@ type joinedCredentialCache struct {
 }
 
 type bridgeCredentialCall struct {
-	route       bridgeCredentialRoute
-	store       bridgeCredentialStore
-	token       string
-	priorName   string
-	nonce       string
-	resumeID    string
-	lifecycle   bool
-	secondary   bool
-	session     string
-	childID     string
-	parentAgent string
-	background  bool
-	joinedCache *joinedCredentialCache
+	route             bridgeCredentialRoute
+	store             bridgeCredentialStore
+	token             string
+	priorName         string
+	nonce             string
+	resumeID          string
+	lifecycle         bool
+	privateCredential bool
+	secondary         bool
+	session           string
+	childID           string
+	parentAgent       string
+	background        bool
+	joinedCache       *joinedCredentialCache
 }
 
 type bridgeCredentialContext struct{}
@@ -268,7 +269,8 @@ func (c bridgeCredentialCall) secondarySession(name string) string {
 }
 
 func (r bridgeCredential) ownsRecoveryNonce(nonce string) bool {
-	return sameBridgeCredential(nonce, r.Nonce)
+	return sameBridgeCredential(nonce, r.Nonce) ||
+		nonce != "" && r.RetiredNonceDigest == fmtNonceDigest(nonce)
 }
 
 func sameBridgeCredential(a, b string) bool {
@@ -318,6 +320,25 @@ func (b *bridgeBootstrap) prepareBridgeCredential(line []byte) ([]byte, *bridgeC
 	call := bridgeCredentialCall{
 		route: where, store: store, session: principal.Session,
 		secondary: principal.ChildID != "", childID: principal.ChildID,
+	}
+	return b.prepareVerifiedCredentialCall(line, in, call)
+}
+
+func (b *bridgeBootstrap) prepareVerifiedCredentialCall(
+	line []byte, in bridgeCredentialInput, call bridgeCredentialCall,
+) ([]byte, *bridgeCredentialCall, []byte) {
+	if !call.secondary {
+		if err := in.rememberEarlierExplicitCustody(call); err != nil {
+			return nil, nil, custodyReadRefusal(line, err)
+		}
+		record, err := b.reconcileCredentialRotation(call)
+		if err != nil && !errors.Is(err, errRotationUnsupported) && record.Rotation != nil {
+			return nil, nil, credentialRefusal(line, "the saved credential rotation needs confirmation",
+				"retry from this same verified bridge after the board answers")
+		}
+		if err == nil && record.Generation > 0 {
+			b.rememberManagedHandoff(call.store.key, record.Token, call.route)
+		}
 	}
 	if in.tool == "register" || in.tool == "resume" {
 		return in.prepareLifecycle(line, call)
@@ -400,17 +421,17 @@ func (in bridgeCredentialInput) unstampedCall(
 // Claude caller is asking to use it.
 func (in bridgeCredentialInput) usesManagedCredential(record bridgeCredential) bool {
 	token, _ := credentialArgument(in.args, "token")
-	return sameBridgeCredential(token, record.Token) || in.usesManagedRecovery(record.Nonce)
+	return sameBridgeCredential(token, record.Token) || in.usesManagedRecovery(record)
 }
 
-func (in bridgeCredentialInput) usesManagedRecovery(owned string) bool {
+func (in bridgeCredentialInput) usesManagedRecovery(record bridgeCredential) bool {
 	nonce, _ := credentialArgument(in.args, "nonce")
-	if sameBridgeCredential(nonce, owned) {
+	if record.ownsRecoveryNonce(nonce) {
 		return true
 	}
 	candidates, _ := in.args["recovery_nonces"].([]any)
 	for _, candidate := range candidates {
-		if nonce, ok := candidate.(string); ok && sameBridgeCredential(nonce, owned) {
+		if nonce, ok := candidate.(string); ok && record.ownsRecoveryNonce(nonce) {
 			return true
 		}
 	}
@@ -495,6 +516,9 @@ func encodeCredentialCall(
 func configureCredentialRequest(req *http.Request, call *bridgeCredentialCall) *http.Request {
 	if call == nil {
 		return req
+	}
+	if call.privateCredential {
+		req.Header.Set(mcp.BridgeCredentialCustodyHeader, "1")
 	}
 	if call.token != "" {
 		req.Header.Set("Authorization", "Bearer "+call.token)

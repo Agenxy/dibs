@@ -597,8 +597,11 @@ type Agent struct {
 	MergedAt   time.Time   `json:"merged_at,omitzero"`
 	MergedMail bool        `json:"merged_mail,omitempty"`
 
-	Token string `json:"-"`
-	Nonce string `json:"-"`
+	BridgeCredentialCustody  bool   `json:"-"`
+	CredentialGeneration     uint64 `json:"credential_generation,omitempty"`
+	CredentialRotationSerial uint64 `json:"-"`
+	Token                    string `json:"-"`
+	Nonce                    string `json:"-"`
 	// NonceMinted says this agent did not bring its own nonce: the daemon made
 	// one and handed it back at registration.
 	//

@@ -307,9 +307,38 @@ func TestManagedRegistrationKeepsAStoredScopedMailbox(t *testing.T) {
 	if saved["agent_id"] != prior["agent_id"] || saved["credential_mode"] != "bridge" || saved["token"] != nil {
 		t.Fatal("legacy scoped recovery did not keep the exact mailbox in managed mode")
 	}
+	checkIn := map[string]any{}
+	if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, "check_in", "", checkIn, time.Now())) == 0 {
+		t.Fatal("could not stamp the verified check-in")
+	}
+	if got := f.call("check_in", checkIn); got["ok"] != true {
+		t.Fatal("the qualified bridge could not use its committed credentials")
+	}
 	retained, err := readBridgeCredentialMap(filepath.Join(f.dir, scopedNonceStore))
 	if err != nil || retained[canonicalNonceKey(project, scope)] != fixtureNonce {
 		t.Fatal("managed registration did not preserve the nonce-only client's entry")
+	}
+	rotated := f.direct(t, "inbox", map[string]any{"token": prior["token"]})
+	if rotated["code"] != "E_BAD_TOKEN" {
+		t.Fatal("the qualified adoption did not revoke its previously explicit token")
+	}
+	found := false
+	for _, value := range retained {
+		var credential struct {
+			Agent      string
+			Token      string
+			Nonce      string
+			Generation uint64
+		}
+		if json.Unmarshal([]byte(value), &credential) == nil && credential.Agent == prior["agent_id"] {
+			found = true
+			if credential.Generation != 1 || credential.Nonce == fixtureNonce || credential.Token == prior["token"] {
+				t.Fatal("the private store did not commit the replacement")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the exact mailbox lost its private credential record")
 	}
 	resume := f.call("resume", map[string]any{"nonce": fixtureNonce, "resume_id": "explicit-transcript-fixture"})
 	if resume["rpc_error"] == nil || resume["token"] != nil {
@@ -318,5 +347,38 @@ func TestManagedRegistrationKeepsAStoredScopedMailbox(t *testing.T) {
 	fork := f.call("register", map[string]any{"name": name, "recovery_nonces": []string{fixtureNonce, "another-fixture-nonce"}})
 	if fork["rpc_error"] == nil || fork["token"] != nil {
 		t.Fatal("unstamped recovery candidates exposed the managed mailbox")
+	}
+	proveRotatedBridgeAcceptsRememberedCredentials(t, f, folder, lane, name, fixtureNonce, prior)
+}
+
+func proveRotatedBridgeAcceptsRememberedCredentials(
+	t *testing.T, f *recoveryStdio, folder string, lane principalLane, name, nonce string, prior map[string]any,
+) {
+	t.Helper()
+	verified := func(tool string, args map[string]any) map[string]any {
+		t.Helper()
+		if len(stampPrincipalInput(folder, recoveryFixtureThread, lane, tool, "", args, time.Now())) == 0 {
+			t.Fatal("could not stamp the rotated session's call")
+		}
+		return f.call(tool, args)
+	}
+	staleToken := verified("check_in", map[string]any{"token": prior["token"]})
+	hint, err := json.Marshal(staleToken)
+	if err != nil || staleToken["rpc_error"] == nil || !bytes.Contains(hint, []byte("omit token")) ||
+		bytes.Contains(hint, []byte("E_BAD_TOKEN")) {
+		t.Fatal("a rotated session with a remembered token did not receive the omit-token hint")
+	}
+	for _, test := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"register", map[string]any{"name": name, "nonce": nonce}},
+		{"resume", map[string]any{"nonce": nonce}},
+	} {
+		result := verified(test.tool, test.args)
+		if result["agent_id"] != prior["agent_id"] || result["credential_mode"] != "bridge" ||
+			result["token"] != nil || result["nonce"] != nil {
+			t.Fatalf("%s with the retired nonce did not preserve the rotated mailbox", test.tool)
+		}
 	}
 }

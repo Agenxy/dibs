@@ -85,6 +85,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
+		{"mailbox credential rotation", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{CredentialGeneration: 1, BridgeCredentialCustody: true}
+		}, []string{core.FeatureAgentCredentialPair}},
 		{"hive link consent", func(s *core.State) {
 			s.BoardLinks = map[string]core.BoardLink{
 				"generation": {ID: "generation", Hive: &core.HiveBoardLink{AcceptedBy: core.HiveLinkLocalAdmin}},
@@ -268,7 +271,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 				t.Fatal(err)
 			}
 			output, err := preflight()
-			if err == nil || !strings.Contains(string(output), "snapshot version 2") {
+			refusal := strings.Contains(string(output), "snapshot version 2") ||
+				tc.name == "mailbox credential rotation" && strings.Contains(string(output), core.FeatureAgentCredentialPair)
+			if err == nil || !refusal {
 				t.Fatalf("new marker did not refuse the old reader for the intended reason: %v %s", err, output)
 			}
 			t.Logf("actual old binary: legacy control accepted; feature snapshot refused: %s", output)

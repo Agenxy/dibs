@@ -54,6 +54,9 @@ func (s *State) admit(op *Op, capacityPending bool) error {
 	if err := s.admitHostCredential(op); err != nil {
 		return err
 	}
+	if op.Kind == OpRotateAgentCredentials {
+		return s.admitAgentCredentialRotation(op)
+	}
 	if op.Kind == OpRefreshSessionProcess && op.Token == "" {
 		return s.admitObservedSessionRefresh(op)
 	}

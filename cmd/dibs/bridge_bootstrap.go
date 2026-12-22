@@ -175,20 +175,32 @@ func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byt
 		b.managedCatalog = view
 	}
 	if call := credentialCallFrom(req); call != nil && call.lifecycle {
-		next := saw
-		saw = func(sent, reply []byte) {
-			token := agentTokenIn(reply)
-			b.rememberManagedHandoff(call.store.key, token, call.route)
-			if !b.managedCatalog && token != "" && b.exposesManagedCatalog() {
-				b.managedCatalog = true
-				b.out.line(toolsChangedNote)
-			}
-			if next != nil {
-				next(sent, reply)
-			}
-		}
+		saw = b.observeManagedLifecycle(call, saw)
 	}
 	forwardWith(b.client, req, line, b.out, saw, b.exchange)
+}
+
+func (b *bridgeBootstrap) observeManagedLifecycle(
+	call *bridgeCredentialCall, next func([]byte, []byte),
+) func([]byte, []byte) {
+	return func(sent, reply []byte) {
+		token := agentTokenIn(reply)
+		if token != "" {
+			record, err := b.reconcileCredentialRotation(*call)
+			if err == nil && record.Token != "" && record.Token != token && record.Agent == agentIDIn(reply) {
+				token = record.Token
+				reply = observeRotatedCredential(reply, token)
+			}
+		}
+		b.rememberManagedHandoff(call.store.key, token, call.route)
+		if !b.managedCatalog && token != "" && b.exposesManagedCatalog() {
+			b.managedCatalog = true
+			b.out.line(toolsChangedNote)
+		}
+		if next != nil {
+			next(sent, reply)
+		}
+	}
 }
 
 func (b *bridgeBootstrap) writeBootstrap(line, reply []byte, saw func([]byte, []byte), view bool) {

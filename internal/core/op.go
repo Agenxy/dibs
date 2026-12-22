@@ -204,12 +204,14 @@ type Op struct {
 	Deliverable string `json:"deliverable,omitempty"`
 	// A check-in verified a replacement process and recorded PID and ProcStart.
 	// Older check-ins omit this and preserve the recorded activation process.
-	ProcessRefresh bool   `json:"process_refresh,omitempty"`
-	ProcStart      int64  `json:"proc_start,omitempty"`
-	NewToken       string `json:"token,omitempty"` // engine-generated; encrypted at rest
-	Nonce          string `json:"nonce,omitempty"` // encrypted at rest
-	// MintedNonce is a nonce the daemon generated for a caller that sent none,
-	// to be used ONLY if this registration creates a new agent.
+	ProcessRefresh               bool   `json:"process_refresh,omitempty"`
+	ProcStart                    int64  `json:"proc_start,omitempty"`
+	BridgeCredentialCustody      bool   `json:"bridge_credential_custody,omitempty"`
+	ExpectedCredentialGeneration uint64 `json:"expected_credential_generation,omitempty"`
+	NewToken                     string `json:"token,omitempty"` // replacement token; encrypted at rest
+	Nonce                        string `json:"nonce,omitempty"` // encrypted at rest
+	// MintedNonce carries the daemon's generated nonce for a fresh registration.
+	// Credential rotation uses the same sealed field for the bridge's staged nonce.
 	//
 	// SEPARATE FROM Nonce, and that separation is the whole point. `Nonce` means
 	// "I am presenting this credential", and the fold reads it as a claim: a

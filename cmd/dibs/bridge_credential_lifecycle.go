@@ -49,6 +49,7 @@ func (in bridgeCredentialInput) prepareLifecycle(
 		return nil, nil, credentialRefusal(line, "cannot save bridge recovery intent", resumeBridgeHint)
 	}
 	call.lifecycle, call.nonce, call.resumeID = true, record.Nonce, record.ResumeID
+	call.privateCredential = record.PrivateOrigin || record.Generation != 0
 	call.priorName = record.Name
 	delete(in.args, "nonce")
 	in.setCredentialSession(call.session)
@@ -84,7 +85,7 @@ func (in bridgeCredentialInput) prepareExplicitLifecycle(
 		return nil, nil, credentialRefusal(line, "the recovery nonce belongs to the saved mailbox",
 			"call register with your saved name and no nonce")
 	}
-	if in.usesManagedRecovery(record.Nonce) || nonce == bridgeCredentialValue {
+	if in.usesManagedRecovery(record) || nonce == bridgeCredentialValue {
 		return nil, nil, credentialRefusal(line, "a separate mailbox needs its own recovery identity",
 			"register with your own name or resume with your own nonce")
 	}
@@ -151,6 +152,8 @@ func (in bridgeCredentialInput) reserveLifecycle(
 		if name == "" {
 			return false, errors.New("missing agent name")
 		}
+		current.PrivateOrigin = seed == ""
+		current.RotateOnAttach = seed != ""
 		if seed == "" {
 			seed = mintNonce()
 		}
