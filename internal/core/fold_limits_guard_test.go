@@ -170,6 +170,17 @@ func auditFoldLimitReads(
 	if root == nil {
 		return []string{"guard did not find (*State).Apply"}, used
 	}
+	state := pkg.Scope().Lookup("State").Type().Underlying().(*types.Struct)
+	var limitsField *types.Var
+	for i := range state.NumFields() {
+		field := state.Field(i)
+		if field.Name() == "Limits" {
+			limitsField = field
+		}
+	}
+	if limitsField == nil {
+		return []string{"guard did not find the State.Limits field"}, used
+	}
 	queue := []types.Object{root}
 	var violations []string
 	for len(queue) != 0 {
@@ -191,14 +202,7 @@ func auditFoldLimitReads(
 				return true
 			}
 			selection := info.Selections[selector]
-			if selection == nil || selection.Kind() != types.FieldVal || selection.Obj().Name() != "Limits" {
-				return true
-			}
-			recv := types.Unalias(selection.Recv())
-			if ptr, ok := recv.(*types.Pointer); ok {
-				recv = types.Unalias(ptr.Elem())
-			}
-			if !types.Identical(recv, pkg.Scope().Lookup("State").Type()) {
+			if selection == nil || selection.Kind() != types.FieldVal || selection.Obj() != limitsField {
 				return true
 			}
 			field := "*" // a whole Limits copy or escape is a read too
@@ -221,12 +225,14 @@ func auditFoldLimitReads(
 func TestFoldLimitsGuardSeesIndirectAliasesAndMethodValues(t *testing.T) {
 	for _, entry := range []string{
 		"_ = s.Limits", "s.helper()", "f := s.helper; f()", "f := via; f(s)", "callback(s)", "(*Alias)(s).helper()",
+		"wrapped := Wrapper{s}; _ = wrapped.Limits",
 	} {
 		t.Run(entry, func(t *testing.T) {
 			source := `package fixture
 type Limits struct{ Threshold int }
 type State struct{ Limits Limits }
 type Alias = State
+type Wrapper struct{ *State }
 func (s *State) Apply() { ` + entry + ` }
 func (s *State) helper() { alias := s; _ = alias.Limits.Threshold }
 func via(s *State) { s.helper() }

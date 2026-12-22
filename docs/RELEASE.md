@@ -1,10 +1,11 @@
 # Gate before tag, then resumable publication
 
-## Recorded retention inputs: keep the old board for rollback
+## Recorded fold inputs: keep the old board for rollback
 
-On the first engine startup with `recorded-retention-inputs/v1`, Dibs writes
-the reader requirement before serving requests, even on an empty board. An
-older daemon without this feature then refuses that ledger and its compacted
+On the first engine startup with `recorded-retention-inputs/v1` and
+`recorded-fold-inputs/v1`, Dibs writes the reader requirements before serving
+requests, even on an empty board. An older daemon missing either feature
+(including a retention-only build) then refuses that ledger and its compacted
 snapshot. **Replacing only the binary with an older one cannot roll that board
 back.** Do not delete the requirement or prune history to get past the refusal.
 

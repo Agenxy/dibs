@@ -101,6 +101,9 @@ func v24Requirements(op *core.Op) []string {
 	if op.Retention != nil {
 		features = append(features, core.FeatureRetentionInputs)
 	}
+	if op.Fold != nil {
+		features = append(features, core.FeatureFoldInputs)
+	}
 	if op.Kind == core.OpPutBlob && op.BlobAdmission != nil {
 		features = append(features, core.FeatureBlobAdmissionInputs)
 	}

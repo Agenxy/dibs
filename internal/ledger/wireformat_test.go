@@ -126,6 +126,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// Future puts record capacity/eviction; absent retains the legacy fold.
 		"blob_admission":   true,
 		"retention_inputs": true,
+		"fold_inputs":      true,
 		// Additive notify-only service authority. Never rename these tags.
 		"service_sender": true, "service_id": true,
 		"bridge_credential_custody": true, "expected_credential_generation": true,
@@ -509,7 +510,12 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preCredentialOp := map[string]bool{}
 	preBothOp := map[string]bool{}
 	preRetentionOp := map[string]bool{}
+	preFoldOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "fold_inputs" {
+			continue // additive non-drop carrier; keep the exact #908 vocabulary
+		}
+		preFoldOp[key] = true
 		if key == "retention_inputs" {
 			continue // additive carrier; preserve every earlier vocabulary below
 		}
@@ -529,6 +535,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		default:
 			legacyOp[key] = true
 		}
+	}
+	if got := fingerprint(preFoldOp); got != "sha256:7b3b3f59c9d7f0a3" {
+		t.Fatalf("pre-fold-input op tags changed: %s", got)
 	}
 	if got := fingerprint(preRetentionOp); got != "sha256:e44d0a3545a0818c" {
 		t.Fatalf("pre-retention op tags changed: %s", got)
@@ -597,7 +606,8 @@ const (
 	// Blob inputs add only blob_admission. Both parents' fingerprints and the
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
-	frozenOpFingerprint       = "sha256:7b3b3f59c9d7f0a3"
+	// Fold inputs add one more; the complete #908 vocabulary stays independent.
+	frozenOpFingerprint       = "sha256:a2ac41a092860cc0"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`

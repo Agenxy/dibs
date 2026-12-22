@@ -145,7 +145,16 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   them with current configuration. Nil inputs retain the historical fold,
   including its known limit dependence. `recorded-retention-inputs/v1` fences
   older readers in raw ledgers and compacted snapshots. See
-  [the drop-path inventory and remaining non-drop inputs](docs/REPLAY-RETENTION.md).
+  [the fold-policy inventory](docs/REPLAY-RETENTION.md).
+  New non-drop `fold_inputs` record default/maximum/persistent response windows,
+  linked-receipt deadlines and registration-retry TTL. The writer overwrites
+  caller-supplied policy before record-size checking, fencing and Apply.
+  `recorded-fold-inputs/v1` separately fences retention-only readers; nil
+  carriers keep the exact legacy computation. Mailbox depth counting is
+  independent of today's warning projection. The archived-recipient explanation
+  is reply-only presentation, explicitly tested not to enter state or events,
+  and remains on current policy. Completed adoption consults capacity only after
+  moving all readable/durable source mail; no new capacity decision is recorded.
 - **Hash chain**: `prev` = SHA-256 of the previous line's raw bytes (covers ciphertext;
   `dibs verify` needs no key). Snapshots (v1.1) anchor the head hash; `agents
   checkpoint` exports it.
@@ -235,10 +244,10 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   binaries refuse it before gob decoding can silently discard new fields;
   current readers refuse unknown feature requirements with upgrade guidance.
   Historical untouched boards can retain version 1. Current engine startup
-  records `recorded-retention-inputs/v1` once before serving requests, even on
+  records `recorded-retention-inputs/v1` and `recorded-fold-inputs/v1` once before serving requests, even on
   an empty board: maintenance itself writes recorded retention inputs, so its
   reader boundary must not depend on when the first quiet timer tick runs.
-  Compacted snapshots retain that requirement and use version 2. New readers
+  Compacted snapshots retain those requirements and use version 2. New readers
   still accept historical version-1 snapshots carrying recovery fields.
 
   Before a new recovery-bearing append or desktop-approval policy change, the

@@ -480,7 +480,7 @@ func validateSnapshotFeatures(h SnapshotHeader) error {
 		// Blob and retention decisions are op-only. RequiredFeatures keeps their fence after
 		// compaction, without adding or assigning any new snapshot state field.
 		if !core.SupportsV17Feature(name) && !core.SupportsReaderRequirement(core.OpRequireV19Features, name) &&
-			name != core.FeatureBlobAdmissionInputs && name != core.FeatureRetentionInputs && !declared {
+			name != core.FeatureBlobAdmissionInputs && name != core.FeatureRetentionInputs && name != core.FeatureFoldInputs && !declared {
 			return fmt.Errorf("snapshot requires feature %q; upgrade dibd before opening this board", name)
 		}
 	}

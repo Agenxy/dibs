@@ -139,7 +139,7 @@ func TestRecoveryWriterAlwaysFencesAndWarnsOnBackstop(t *testing.T) {
 				feature = i
 			}
 		}
-		wantFeatures := append(e.state.FeatureData(), core.FeatureUnreadMailbox, core.FeatureRetentionInputs)
+		wantFeatures := append(e.state.FeatureData(), core.FeatureUnreadMailbox, core.FeatureRetentionInputs, core.FeatureFoldInputs)
 		sort.Strings(wantFeatures)
 		if marker < 0 || feature < 0 || !reflect.DeepEqual(e.state.RequiredFeatures, wantFeatures) {
 			t.Error("completed recovery append has unfenced feature data")
@@ -281,7 +281,7 @@ func TestBootFencesHistoricalRecoveryOnce(t *testing.T) {
 		raw, err := json.Marshal(second.state)
 		var fields map[string]any
 		if err != nil || json.Unmarshal(raw, &fields) != nil ||
-			!reflect.DeepEqual(fields["required_features"], []any{"mailbox-recovery/v1", core.FeatureRetentionInputs}) {
+			!reflect.DeepEqual(fields["required_features"], []any{"mailbox-recovery/v1", core.FeatureFoldInputs, core.FeatureRetentionInputs}) {
 			t.Errorf("requirement set was not replayed: %v %v", fields["required_features"], err)
 		}
 		return nil

@@ -44,6 +44,10 @@ func (s *State) liveSiblingOf(to *Agent) *Agent {
 // Not folded into Sleeping(). That predicate is the fold's stale-or-dormant
 // vocabulary and other rules read it; widening it would move several decisions
 // at once, which is how this repository has broken replay before.
+// replay-limit-boundary: reply-only presentation stays on today's policy.
+// TestArchivedRetentionExplanationIsReplyOnly compares complete stored state
+// and replay-produced events; only the returned note changes. If that text is
+// ever persisted, record its input and remove this named presentation exception.
 func (s *State) sleepingNote(to *Agent) string {
 	if !to.Sleeping() && to.Status != StatusArchived {
 		return ""

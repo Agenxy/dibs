@@ -13,6 +13,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- New sends, linked delivery receipts and registration retries record the
+  non-drop limits that choose response clocks and retry/reattach behavior.
+  Raw and snapshot-tail replay use those recorded inputs, not today's limits;
+  absent carriers keep the exact historical fold. A distinct reader requirement
+  is durable before service, including on empty boards. Archived-recipient
+  reply wording remains current presentation, not stored coordination state.
+  A typed Apply-path guard catches new unrecorded limit reads, indirect helpers
+  and method values. Older readers refuse rather than silently ignoring inputs.
 - New post/merge trims, mailbox displacement and sweep retention decisions
   record their effective limits, so changed configuration no longer changes
   those historical drops on raw replay versus snapshot replay. Legacy ops keep
@@ -22,8 +30,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   older daemon without this feature cannot run the updated board: replacing
   only the binary is not a rollback. Keep a private pre-upgrade copy of the
   entire data directory if a way back is needed; `dibs upgrade` does not make
-  that copy. Non-drop fold inputs such as deadlines remain a separate
-  follow-up; this does not retroactively repair old history.
+  that copy. This does not retroactively repair old history.
 - Lowering non-blob admission limits no longer makes the daemon refuse its
   previously accepted ledger. Agent and space capacity, declarations, mail,
   claims and metadata bounds still constrain new requests; existing slot

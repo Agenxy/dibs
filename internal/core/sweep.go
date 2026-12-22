@@ -28,7 +28,7 @@ const neverShownAliveDetail = "recipient alive and its claims still stand, but i
 
 func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 	var evs []Event
-	limits := op.sweepRetention(s.Limits)
+	limits := op.sweepRetention(s)
 	// Probed, not assumed.
 	//
 	// AlivePIDs is a positive-only set, so `alive[pid]` returns false for a

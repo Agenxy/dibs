@@ -111,9 +111,14 @@ func (s *State) releaseAdoptedContacts(from, into *Agent) []Event {
 	return evs
 }
 
+// replay-limit-boundary: legacy capacity contacts use today's positive limit.
+// completeAdoption calls this AFTER moving all readable and durable source
+// mail. Valid current transfers leave zero capacity debt, so positive thresholds
+// agree. Retain the old comparison for historical legacy control/debt records;
+// no new victim or capacity choice is made by adoption.
 func (s *State) contactStillNeeded(c *ContactEscalation) bool {
 	if c.Reason == ContactMailboxEpisode {
-		return s.MailboxCapacity(c.Recipient).Depth >= s.Limits.MaxMailboxDepth
+		return s.mailboxCounts(c.Recipient).Depth >= s.Limits.MaxMailboxDepth
 	}
 	if c.MailboxFull {
 		return s.legacyMailboxDepth(c.Recipient) >= s.Limits.MaxMailboxDepth

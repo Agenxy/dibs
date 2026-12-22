@@ -61,6 +61,88 @@ func TestArchivedRetentionExplanationIsReplyOnly(t *testing.T) {
 	}
 }
 
+func TestLinkedQuestionKeepsOuterFoldInputs(t *testing.T) {
+	high, low := nonDropPolicies()
+	var want nonDropOutcome
+	for i, current := range []Limits{high, low} {
+		s, op := derivedRetentionFixture(t, OpLinkReceive, 3)
+		s.Limits = current
+		op.LinkTransfer.Type = MsgQuestion
+		if i != 0 {
+			op.Fold = PlanFoldInputs(op, high)
+			op.Retention = PlanRetentionInputs(op, high)
+		}
+		result, events, err := s.Apply(op, t0.Add(time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := nonDropOutcome{retentionStateJSON(t, s), result, events}
+		if i == 0 {
+			want = got
+		} else if !reflect.DeepEqual(want, got) {
+			t.Fatal("inbound linked question discarded its outer response-window policy")
+		}
+	}
+}
+
+// Current adoptions move every readable/accepted record before consulting a
+// capacity contact. Both legacy-full and unread-full contacts then see zero
+// source debt under every positive policy; no new capacity input is needed.
+func TestCompletedAdoptionCapacityIsEmptyBeforeThresholdComparison(t *testing.T) {
+	for _, route := range []string{"direct", "approval"} {
+		for _, unread := range []bool{false, true} {
+			var want nonDropOutcome
+			for i, cap := range []int{1, 8} {
+				s, mail, request, contact := adoptionCapacityFixture(t, unread)
+				op := &Op{Kind: OpAdoptAgent, Token: "token-lead", To: "lost", Space: "heir",
+					AdoptAuthorised: true, V7Semantics: true, AdoptionRecovery: true}
+				if route == "approval" {
+					op.Kind, op.MsgSerial, op.Disposition = OpRespond, request, "approve"
+				}
+				s.Limits.MaxMailboxDepth = cap
+				if s.mailboxCounts("lost").Depth != 1 || s.legacyMailboxDepth("lost") != 1 {
+					t.Fatal("setup: source must have real capacity debt before transfer")
+				}
+				result, events, err := s.Apply(op, t0.Add(time.Second))
+				if err != nil || s.Messages[mail].To != "heir" || s.mailboxCounts("lost").Depth != 0 ||
+					s.legacyMailboxDepth("lost") != 0 || s.Contacts[contact].ResolvedAt.IsZero() {
+					t.Fatal("completed adoption retained capacity debt or an unresolved contact:", err)
+				}
+				got := nonDropOutcome{retentionStateJSON(t, s), result, events}
+				if i == 0 {
+					want = got
+				} else if !reflect.DeepEqual(want, got) {
+					t.Fatal("positive capacity affected completed adoption:", route, unread)
+				}
+			}
+		}
+	}
+}
+
+func adoptionCapacityFixture(t *testing.T, unread bool) (*State, uint64, uint64, uint64) {
+	t.Helper()
+	s := NewState("adoption-capacity", DefaultLimits())
+	for _, id := range []string{"lost", "heir", "lead", "sender"} {
+		ackReg(t, s, id, "token-"+id, t0)
+	}
+	mail := mustApply(t, s, &Op{Kind: OpSendMessage, Token: "token-sender", To: "lost", MsgType: MsgRequest, Body: "real unread work"}, t0)["msg_serial"].(uint64)
+	request := mustApply(t, s, &Op{Kind: OpSendMessage, Token: "token-heir", To: "lead", MsgType: MsgRequest, Body: "recover", Adopt: "lost"}, t0)["msg_serial"].(uint64)
+	mustApply(t, s, &Op{Kind: OpSweep, StaleAgents: []string{"lost"}}, t0)
+	s.Limits.MaxMailboxDepth = 1
+	op := &Op{Kind: OpContactEscalate, MsgSerial: mail, ContactMailboxFull: true}
+	if unread {
+		op = &Op{Kind: OpMailboxFullEpisode, MsgSerial: mail}
+	}
+	if err := s.Admit(op); err != nil {
+		t.Fatal("setup: actual full-mailbox contact admission:", err)
+	}
+	contact := mustApply(t, s, op, t0)["contact_serial"].(uint64)
+	if s.Contacts[contact] == nil || !s.Contacts[contact].MailboxFull {
+		t.Fatal("setup: actual fold did not create a full-mailbox contact")
+	}
+	return s, mail, request, contact
+}
+
 type nonDropOutcome struct {
 	State  string
 	Result Result

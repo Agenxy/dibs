@@ -160,7 +160,7 @@ func (s *State) storeBytes() int64 {
 // engine has already made the bytes durable off-thread (A4.1) before this op,
 // so registration is bytes-free and pure.
 func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, error) {
-	limits, evaluatedAt := op.BlobAdmission.policy(s.Limits, now)
+	limits, evaluatedAt := op.BlobAdmission.policy(s, now)
 	if op.Blob == "" {
 		return nil, nil, ErrNoID
 	}
