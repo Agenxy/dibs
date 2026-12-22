@@ -59,6 +59,11 @@ func TestCredentialRotationSealsThePairAndSurvivesCompaction(t *testing.T) {
 	}
 	assertCompactionPreservesState(t, path, state, t0.Add(-time.Minute), t0.Add(time.Hour))
 
+	// End the first writer's lifetime before reopening for compaction.
+	// Windows cannot replace the ledger while the first handle is open.
+	if err := led.Close(); err != nil {
+		t.Fatal(err)
+	}
 	compacted, err := Open(path, "test", led.box)
 	if err != nil {
 		t.Fatal(err)
