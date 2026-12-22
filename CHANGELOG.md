@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Before starting an upgrade that can add reader fences, `dibs upgrade`
+  saves and verifies an owner-only copy of the board with its previous build.
+  Upgrades that need a cut no longer depend on a manual data directory copy.
+
 - Qualified Claude Code bridges rotate both mailbox credentials when adopting
   explicit credentials from an existing session. Doctor and board settings
   list agents whose credential custody is still explicit or unconfirmed.

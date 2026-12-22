@@ -1,5 +1,22 @@
 # Gate before tag, then resumable publication
 
+## Pre-upgrade copies for reader fences
+
+`dibs upgrade` asks the candidate daemon which reader requirements it can add.
+When the current board lacks any of those requirements, upgrade stops the
+writer and saves a verified private copy before starting the candidate. The
+path and serial are printed. The copy includes encrypted board state,
+attachments, and required same-host credentials, and records the previous
+verified software payload. The upgrade keeps the two latest verified cuts
+after a successful cutover. These cuts cover upgrades that use the command and
+have an identifiable previous payload. They replace the manual data-copy step
+on that path and stay on the same machine.
+
+`dibs upgrade --dry-run` reports whether a copy is planned. If the previous
+payload cannot be identified or the copy cannot be made and verified, upgrade
+refuses to start the candidate. This change saves the copy for recovery. The
+automated restore command is a separate change.
+
 ## Reader fence and rollback from v0.0.17
 
 The reader-fence change writes `require_dibs_v0.0.17` before the first new

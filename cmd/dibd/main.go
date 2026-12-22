@@ -1263,13 +1263,9 @@ func checkReplay(dir string, cfg Config, flagAddr string) error {
 		return fmt.Errorf("no node_id at %s: this is not a board a daemon has served, "+
 			"so there is nothing to check", dir)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "key")); err != nil {
-		return fmt.Errorf("no key at %s: the ledger is encrypted and cannot be "+
-			"replayed without it", dir)
-	}
-	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	box, err := ledger.LoadKey(filepath.Join(dir, "key"))
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot read the board key at %s: %w", dir, err)
 	}
 	// Same order as run(): a retired vocabulary folds "successfully" into a
 	// board that disagrees with its own records, so it has to be caught first
@@ -1296,6 +1292,15 @@ func checkReplay(dir string, cfg Config, flagAddr string) error {
 			"  what makes that unrecoverable.\n\n"+
 			"  Stay on the running build, and report this with `dibs verify %s`",
 			dir, err, st.Serial+1, filepath.Join(dir, "ledger.jsonl"))
+	}
+	if os.Getenv(boardbackup.UpgradeCheckEnv) == "1" {
+		return json.NewEncoder(os.Stdout).Encode(boardbackup.UpgradeCheck{
+			Build: build.Version, Missing: led.MissingReaderFeatures(st),
+			Cut: boardbackup.Manifest{
+				Version: 1, Node: st.NodeID, At: time.Now().UTC(),
+				Serial: st.Serial, Head: led.HeadHash(), Limits: limits,
+			},
+		})
 	}
 	fmt.Printf("ok: %s replays %d record(s) to serial %d in %s (%d agent(s), %d space(s))\n",
 		build.Version, n, st.Serial, time.Since(start).Round(time.Microsecond),

@@ -153,7 +153,7 @@ func fetchUpgrade(o upgradeOpts) error {
 	if err := selfupdate.Fetch(ctx, c, rel, goos, goarch, staged, proved); err != nil {
 		return err
 	}
-	if err := installFetchedPayload(staged, into, rel.Tag); err != nil {
+	if err := installFetchedUpgrade(staged, into, rel.Tag, &o); err != nil {
 		return err
 	}
 	if err = retainInstalledEvidence(o, evidence, rel.Tag); err != nil {
@@ -166,6 +166,13 @@ func fetchUpgrade(o upgradeOpts) error {
 		return nil
 	}
 	return upgrade(o)
+}
+
+func installFetchedUpgrade(staged, into, tag string, opts *upgradeOpts) error {
+	if err := holdFetchedPrevious(staged, into, opts); err != nil {
+		return err
+	}
+	return installFetchedPayload(staged, into, tag)
 }
 
 func installFetchedPayload(staged, into, tag string) error {

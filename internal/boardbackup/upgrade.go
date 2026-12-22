@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package boardbackup
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agenxy/dibs/internal/ledger"
+	"github.com/agenxy/dibs/internal/localtransport"
+)
+
+// UpgradeCheckEnv extends dibd -check without changing its default human
+// output or preventing older binaries from running their read-only check.
+const UpgradeCheckEnv = "DIBS_UPGRADE_CHECK"
+
+// UpgradeCheck is emitted by the candidate's read-only preflight.
+type UpgradeCheck struct {
+	Build   string   `json:"build"`
+	Cut     Manifest `json:"cut"`
+	Missing []string `json:"missing_reader_features"`
+}
+
+const upgradeManifest = "upgrade-cut.json"
+
+// UpgradeCut pairs a stopped board with the retained software payload. The
+// receipt describes where the payload lives and what was verified.
+type UpgradeCut struct {
+	Previous    string       `json:"previous_payload"`
+	PreviousID  string       `json:"previous_daemon_sha256"`
+	PreviousCLI string       `json:"previous_cli_sha256"`
+	Check       UpgradeCheck `json:"check"`
+}
+
+// UpgradeStore is a private sibling of the active data directory, so earlier
+// software and data copies never become inputs to a later copy.
+func UpgradeStore(dir string) string {
+	return filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-upgrade-cuts")
+}
+
+// SaveUpgradeCut saves the exact stopped generation. The caller holds the
+// board lock and verifies the prior daemon against the staged copy.
+func SaveUpgradeCut(
+	ctx context.Context, dir, store string, receipt UpgradeCut, verify func(string) error,
+) (string, error) {
+	if err := PrepareUpgradeStore(store); err != nil {
+		return "", err
+	}
+	stage, err := os.MkdirTemp(store, ".staging-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	if err := stageUpgradeState(ctx, dir, stage, receipt.Check.Cut); err != nil {
+		return "", err
+	}
+	if err := verify(stage); err != nil {
+		return "", fmt.Errorf("previous daemon could not verify the captured board: %w", err)
+	}
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return "", err
+	}
+	if err := writeNewFile(filepath.Join(stage, upgradeManifest), data); err != nil {
+		return "", err
+	}
+	guard, err := json.Marshal(restoreGuard{State: "verified", Cut: receiptCut(receipt.Check.Cut)})
+	if err != nil {
+		return "", err
+	}
+	if err := writeNewFile(filepath.Join(stage, RestoreMarker), guard); err != nil {
+		return "", err
+	}
+	if err := syncUpgradeStage(stage); err != nil {
+		return "", err
+	}
+	name := "cut-" + time.Now().UTC().Format("20060102T150405.000000000") + "-" +
+		strings.TrimPrefix(filepath.Base(stage), ".staging-")
+	published := filepath.Join(store, name)
+	if err := os.Rename(stage, published); err != nil {
+		return "", err
+	}
+	return published, SyncDir(store)
+}
+
+// PrepareUpgradeStore checks the destination before the daemon is stopped.
+func PrepareUpgradeStore(store string) error {
+	if err := os.Mkdir(store, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if err := localtransport.CheckDirectoryBoundary(store); err != nil {
+		return err
+	}
+	return SyncDir(filepath.Dir(store))
+}
+
+// UpgradeStateBytes inspects names and file sizes only. It is an upper bound
+// for a capture, since physical blob files can include unreferenced blobs.
+func UpgradeStateBytes(dir string) (uint64, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = root.Close() }()
+	names, err := upgradeStateNames(root)
+	if err != nil {
+		return 0, err
+	}
+	var bytes uint64
+	for _, name := range names {
+		info, err := root.Lstat(name)
+		if err != nil {
+			return 0, err
+		}
+		if size := info.Size(); size >= 0 {
+			bytes += uint64(size)
+		}
+	}
+	err = fs.WalkDir(root.FS(), "blobs", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if size := info.Size(); info.Mode().IsRegular() && size >= 0 {
+			bytes += uint64(size)
+		}
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return bytes, err
+}
+
+func upgradeStateNames(root *os.Root) ([]string, error) {
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		name := entry.Name()
+		class, known := classification(name)
+		switch {
+		case class.kind == control, class.kind == ledgerFile, class.kind == filteredNonces,
+			upgradeHostFile(name):
+			if !entry.Type().IsRegular() {
+				return nil, fmt.Errorf("upgrade state %s must be a regular file", name)
+			}
+			names = append(names, name)
+		case known, oldLedgerArtifact(name):
+			// Runtime files and old copies are outside the active board cut.
+		default:
+			return nil, fmt.Errorf("unclassified upgrade state at %s; move it aside or use a verified offline board copy", name)
+		}
+	}
+	for _, name := range []string{ledgerName, "node_id", "key", "local.secret"} {
+		if !slices.Contains(names, name) {
+			return nil, fmt.Errorf("upgrade state is missing %s", name)
+		}
+	}
+	return names, nil
+}
+
+func upgradeHostFile(name string) bool {
+	switch name {
+	case "host-human.key", "host.credential", "service.credential", "trusted-certs.pem",
+		"backup-config.json", "backup-recipient.json", "backup-signing.key", "backup-status.json":
+		return true
+	default:
+		return false
+	}
+}
+
+func oldLedgerArtifact(name string) bool {
+	return NumericTemp(name, ledgerName+".pre-") || NumericTemp(name, ledger.SnapshotName+".pre-")
+}
+
+func stageUpgradeState(ctx context.Context, dir, stage string, cut Manifest) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	capture := Capture{root: root}
+	defer capture.Close()
+	names, err := upgradeStateNames(root)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := capture.openFile(name, true, false); err != nil {
+			return err
+		}
+	}
+	for _, file := range capture.files {
+		if err := copyCaptured(ctx, stage, file); err != nil {
+			return err
+		}
+	}
+	state, box, err := Replay(stage, cut)
+	if err != nil {
+		return err
+	}
+	for id := range state.Blobs {
+		if err := capture.stageBlob(ctx, stage, id); err != nil {
+			return err
+		}
+	}
+	if err := CheckBlobs(ctx, stage, box, state); err != nil {
+		return err
+	}
+	return verifyUpgradeGeneration(root, names, capture.files)
+}
+
+func verifyUpgradeGeneration(root *os.Root, names []string, files []archiveFile) error {
+	after, err := upgradeStateNames(root)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(names, after) {
+		return errors.New("the board inventory changed during the upgrade copy")
+	}
+	for _, file := range files {
+		info, err := root.Lstat(file.name)
+		if err != nil || !os.SameFile(file.info, info) || info.Size() != file.size ||
+			!info.ModTime().Equal(file.info.ModTime()) {
+			return fmt.Errorf("board state %s changed during the upgrade copy", file.name)
+		}
+	}
+	return nil
+}
+
+func syncUpgradeStage(stage string) error {
+	var dirs []string
+	err := filepath.WalkDir(stage, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			dirs = append(dirs, path)
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("pre-upgrade copy contains a nonregular file at %s", path)
+		}
+		return SyncDir(path) // sync every regular file as well as its parent
+	})
+	if err != nil {
+		return err
+	}
+	for _, dir := range slices.Backward(dirs) {
+		if err := SyncDir(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PruneUpgradeCuts is called after a healthy cutover. Unrecognized directories
+// and cuts for other nodes are left alone.
+func PruneUpgradeCuts(store, node, latest string) error {
+	if err := localtransport.CheckDirectoryBoundary(store); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(store)
+	if err != nil {
+		return err
+	}
+	var cuts []string
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "cut-") {
+			continue
+		}
+		dir := filepath.Join(store, entry.Name())
+		if dir == latest {
+			continue
+		}
+		var receipt UpgradeCut
+		if readSmallJSON(filepath.Join(dir, upgradeManifest), 64<<10, &receipt) == nil &&
+			receipt.Check.Cut.Node == node && receipt.Check.Cut.Version == 1 {
+			cuts = append(cuts, dir)
+		}
+	}
+	// Preserve the just-verified cut even if the wall clock moved backwards.
+	for _, dir := range cuts[:max(0, len(cuts)-1)] {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return SyncDir(store)
+}
