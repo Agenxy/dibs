@@ -16,6 +16,8 @@ on that path and stay on the same machine.
 payload cannot be identified or the copy cannot be made and verified, upgrade
 refuses to start the candidate. This change saves the copy for recovery. The
 automated restore command is a separate change.
+An unclassified file or directory is reported before stopping. Keep
+operator-created files outside the selected board directory.
 
 ## Reader fence and rollback from v0.0.17
 

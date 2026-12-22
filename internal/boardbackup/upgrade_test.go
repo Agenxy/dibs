@@ -27,6 +27,7 @@ func stoppedUpgradeFixture(t *testing.T) (string, UpgradeCut, string) {
 		"node_id": node, "local.secret": "fixture-only",
 		"harness-session-nonces-v1.json": `{"unfiltered":"fixture-only"}`,
 		"dibd.log":                       "discard this log",
+		"invites.lock":                   "",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600); err != nil {
 			t.Fatal(err)
@@ -124,7 +125,7 @@ func TestUpgradeCutIsPrivateAndCompleteBeforePublication(t *testing.T) {
 	if err != nil || string(raw) != `{"unfiltered":"fixture-only"}` {
 		t.Fatal("same-host recovery data was filtered")
 	}
-	for _, name := range []string{"dibd.log", "rollback-abc"} {
+	for _, name := range []string{"dibd.log", "invites.lock", "rollback-abc"} {
 		if _, err := os.Lstat(filepath.Join(path, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("excluded file %s: %v", name, err)
 		}

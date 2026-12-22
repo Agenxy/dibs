@@ -41,6 +41,7 @@ var dataFiles = map[string]fileClass{
 	"overrides.json":                 {control, "operator overrides"},
 	"admin.hash":                     {control, "administrator verifier"},
 	"invites.json":                   {control, "invitation state"},
+	"invites.lock":                   {omitted, "invitation writer lock"},
 	"roles.pinned":                   {control, "manual role pin"},
 	"coordinator.claim":              {control, "coordinator claim authority"},
 	"tls-ca.pem":                     {control, "board TLS trust root"},
