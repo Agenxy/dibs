@@ -90,7 +90,8 @@ const (
 	ClaimExclusive = "exclusive"
 )
 
-// Limits bounds every resource in the system (SPEC §11). All enforced in Apply.
+// Limits bounds every resource in the system (SPEC §11). New-request refusal
+// belongs in Admit, not the historical fold. Blob eviction is tracked in #900.
 type Limits struct {
 	MaxAgents           int `json:"max_agents"`
 	MaxPersistentAgents int `json:"max_persistent_agents"`

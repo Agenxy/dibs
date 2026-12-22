@@ -456,10 +456,6 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 func dedupKey(agent, id string) string { return agent + "\x00" + id }
 
 func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
-	if len(op.Name) > s.Limits.MaxNameBytes || len(op.Description) > s.Limits.MaxDescBytes ||
-		len(op.Nonce) > s.Limits.MaxIDBytes {
-		return nil, nil, errTooLarge("name/description/nonce", s.Limits.MaxNameBytes)
-	}
 	kind := op.AgentKind
 	if kind == "" {
 		kind = KindEphemeral
@@ -653,34 +649,6 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 		return res, evs, nil
 	}
 
-	live, persistent := 0, 0
-	for _, l := range s.Agents {
-		if l.Status == StatusActive || l.Sleeping() {
-			live++
-			if l.Kind == KindPersistent {
-				persistent++
-			}
-		}
-	}
-	// Name WHICH ceiling, and its number.
-	//
-	// Both cases returned one static error reading "maximum number of agents
-	// reached", which sent the reader to the wrong limit whenever it was the
-	// persistent one: measured on a board holding 16 of 64 agents, where
-	// registration was refused because all 16 were persistent and that cap is
-	// 16. An operator reading "maximum number of agents" against a board that is
-	// a quarter full has been told something true and useless.
-	//
-	// The remedy differs too, which is the better reason. A full board wants
-	// finished agents signed off; a full PERSISTENT board usually means standing
-	// identities accumulated as siblings, and the fix is to reclaim them rather
-	// than to raise anything.
-	if op.FullBoardPolicy == "" && live >= s.Limits.MaxAgents {
-		return nil, nil, s.registrationLimitError(true)
-	}
-	if op.FullBoardPolicy == "" && kind == KindPersistent && persistent >= s.Limits.MaxPersistentAgents {
-		return nil, nil, s.registrationLimitError(false)
-	}
 	id := agentID(s, op.Name)
 	var evs []Event
 	if op.Displaced != nil {
@@ -1244,9 +1212,6 @@ func (s *State) applySetSlot(l *Agent, op *Op) (Result, []Event, error) {
 	if l.AckedSerial == 0 {
 		return nil, nil, ErrMustAck
 	}
-	if len(op.Text) > s.Limits.MaxBodyBytes || len(op.Dirs) > s.Limits.MaxDirs {
-		return nil, nil, errTooLarge("slot text/dirs", s.Limits.MaxBodyBytes)
-	}
 	id := op.SlotID
 	if id == "" {
 		// The next FREE id, not len+1. Counting produced a collision the moment
@@ -1261,12 +1226,6 @@ func (s *State) applySetSlot(l *Agent, op *Op) (Result, []Event, error) {
 				break
 			}
 		}
-	}
-	if _, exists := l.Slots[id]; !exists && len(l.Slots) >= s.Limits.MaxSlotsPerAgent {
-		return nil, nil, errf("E_SLOT_LIMIT", "undeclare an old slot first", "agent has %d slots (max)", len(l.Slots))
-	}
-	if len(op.Refs) > s.Limits.MaxDirs {
-		return nil, nil, errTooLarge("refs", s.Limits.MaxDirs)
 	}
 	// Declaration-time overlap detection (the duplicate-objective fix). Purely advisory: the
 	// slot is always set (we never block someone from declaring work) but
@@ -1459,9 +1418,6 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 	default:
 		return nil, nil, errf("E_BAD_TYPE", "use notify|question|request|handoff", "unknown message type %q", op.MsgType)
 	}
-	if len(op.Body) > s.Limits.MaxBodyBytes || len(op.OpID) > s.Limits.MaxIDBytes {
-		return nil, nil, errTooLarge("body/op_id", s.Limits.MaxBodyBytes)
-	}
 	atts, err := s.validateAttachments(l, op.Attachments)
 	if err != nil {
 		return nil, nil, err
@@ -1505,11 +1461,12 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 		// A notify may displace the oldest displaceable notify; nothing
 		// expecting an answer is ever displaced (SPEC §8).
 		displaced = s.oldestDisplaceableNotify(to.ID)
-		if op.MsgType != MsgNotify || displaced == nil {
-			return nil, nil, ErrMailboxFull
+		if op.MsgType == MsgNotify && displaced != nil {
+			displaced.State = MsgStateDisplaced
+			displaced.TerminalAt = now
+		} else {
+			displaced = nil // already admitted historical mail survives smaller limits
 		}
-		displaced.State = MsgStateDisplaced
-		displaced.TerminalAt = now
 	}
 	return s.finishSend(l, to, op, now, digest, displaced)
 }
@@ -1661,9 +1618,6 @@ func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, 
 	startingQueued := m.State == MsgStateQueued && (op.Disposition == "approve" || op.Disposition == "decline")
 	if m.Terminal() && !lateAnswer && !startingQueued {
 		return nil, nil, errf("E_MSG_FINAL", finalResponseHint(m), "message %d already %s", m.Serial, m.State)
-	}
-	if len(op.Body) > s.Limits.MaxBodyBytes {
-		return nil, nil, errTooLarge("response body", s.Limits.MaxBodyBytes)
 	}
 	var st string
 	switch op.Disposition {
@@ -1869,9 +1823,6 @@ func (s *State) applyClaim(l *Agent, op *Op, now time.Time) (Result, []Event, er
 	if op.Mode != ClaimShared && op.Mode != ClaimExclusive {
 		return nil, nil, errf("E_BAD_MODE", "use shared|exclusive", "unknown claim mode %q", op.Mode)
 	}
-	if len(op.Path) > s.Limits.MaxPathBytes || len(op.Note) > s.Limits.MaxNoteBytes {
-		return nil, nil, errTooLarge("path/note", s.Limits.MaxPathBytes)
-	}
 	path := CleanPath(op.Path)
 	repoPath := repoPathOf(l, path)
 	overlaps := s.overlapping(l, path, repoPath, l.ID)
@@ -1920,16 +1871,6 @@ func (s *State) applyClaim(l *Agent, op *Op, now time.Time) (Result, []Event, er
 			return Result{"granted": true, "renewed": true, "overlaps": ov},
 				[]Event{{Type: "claim.renewed", Agent: l.ID, Data: map[string]any{"path": path, "mode": op.Mode}}}, nil
 		}
-	}
-	mine, total := 0, len(s.Claims)
-	for _, c := range s.Claims {
-		if c.Agent == l.ID {
-			mine++
-		}
-	}
-	if mine >= s.Limits.MaxClaimsPerAgent || total >= s.Limits.MaxClaimsGlobal {
-		return nil, nil, errf("E_CLAIM_LIMIT", "release claims you no longer need", "claim limit reached (%d/agent, %d "+
-			"global)", s.Limits.MaxClaimsPerAgent, s.Limits.MaxClaimsGlobal)
 	}
 	cl := &Claim{
 		Agent: l.ID, Path: path, RepoPath: repoPath, Repo: repoIdentityOf(l), Host: hostOf(l),

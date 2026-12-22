@@ -69,7 +69,7 @@ func BenchmarkMailboxCapacityBoard(b *testing.B) {
 	}
 }
 
-func TestUnmarkedHistoricalSendsKeepOriginalCapacityFold(t *testing.T) {
+func TestUnmarkedSendsKeepAdmissionAndHistoricalDisplacement(t *testing.T) {
 	lim := DefaultLimits()
 	lim.MaxMailboxDepth = 2
 	s := NewState("test", lim)
@@ -83,8 +83,8 @@ func TestUnmarkedHistoricalSendsKeepOriginalCapacityFold(t *testing.T) {
 		}
 		mustApply(t, s, &Op{Kind: OpActivityCheckpoint, Token: "tr", NotifyAnnounced: []uint64{id}}, t0)
 	}
-	if _, _, err := s.Apply(&Op{Kind: OpSendMessage, Token: "ts", To: "reader", MsgType: MsgRequest, Body: "old ask"}, t0); !errors.Is(err, ErrMailboxFull) {
-		t.Fatalf("rewrote historical admission: %v", err)
+	if err := admitAndApply(s, &Op{Kind: OpSendMessage, Token: "ts", To: "reader", MsgType: MsgRequest, Body: "old ask"}, t0); !errors.Is(err, ErrMailboxFull) {
+		t.Fatalf("unmarked ingress bypassed capacity: %v", err)
 	}
 	mustApply(t, s, &Op{Kind: OpSendMessage, Token: "ts", To: "reader", MsgType: MsgNotify, Body: "old notify"}, t0)
 	if s.Messages[first].State != MsgStateDisplaced {

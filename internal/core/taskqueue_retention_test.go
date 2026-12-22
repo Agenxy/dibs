@@ -49,7 +49,7 @@ func TestAcceptedQueueCapacityNeverEvictsOwedDebt(t *testing.T) {
 		mustApply(t, s, &Op{Kind: OpRespond, Token: "tw", MsgSerial: n, Disposition: "queue", QueueDebt: true}, t0)
 		queued = append(queued, n)
 	}
-	_, _, err := s.Apply(&Op{
+	err := admitAndApply(s, &Op{
 		Kind: OpSendMessage, Token: "tl", To: "worker", MsgType: MsgRequest, Body: "overflow", QueueDebt: true,
 	}, t0)
 	if err == nil {
@@ -66,7 +66,7 @@ func TestAcceptedQueueCapacityNeverEvictsOwedDebt(t *testing.T) {
 		Kind: OpSendMessage, Token: "tl", To: "worker", MsgType: MsgRequest, Body: "old pending",
 	}, t0)
 	n := mail["msg_serial"].(uint64)
-	if _, _, err := s.Apply(&Op{
+	if err := admitAndApply(s, &Op{
 		Kind: OpRespond, Token: "tw", MsgSerial: n, Disposition: "queue", QueueDebt: true,
 	}, t0); err == nil {
 		t.Fatal("acceptance bypassed the capacity bound")

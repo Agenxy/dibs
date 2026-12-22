@@ -166,9 +166,6 @@ func (s *State) applyProgress(m *Message, op *Op, now time.Time) (Result, []Even
 		return nil, nil, errf("E_BAD_ARG", "say what moved: a note, a milestone, an artifact, or several",
 			"an empty progress report")
 	}
-	if len(op.Body) > s.Limits.MaxBodyBytes {
-		return nil, nil, errTooLarge("progress note", s.Limits.MaxBodyBytes)
-	}
 	if len(m.Progress) >= maxProgressReports {
 		return nil, nil, errf("E_QUOTA",
 			"this request has all the progress reports it can hold: close it with done, or "+
@@ -246,9 +243,6 @@ func (s *State) applyReview(l *Agent, op *Op, now time.Time) (Result, []Event, e
 		// 221080, claude-agenxy-labs-0 237608, gpt-agenxy-labs 237602).
 		return nil, nil, errf("E_BAD_ARG", "accept names the milestone you checked; once the request "+
 			"is done, accept with no milestone accepts the delivery as a whole", "accept with no milestone")
-	}
-	if len(op.Body) > s.Limits.MaxBodyBytes {
-		return nil, nil, errTooLarge("review note", s.Limits.MaxBodyBytes)
 	}
 	if len(m.Progress) >= maxProgressReports {
 		return nil, nil, errf("E_QUOTA", "this task holds all the entries it can: send the recipient a message",

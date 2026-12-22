@@ -210,10 +210,6 @@ func (s *State) applyQueue(l *Agent, m *Message, op *Op, now time.Time) (Result,
 			questionResponseHint(m, "queue accepts ordinary requests; approve grants or adoption"),
 			"not queueable work")
 	}
-	if !op.MailboxUnreadOnly && s.AcceptedDebtCount(l.ID) >= s.Limits.MaxMailboxDepth {
-		return nil, nil, errf("E_MAILBOX_FULL", "complete or decline owed work before accepting more",
-			"accepted work capacity reached")
-	}
 	if err := declareMilestones(m, op, MsgStateQueued); err != nil {
 		return nil, nil, err
 	}

@@ -285,6 +285,16 @@ func TestSendDedupAndConflict(t *testing.T) {
 	}
 }
 
+// admitAndApply models a new ingress request; mustApply deliberately remains a
+// fold-only helper for historical replay fixtures. Limits bind only the former.
+func admitAndApply(s *State, op *Op, now time.Time) error {
+	if err := s.Admit(op); err != nil {
+		return err
+	}
+	_, _, err := s.Apply(op, now)
+	return err
+}
+
 func TestMailboxDisplacementAndWatermark(t *testing.T) {
 	lim := DefaultLimits()
 	lim.MaxMailboxDepth = 2
@@ -296,7 +306,7 @@ func TestMailboxDisplacementAndWatermark(t *testing.T) {
 	mustApply(t, s, &Op{Kind: OpSendMessage, Token: "ta", To: "b", MsgType: MsgNotify, Body: "n1"}, t0)
 	mustApply(t, s, &Op{Kind: OpSendMessage, Token: "ta", To: "b", MsgType: MsgNotify, Body: "n2"}, t0)
 	// At capacity: a request is rejected; a notify displaces the oldest notify.
-	if _, _, err := s.Apply(&Op{Kind: OpSendMessage, Token: "ta", To: "b", MsgType: MsgRequest, Body: "r"}, t0); !errors.Is(err, ErrMailboxFull) {
+	if err := admitAndApply(s, &Op{Kind: OpSendMessage, Token: "ta", To: "b", MsgType: MsgRequest, Body: "r"}, t0); !errors.Is(err, ErrMailboxFull) {
 		t.Fatalf("request at capacity: %v", err)
 	}
 	_, evs, err := s.Apply(&Op{Kind: OpSendMessage, Token: "ta", To: "b", MsgType: MsgNotify, Body: "n3"}, t0)
