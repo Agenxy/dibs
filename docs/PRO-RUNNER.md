@@ -15,7 +15,8 @@ Register only the intended macOS runner in that group with the `dibs-pro` label.
 The group enforces the selected workflow before scheduling. The reusable
 workflow requires a protected ref on this repository, the expected dispatch
 workflow, and a dispatch event. Its first step verifies those conditions and
-checks the commit and admission deadline before any checkout.
+the commit before checkout. The gate checks the admission deadline before
+taking the lease and again after acquiring it.
 [GitHub runner-group access](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/manage-runners/self-hosted-runners/manage-access)
 
 Set `DIBS_PRO_RUNNER_ID` to the configured runner ID. Set up the
@@ -74,7 +75,9 @@ the filesystem lease without board credentials. Before activation, both
 launch paths must demonstrate cross-user exclusion, timeout and release
 after the command exits. [macOS lockf manual](https://keith.github.io/xcode-man-pages/lockf.1.html)
 
-Provision the repository's pinned mise version for the runner at
-`$HOME/.local/bin/mise`. Confirm the dedicated launchd service starts without
-an interactive login and stays in the intended UID. Keep the service and
+Provision the pinned mise and uv binaries for the runner at
+`$HOME/.local/bin/mise` and `$HOME/.local/bin/uv`, and an offline-ready Python
+interpreter satisfying the worker's uv script metadata. Confirm the dedicated
+launchd service starts without an interactive login and stays in the intended
+UID. Keep the service and
 routing disabled while the actual account and group controls await proof.

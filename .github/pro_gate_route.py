@@ -14,7 +14,6 @@ import json
 import os
 import time
 
-
 REPO = "/repos/Agenxy/dibs"
 WORKFLOW = "/actions/workflows/pro-gate-dispatch.yml"
 GATE_STEP = "Run task ci under the shared lease"
@@ -111,12 +110,20 @@ def wait_for_result(token, run_path, sha, runner_id, start_before):
             ):
                 return "pro-passed"
             return "pro-failed"
-        if (
-            time.time() >= start_before + OBSERVATION_GRACE
-            and job.get("status") in (None, "queued", "pending", "waiting", "requested")
+        if time.time() >= start_before + OBSERVATION_GRACE and job.get("status") in (
+            None,
+            "queued",
+            "pending",
+            "waiting",
+            "requested",
         ):
             run = request(token, "GET", run_path)
-            if run["status"] in ("queued", "pending", "waiting", "requested") and cancel(token, run_path):
+            if run["status"] in (
+                "queued",
+                "pending",
+                "waiting",
+                "requested",
+            ) and cancel(token, run_path):
                 return "hosted"
             if not job and run["status"] == "completed":
                 return "pro-failed"
@@ -137,14 +144,18 @@ def route():
         if not online_idle(runner, runner_id):
             return "hosted"
     except (APIError, OSError, ValueError, http.client.HTTPException) as error:
-        print(f"Runner status unavailable ({type(error).__name__}); using hosted macOS.")
+        print(
+            f"Runner status unavailable ({type(error).__name__}); using hosted macOS."
+        )
         return "hosted"
 
     sha = os.environ["GITHUB_SHA"]
     start_before = int(time.time()) + START_WINDOW
     try:
         dispatch = request(
-            token, "POST", WORKFLOW + "/dispatches",
+            token,
+            "POST",
+            WORKFLOW + "/dispatches",
             {
                 "ref": os.environ["GITHUB_REF_NAME"],
                 "inputs": {"expected_sha": sha, "start_before": str(start_before)},

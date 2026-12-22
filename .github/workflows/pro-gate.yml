@@ -28,49 +28,25 @@ jobs:
       - name: Verify protected dispatch
         id: guard
         env:
-          REF_PROTECTED: ${{ github.ref_protected }}
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-          START_BEFORE: ${{ inputs.start_before }}
-        run: |
-          case "$GITHUB_REF" in refs/heads/main|refs/tags/v*) ;; *) exit 1 ;; esac
-          test "$GITHUB_REPOSITORY" = Agenxy/dibs
-          test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_WORKFLOW_REF" = "Agenxy/dibs/.github/workflows/pro-gate-dispatch.yml@$GITHUB_REF"
-          test "$REF_PROTECTED" = true
-          [[ "$START_BEFORE" =~ ^[0-9]{10}$ ]]
-          now=$(date +%s)
-          test "$START_BEFORE" -le "$((now + 120))"
-          if [ "$EXPECTED_SHA" != "$GITHUB_SHA" ] || [ "$now" -ge "$START_BEFORE" ]; then
-            echo 'unavailable=true' >> "$GITHUB_OUTPUT"
-          fi
+          PROTECTED_DISPATCH: >-
+            ${{ github.repository == 'Agenxy/dibs' && github.event_name == 'workflow_dispatch' &&
+                github.ref_protected && github.sha == inputs.expected_sha &&
+                github.workflow_ref == format('Agenxy/dibs/.github/workflows/pro-gate-dispatch.yml@{0}', github.ref) &&
+                (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+        run: test "$PROTECTED_DISPATCH" = true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: steps.guard.outputs.unavailable != 'true'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Run task ci under the shared lease
-        if: steps.guard.outputs.unavailable != 'true'
         id: gate
         env:
           START_BEFORE: ${{ inputs.start_before }}
-        run: |
-          status=0
-          /usr/bin/lockf -k -n -t 20 /var/db/dibs-pro-gate/lock /bin/bash -ec '
-            if [ "$(date +%s)" -ge "$START_BEFORE" ]; then
-              exit 75
-            fi
-            echo "admitted=true" >> "$GITHUB_OUTPUT"
-            mise="$HOME/.local/bin/mise"
-            "$mise" trust
-            "$mise" install
-            "$mise" exec -- task e2e:deps
-            exec "$mise" exec -- task ci
-          ' || status=$?
-          echo "status=$status" >> "$GITHUB_OUTPUT"
-          exit "$status"
+        run: >-
+          "$HOME/.local/bin/uv" run --offline --script .github/pro_gate_worker.py
       - name: Pro admission unavailable
         if: >-
           always() && !cancelled() &&
-          (steps.guard.outputs.unavailable == 'true' ||
-           (steps.gate.outputs.status == '75' && steps.gate.outputs.admitted != 'true'))
+          ((steps.guard.outcome == 'failure' && github.sha != inputs.expected_sha) ||
+           steps.gate.outputs.unavailable == 'true')
         run: echo "No gate ran on the Pro."

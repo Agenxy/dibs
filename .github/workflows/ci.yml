@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.12
+          version-file: .github/uv.toml
           enable-cache: false
       - name: Route the macOS gate
         id: route
@@ -60,7 +60,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRO_RUN_ID: ${{ steps.route.outputs.run_id }}
-        run: gh api --method POST "repos/Agenxy/dibs/actions/runs/${PRO_RUN_ID}/cancel"
+        run: gh api --method POST "repos/Agenxy/dibs/actions/runs/$PRO_RUN_ID/cancel"
 
   gate:
     # macOS only, deliberately, and this is narrower than it was.
@@ -84,9 +84,8 @@ jobs:
       - name: Record the exact Pro result
         if: runner.os == 'Linux'
         env:
-          ROUTE: ${{ needs.route-macos.outputs.route }}
-          ROUTER_RESULT: ${{ needs.route-macos.result }}
-        run: test "$ROUTER_RESULT" = success && test "$ROUTE" = pro-passed
+          GATE_PROVEN: ${{ needs.route-macos.result == 'success' && needs.route-macos.outputs.route == 'pro-passed' }}
+        run: test "$GATE_PROVEN" = true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: runner.os == 'macOS'
       # ONE step, because the alternative drifted.
@@ -133,7 +132,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.12
+          version-file: .github/uv.toml
           enable-cache: false
       - name: Pro gate routing contract
         run: uv run --script .github/test_pro_gate_route.py

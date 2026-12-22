@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  run:
+  worker:
     uses: Agenxy/dibs/.github/workflows/pro-gate.yml@refs/heads/main
     with:
       expected_sha: ${{ inputs.expected_sha }}
