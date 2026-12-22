@@ -70,7 +70,7 @@ func TestInvisibleMailDoesNotFillTheMailbox(t *testing.T) {
 		Kind: OpSendMessage, Token: "tok-s", To: "target",
 		MsgType: MsgQuestion, Body: "MINE", DeadlineSec: 60,
 	}, now.Add(5*time.Hour))
-	if _, _, err := s.Apply(&Op{
+	if err := admitAndApply(s, &Op{
 		Kind: OpSendMessage, Token: "tok-s", To: "target",
 		MsgType: MsgQuestion, Body: "OVER THE LIMIT", DeadlineSec: 60,
 	}, now.Add(6*time.Hour)); err == nil {

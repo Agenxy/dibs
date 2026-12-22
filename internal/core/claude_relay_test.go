@@ -123,7 +123,7 @@ func TestClaudeRelaySettingAdmissionAndFullMailbox(t *testing.T) {
 		Kind: OpSendMessage, Token: "sender-token", To: "relay", MsgType: MsgRequest, Body: "fills relay mailbox",
 	}, t0)
 	before := s.Serial
-	if _, _, err := s.Apply(&notice, t0); !errors.Is(err, ErrMailboxFull) {
+	if err := admitAndApply(s, &notice, t0); !errors.Is(err, ErrMailboxFull) {
 		t.Fatalf("full relay mailbox: %v", err)
 	}
 	if s.Serial != before || s.Agents["target"].ClaudeRelay != nil {

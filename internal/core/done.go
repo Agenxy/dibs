@@ -92,9 +92,6 @@ func (s *State) refuseDone(m *Message, op *Op, impliedApproval bool) error {
 				"read_mail(msg_serial:"+strconv.FormatUint(m.Serial, 10)+") shows the outcome",
 			"message %d carried its own effect", m.Serial)
 	}
-	if len(op.Body) > s.Limits.MaxBodyBytes {
-		return errTooLarge("response body", s.Limits.MaxBodyBytes)
-	}
 	if op.Milestone > len(m.Milestones) {
 		hint := "this request named no milestones: close it with done and no milestone"
 		if len(m.Milestones) > 0 {

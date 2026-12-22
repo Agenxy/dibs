@@ -42,7 +42,7 @@ func TestStallNoticeAdmitAndAtomicSend(t *testing.T) {
 	s.Limits.MaxMailboxDepth = 1
 	mustApply(t, s, &Op{Kind: OpSendMessage, Token: "worker", To: "lead", MsgType: MsgQuestion, Body: "blocking"}, t0)
 	before := s.Serial
-	if _, _, err := s.Apply(&op, t0); err == nil {
+	if err := admitAndApply(s, &op, t0); err == nil {
 		t.Fatal("setup: full mailbox did not refuse the notice")
 	}
 	if s.Serial != before || s.Messages[request].StallNotifiedDeclaration != 0 {
@@ -85,7 +85,7 @@ func TestFinishedWakeNoticeCommitsOnlyWithDaemonSend(t *testing.T) {
 	s.Limits.MaxMailboxDepth = 1
 	mustApply(t, s, &Op{Kind: OpSendMessage, Token: "worker", To: "sender", MsgType: MsgQuestion, Body: "capacity"}, t0)
 	before := s.Serial
-	if _, _, err := s.Apply(op, t0); err == nil || s.Serial != before || source.FinishedWakeNotice != 0 {
+	if err := admitAndApply(s, op, t0); err == nil || s.Serial != before || source.FinishedWakeNotice != 0 {
 		t.Fatalf("refused send consumed a notice opportunity: %v", err)
 	}
 	s.Limits.MaxMailboxDepth = 2

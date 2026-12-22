@@ -346,20 +346,8 @@ func (s *State) applySpaceOpen(l *Agent, op *Op, now time.Time) (Result, []Event
 	if id == "" {
 		return nil, nil, errf("E_BAD_ARG", "give the agent a name", "agent id required")
 	}
-	if len(op.Text) > s.Limits.MaxBodyBytes {
-		return nil, nil, errTooLarge("topic", s.Limits.MaxBodyBytes)
-	}
 	if _, exists := s.Spaces[id]; exists {
 		return nil, nil, errf("E_SPACE_EXISTS", "join it instead of opening it", "space %s already exists", id)
-	}
-	if len(s.Spaces) >= s.Limits.MaxAgents {
-		return nil, nil, errf("E_AGENT_LIMIT",
-			"an agent Dibs opened from a declaration is reclaimed once its last member "+
-				"leaves, so leave_space the ones you are done with. An agent somebody "+
-				"opened by name outlives its members on purpose: standing agents are "+
-				"the point, so leaving one frees nothing: merge_spaces it into the agent "+
-				"that is the same work",
-			"%d agents (max)", len(s.Spaces))
 	}
 	ch := &Space{
 		ID: id, Topic: op.Text, Key: coordKey(s.NodeID, s.Serial), Auto: op.Auto,
@@ -585,9 +573,6 @@ func (s *State) applySpacePost(l *Agent, op *Op, now time.Time) (Result, []Event
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(op.Body) > s.Limits.MaxBodyBytes {
-		return nil, nil, errTooLarge("post body", s.Limits.MaxBodyBytes)
-	}
 	// Attributed to the membership holder: a subagent's traffic is its parent's
 	// traffic, so peers see one participant rather than a crowd (§8.2).
 	speaker := s.speaksFor(ch, l.ID)
@@ -643,9 +628,6 @@ func (s *State) applySpaceAnnounce(l *Agent, op *Op, now time.Time) (Result, []E
 	ch, err := s.memberChannel(l, op)
 	if err != nil {
 		return nil, nil, err
-	}
-	if len(op.Body) > s.Limits.MaxBodyBytes {
-		return nil, nil, errTooLarge("announce body", s.Limits.MaxBodyBytes)
 	}
 	speaker := s.speaksFor(ch, l.ID)
 	req := map[string]bool{}

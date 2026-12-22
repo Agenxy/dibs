@@ -102,7 +102,9 @@ func (s *State) admitFullBoard(op *Op) error {
 		return nil
 	}
 	if op.FullBoardPolicy == "" && op.Displaced == nil && op.CapacityHuman == "" {
-		return nil // legacy ingress; modern engine admission sets the policy late
+		// Legacy callers still get capacity admission. Historical operations
+		// bypass Admit entirely, including those written before policy carriers.
+		return s.admitLegacyRegisterLimit(op)
 	}
 	if !ValidFullBoardPolicy(op.FullBoardPolicy) {
 		return errf("E_BAD_SETTING", "use displace_idle or refuse", "invalid registration policy")
@@ -163,7 +165,12 @@ func validDisplacementProcess(v string) bool { return v == ProcessDead || v == P
 // credential recovery and kind defaults. It remains ingress-only.
 func (s *State) AdmitFullBoard(op *Op) error { return s.admitFullBoard(op) }
 
-// Keep the historical refusal text shared with old Apply folds.
+// Keep the historical refusal text at admission, without binding old folds.
+// Name WHICH ceiling, and its number. Both cases once said "maximum number of
+// agents reached": measured on a board holding 16 of 64 agents, all persistent,
+// against the old persistent cap of 16. The remedy differs: a full board wants
+// finished seats signed off, while a full persistent board often needs sibling
+// mailboxes reclaimed rather than another limit increase.
 func (s *State) registrationLimitError(total bool) error {
 	if total {
 		return errf("E_AGENT_LIMIT", "sign_off the agents that have finished, or ask the human to raise "+
