@@ -55,9 +55,9 @@ func rotationAlreadyCommitted(agent *Agent, op *Op) bool {
 		constEq(agent.Token, op.NewToken) && constEq(agent.Nonce, op.MintedNonce)
 }
 
-func (s *State) applyAgentCredentialRotation(agent *Agent, op *Op, now time.Time) (Result, []Event, error) {
+func (s *State) applyAgentCredentialRotation(agent *Agent, op *Op) (Result, []Event) {
 	if rotationAlreadyCommitted(agent, op) {
-		return credentialRotationReceipt(agent), nil, nil
+		return credentialRotationReceipt(agent), nil
 	}
 	if s.MergedNonces == nil {
 		s.MergedNonces = map[string]MergedNonce{}
@@ -81,8 +81,7 @@ func (s *State) applyAgentCredentialRotation(agent *Agent, op *Op, now time.Time
 	agent.CredentialGeneration++
 	agent.CredentialRotationSerial = s.Serial + 1
 	events := []Event{{Type: AgentCredentialsRotated, Agent: agent.ID}}
-	s.finish(&events, now)
-	return credentialRotationReceipt(agent), events, nil
+	return credentialRotationReceipt(agent), events
 }
 
 func credentialRotationReceipt(agent *Agent) Result {

@@ -226,7 +226,7 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	var err error
 	switch op.Kind {
 	case OpRotateAgentCredentials:
-		return s.applyAgentCredentialRotation(l, op, now)
+		res, evs = s.applyAgentCredentialRotation(l, op)
 	case OpVouchChild:
 		res, evs, err = s.applyVouchChild(l, op)
 	case OpSpaceOpen:

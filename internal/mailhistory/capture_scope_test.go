@@ -130,6 +130,16 @@ func TestCaptureScopesCoverActualCanonicalChanges(t *testing.T) {
 	t.Run("none", func(t *testing.T) {
 		assertScopeCoverage(t, scopeState(t), &core.Op{Kind: core.OpActivityCheckpoint, Token: "sender-token"}, 0)
 	})
+	t.Run("credential-rotation", func(t *testing.T) {
+		st := scopeState(t)
+		assertScopeCoverage(t, st, &core.Op{
+			Kind: core.OpRotateAgentCredentials, Token: "a-token", To: "a",
+			NewToken: strings.Repeat("b", 64), MintedNonce: strings.Repeat("c", 64),
+		}, 0)
+		if st.Agents["a"].CredentialGeneration != 1 {
+			t.Fatal("fixture did not rotate the credentials")
+		}
+	})
 	t.Run("antigravity-binding", func(t *testing.T) {
 		const conversation = "01a10520-0000-7000-8000-000000000093"
 		st := scopeState(t)

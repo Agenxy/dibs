@@ -43,7 +43,11 @@ func TestCredentialRotationSealsThePairAndSurvivesCompaction(t *testing.T) {
 	if err := state.Admit(rotation); err != nil {
 		t.Fatal(err)
 	}
-	apply(t, state, led, rotation, t0.Add(time.Minute))
+	rotatedAt := t0.Add(time.Minute)
+	apply(t, state, led, rotation, rotatedAt)
+	if !state.Agents["worker"].LastCoordination.Equal(rotatedAt) {
+		t.Fatal("rotation did not record the actor's checkpoint")
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil || !bytes.Contains(raw, []byte(core.OpRotateAgentCredentials)) {
 		t.Fatal("rotation did not reach the ledger")
@@ -65,6 +69,9 @@ func TestCredentialRotationSealsThePairAndSurvivesCompaction(t *testing.T) {
 	replayed := core.NewState("test", core.DefaultLimits())
 	if _, err := compacted.Replay(replayed); err != nil {
 		t.Fatal(err)
+	}
+	if !replayed.Agents["worker"].LastCoordination.Equal(rotatedAt) {
+		t.Fatal("compaction lost the checkpoint recorded by rotation")
 	}
 	for _, nonce := range []string{oldNonce, alias} {
 		var refused *core.Error

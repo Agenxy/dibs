@@ -1092,8 +1092,8 @@ func TestMergeDecisionFieldsAreFrozen(t *testing.T) {
 			"id": true, "created_serial": true, "last_activity": true, "process": true, "human": true,
 		}, "sha256:d37442e859c8b8fd"},
 		{"credential tombstone", reflect.TypeOf(core.MergedNonce{}), map[string]bool{
-			"from": true, "into": true, "by": true, "serial": true, "displaced": true,
-		}, "sha256:c02fc90371a97381"},
+			"from": true, "into": true, "by": true, "serial": true, "displaced": true, "rotated": true,
+		}, "sha256:9fdb5d3fdaea9cdf"},
 		{"recovery effect", reflect.TypeOf(core.RecoveryRequest{}), map[string]bool{"from": true, "into": true, "source_created_serial": true, "survivor_created_serial": true, "coordinator_created_serial": true, "fence": true}, "sha256:ee4fe1d74c52ca59"},
 		{"recovered address", reflect.TypeOf(core.RecoveredAddress{}), map[string]bool{"source": true, "source_created_serial": true, "into": true, "survivor_created_serial": true, "by": true, "serial": true}, "sha256:47da394c6d3234ee"},
 		{"inherited declaration", reflect.TypeOf(core.InheritedDeclaration{}), map[string]bool{"source": true, "source_created_serial": true, "host": true, "recovered_serial": true, "updated_at": true, "declaration": true}, "sha256:3973358160c7aa37"},
