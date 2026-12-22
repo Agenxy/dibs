@@ -45,6 +45,10 @@ func HeadlessPeer(
 	return p.headlessAncestry(peer)
 }
 
+// errHeadlessAncestorDepth reports a walk that stopped at its bound with
+// ancestors left unread. A runtime found below the bound is still returned.
+var errHeadlessAncestorDepth = errors.New("headless ancestor depth limit reached")
+
 func (p *processPass) headlessAncestry(pid int) (runtime SessionProcess, ancestors []SessionProcess, err error) {
 	for range 12 {
 		parent, err := p.headlessParent(pid)
@@ -75,7 +79,7 @@ func (p *processPass) headlessAncestry(pid int) (runtime SessionProcess, ancesto
 			}
 		}
 	}
-	return runtime, ancestors, errors.New("headless ancestor depth limit reached")
+	return runtime, ancestors, errHeadlessAncestorDepth
 }
 
 func (p *processPass) headlessParent(pid int) (procinfo.Process, error) {

@@ -30,7 +30,11 @@ func TestHeadlessInventoryUnknownIsNotANegative(t *testing.T) {
 func TestPositiveHeadlessRuntimeSurvivesUnknownHostAncestry(t *testing.T) {
 	bridge, parent := nativeAppProcessesWithArgs(t, "codex", []string{"exec"})
 	runtime, _, err := HeadlessPeer(t.Context(), bridge.PID, bridge.Start, "")
-	if err != nil || runtime.PID != parent.PID || runtime.Start != parent.Start.UnixMilli() {
+	// A process tree deeper than the walk's bound (the release preflight runs
+	// tests several wrappers down) ends the ancestor walk early. That says
+	// nothing about the runtime, which is what this setup step establishes.
+	if (err != nil && !errors.Is(err, errHeadlessAncestorDepth)) ||
+		runtime.PID != parent.PID || runtime.Start != parent.Start.UnixMilli() {
 		t.Fatalf("setup: real headless runtime not observed: %+v / %v", runtime, err)
 	}
 	previousPath, previousFallback := nativeProcessPath, processPathFallback

@@ -17,7 +17,7 @@ func helpOnly(args []string) bool {
 // their own parsers and detailed defaults, rather than generic replacements.
 func staticCommandHelp(verb string) bool {
 	switch verb {
-	case "messages", "fingerprint", "hook-poll", "hook-session", "hook-spawn", "version":
+	case "messages", "fingerprint", "hook-principal", "hook-poll", "hook-session", "hook-spawn", "version":
 		fmt.Println("usage: dibs " + verb)
 		printUsageEntry(verb)
 	case "admin":

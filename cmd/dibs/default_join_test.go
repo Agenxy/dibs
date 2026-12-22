@@ -29,9 +29,17 @@ import (
 	"github.com/agenxy/dibs/internal/testport"
 )
 
+func defaultJoinBinaries(t *testing.T) string {
+	t.Helper()
+	bins := t.TempDir()
+	buildCLIFixture(t, filepath.Join(bins, "dibs"), ".")
+	buildCLIFixture(t, filepath.Join(bins, "dibd"), "../dibd")
+	return bins
+}
+
 func TestDefaultJoinCLI(t *testing.T) {
 	t.Parallel() // each command and daemon uses its own profile, ports and env
-	bins := buildDefaultJoinFixtures(t)
+	bins := defaultJoinBinaries(t)
 	t.Run("running daemon", func(t *testing.T) {
 		f := newDefaultJoinFixture(t, bins)
 		f.startLocal(t)
@@ -128,21 +136,10 @@ func TestDefaultJoinCLI(t *testing.T) {
 	testDefaultJoinIdentityRejections(t, bins)
 }
 
-func buildDefaultJoinFixtures(t *testing.T) string {
-	t.Helper()
-	bins := t.TempDir()
-	for _, name := range []string{"dibs", "dibd"} {
-		pkg := "."
-		if name == "dibd" {
-			pkg = "../dibd"
-		}
-		buildCLIFixture(t, filepath.Join(bins, name), pkg)
-	}
-	return bins
-}
-
-func TestHostAuthorityDefaultJoinCLI(t *testing.T) {
-	bins := buildDefaultJoinFixtures(t)
+func TestDefaultJoinAuthorityCLI(t *testing.T) {
+	// These round trips set the process environment to seed their source
+	// fingerprint. Keep them serial while the independent join cases run in parallel.
+	bins := defaultJoinBinaries(t)
 	t.Run("fresh destination binds before move and return", func(t *testing.T) {
 		testAuthorityRoundTrip(t, bins, false)
 	})
