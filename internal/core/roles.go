@@ -432,9 +432,6 @@ func (s *State) applyVouchChild(l *Agent, op *Op) (Result, []Event, error) {
 				"it registers with parent_nonce set to that value",
 			"nonce required")
 	}
-	if len(op.Nonce) > s.Limits.MaxIDBytes {
-		return nil, nil, errTooLarge("nonce", s.Limits.MaxIDBytes)
-	}
 	if l.ChildNonces == nil {
 		l.ChildNonces = map[string]bool{}
 	}

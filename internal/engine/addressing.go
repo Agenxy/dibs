@@ -168,9 +168,9 @@ func (e *Engine) admitAddressedOp(op *core.Op) error {
 	if op.Kind == core.OpSendMessage && op.To == core.HumanActor && len(op.Supersedes) > 0 {
 		candidate := *op
 		candidate.To = e.humanRowLocked()
-		return e.state.Admit(&candidate)
+		return e.state.AdmitBeforeCapacity(&candidate)
 	}
-	return e.state.Admit(op)
+	return e.state.AdmitBeforeCapacity(op)
 }
 
 // addressedNote tells a caller which id its written reference reached.

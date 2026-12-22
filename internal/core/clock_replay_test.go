@@ -146,7 +146,7 @@ func TestHistoricalLateQuestionAnswerReplays(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := s.Apply(bad, t0.Add(2*time.Hour)); err == nil {
+		if err := admitAndApply(s, bad, t0.Add(2*time.Hour)); err == nil {
 			t.Fatal("late answer bypassed recipient authorization or body limit")
 		}
 		after, err := json.Marshal(s)

@@ -42,7 +42,7 @@ func TestDisplacementCannotSpendAPredecessorsInvisibleNotify(t *testing.T) {
 	if n := nonTerminalCount(s, "target"); n != 2 {
 		t.Fatalf("setup: the visible mailbox holds %d, want the cap of 2", n)
 	}
-	_, _, err := s.Apply(&Op{Kind: OpSendMessage, Token: "tok-s", To: "target", MsgType: MsgNotify, Body: "one more", V7Semantics: true}, t0.Add(3*time.Hour))
+	err := admitAndApply(s, &Op{Kind: OpSendMessage, Token: "tok-s", To: "target", MsgType: MsgNotify, Body: "one more", V7Semantics: true}, t0.Add(3*time.Hour))
 	if err == nil {
 		t.Fatal("a notify to a full mailbox landed by displacing the predecessor's invisible notify: " +
 			"it freed no counted slot, and the cap is exceeded by one for every such notify")

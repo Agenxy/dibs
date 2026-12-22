@@ -5,6 +5,17 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Lowering non-blob admission limits no longer makes the daemon refuse its
+  previously accepted ledger. Agent and space capacity, declarations, mail,
+  claims and metadata bounds still constrain new requests; existing slot
+  updates, claim renewals and registration/mailbox policies are preserved.
+  Blob capacity and eviction during replay remain a known lowered-limit boot
+  risk, tracked separately in [#900](https://github.com/Agenxy/dibs/issues/900).
+  Snapshot and retention dependence on changed limits is tracked in
+  [#901](https://github.com/Agenxy/dibs/issues/901).
+
 ## [0.0.43] - 2026-12-21
 
 ### Added

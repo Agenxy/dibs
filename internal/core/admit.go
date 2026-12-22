@@ -25,6 +25,17 @@ const MaxFingerprintBytes = 300
 // Admit checks both shape and current-state constraints at production ingress.
 // Replay calls Apply directly and never reaches this method.
 func (s *State) Admit(op *Op) error {
+	return s.admit(op, false)
+}
+
+// AdmitBeforeCapacity validates ingress before the writer resolves registration
+// displacement and modern mailbox policy. It defers only those capacity checks;
+// the writer must run their final admission before Apply. Replay calls neither.
+func (s *State) AdmitBeforeCapacity(op *Op) error {
+	return s.admit(op, true)
+}
+
+func (s *State) admit(op *Op, capacityPending bool) error {
 	if err := Admit(op, s.Limits); err != nil {
 		return err
 	}
@@ -63,8 +74,10 @@ func (s *State) Admit(op *Op) error {
 	if err := s.admitRecovery(op); err != nil {
 		return err
 	}
-	if err := s.admitFullBoard(op); err != nil {
-		return err
+	if !capacityPending || op.Kind != OpRegister {
+		if err := s.admitFullBoard(op); err != nil {
+			return err
+		}
 	}
 	if err := s.admitWithdrawal(op); err != nil {
 		return err
@@ -115,6 +128,9 @@ func (s *State) Admit(op *Op) error {
 		return err
 	}
 	if err := s.admitMailboxPage(op); err != nil {
+		return err
+	}
+	if err := s.admitResourceLimits(op, capacityPending); err != nil {
 		return err
 	}
 	if op.Kind != OpUpdate || op.Name == "" {
@@ -199,10 +215,13 @@ func (s *State) validContactHost(child, host *Agent, reason ContactReason) bool 
 //
 // So Apply must accept everything it has ever accepted, forever. Anything that
 // tightens what callers may DO belongs here, at ingress, where it binds new ops
-// and leaves history alone. (The size limits inside Apply carry the same latent
-// hazard: lower MaxBodyBytes and an existing ledger stops replaying. They
-// predate this and are left rather than moved blind, but new rules go here.)
+// and leaves history alone. Configurable non-blob bounds follow this rule too:
+// lowering a limit cannot retroactively invalidate acknowledged history.
+// Blob capacity/eviction still needs recorded decisions; tracked in issue #900.
 func Admit(op *Op, lim Limits) error {
+	if err := admitResourceShape(op, lim); err != nil {
+		return err
+	}
 	if err := admitReaderFeatures(op); err != nil {
 		return err
 	}

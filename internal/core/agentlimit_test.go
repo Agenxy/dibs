@@ -28,7 +28,7 @@ func TestTheAgentLimitSaysWhichCeilingAndWhatToDo(t *testing.T) {
 		s.Agents[id].Kind = KindPersistent
 	}
 
-	_, _, err := s.Apply(&Op{
+	err := admitAndApply(s, &Op{
 		Kind: OpRegister, Name: "three", NewToken: "t3",
 		AgentKind: KindPersistent, Nonce: "n3",
 	}, t0)
