@@ -648,7 +648,26 @@ func TestBusyLegacyMigrationRefusesBeforeForwardingRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if before["serial"] != after["serial"] {
-		t.Fatal("refused migration forwarded a registration")
+		// Name the actual writer transition rather than assuming every
+		// intervening serial must have been a forwarded registration.
+		raw, err := os.ReadFile(filepath.Join(f.dir, "ledger.jsonl"))
+		if err != nil {
+			t.Log("could not inspect fixture ledger:", err)
+		}
+		for _, row := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {
+			var record struct {
+				Serial uint64 `json:"s"`
+				Kind   string `json:"e"`
+			}
+			if err := json.Unmarshal(row, &record); err != nil {
+				t.Log("could not inspect fixture record:", err)
+				continue
+			}
+			if record.Serial > before["serial"].(uint64) {
+				t.Logf("intervening writer op serial=%d kind=%s", record.Serial, record.Kind)
+			}
+		}
+		t.Fatalf("refused migration forwarded a registration: serial %v -> %v", before["serial"], after["serial"])
 	}
 	recoveryStdioOK(t, f.direct(t, "check_in", map[string]any{"token": old["token"]}))
 	guard()
