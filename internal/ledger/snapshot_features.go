@@ -26,6 +26,14 @@ const (
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name: core.FeatureAgentCredentialPair,
+		fields: []string{
+			"core.Agent.BridgeCredentialCustody", "core.Agent.CredentialGeneration",
+			"core.Agent.CredentialRotationSerial", "core.MergedNonce.Rotated",
+		},
+		present: (*core.State).HasAgentCredentialData,
+	},
+	{
 		name: core.FeatureServiceSenders,
 		fields: []string{
 			"core.State.ServiceSenders", "core.ServiceSender.ID", "core.ServiceSender.Name",

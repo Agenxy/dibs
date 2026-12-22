@@ -148,9 +148,13 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	case OpAppRestartObserved:
 		return s.applyAppRestartObserved(op, now)
 	case OpRegister:
-		return s.applyRegister(op, now)
+		before := s.Serial
+		res, events, err := s.applyRegister(op, now)
+		return s.recordCredentialCustody(op, before, res, events, now, err)
 	case OpResume:
-		return s.applyResume(op, now)
+		before := s.Serial
+		res, events, err := s.applyResume(op, now)
+		return s.recordCredentialCustody(op, before, res, events, now, err)
 	case OpSweep:
 		return s.applySweep(op, now)
 	case OpMarkDelivered:
@@ -221,6 +225,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	var evs []Event
 	var err error
 	switch op.Kind {
+	case OpRotateAgentCredentials:
+		res, evs = s.applyAgentCredentialRotation(l, op)
 	case OpVouchChild:
 		res, evs, err = s.applyVouchChild(l, op)
 	case OpSpaceOpen:

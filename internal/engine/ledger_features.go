@@ -101,6 +101,9 @@ func v24Requirements(op *core.Op) []string {
 	if op.Kind == core.OpPutBlob && op.BlobAdmission != nil {
 		features = append(features, core.FeatureBlobAdmissionInputs)
 	}
+	if op.BridgeCredentialCustody {
+		features = append(features, core.FeatureAgentCredentialPair)
+	}
 	if op.UsesProjectManagerRules() {
 		features = append(features, core.FeatureProjectManagers)
 	}
@@ -116,6 +119,8 @@ func v24Requirements(op *core.Op) []string {
 		features = append(features, core.FeatureProjectPublicDirectory)
 	}
 	switch op.Kind {
+	case core.OpRotateAgentCredentials:
+		features = append(features, core.FeatureAgentCredentialPair)
 	case core.OpServiceAdd, core.OpServiceRevoke, core.OpServiceNotify:
 		features = append(features, core.FeatureServiceSenders)
 	case core.OpLinkInvite, core.OpLinkPrepare, core.OpLinkRedeem, core.OpLinkConfirm, core.OpLinkRevoke:

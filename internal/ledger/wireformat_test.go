@@ -127,6 +127,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		"blob_admission": true,
 		// Additive notify-only service authority. Never rename these tags.
 		"service_sender": true, "service_id": true,
+		"bridge_credential_custody": true, "expected_credential_generation": true,
 		"board_link": true, "link_id": true, "link_transfer": true, "link_receipt": true, "public_members": true,
 		// Additive project state and explicit charter consent.
 		"project_id": true, "project_managers": true, "project_charter": true, "project_version": true,
@@ -504,16 +505,34 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	// keep in step with, and it is the only reason a rename has to be noticed.
 	legacyOp := map[string]bool{}
 	preBlobOp := map[string]bool{}
+	preCredentialOp := map[string]bool{}
+	preBothOp := map[string]bool{}
 	for key := range wantOp {
 		if key != "blob_admission" {
 			preBlobOp[key] = true
 		}
-		if key != "service_sender" && key != "service_id" && key != "blob_admission" {
+		credential := key == "bridge_credential_custody" || key == "expected_credential_generation"
+		if !credential {
+			preCredentialOp[key] = true
+			if key != "blob_admission" {
+				preBothOp[key] = true
+			}
+		}
+		switch key {
+		case "service_sender", "service_id", "blob_admission", "bridge_credential_custody", "expected_credential_generation":
+		default:
 			legacyOp[key] = true
 		}
 	}
-	if got := fingerprint(preBlobOp); got != "sha256:168919119649d51e" {
+	// Preserve BOTH merge parents and their common pre-feature vocabulary.
+	if got := fingerprint(preBlobOp); got != "sha256:e1b72e2ff83a18d2" {
 		t.Fatalf("pre-blob-decision op tags changed: %s", got)
+	}
+	if got := fingerprint(preCredentialOp); got != "sha256:8e500193b66820c5" {
+		t.Fatalf("pre-credential-rotation op tags changed: %s", got)
+	}
+	if got := fingerprint(preBothOp); got != "sha256:168919119649d51e" {
+		t.Fatalf("pre-blob-and-credential op tags changed: %s", got)
 	}
 	if got := fingerprint(legacyOp); got != "sha256:845743f6f7577be1" {
 		t.Fatalf("non-service op tags changed: %s", got)
@@ -565,9 +584,10 @@ const (
 	// Adds host_credential. Removing it restores e8494ad266521b15.
 	// Adds only service_sender and service_id; removing those restores
 	// 845743f6f7577be1, asserted independently above.
-	// Adds only blob_admission; removing it restores 168919119649d51e,
-	// also asserted independently above. No historical tag was renamed.
-	frozenOpFingerprint       = "sha256:8e500193b66820c5"
+	// Mailbox credential ownership and the expected generation add two tags.
+	// Blob inputs add only blob_admission. Both parents' fingerprints and the
+	// common vocabulary are asserted independently above; no tag was renamed.
+	frozenOpFingerprint       = "sha256:e44d0a3545a0818c"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -889,9 +909,10 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		// A hand-maintained list somebody must remember is exactly as good as the
 		// memory, which is why the completeness check below now enumerates the
 		// package rather than trusting this. Found by the pre-release review.
-		"OpActivityCheckpoint": {core.OpActivityCheckpoint, "activity_checkpoint"},
-		"OpBindSession":        {core.OpBindSession, "bind_session"},
-		"OpAntigravityBinding": {core.OpAntigravityBinding, "antigravity_binding"},
+		"OpActivityCheckpoint":     {core.OpActivityCheckpoint, "activity_checkpoint"},
+		"OpRotateAgentCredentials": {core.OpRotateAgentCredentials, "rotate_agent_credentials"},
+		"OpBindSession":            {core.OpBindSession, "bind_session"},
+		"OpAntigravityBinding":     {core.OpAntigravityBinding, "antigravity_binding"},
 
 		"OpAntigravityApprovalContact": {core.OpAntigravityApprovalContact, "antigravity_approval_contact"},
 		"OpAntigravityApprovalCleared": {core.OpAntigravityApprovalCleared, "antigravity_approval_cleared"},
@@ -1098,8 +1119,8 @@ func TestMergeDecisionFieldsAreFrozen(t *testing.T) {
 			"id": true, "created_serial": true, "last_activity": true, "process": true, "human": true,
 		}, "sha256:d37442e859c8b8fd"},
 		{"credential tombstone", reflect.TypeOf(core.MergedNonce{}), map[string]bool{
-			"from": true, "into": true, "by": true, "serial": true, "displaced": true,
-		}, "sha256:c02fc90371a97381"},
+			"from": true, "into": true, "by": true, "serial": true, "displaced": true, "rotated": true,
+		}, "sha256:9fdb5d3fdaea9cdf"},
 		{"recovery effect", reflect.TypeOf(core.RecoveryRequest{}), map[string]bool{"from": true, "into": true, "source_created_serial": true, "survivor_created_serial": true, "coordinator_created_serial": true, "fence": true}, "sha256:ee4fe1d74c52ca59"},
 		{"recovered address", reflect.TypeOf(core.RecoveredAddress{}), map[string]bool{"source": true, "source_created_serial": true, "into": true, "survivor_created_serial": true, "by": true, "serial": true}, "sha256:47da394c6d3234ee"},
 		{"inherited declaration", reflect.TypeOf(core.InheritedDeclaration{}), map[string]bool{"source": true, "source_created_serial": true, "host": true, "recovered_serial": true, "updated_at": true, "declaration": true}, "sha256:3973358160c7aa37"},

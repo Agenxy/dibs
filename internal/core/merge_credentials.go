@@ -7,6 +7,7 @@ package core
 // The map is private replayable state, encrypted with the rest of the ledger.
 // Dropping it would let the same credential mint a new fork after retention.
 type MergedNonce struct {
+	Rotated   bool   `json:"rotated,omitempty"`
 	Displaced bool   `json:"displaced,omitempty"`
 	From      string `json:"from"`
 	Into      string `json:"into"`
@@ -24,6 +25,11 @@ func (s *State) MergedNonceError(nonce string) error {
 	t, ok := s.MergedNonces[nonce]
 	if !ok {
 		return nil
+	}
+	if t.Rotated {
+		return errf("E_NONCE_RETIRED",
+			"register under a new name with a new nonce, then ask the coordinator for mailbox adoption",
+			"this recovery nonce was retired when its mailbox credentials changed")
 	}
 	if t.Displaced {
 		return errf("E_AGENT_DISPLACED", "this dormant seat was displaced under limits.full_board. "+

@@ -23,6 +23,16 @@ import (
 // Use the production upload writer, not a hand-stamped op: omitting its recorded
 // admission decision must fail this actual-daemon startup regression too.
 func TestDaemonBootsAfterLoweringBlobLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		custody bool
+	}{{"explicit-client", false}, {"bridge-custody", true}} {
+		t.Run(tc.name, func(t *testing.T) { testDaemonBlobLimitBoot(t, tc.custody) })
+	}
+}
+
+func testDaemonBlobLimitBoot(t *testing.T, custody bool) {
+	t.Helper()
 	dir := privateDaemonFixtureDir(t)
 	const node = "blob-limit-boot"
 	if err := os.WriteFile(filepath.Join(dir, "node_id"), []byte(node), 0o600); err != nil {
@@ -55,7 +65,9 @@ func TestDaemonBootsAfterLoweringBlobLimits(t *testing.T) {
 			<-finished
 		}
 	})
-	r, err := e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "worker", AgentKind: core.KindPersistent})
+	r, err := e.Do(ctx, &core.Op{
+		Kind: core.OpRegister, Name: "worker", AgentKind: core.KindPersistent, BridgeCredentialCustody: custody,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +113,9 @@ func TestDaemonBootsAfterLoweringBlobLimits(t *testing.T) {
 	header, exists, err := ledger.SnapshotAnchor(path)
 	if err != nil || !exists || !slices.Contains(header.Features, core.FeatureBlobAdmissionInputs) {
 		t.Fatalf("compactor lost the production writer's feature: %+v %v", header, err)
+	}
+	if custody && !slices.Contains(header.Features, core.FeatureAgentCredentialPair) {
+		t.Fatal("composed snapshot lost the bridge-custody feature:", header.Features)
 	}
 	if old := os.Getenv("DIBS_TEST_BLOB_OLD_DAEMON"); old != "" {
 		assertOldBlobReaderRefused(t, old, dir, "snapshot")

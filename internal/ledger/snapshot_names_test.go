@@ -98,7 +98,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Services add the map and nine ServiceSender fields, without renaming
 	// anything persisted by v0.0.33. The companion check removes only these.
 	// Joined Codex terminal observations add only CodexTurnReport.HostID.
-	const want = "sha256:b0ce4f7b1150b382"
+	// Credential rotation adds only mailbox custody, generation, commit serial
+	// and a retirement class. Removing exactly those restores b0ce4f7b1150b382.
+	const want = "sha256:9ce55600576057b6"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -111,6 +113,10 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 			"An ADDED field is safe: update the fingerprint.\n%s",
 			got, want, strings.Join(sorted, "\n"))
 	}
+	removeAgentCredentialSnapshotFields(names)
+	if got := fingerprint(names); got != "sha256:b0ce4f7b1150b382" {
+		t.Fatalf("existing snapshot fields changed with credential rotation: %s", got)
+	}
 	delete(names, "core.CodexTurnReport.HostID")
 	if got := fingerprint(names); got != "sha256:de9f8bd5574af941" {
 		t.Fatalf("existing snapshot fields changed with the joined Codex host fence: %s", got)
@@ -120,6 +126,7 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	names := map[string]bool{}
 	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
+	removeAgentCredentialSnapshotFields(names)
 	delete(names, "core.CodexTurnReport.HostID") // added after the service fields
 	for _, name := range []string{
 		"core.State.ServiceSenders", "core.ServiceSender.ID", "core.ServiceSender.Name",
@@ -135,6 +142,13 @@ func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	if got := fingerprint(names); got != "sha256:e7d01893e10ca61d" {
 		t.Fatalf("non-service snapshot fields changed: %s", got)
 	}
+}
+
+func removeAgentCredentialSnapshotFields(names map[string]bool) {
+	delete(names, "core.Agent.BridgeCredentialCustody")
+	delete(names, "core.Agent.CredentialGeneration")
+	delete(names, "core.Agent.CredentialRotationSerial")
+	delete(names, "core.MergedNonce.Rotated")
 }
 
 // The premise, measured rather than remembered: gob drops a renamed field

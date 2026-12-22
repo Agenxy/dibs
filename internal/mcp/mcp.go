@@ -219,7 +219,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeRPC(w, http.StatusOK, req.ID, nil, authorityErr)
 		return
 	}
-	r = r.WithContext(authorityCtx)
+	r = r.WithContext(withBridgeCredentialCustody(authorityCtx, r.Header.Get(BridgeCredentialCustodyHeader)))
 	s.observeRequest(r.Context(), &req)
 
 	if req.ID == nil { // notification (e.g. legacy notifications/initialized)
@@ -530,6 +530,10 @@ func bearer(r *http.Request) string {
 }
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
+	if req.Method == CredentialRotationMethod {
+		w.Header().Set("Cache-Control", "no-store")
+		return
+	}
 	credentialTool := toolName(req.Params) == "host_credentials" || toolName(req.Params) == "service_senders"
 	if req.Method == "tools/call" && credentialTool {
 		w.Header().Set("Cache-Control", "no-store")
@@ -635,6 +639,8 @@ func (s *Server) dispatch(
 		return s.dispatchService(ctx, req)
 	}
 	switch req.Method {
+	case CredentialRotationMethod:
+		return s.rotateAgentCredentials(ctx, req.Params)
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
 	case "server/discover": // 2026-07-28 primary discovery
@@ -1205,6 +1211,9 @@ func (s *Server) run(
 		return nil, err
 	}
 	op := toolOp(ctx, params, a)
+	if name == "register" || name == "resume" {
+		op.BridgeCredentialCustody, _ = ctx.Value(credentialCustodyKey{}).(bool)
+	}
 	switch name {
 	case "service_senders":
 		return s.eng.ServiceSendersByAgent(

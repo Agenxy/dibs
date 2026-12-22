@@ -15,14 +15,19 @@ import (
 )
 
 type bridgeCredential struct {
-	Agent      string            `json:"agent,omitempty"`
-	Name       string            `json:"name,omitempty"`
-	NameSerial uint64            `json:"name_serial,omitempty"`
-	Nonce      string            `json:"nonce"`
-	Token      string            `json:"token,omitempty"`
-	ResumeID   string            `json:"resume_id,omitempty"`
-	Transport  string            `json:"transport,omitempty"`
-	Explicit   map[string]string `json:"explicit,omitempty"`
+	PrivateOrigin      bool                  `json:"private_origin,omitempty"`
+	Generation         uint64                `json:"generation,omitempty"`
+	RotateOnAttach     bool                  `json:"rotate_on_attach,omitempty"`
+	RetiredNonceDigest string                `json:"retired_nonce_digest,omitempty"`
+	Rotation           *stagedBridgeRotation `json:"rotation,omitempty"`
+	Agent              string                `json:"agent,omitempty"`
+	Name               string                `json:"name,omitempty"`
+	NameSerial         uint64                `json:"name_serial,omitempty"`
+	Nonce              string                `json:"nonce"`
+	Token              string                `json:"token,omitempty"`
+	ResumeID           string                `json:"resume_id,omitempty"`
+	Transport          string                `json:"transport,omitempty"`
+	Explicit           map[string]string     `json:"explicit,omitempty"`
 }
 
 type bridgeCredentialStore struct {

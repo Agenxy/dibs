@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/agenxy/dibs/internal/engine"
+)
+
+func (d *diagnosis) checkAgentCredentialInventory() {
+	var inventory engine.CredentialInventory
+	if err := get("/api/agent-credentials", &inventory); err != nil {
+		return
+	}
+	summary := fmt.Sprintf("%d agents with explicit or unconfirmed credentials", inventory.ExplicitCount)
+	if len(inventory.ExplicitNames) > 0 {
+		summary += " · " + strings.Join(inventory.ExplicitNames, ", ")
+	}
+	if inventory.ExplicitRemaining > 0 {
+		summary += fmt.Sprintf(" (+%d more)", inventory.ExplicitRemaining)
+	}
+	d.note(summary)
+}
