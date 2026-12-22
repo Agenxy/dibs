@@ -244,8 +244,8 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   binaries refuse it before gob decoding can silently discard new fields;
   current readers refuse unknown feature requirements with upgrade guidance.
   Historical untouched boards can retain version 1. Current engine startup
-  records `recorded-retention-inputs/v1` and `recorded-fold-inputs/v1` once before serving requests, even on
-  an empty board: maintenance itself writes recorded retention inputs, so its
+  records `recorded-retention-inputs/v1` and `recorded-fold-inputs/v1` once
+  before serving requests, even on an empty board: maintenance writes recorded inputs, so its
   reader boundary must not depend on when the first quiet timer tick runs.
   Compacted snapshots retain those requirements and use version 2. New readers
   still accept historical version-1 snapshots carrying recovery fields.

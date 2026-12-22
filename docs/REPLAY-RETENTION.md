@@ -106,9 +106,12 @@ current limits on the explicit nil-carrier legacy path.
   test checks forged policy replacement and serialized replay. Native encrypted
   history includes actual linked receipts from an admitted receiving fold and
   an appended TTL-sensitive reattachment, then default-window compaction with
-  a nonempty recent tail. The linked queue retains an actual pending transfer:
-  gob's pre-existing empty-slice-to-nil representation difference is not a
-  policy guarantee or normalized away from the complete JSON comparison.
+  a nonempty recent tail. Both empty and pending linked queues are retained in
+  the probe. The empty queue's `Pending` field alone compares nil and empty as
+  equivalent, backed by equal Board/admin JSON and equal next-fold state,
+  results and events; no other field is excluded or normalized. A separate
+  canonical-collections change addresses observable gob shape loss in other
+  fields (including Board session aliases), not claimed fixed here.
 
 Post and terminal retention are safety defaults, not TOML preferences. Blob
 store size is an exposed setting. Tests distinguish those scopes explicitly.

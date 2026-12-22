@@ -4,6 +4,8 @@
 package ledger
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"reflect"
 	"slices"
@@ -15,6 +17,15 @@ import (
 )
 
 func TestRecordedFoldInputsNativeRawAndSnapshotTail(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		t.Run(map[bool]string{false: "empty-queue", true: "pending-transfer"}[pending], func(t *testing.T) {
+			recordedFoldInputsNativeHistory(t, pending)
+		})
+	}
+}
+
+func recordedFoldInputsNativeHistory(t *testing.T, pending bool) {
+	t.Helper()
 	limits := core.DefaultLimits()
 	limits.DefaultDeadline, limits.MaxDeadline, limits.MaxDeadlineDormant = 10*time.Minute, time.Hour, 48*time.Hour
 	limits.AgentTTL = time.Minute
@@ -74,11 +85,10 @@ func TestRecordedFoldInputsNativeRawAndSnapshotTail(t *testing.T) {
 		len(live.BoardLinkMail[id].Pending) != 0 {
 		t.Fatal("setup: receipt did not start its recorded clock and release the queue")
 	}
-	// gob decodes an empty slice as nil. Keep an actual pending transfer so
-	// complete JSON equality tests policy replay, not that pre-existing codec
-	// representation difference. No field is removed from the comparison.
-	write(&core.Op{Kind: core.OpLinkEnqueue, Token: "writer-returned", LinkID: id, To: "remote@peer",
-		LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "actual pending linked transfer"}, t0.Add(8*time.Minute))
+	if pending {
+		write(&core.Op{Kind: core.OpLinkEnqueue, Token: "writer-returned", LinkID: id, To: "remote@peer",
+			LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "actual pending linked transfer"}, t0.Add(8*time.Minute))
+	}
 	write(&core.Op{Kind: core.OpSetSlot, Token: "writer-returned", Text: "actual recent tail"}, t0.Add(49*time.Hour))
 	if err := led.Close(); err != nil {
 		t.Fatal(err)
@@ -90,7 +100,13 @@ func TestRecordedFoldInputsNativeRawAndSnapshotTail(t *testing.T) {
 		policies = append(policies, current)
 		retention901EqualState(t, retention901Replay(t, path, current, false), live, current)
 	}
-	retention901EqualState(t, retention901Replay(t, path, limits, true), live, limits)
+	compacted := retention901Replay(t, path, limits, true)
+	if !pending {
+		// The compactor returns its raw fold. Reopen the file to measure the
+		// actual snapshot decode, rather than claiming the writer read itself.
+		proveEmptyLinkQueueObservations(t, live, retention901Replay(t, path, limits, false), id)
+	}
+	foldInputEqualSnapshotState(t, compacted, live, limits)
 	header, exists, err := SnapshotAnchor(path)
 	info, statErr := os.Stat(path)
 	if err != nil || !exists || header.Serial != live.Serial-1 || statErr != nil || info.Size() == 0 ||
@@ -98,8 +114,82 @@ func TestRecordedFoldInputsNativeRawAndSnapshotTail(t *testing.T) {
 		t.Fatal("setup: actual default-window snapshot and nonempty tail missing:", header, err, statErr)
 	}
 	for _, current := range policies {
-		retention901EqualState(t, retention901Replay(t, path, current, false), live, current)
+		foldInputEqualSnapshotState(t, retention901Replay(t, path, current, false), live, current)
 	}
+}
+
+// Only Pending's zero-length representation is equivalent here. The proof
+// below checks public projections and the next fold, not just len(). All other
+// fields still participate in the complete JSON-visible state comparison.
+func foldInputEqualSnapshotState(t *testing.T, got, want *core.State, limits core.Limits) {
+	t.Helper()
+	copyQueues := func(st *core.State) *core.State {
+		copy := *st
+		if st.BoardLinkMail != nil {
+			copy.BoardLinkMail = make(map[string]*core.BoardLinkMail, len(st.BoardLinkMail))
+			for id, row := range st.BoardLinkMail {
+				clone := *row
+				if len(row.Pending) == 0 {
+					clone.Pending = nil
+				}
+				copy.BoardLinkMail[id] = &clone
+			}
+		}
+		return &copy
+	}
+	retention901EqualState(t, copyQueues(got), copyQueues(want), limits)
+}
+
+func proveEmptyLinkQueueObservations(t *testing.T, live, restored *core.State, id string) {
+	t.Helper()
+	if live.BoardLinkMail[id].Pending == nil || restored.BoardLinkMail[id].Pending != nil {
+		t.Fatal("setup: the actual snapshot must exercise empty-to-nil Pending")
+	}
+	for name, values := range map[string][2]any{
+		"board":             {live.Board(), restored.Board()},
+		"admin link result": {live.BoardLinkList(t0), restored.BoardLinkList(t0)},
+	} {
+		a, err := json.Marshal(values[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(values[1])
+		if err != nil || !bytes.Equal(a, b) {
+			t.Fatalf("empty Pending changed %s JSON: %v\n%s\n%s", name, err, a, b)
+		}
+	}
+	var outcomes []struct {
+		Result core.Result
+		Events []core.Event
+		State  *core.State
+	}
+	for _, st := range []*core.State{live, restored} {
+		// JSON retains the very []/null distinction under test. Both copies
+		// discard transport-only tokens identically; use recorded AgentID.
+		raw, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var copy core.State
+		if err := json.Unmarshal(raw, &copy); err != nil {
+			t.Fatal(err)
+		}
+		op := &core.Op{Kind: core.OpLinkEnqueue, AgentID: "writer", LinkID: id, To: "remote@peer",
+			LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "after empty restore"}
+		result, events, err := copy.Apply(op, t0.Add(50*time.Hour))
+		if err != nil || len(copy.BoardLinkMail[id].Pending) != 1 {
+			t.Fatal("post-restore fold setup:", err)
+		}
+		outcomes = append(outcomes, struct {
+			Result core.Result
+			Events []core.Event
+			State  *core.State
+		}{result, events, &copy})
+	}
+	if !reflect.DeepEqual(outcomes[0].Result, outcomes[1].Result) || !reflect.DeepEqual(outcomes[0].Events, outcomes[1].Events) {
+		t.Fatal("nil/empty Pending changed the next fold result or events")
+	}
+	retention901EqualState(t, outcomes[0].State, outcomes[1].State, live.Limits)
 }
 
 // The digest comes from an actual admitted receiving fold, not a hand-copy of
