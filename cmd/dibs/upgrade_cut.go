@@ -39,6 +39,29 @@ type upgradeFenceCut struct {
 	retainPayload            bool
 }
 
+// One user can have multiple boards using the same installed payload. Fence
+// the entire install and cutover, without holding the daemon registry lock
+// while the daemon itself must register.
+func lockUpgradeTransaction() (func(), error) {
+	dir := paths.RunRegistryDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	// #nosec G304 -- fixed lock name in the user's run registry.
+	f, err := os.OpenFile(filepath.Join(dir, "upgrade.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := paths.LockExclusive(f, false); err != nil {
+		_ = f.Close()
+		if paths.LockHeldElsewhere(err) {
+			return nil, errors.New("another Dibs upgrade holds the install lock; wait for it to finish and retry")
+		}
+		return nil, err
+	}
+	return func() { _ = paths.UnlockAndClose(f) }, nil
+}
+
 func decodeUpgradeCheck(out []byte) (boardbackup.UpgradeCheck, bool) {
 	var check boardbackup.UpgradeCheck
 	err := json.Unmarshal(bytes.TrimSpace(out), &check)

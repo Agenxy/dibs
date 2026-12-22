@@ -37,3 +37,24 @@ func TestFenceCutFailureRestartsOnlyThePreviousDaemon(t *testing.T) {
 		t.Fatalf("started %v, want only the previous checked build", started)
 	}
 }
+
+func TestUpgradeTransactionKeepsOneInstallerPerUser(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	release, err := lockUpgradeTransaction()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := lockUpgradeTransaction(); err == nil {
+		second()
+		release()
+		t.Fatal("a second upgrade acquired the same install lock")
+	}
+	release()
+	second, err := lockUpgradeTransaction()
+	if err != nil {
+		t.Fatalf("lock not released after cutover: %v", err)
+	}
+	second()
+}

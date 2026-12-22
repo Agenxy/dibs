@@ -99,6 +99,16 @@ func currentStanding() (selfupdate.Release, selfupdate.Standing, error) {
 // upgrade, which is the step that proves the new binary can rebuild this
 // board BEFORE stopping anything.
 func fetchUpgrade(o upgradeOpts) error {
+	unlock, err := lockUpgradeTransaction()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	o.transactionLocked = true
+	return fetchUpgradeLocked(o)
+}
+
+func fetchUpgradeLocked(o upgradeOpts) error {
 	if by := managedInstall(); by != "" {
 		return fmt.Errorf("this Dibs was installed by %s, and replacing a file it owns "+
 			"would leave its records and the disk disagreeing: the next `brew upgrade` "+

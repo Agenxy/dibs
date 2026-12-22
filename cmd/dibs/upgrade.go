@@ -56,10 +56,11 @@ type upgradeOpts struct {
 	// a newer version existed. Separate flags rather than new behaviour for
 	// the bare command, because a bare `dibs upgrade` is safe to run under a
 	// live fleet and must not become a command that reaches the network.
-	fetch           bool
-	check           bool
-	allowUnsigned   bool
-	previousPayload string
+	fetch             bool
+	check             bool
+	allowUnsigned     bool
+	previousPayload   string
+	transactionLocked bool
 }
 
 func upgradeCmd(args []string) error {
@@ -270,6 +271,18 @@ func upgrade(o upgradeOpts) error {
 }
 
 func upgradeApp(o upgradeOpts, app *appServicePlan) error {
+	if o.dryRun || o.transactionLocked {
+		return upgradeAppLocked(o, app)
+	}
+	unlock, err := lockUpgradeTransaction()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return upgradeAppLocked(o, app)
+}
+
+func upgradeAppLocked(o upgradeOpts, app *appServicePlan) error {
 	p, err := planUpgradeForApp(o, app)
 	if err != nil {
 		return err
