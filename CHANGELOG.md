@@ -17,7 +17,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   record their effective limits, so changed configuration no longer changes
   those historical drops on raw replay versus snapshot replay. Legacy ops keep
   their existing behavior; older readers refuse new ledgers and snapshots with
-  upgrade guidance. Non-drop fold inputs such as deadlines remain a separate
+  upgrade guidance. The reader requirement is recorded once at startup before
+  requests, not at an arbitrary maintenance tick. Non-drop fold inputs such as deadlines remain a separate
   follow-up; this does not retroactively repair old history.
 - Lowering non-blob admission limits no longer makes the daemon refuse its
   previously accepted ledger. Agent and space capacity, declarations, mail,

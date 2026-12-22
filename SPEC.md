@@ -234,8 +234,12 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   desktop-approval policy/provenance or mailbox-recovery state. Version-1-only
   binaries refuse it before gob decoding can silently discard new fields;
   current readers refuse unknown feature requirements with upgrade guidance.
-  Untouched boards keep version 1. New readers still accept historical
-  version-1 snapshots carrying recovery fields.
+  Historical untouched boards can retain version 1. Current engine startup
+  records `recorded-retention-inputs/v1` once before serving requests, even on
+  an empty board: maintenance itself writes recorded retention inputs, so its
+  reader boundary must not depend on when the first quiet timer tick runs.
+  Compacted snapshots retain that requirement and use version 2. New readers
+  still accept historical version-1 snapshots carrying recovery fields.
 
   Before a new recovery-bearing append or desktop-approval policy change, the
   writer records any missing reader requirements in a separate

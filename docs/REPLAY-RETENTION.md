@@ -57,8 +57,12 @@ claim whole-state independence from changes to the remaining non-drop inputs.
 
 - Nil carriers retain the exact legacy fold, including its known dependence on
   current limits. No old operations or snapshots are rewritten or reinterpreted.
-- Before the first new carrier is applied, the writer records
-  `recorded-retention-inputs/v1`. The requirement survives compaction in
+- Engine startup records `recorded-retention-inputs/v1` once, before serving
+  requests, including on an empty board. Maintenance also carries new policy,
+  so deferring this boundary until the first quiet sweep made serial comparisons
+  depend on timer scheduling. A restarted, already-fenced board adds no second
+  marker. Per-op fencing remains a backstop for writer paths outside `Run`.
+  The requirement survives compaction in
   `RequiredFeatures` and the snapshot header, including after all original
   feature-bearing operations have left the tail. Older readers must refuse
   with upgrade guidance rather than half-read the new policy.
@@ -69,6 +73,11 @@ claim whole-state independence from changes to the remaining non-drop inputs.
 - The engine test enters through ordinary `Do` calls and the daemon sweep. It
   checks the pre-effect marker, actual trims/displacement, caller-policy
   replacement, and replay of the writer's serialized operations.
+- A first-request barrier test proves exactly one startup marker, stable quiet
+  sweeps and no duplicate marker after replay/restart. Refusal tests keep their
+  original wall-clock waits and exact serial/byte assertions; a real stdio
+  transport counter independently rejects forwarded registration on a busy
+  credential-cache refusal.
 - An optional independent predecessor executable test checks an accepted old
   ledger, refusal of the new raw ledger, and refusal after native compaction,
   with unchanged persistence bytes. Set `DIBS_TEST_RETENTION_OLD_DAEMON` to an

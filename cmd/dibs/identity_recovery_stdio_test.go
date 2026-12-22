@@ -53,17 +53,18 @@ func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 }
 
 type recoveryStdio struct {
-	dir        string
-	srv        *httptest.Server
-	eng        *engine.Engine
-	call       func(string, map[string]any) map[string]any
-	exchange   func(string, map[string]any) []byte
-	drop       atomic.Bool
-	stripBuild atomic.Bool
-	refuse     atomic.Bool
-	registers  atomic.Int64
-	session    atomic.Value
-	thread     string
+	dir                string
+	srv                *httptest.Server
+	eng                *engine.Engine
+	call               func(string, map[string]any) map[string]any
+	exchange           func(string, map[string]any) []byte
+	drop               atomic.Bool
+	stripBuild         atomic.Bool
+	refuse             atomic.Bool
+	registers          atomic.Int64
+	forwardedRegisters atomic.Int64
+	session            atomic.Value
+	thread             string
 }
 
 const recoveryFixtureThread = "01a10520-0000-7000-8000-000000000010"
@@ -118,6 +119,9 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 			f.session.Store(session)
 		}
 		register := bytes.Contains(b, []byte(`"name":"register"`))
+		if register {
+			f.forwardedRegisters.Add(1)
+		}
 		if f.refuse.Load() {
 			if register {
 				f.registers.Add(1)
@@ -639,9 +643,16 @@ func TestBusyLegacyMigrationRefusesBeforeForwardingRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	forwardedBefore := f.forwardedRegisters.Load()
+	if forwardedBefore == 0 {
+		t.Fatal("setup: the transport did not observe the original registration")
+	}
 	r := f.call("register", map[string]any{"name": "worker", "cwd": project})
 	if !strings.Contains(fmt.Sprint(r["rpc_error"]), "E_NONCE_CACHE") {
 		t.Fatal("busy migration was hidden, minted a fresh identity or reached the daemon")
+	}
+	if got := f.forwardedRegisters.Load(); got != forwardedBefore {
+		t.Fatalf("refused migration reached the register RPC transport: %d -> %d", forwardedBefore, got)
 	}
 	after, err := f.eng.Board(context.Background())
 	if err != nil {

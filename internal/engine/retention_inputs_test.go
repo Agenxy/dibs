@@ -160,7 +160,11 @@ func TestRecordedRetentionCannotBypassCurrentAdmission(t *testing.T) {
 		t.Fatal("setup: ordinary full-mailbox refusal:", err)
 	}
 	var before uint64
-	if _, err := e.query(ctx, func() core.Result { before = e.state.Serial; return nil }); err != nil {
+	var features []string
+	if _, err := e.query(ctx, func() core.Result {
+		before, features = e.state.Serial, slices.Clone(e.state.RequiredFeatures)
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	forged := 999
@@ -172,11 +176,79 @@ func TestRecordedRetentionCannotBypassCurrentAdmission(t *testing.T) {
 		t.Fatal("recorded-policy carrier bypassed current admission:", err)
 	}
 	if _, err := e.query(ctx, func() core.Result {
-		if e.state.Serial != before || slices.Contains(e.state.RequiredFeatures, core.FeatureRetentionInputs) {
+		if e.state.Serial != before || !slices.Equal(e.state.RequiredFeatures, features) {
 			t.Error("refused first send changed state or appended its retention fence")
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRetentionFenceIsWrittenOnceAtStartupBeforeFirstRequest(t *testing.T) {
+	led := &blobDecisionLedger{}
+	start := func(state *core.State) (*Engine, context.Context, func()) {
+		t.Helper()
+		e := New(state, led, nil)
+		e.SetHumanNotifier(noContactDesktop{})
+		ctx, cancel := context.WithCancel(context.Background())
+		go e.Run(ctx)
+		stop := func() { cancel(); <-e.Done() }
+		t.Cleanup(stop)
+		return e, ctx, stop
+	}
+	checkFirstRequest := func(e *Engine, ctx context.Context) {
+		t.Helper()
+		// This query is the FIRST request served by each actual Run loop.
+		if _, err := e.query(ctx, func() core.Result {
+			markers := 0
+			for i, op := range led.ops {
+				if slices.Contains(op.RequiredFeatures, core.FeatureRetentionInputs) {
+					markers++
+					if i != 0 || op.Kind != core.OpRequireV24Features ||
+						!slices.Equal(op.RequiredFeatures, []string{core.FeatureRetentionInputs}) {
+						t.Error("retention fence was not the first, standalone startup record")
+					}
+				}
+			}
+			if markers != 1 || !slices.Contains(e.state.RequiredFeatures, core.FeatureRetentionInputs) {
+				t.Error("the first served request did not observe exactly one durable retention fence")
+			}
+			before, records := e.state.Serial, len(led.ops)
+			for range 2 {
+				e.sweep(time.Now())
+			}
+			if e.state.Serial != before || len(led.ops) != records {
+				t.Error("quiet maintenance inserted a late retention fence after requests were served")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, ctx, stop := start(core.NewState("startup-retention", core.DefaultLimits()))
+	checkFirstRequest(e, ctx)
+	if _, err := e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	// Reconstruct from actual serialized writer operations, not an in-memory
+	// flag, and restart on the reconstructed board with the same ledger tail.
+	replayed := core.NewState("startup-retention", core.DefaultLimits())
+	for i, op := range led.ops {
+		raw, err := json.Marshal(op)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded core.Op
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := replayed.Apply(&decoded, led.times[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, ctx, stop = start(replayed)
+	checkFirstRequest(e, ctx)
+	stop()
 }
