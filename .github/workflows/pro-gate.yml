@@ -1,0 +1,52 @@
+name: Pro macOS gate
+
+on:
+  workflow_call:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      start_before:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    if: >-
+      vars.DIBS_PRO_ROUTING_ENABLED == 'true' && github.repository == 'Agenxy/dibs' &&
+      github.event_name == 'workflow_dispatch' && github.ref_protected &&
+      github.workflow_ref == format('Agenxy/dibs/.github/workflows/pro-gate-dispatch.yml@{0}', github.ref) &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on:
+      group: dibs-pro
+      labels: [dibs-pro, macOS]
+    timeout-minutes: 25
+    steps:
+      - name: Verify protected dispatch
+        id: guard
+        env:
+          PROTECTED_DISPATCH: >-
+            ${{ github.repository == 'Agenxy/dibs' && github.event_name == 'workflow_dispatch' &&
+                github.ref_protected && github.sha == inputs.expected_sha &&
+                github.workflow_ref == format('Agenxy/dibs/.github/workflows/pro-gate-dispatch.yml@{0}', github.ref) &&
+                (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+        run: test "$PROTECTED_DISPATCH" = true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run task ci under the shared lease
+        id: gate
+        env:
+          START_BEFORE: ${{ inputs.start_before }}
+        run: >-
+          "$HOME/.local/bin/uv" run --offline --script .github/pro_gate_worker.py
+      - name: Pro admission unavailable
+        if: >-
+          always() && !cancelled() &&
+          ((steps.guard.outcome == 'failure' && github.sha != inputs.expected_sha) ||
+           steps.gate.outputs.unavailable == 'true')
+        run: echo "No gate ran on the Pro."

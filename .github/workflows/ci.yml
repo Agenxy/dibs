@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
+  workflow_dispatch:
   pull_request:
 
 permissions:
@@ -25,6 +26,42 @@ concurrency:
 # readable version; the SHA is what is enforced.
 
 jobs:
+  route-macos:
+    if: >-
+      vars.DIBS_PRO_ROUTING_ENABLED == 'true' && github.repository == 'Agenxy/dibs' &&
+      github.ref_protected &&
+      ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+       (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: pro-runner-router
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      route: ${{ steps.route.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: .github/uv.toml
+          enable-cache: false
+      - name: Route the macOS gate
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIBS_PRO_STATUS_TOKEN: ${{ secrets.DIBS_PRO_STATUS_TOKEN }}
+          DIBS_PRO_RUNNER_ID: ${{ vars.DIBS_PRO_RUNNER_ID }}
+        run: uv run --script .github/pro_gate_route.py
+      - name: Cancel a superseded Pro run
+        if: cancelled() && steps.route.outputs.run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRO_RUN_ID: ${{ steps.route.outputs.run_id }}
+        run: gh api --method POST "repos/Agenxy/dibs/actions/runs/$PRO_RUN_ID/cancel"
+
   gate:
     # macOS only, deliberately, and this is narrower than it was.
     #
@@ -40,9 +77,17 @@ jobs:
     # The cross-compile step below still builds every target, so "it compiles
     # for Linux" stays proven on every push. What is not claimed is that it
     # BEHAVES there. CONTRIBUTING.md says what evidence a patch would need.
-    runs-on: macos-latest
+    needs: route-macos
+    if: always() && !cancelled()
+    runs-on: ${{ (needs.route-macos.result == 'skipped' || needs.route-macos.outputs.route == 'hosted') && 'macos-latest' || 'ubuntu-latest' }}
     steps:
+      - name: Record the exact Pro result
+        if: runner.os == 'Linux'
+        env:
+          GATE_PROVEN: ${{ needs.route-macos.result == 'success' && needs.route-macos.outputs.route == 'pro-passed' }}
+        run: test "$GATE_PROVEN" = true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: runner.os == 'macOS'
       # ONE step, because the alternative drifted.
       #
       # This workflow used to list its own subset: vet, lint, race, panel, web,
@@ -64,12 +109,15 @@ jobs:
       # version or digest was recorded. The action is pinned to a SHA like
       # everything else here, and it handles trust + install itself.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        if: runner.os == 'macOS'
         with:
           version: 2026.12.14
           experimental: true
       - name: Playwright browser
+        if: runner.os == 'macOS'
         run: task e2e:deps
       - name: task ci
+        if: runner.os == 'macOS'
         run: mise exec -- task ci
       # govulncheck and the cross-compile matrix used to live here. They are
       # inside `task ci` now, which is what CONTRIBUTING.md always claimed, so
@@ -82,6 +130,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: .github/uv.toml
+          enable-cache: false
+      - name: Pro gate routing contract
+        run: uv run --script .github/test_pro_gate_route.py
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.14
