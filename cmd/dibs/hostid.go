@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/supgang"
 )
@@ -53,8 +54,18 @@ func resolveHostID(dir string) string {
 	// two machines (the two-host suite), or a container that must not
 	// share the identity of the machine it runs on. A claim, as every
 	// bridge's host id is (docs/NETWORK.md §2), and no stronger.
-	if id := strings.TrimSpace(os.Getenv("DIBS_HOST_ID")); id != "" {
-		return id
+	preferred, authorityErr := hostidentity.Preferred(hostidentity.ProfileBoard(dir))
+	if preferred != "" {
+		return preferred
+	}
+	if hostidentity.ForeignProfile(dir) {
+		return ""
+	}
+	if authorityErr != nil {
+		if id := hostidentity.Retained(dir); id != "" {
+			return id
+		}
+		return recordedHostID(dir)
 	}
 	// THE DATA DIRECTORY'S RECORDED IDENTITY, and Supgang seeds it.
 	//
@@ -172,6 +183,11 @@ func mintedHostID(dir string) string {
 // Supgang gave here, else the daemon's own node id or a host id minted
 // here earlier. "" when the directory has never named it.
 func identityOnDisk(dir string) string {
+	if board := hostidentity.ProfileBoard(dir); board != "" {
+		if id, err := hostidentity.Bound(board); err == nil && id != "" {
+			return id
+		}
+	}
 	if remembered := supgang.RememberedNodeID(dir); remembered != "" {
 		return remembered
 	}

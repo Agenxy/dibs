@@ -160,6 +160,7 @@ func (d *diagnosis) prose(line string) {
 
 func (d *diagnosis) runLocal(dir string, verbose bool) error {
 	d.checkBackup(dir, time.Now())
+	d.checkHostAuthority(dir)
 	ok, bad, warn := d.ok, d.bad, d.warn
 
 	// ── the daemon ───────────────────────────────────────────────────────

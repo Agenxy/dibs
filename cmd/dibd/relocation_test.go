@@ -10,6 +10,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agenxy/dibs/internal/hostidentity"
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/supgang"
 )
@@ -17,10 +19,22 @@ import (
 // oldHost is the Supgang id of the computer a board is copied FROM.
 const oldHost = "0bd0c0ffee0bd0c0ffee0bd0c0ffee0bd0c0ffee0bd0c0ffee0bd0c0ffee0bd0"
 
+func checkRelocation(dir string, relocate bool, board string) (bool, error) {
+	apply, err := prepareRelocation(dir, relocate, board)
+	if err != nil || apply == nil {
+		return false, err
+	}
+	if err := apply(); err != nil {
+		return false, err
+	}
+	return relocate, nil
+}
+
 // copiedBoard is a data directory as it arrives on a new computer: it
 // remembers the old computer's Supgang id and was last served there.
 func copiedBoard(t *testing.T, remembered string) string {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
 	if remembered != "" {
 		supgang.RememberNodeID(dir, remembered)
@@ -45,10 +59,16 @@ func copiedBoard(t *testing.T, remembered string) string {
 // old machine's id, read every agent on the old machine as its own, and
 // pointed its wake routes at threads on the other computer. Nothing said so.
 func TestACopiedBoardDoesNotBecomeTheComputerItCameFrom(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("owner-private host binding is required")
+	}
 	dir := copiedBoard(t, oldHost)
 	eng := engineNamed(t)
 	if _, err := checkRelocation(dir, false, eng.NodeID()); !errors.Is(err, errMovedWithoutRelocate) {
 		t.Fatalf("a board copied to another computer started without -relocate: %v", err)
+	}
+	if err := hostidentity.Bind(eng.NodeID(), "destination-fixture", []string{dir}); err != nil {
+		t.Fatal(err)
 	}
 
 	moved, err := checkRelocation(dir, true, eng.NodeID())
@@ -66,7 +86,7 @@ func TestACopiedBoardDoesNotBecomeTheComputerItCameFrom(t *testing.T) {
 	if err := checkHostIsNotDeparted(eng, dir); err != nil {
 		t.Fatalf("a hub with an identity of its own was refused: %v", err)
 	}
-	if err := finishRelocation(dir, eng.HostID(), eng.NodeID()); err != nil {
+	if err := finishRelocation(dir, eng.HostID()); err != nil {
 		t.Fatalf("complete the production startup transaction: %v", err)
 	}
 
@@ -88,7 +108,12 @@ func TestACopiedBoardDoesNotBecomeTheComputerItCameFrom(t *testing.T) {
 func TestARelocatedBoardNeedsAnIdentityOfItsOwn(t *testing.T) {
 	dir := copiedBoard(t, "")
 	eng := engineNamed(t)
-	if _, err := checkRelocation(dir, true, eng.NodeID()); err != nil {
+	if moved, err := checkRelocation(dir, true, eng.NodeID()); moved || err == nil {
+		t.Fatalf("a copied board with no destination proof should refuse: moved=%t err=%v", moved, err)
+	}
+	// A half-moved directory from the legacy startup still must not alias the
+	// old computer. Model its durable departure before checking the guard.
+	if err := writeLines(filepath.Join(dir, departedFile), []string{eng.NodeID()}); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = identifyHost(eng, dir)

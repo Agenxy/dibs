@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -135,7 +136,13 @@ func fakeSupgang(args []string) int {
 	}
 	switch args[1] {
 	case "status":
-		_, _ = os.Stdout.WriteString(`{"schema":"supgang.status/v4","status":"ok","version":"0.2.0-alpha.10","name":"MacMarine","hive_id":"5cb4e356","node_id":"fed08b444ee029ef43b8c04106199408f449d6857f60c16423d32f8dbbe77621","service":"running","mode":"device"}`)
+		service := os.Getenv("DIBS_TEST_SUPGANG_SERVICE")
+		if service == "" {
+			service = "running"
+		}
+		_, _ = fmt.Fprintf(os.Stdout, `{"schema":"supgang.status/v4","status":"ok","version":"0.2.0-alpha.10",`+
+			`"name":"MacMarine","hive_id":"5cb4e356","node_id":"fed08b444ee029ef43b8c04106199408f449d6857f60c16423d32f8dbbe77621",`+
+			`"service":%q,"mode":"device"}`, service)
 	case "resolve":
 		if len(args) < 3 || (args[2] != "MacSolis" && args[2] != "solis") {
 			_, _ = os.Stdout.WriteString(`{"schema":"supgang.error/v1","status":"error","error":"no known peer significantly matches that name, tag, or fingerprint"}`)

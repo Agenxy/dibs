@@ -112,10 +112,14 @@ func refreshCoordinationCredential(r *http.Request, dir string) error {
 func hostCmd(args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		fmt.Println("usage: dibs host add <label> --host-id <id> | list | revoke <id> | import")
+		fmt.Println("       dibs host bind [--from <profile>]... | bind --new-board <stopped-copy>")
 		fmt.Println("  Run add/list/revoke on the hub. Run import in the join profile and supply the credential on stdin.")
 		return nil
 	}
 	action := args[0]
+	if action == "bind" {
+		return bindHostAuthority(args[1:])
+	}
 	p := map[string]string{"action": action}
 	switch action {
 	case "add":

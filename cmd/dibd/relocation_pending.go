@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,28 +19,33 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/supgang"
 )
 
-const relocationPendingFile = "relocation-pending.json"
+const (
+	relocationPendingFile = "relocation-pending.json"
+	ledgerHostMachineFile = "ledger_host_machine"
+)
 
-// This is an intent, not identity authority. TargetHost is overwritten from
-// this computer's LIVE Supgang on every retry. Neither it nor any copied file
-// can authorize removing a departed id without that new observation.
+// This is an intent, not identity authority. Every retry re-proves TargetHost
+// using machine-local authority or independently observed live identity.
 type pendingRelocation struct {
-	Version       int      `json:"version"`
-	FromMachine   string   `json:"from_machine"`
-	ToMachine     string   `json:"to_machine"`
-	FromHosts     []string `json:"from_hosts"`
-	DepartedHosts []string `json:"departed_hosts"`
-	TargetHost    string   `json:"target_host,omitempty"`
+	Version           int      `json:"version"`
+	FromMachine       string   `json:"from_machine"`
+	ToMachine         string   `json:"to_machine"`
+	FromHosts         []string `json:"from_hosts"`
+	DepartedHosts     []string `json:"departed_hosts"`
+	TargetHost        string   `json:"target_host,omitempty"`
+	LedgerHostMachine string   `json:"ledger_host_machine,omitempty"`
 }
 
 func relocationRecoveryError(dir string, cause error) error {
 	quoted := "'" + strings.ReplaceAll(dir, "'", "'\\''") + "'"
 	return fmt.Errorf("relocation at %s is not safe to serve: %w. Keep the other hub fenced; "+
-		"run dibd -relocate -dir %s on the intended computer with its own Supgang running; "+
+		"verify its machine authority with dibs host bind --from <its-original-profile>, then "+
+		"run dibd -relocate -dir %s on the intended computer; "+
 		"do not delete %s or use -unfence to bypass it", dir, cause, quoted, relocationPendingFile)
 }
 
@@ -88,6 +94,9 @@ func validatePendingRelocation(data []byte, pending *pendingRelocation) error {
 	if pending.Version != 1 || len(pending.FromHosts) == 0 {
 		return errors.New("pending relocation has no supported version or source host ids")
 	}
+	if pending.LedgerHostMachine != "" && !isRelocationFingerprint(pending.LedgerHostMachine) {
+		return errors.New("pending relocation contains an invalid original host fingerprint")
+	}
 	for _, id := range append(slices.Clone(pending.FromHosts), pending.DepartedHosts...) {
 		if id == "" || len(id) > 256 || strings.ContainsAny(id, " \t\r\n\x00") {
 			return errors.New("pending relocation contains an invalid host id")
@@ -107,16 +116,39 @@ func checkPendingRelocationStart(dir string, relocate bool) error {
 	return nil
 }
 
-func applyRelocation(dir, ledgerNode, recorded, here string, pending *pendingRelocation) ([]string, error) {
-	pending, repeated, err := relocationIntent(dir, ledgerNode, recorded, here, pending)
+func establishRelocationAuthority(
+	dir, ledgerNode, recorded, here string, pending *pendingRelocation,
+) (*pendingRelocation, string, error) {
+	pending, err := relocationIntent(dir, ledgerNode, recorded, here, pending)
 	if err != nil {
-		return nil, relocationRecoveryError(dir, err)
+		return nil, "", relocationRecoveryError(dir, err)
 	}
-	freshHost, err := freshRelocationHost(dir, repeated)
+	freshHost, bound, err := freshRelocationHost(dir, ledgerNode)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if slices.Contains(pending.FromHosts, freshHost) {
+		cause := errors.New("destination authority names the computer this board is leaving")
+		return nil, "", relocationRecoveryError(dir, cause)
+	}
+	if pending.TargetHost != "" && pending.TargetHost != freshHost {
+		cause := errors.New("destination authority no longer matches the interrupted relocation")
+		return nil, "", relocationRecoveryError(dir, cause)
+	}
+	identityFile := "host_id"
+	if !bound {
+		// A verified live legacy identity bootstraps durable local authority.
+		// Commit it before changing anything in the copied board.
+		if err := hostidentity.Bind(ledgerNode, freshHost, []string{dir}); err != nil {
+			return nil, "", relocationRecoveryError(dir, err)
+		}
+		identityFile = supgang.NodeIDFile
 	}
 	pending.TargetHost = freshHost
+	return pending, identityFile, nil
+}
+
+func applyRelocation(dir, ledgerNode, identityFile string, pending *pendingRelocation) ([]string, error) {
 	data, err := json.Marshal(pending)
 	if err != nil {
 		return nil, err
@@ -129,15 +161,21 @@ func applyRelocation(dir, ledgerNode, recorded, here string, pending *pendingRel
 	if err := writeRelocationFile(dir, relocationPendingFile, data); err != nil {
 		return nil, relocationRecoveryError(dir, err)
 	}
+	if pending.LedgerHostMachine != "" {
+		if err := writeRelocationFile(dir, ledgerHostMachineFile, []byte(pending.LedgerHostMachine+"\n")); err != nil {
+			return nil, relocationRecoveryError(dir, err)
+		}
+	}
 	departed := slices.Clone(pending.DepartedHosts)
 	for _, id := range pending.FromHosts {
 		departed = appendID(departed, id)
 	}
-	if freshHost != "" {
-		// The fresh response from this process's own running address plane is
-		// the ONLY authority for this removal. Not TargetHost read from disk.
-		departed = slices.DeleteFunc(departed, func(id string) bool { return id == freshHost })
-	}
+	// The destination was independently verified. The ledger node is a
+	// local alias only on the computer that first served the ledger.
+	returningToLedgerHost := pending.LedgerHostMachine != "" && pending.LedgerHostMachine == pending.ToMachine
+	departed = slices.DeleteFunc(departed, func(id string) bool {
+		return id == pending.TargetHost || (returningToLedgerHost && id == ledgerNode)
+	})
 	if err := writeRelocationFile(dir, departedFile, []byte(strings.Join(departed, "\n")+"\n")); err != nil {
 		return nil, relocationRecoveryError(dir, err)
 	}
@@ -146,35 +184,49 @@ func applyRelocation(dir, ledgerNode, recorded, here string, pending *pendingRel
 			return nil, relocationRecoveryError(dir, err)
 		}
 	}
-	if freshHost != "" {
-		if err := writeRelocationFile(dir, supgang.NodeIDFile, []byte(freshHost+"\n")); err != nil {
-			return nil, relocationRecoveryError(dir, err)
-		}
+	if err := writeRelocationFile(dir, identityFile, []byte(pending.TargetHost+"\n")); err != nil {
+		return nil, relocationRecoveryError(dir, err)
 	}
-	if here != "" {
-		if err := writeRelocationFile(dir, machineFile, []byte(here+"\n")); err != nil {
-			return nil, relocationRecoveryError(dir, err)
-		}
+	if err := writeRelocationFile(dir, machineFile, []byte(pending.ToMachine+"\n")); err != nil {
+		return nil, relocationRecoveryError(dir, err)
 	}
 	return departed, nil
 }
 
-func relocationIntent(dir, node, recorded, here string, pending *pendingRelocation) (*pendingRelocation, bool, error) {
+func relocationIntent(dir, node, recorded, here string, pending *pendingRelocation) (*pendingRelocation, error) {
 	if pending != nil {
-		return pending, true, nil // Never re-derive source ids after removals.
+		return pending, nil // Never re-derive source ids after removals.
 	}
 	prior, err := relocationDepartedHosts(dir)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	from, err := departureHostIDs(dir, node)
+	from, err := departureHostIDs(dir, node, prior)
 	if err != nil {
-		return nil, false, err
+		return nil, err
+	}
+	origin, err := relocationIdentityFile(dir, ledgerHostMachineFile)
+	if err != nil {
+		return nil, err
+	}
+	// Only the first departure establishes which computer owns the legacy
+	// ledger alias. A copy that already moved may be missing this metadata.
+	if origin == "" && len(prior) == 0 && isRelocationFingerprint(recorded) {
+		origin = recorded
 	}
 	return &pendingRelocation{
 		Version: 1, FromMachine: recorded, ToMachine: here,
 		FromHosts: from, DepartedHosts: append([]string{}, prior...),
-	}, len(prior) != 0, nil
+		LedgerHostMachine: origin,
+	}, nil
+}
+
+func isRelocationFingerprint(value string) bool {
+	if len(value) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
 }
 
 // Absence is a known empty set. An unreadable or non-regular record is NOT:
@@ -214,9 +266,13 @@ func relocationDepartedHosts(dir string) ([]string, error) {
 	return ids, nil
 }
 
-func freshRelocationHost(dir string, repeated bool) (string, error) {
-	if !repeated {
-		return "", nil // Preserve the first move's optional Supgang behaviour.
+func freshRelocationHost(dir, board string) (string, bool, error) {
+	bound, err := hostidentity.Bound(board)
+	if err != nil {
+		return "", false, relocationRecoveryError(dir, err)
+	}
+	if bound != "" {
+		return bound, true, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -225,15 +281,15 @@ func freshRelocationHost(dir string, repeated bool) (string, error) {
 		err = fmt.Errorf("local Supgang did not confirm a running service (service=%q)", identity.Service)
 	}
 	if err != nil {
-		cause := fmt.Errorf("repeated relocation requires fresh local Supgang identity: %w", err)
-		return "", relocationRecoveryError(dir, cause)
+		cause := errors.New("no verified destination host authority")
+		return "", false, relocationRecoveryError(dir, cause)
 	}
-	return identity.NodeID, nil
+	return identity.NodeID, false, nil
 }
 
 // Called in startup after identity is fixed, before Run/renameHost can write
 // an op and before any listener accepts a connection.
-func finishRelocation(dir, host, ledgerNode string) error {
+func finishRelocation(dir, host string) error {
 	pending, err := readPendingRelocation(dir)
 	if err != nil {
 		return relocationRecoveryError(dir, err)
@@ -241,17 +297,9 @@ func finishRelocation(dir, host, ledgerNode string) error {
 	if pending == nil {
 		return nil
 	}
-	if pending.TargetHost != "" && pending.TargetHost != host {
+	if pending.TargetHost == "" || pending.TargetHost != host {
 		cause := fmt.Errorf("host identity changed during relocation: proved %s, settled %s", pending.TargetHost, host)
 		return relocationRecoveryError(dir, cause)
-	}
-	if pending.TargetHost == "" && host != ledgerNode {
-		// The first move keeps Supgang optional. If identifyHost DID settle a
-		// Supgang identity, make its remembered bytes durable too: its normal
-		// best-effort cache writer alone is not a crash commit protocol.
-		if err := writeRelocationFile(dir, supgang.NodeIDFile, []byte(host+"\n")); err != nil {
-			return relocationRecoveryError(dir, err)
-		}
 	}
 	relocationCheckpoint("identity-settled")
 	if err := boardbackup.FinishRestore(dir); err != nil {

@@ -18,9 +18,9 @@ logging are **candidate additions after that baseline**. Qualify the exact
 candidate that contains them; an installed 0.0.40 alone does not provide these
 new gates. The commands below do not authorize installing an unreviewed build.
 
-This baseline does not provide an automatic verified daily backup, a
-Supgang-free repeated relocation, or a local board-down banner. Those are
-separate work. Do not interpret this runbook as their delivery.
+Use a build that includes machine-local host binding for these move and return
+steps. Qualify the candidate against the procedure below before the cutover.
+The local board-down banner remains a separate qualification.
 
 ## Before scheduling the move
 
@@ -48,10 +48,33 @@ Prepare an inventory with these values (keep secrets out of the inventory):
 Use the same verified release on both computers. Record the release digest,
 binary paths, selected data directories, board node ID, serving host IDs,
 ledger serial/head, public CA pin, service ownership, and joined profiles.
-Keep account identity distinct from physical machine identity: do not make
-up per-account HostIDs. Repeated moves, including returning home, need a
-fresh response from the destination's own **running** Supgang at this baseline;
-copied identity files and cached status do not qualify.
+Bind the HostID already used by each computer before stopping the original
+hub. Run each command as that computer's Dibs owner:
+
+```console
+# On the current hub
+dibs host bind --from <source-board-dir>
+# On the destination that already has a joined profile
+dibs host bind --from <destination-joined-profile>
+```
+
+For a destination with no existing Dibs profile or HostID, place the stopped
+board copy in its staging directory. Run the following on the destination,
+with `DIBS_DIR` selecting its unused local profile:
+
+```console
+dibs host bind --new-board <destination-staged-dir>
+```
+
+The command prints the new HostID. If it finds existing or unreadable local
+identity evidence, it refuses and asks you to inspect the original profile.
+
+Record both printed HostIDs and verify they differ and name the same board.
+The joined profile must reach the original hub over verified HTTPS to bind. The
+owner-private authority under `~/.dibs-run/machine-authority` stays on
+its computer. Exclude it from board copies and backups. A computer with
+no stable OS fingerprint needs a stable, computer-specific
+`DIBS_MACHINE_ID` in both the binding command and the daemon environment.
 
 The macOS service is a LaunchAgent, not a boot daemon. It starts at the
 owner's next GUI login, not merely because the computer booted. Keep that
@@ -214,7 +237,10 @@ acceptance is not a person seeing a banner or a turn in the visible app.
 1. Announce the window and stop new coordination writes. Save a private
    expected-state receipt. Resolve whether a secret may have been exposed;
    if yes, use the compromise hold below, not an ordinary trusted cutover.
-2. On source, select the board explicitly and stop it:
+2. While the original hub is reachable, verify the source binding and complete
+   the binding for any existing destination joined profile over verified HTTPS.
+   For a joined destination, record both HostIDs and verify they differ and
+   name the same board. Then select the source board explicitly and stop it:
 
 ```console
 env DIBS_DIR=<source-dir> dibs doctor
@@ -288,9 +314,9 @@ dibd -relocate -dir <destination-dir> -addr <destination-listen-address>
    Run it in the foreground during the rehearsal. Its process exiting is not
    proof of successful promotion: inspect the actual status and readiness.
    An interrupted relocation's `relocation-pending.json` is not debris. Keep
-   source fenced and retry the exact corrective `-relocate` command with the
-   destination's running Supgang available; never remove the marker or use
-   an older binary to bypass it. See [STANDBY.md](STANDBY.md#interrupted-relocation).
+   the source fenced. Verify or restore the destination's machine-local
+   authority from its original profile, then retry the same `-relocate`
+   command. Keep the marker intact. See [STANDBY.md](STANDBY.md#interrupted-relocation).
 6. In a second destination terminal run `DIBS_DIR=<destination-dir> dibs doctor`.
    Verify the expected board node, old agents still assigned to their old
    machines, serial/head, retained mail/claims/declarations and attachment
@@ -308,10 +334,20 @@ env DIBS_DIR=<destination-dir> dibs fingerprint --join
    success. Do not run the foreground daemon and the service simultaneously.
 7. Rejoin the former hub using its default profile and its preserved HostID,
    as in [STANDBY.md](STANDBY.md#rejoin-the-former-primary-with-its-default-profile).
-   If a local forward is used, keep it open and use its HTTPS address:
+   Use a plain SSH local forward from the joined computer to the hub's
+   loopback `[join]` listener. Use the operator's approved SSH identity
+   restricted to forwarding to that listener. Keep the SSH session running:
 
 ```console
-dibs mcp-config --board <hub-url> --default --from <fenced-dir> --pin <hub-key-pin>
+ssh -N -T -o ExitOnForwardFailure=yes -L 127.0.0.1:<local-forward-port>:127.0.0.1:<hub-join-port> <operator>@<hub-ssh-host>
+```
+
+   In another terminal, use the forward's HTTPS address for the joined
+   profile. Verify the listener pin independently using the hub's
+   `dibs fingerprint --join` output:
+
+```console
+dibs mcp-config --board https://127.0.0.1:<local-forward-port> --default --from <fenced-dir> --pin <hub-key-pin>
 ```
 
    An authorized hub admin issues a scoped host credential for the former
@@ -427,8 +463,9 @@ directory aside as a new fence. Copy that current stopped unit back to a
 aside as a unit, and place the current board at the selected local path only
 after checking that path is not the retained original. Keep both old cuts.
 
-With the destination still fenced, confirm the laptop's own Supgang is running
-and perform the return, then re-register its owner service after a clean stop:
+With the destination still fenced, verify that the laptop's saved
+machine-local binding is available. Perform the return, then re-register its
+owner service after a clean stop:
 
 ```console
 dibd -relocate -dir <restored-current-dir>

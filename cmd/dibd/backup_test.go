@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/testexec"
@@ -297,10 +298,15 @@ func TestEncryptedBackupRestoresColdAndRefusesUnsignedReceipt(t *testing.T) {
 	if _, err := boardbackup.Restore(ctx, archive, recovery, receipt, target); err == nil {
 		t.Fatal("restore overwrote an existing directory")
 	}
-	promoteBackupFixture(t, ctx, target, worker["token"].(string), cut.Node)
+	promoteBackupFixture(t, ctx, target, worker["token"].(string), cut.Node, false)
+	boundTarget := filepath.Join(qShortDir(t), "restore-bound")
+	if _, err := boardbackup.Restore(ctx, archive, recovery, receipt, boundTarget); err != nil {
+		t.Fatal(err)
+	}
+	promoteBackupFixture(t, ctx, boundTarget, worker["token"].(string), cut.Node, true)
 }
 
-func promoteBackupFixture(t *testing.T, ctx context.Context, dir, token, sourceHost string) {
+func promoteBackupFixture(t *testing.T, ctx context.Context, dir, token, sourceHost string, bound bool) {
 	t.Helper()
 	helper := filepath.Join(t.TempDir(), "supgang")
 	if err := os.WriteFile(helper, testexec.NativeFixtureImage(t), 0o700); err != nil {
@@ -310,10 +316,22 @@ func promoteBackupFixture(t *testing.T, ctx context.Context, dir, token, sourceH
 	prepare.Env = nativeProbeEnv(t.TempDir(), "", "")
 	testexec.PrepareExecutable(t, prepare)
 	host := strings.Repeat("c", 64)
-	addr, stop, _ := qStartBoardCaptured(t, dir,
-		"DIBS_Q_RELOCATE=1", "DIBS_MACHINE_ID=backup-destination-fixture", "DIBS_NOTIFY=off",
-		"PATH="+filepath.Dir(helper)+":/usr/bin:/bin",
-		`DIBS_TEST_RELOCATION_SUPGANG_RESPONSE={"schema":"supgang.status/v4","status":"ok","node_id":"`+host+`","service":"running"}`)
+	const machine = "backup-destination-fixture"
+	env := []string{
+		"DIBS_Q_RELOCATE=1", "DIBS_MACHINE_ID=" + machine, "DIBS_NOTIFY=off",
+		"PATH=" + filepath.Dir(helper) + ":/usr/bin:/bin",
+		`DIBS_TEST_RELOCATION_SUPGANG_RESPONSE={"schema":"supgang.status/v4","status":"ok","node_id":"` + host + `","service":"running"}`,
+	}
+	if bound {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv(machineid.EnvOverride, machine)
+		if err := hostidentity.Bind(sourceHost, host, []string{dir}); err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "HOME="+home, "PATH="+filepath.Join(home, "no-supgang"))
+	}
+	addr, stop, _ := qStartBoardCaptured(t, dir, env...)
 	defer stop()
 	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil)}
 	inbox := backupFixtureTool(t, ctx, client, "http://"+addr, "inbox", map[string]any{"token": token})
