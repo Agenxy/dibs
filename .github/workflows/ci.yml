@@ -44,13 +44,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.12
+          enable-cache: false
       - name: Route the macOS gate
         id: route
         env:
           GH_TOKEN: ${{ github.token }}
           DIBS_PRO_STATUS_TOKEN: ${{ secrets.DIBS_PRO_STATUS_TOKEN }}
           DIBS_PRO_RUNNER_ID: ${{ vars.DIBS_PRO_RUNNER_ID }}
-        run: python3 .github/pro_gate_route.py
+        run: uv run --script .github/pro_gate_route.py
       - name: Cancel a superseded Pro run
         if: cancelled() && steps.route.outputs.run_id != ''
         env:
@@ -127,8 +131,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.12
+          enable-cache: false
       - name: Pro gate routing contract
-        run: python3 -B -m unittest discover -s .github -p test_pro_gate_route.py
+        run: uv run --script .github/test_pro_gate_route.py
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.14

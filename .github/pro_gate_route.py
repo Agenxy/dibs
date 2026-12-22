@@ -1,5 +1,11 @@
+#!/usr/bin/env -S uv run --script
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 Agenxy
+#
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
 
 """Route the protected macOS gate from a GitHub-hosted job."""
 
