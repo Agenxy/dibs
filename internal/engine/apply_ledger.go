@@ -23,6 +23,7 @@ func (e *Engine) prepareAppend(op *core.Op, now time.Time) error {
 	if err := e.prepareBlobAdmission(op, now); err != nil {
 		return err
 	}
+	op.Retention = core.PlanRetentionInputs(op, e.state.Limits)
 	e.stampReviewRetention(op, now)
 	if err := core.AdmitRecordSize(op); err != nil {
 		return err

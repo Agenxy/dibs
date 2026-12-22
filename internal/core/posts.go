@@ -58,7 +58,7 @@ func (s *State) PostHistory(ch *Space, limit int) []Result {
 // the surviving agent looked correct while the history it should have absorbed
 // had simply ceased to exist. A merge is supposed to combine two agents, so the
 // members who arrive should still be able to read what they were discussing.
-func (s *State) carryPosts(src, dst *Space) {
+func (s *State) carryPosts(src, dst *Space, keep int) {
 	if len(src.Posts) == 0 {
 		return
 	}
@@ -68,7 +68,7 @@ func (s *State) carryPosts(src, dst *Space) {
 	slices.SortStableFunc(merged, func(a, b Post) int {
 		return cmp.Compare(a.Serial, b.Serial)
 	})
-	if excess := len(merged) - s.Limits.PostRetention; excess > 0 {
+	if excess := len(merged) - keep; excess > 0 {
 		merged = merged[excess:]
 	}
 	dst.Posts = merged

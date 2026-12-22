@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -18,6 +19,13 @@ import (
 )
 
 func TestOversizedRecordRefusalPreservesStateAndService(t *testing.T) {
+	// Keep the one-second maintenance sweep from inserting its own legitimate
+	// reader fence between observations of a refused call on a loaded host.
+	// All state/byte/no-fence assertions below remain exact.
+	synctest.Test(t, testOversizedRecordRefusalPreservesStateAndService)
+}
+
+func testOversizedRecordRefusalPreservesStateAndService(t *testing.T) {
 	dir := t.TempDir()
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {

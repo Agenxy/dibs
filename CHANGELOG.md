@@ -13,6 +13,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- New post/merge trims, mailbox displacement and sweep retention decisions
+  record their effective limits, so changed configuration no longer changes
+  those historical drops on raw replay versus snapshot replay. Legacy ops keep
+  their existing behavior; older readers refuse new ledgers and snapshots with
+  upgrade guidance. Non-drop fold inputs such as deadlines remain a separate
+  follow-up; this does not retroactively repair old history.
 - Lowering non-blob admission limits no longer makes the daemon refuse its
   previously accepted ledger. Agent and space capacity, declarations, mail,
   claims and metadata bounds still constrain new requests; existing slot

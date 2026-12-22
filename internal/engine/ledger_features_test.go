@@ -139,7 +139,7 @@ func TestRecoveryWriterAlwaysFencesAndWarnsOnBackstop(t *testing.T) {
 				feature = i
 			}
 		}
-		wantFeatures := append(e.state.FeatureData(), core.FeatureUnreadMailbox)
+		wantFeatures := append(e.state.FeatureData(), core.FeatureUnreadMailbox, core.FeatureRetentionInputs)
 		sort.Strings(wantFeatures)
 		if marker < 0 || feature < 0 || !reflect.DeepEqual(e.state.RequiredFeatures, wantFeatures) {
 			t.Error("completed recovery append has unfenced feature data")
