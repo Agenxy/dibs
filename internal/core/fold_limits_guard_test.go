@@ -193,9 +193,7 @@ func auditFoldLimitReads(
 		name := foldGuardName(object)
 		ast.Inspect(nodes[object], func(node ast.Node) bool {
 			if ident, ok := node.(*ast.Ident); ok {
-				if target := info.Uses[ident]; target != nil && target.Pkg() == pkg && nodes[target] != nil {
-					queue = append(queue, target)
-				}
+				queue = append(queue, foldGuardTargets(info.Uses[ident], ident, parents[ident], pkg, nodes)...)
 			}
 			selector, ok := node.(*ast.SelectorExpr)
 			if !ok {
@@ -222,18 +220,76 @@ func auditFoldLimitReads(
 	return violations, used
 }
 
+// Resolve both direct references and conservative interface dispatch. A new
+// adapter passed to an imported interface must not hide its package methods.
+func foldGuardTargets(target types.Object, ident *ast.Ident, parent ast.Node, pkg *types.Package, nodes map[types.Object]ast.Node) []types.Object {
+	if target == nil || target.Pkg() != pkg {
+		return nil
+	}
+	var targets []types.Object
+	if nodes[target] != nil {
+		targets = append(targets, target)
+	}
+	if fn, ok := target.(*types.Func); ok && nodes[fn] == nil {
+		recv := fn.Type().(*types.Signature).Recv()
+		if recv == nil {
+			return targets
+		}
+		iface, ok := recv.Type().Underlying().(*types.Interface)
+		if !ok {
+			return targets
+		}
+		for candidate := range nodes {
+			method, ok := candidate.(*types.Func)
+			if !ok || method.Name() != fn.Name() {
+				continue
+			}
+			if r := method.Type().(*types.Signature).Recv(); r != nil && types.Implements(r.Type(), iface) {
+				targets = append(targets, method)
+			}
+		}
+	}
+	named, ok := target.(*types.TypeName)
+	if !ok {
+		return targets
+	}
+	literal, ok := parent.(*ast.CompositeLit)
+	if !ok || literal.Type != ident {
+		return targets
+	}
+	for _, typ := range []types.Type{named.Type(), types.NewPointer(named.Type())} {
+		methods := types.NewMethodSet(typ)
+		for i := range methods.Len() {
+			method := methods.At(i).Obj()
+			if nodes[method] != nil {
+				targets = append(targets, method)
+			}
+		}
+	}
+	return targets
+}
+
 func TestFoldLimitsGuardSeesIndirectAliasesAndMethodValues(t *testing.T) {
-	for _, entry := range []string{
-		"_ = s.Limits", "s.helper()", "f := s.helper; f()", "f := via; f(s)", "callback(s)", "(*Alias)(s).helper()",
-		"wrapped := Wrapper{s}; _ = wrapped.Limits",
+	for _, tc := range []struct {
+		entry string
+		reads int
+	}{
+		{"_ = s.Limits", 1}, {"s.helper()", 1}, {"f := s.helper; f()", 1},
+		{"f := via; f(s)", 1}, {"callback(s)", 1}, {"(*Alias)(s).helper()", 1},
+		// The constructor conservatively follows the adapter's methods too:
+		// this combined case exposes both its direct and helper reads.
+		{"wrapped := Wrapper{s}; _ = wrapped.Limits", 2},
+		{"var v Iface = s; v.helper()", 1}, {"consume(Wrapper{s})", 1},
 	} {
-		t.Run(entry, func(t *testing.T) {
+		t.Run(tc.entry, func(t *testing.T) {
 			source := `package fixture
 type Limits struct{ Threshold int }
 type State struct{ Limits Limits }
 type Alias = State
 type Wrapper struct{ *State }
-func (s *State) Apply() { ` + entry + ` }
+type Iface interface{ helper() }
+func consume(v Iface) { v.helper() }
+func (s *State) Apply() { ` + tc.entry + ` }
 func (s *State) helper() { alias := s; _ = alias.Limits.Threshold }
 func via(s *State) { s.helper() }
 var callback = via
@@ -249,8 +305,8 @@ var callback = via
 				t.Fatal(err)
 			}
 			violations, _ := auditFoldLimitReads(fset, []*ast.File{file}, info, pkg, nil)
-			if len(violations) != 1 {
-				t.Fatalf("mutation must expose exactly one unrecorded policy read, got %v", violations)
+			if len(violations) != tc.reads {
+				t.Fatalf("mutation must expose exactly %d unrecorded policy reads, got %v", tc.reads, violations)
 			}
 		})
 	}
@@ -291,5 +347,52 @@ func (s *State) helper() { _ = s.Limits.Threshold; ` + tc.extra + ` }
 				t.Fatalf("wrong graph/boundary result: violations=%v reads=%v", violations, used)
 			}
 		})
+	}
+}
+
+type foldGuardFixtureImporter struct{ external *types.Package }
+
+func (i foldGuardFixtureImporter) Import(path string) (*types.Package, error) {
+	if path != "external" {
+		return nil, fmt.Errorf("unexpected fixture import %q", path)
+	}
+	return i.external, nil
+}
+
+// The imported consumer is deliberately absent from the audited package.
+// Only following the concrete adapter's method set can find this read.
+func TestFoldLimitsGuardSeesImportedInterfaceAdapter(t *testing.T) {
+	fset := token.NewFileSet()
+	external, err := parser.ParseFile(fset, "external.go", `package external
+type Receiver interface{ Visit() }
+func Consume(r Receiver) { r.Visit() }
+`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dependency, err := (&types.Config{}).Check("external", fset, []*ast.File{external}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := parser.ParseFile(fset, "fixture.go", `package fixture
+import "external"
+type Limits struct{ Threshold int }
+type State struct{ Limits Limits }
+type Adapter struct{ *State }
+func (s *State) Apply() { external.Consume(Adapter{s}) }
+func (s *State) Visit() { alias := s; _ = alias.Limits.Threshold }
+`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := newFoldGuardInfo()
+	config := types.Config{Importer: foldGuardFixtureImporter{dependency}}
+	pkg, err := config.Check("fixture", fset, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations, _ := auditFoldLimitReads(fset, []*ast.File{file}, info, pkg, nil)
+	if len(violations) != 1 || !strings.Contains(violations[0], "(*State).Visit") {
+		t.Fatalf("imported-interface adapter read was hidden: %v", violations)
 	}
 }
