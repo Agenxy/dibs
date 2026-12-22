@@ -139,7 +139,9 @@ func (s *State) applyStallNotified(actor *Agent, op *Op, now time.Time) (Result,
 	if m.StallNotifiedDeclaration == op.DeclarationSerial {
 		return Result{"ok": true, "deduplicated": true}, nil, nil
 	}
-	r, events, err := s.applySend(actor, &Op{To: op.To, MsgType: MsgNotify, Body: op.Body, Retention: op.Retention, Fold: op.Fold}, now)
+	r, events, err := s.applySend(actor, &Op{
+		To: op.To, MsgType: MsgNotify, Body: op.Body, Retention: op.Retention, Fold: op.Fold,
+	}, now)
 	if err == nil {
 		m.StallNotifiedDeclaration = op.DeclarationSerial
 	}

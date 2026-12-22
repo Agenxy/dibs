@@ -274,12 +274,17 @@ func TestFoldLimitsGuardSeesIndirectAliasesAndMethodValues(t *testing.T) {
 		entry string
 		reads int
 	}{
-		{"_ = s.Limits", 1}, {"s.helper()", 1}, {"f := s.helper; f()", 1},
-		{"f := via; f(s)", 1}, {"callback(s)", 1}, {"(*Alias)(s).helper()", 1},
+		{"_ = s.Limits", 1},
+		{"s.helper()", 1},
+		{"f := s.helper; f()", 1},
+		{"f := via; f(s)", 1},
+		{"callback(s)", 1},
+		{"(*Alias)(s).helper()", 1},
 		// The constructor conservatively follows the adapter's methods too:
 		// this combined case exposes both its direct and helper reads.
 		{"wrapped := Wrapper{s}; _ = wrapped.Limits", 2},
-		{"var v Iface = s; v.helper()", 1}, {"consume(Wrapper{s})", 1},
+		{"var v Iface = s; v.helper()", 1},
+		{"consume(Wrapper{s})", 1},
 	} {
 		t.Run(tc.entry, func(t *testing.T) {
 			source := `package fixture

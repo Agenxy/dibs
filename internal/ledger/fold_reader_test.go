@@ -44,8 +44,10 @@ func TestFoldFeatureRefusesActualRetentionOnlyPredecessor(t *testing.T) {
 	if _, err := writer.Replay(state); err != nil || state.Serial != 3 || state.Agents["worker"] == nil {
 		t.Fatal("setup: replay the old accepted prefix before appending:", err)
 	}
-	apply(t, state, writer, &core.Op{Kind: core.OpRequireV24Features,
-		RequiredFeatures: []string{core.FeatureFoldInputs}}, t0.Add(time.Minute))
+	apply(t, state, writer, &core.Op{
+		Kind:             core.OpRequireV24Features,
+		RequiredFeatures: []string{core.FeatureFoldInputs},
+	}, t0.Add(time.Minute))
 	op := &core.Op{Kind: core.OpSendMessage, Token: "worker", To: "worker", MsgType: core.MsgQuestion, Body: "new clock"}
 	op.Fold = core.PlanFoldInputs(op, limits)
 	if err := state.Admit(op); err != nil {
