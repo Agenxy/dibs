@@ -1,0 +1,21 @@
+name: Pro macOS gate dispatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      start_before:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    uses: Agenxy/dibs/.github/workflows/pro-gate.yml@refs/heads/main
+    with:
+      expected_sha: ${{ inputs.expected_sha }}
+      start_before: ${{ inputs.start_before }}

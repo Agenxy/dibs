@@ -7,6 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Optional macOS CI routing for protected refs uses a restricted runner group
+  and falls back to GitHub-hosted macOS when the private runner is unavailable.
+
 - Qualified Claude Code bridges rotate both mailbox credentials when adopting
   explicit credentials from an existing session. Doctor and board settings
   list agents whose credential custody is still explicit or unconfirmed.
