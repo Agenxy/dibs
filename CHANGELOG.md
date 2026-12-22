@@ -12,6 +12,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   destination. Relocation verifies destination authority before changing a
   copied board. Returning to the original hub also restores local delivery
   and claims for agents still recorded under its ledger node ID.
+
+## [0.0.42] - 2026-12-21
+
+### Added
+
 - Joined host bridges attempt one passive local outage notice after five awake
   minutes of sustained connection failure, using the existing wake stream.
   Sleep/offline intervals reset grace; persisted attempts and stable recovery
