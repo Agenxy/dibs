@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -22,6 +23,13 @@ import (
 // The original RED witness: 200000 victims made a 19000837-byte acknowledged
 // ledger which Verify refused. Keep the scale and the production writer door.
 func TestLargeBlobDecisionStaysReadable(t *testing.T) {
+	// Keep the expired victims available until the production writer handles
+	// put_blob. The fixture uses real disk I/O, so wall-clock time can pass
+	// during setup or admission without making the sweep run ahead of it.
+	synctest.Test(t, checkLargeBlobDecision)
+}
+
+func checkLargeBlobDecision(t *testing.T) {
 	const count = 200000
 	l, path, state := largeBlobSnapshot(t, count)
 	e := engine.New(state, l, nil)
