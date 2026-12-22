@@ -106,7 +106,8 @@ func loadFoldGuardPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Inf
 
 func newFoldGuardInfo() *types.Info {
 	return &types.Info{
-		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs:  map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
 }
