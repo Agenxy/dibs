@@ -85,6 +85,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
+		{"recorded blob inputs", func(s *core.State) {
+			s.RequiredFeatures = []string{core.FeatureBlobAdmissionInputs}
+		}, []string{"ledger-requirements/v1", core.FeatureBlobAdmissionInputs}},
 		{"mailbox credential rotation", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{CredentialGeneration: 1, BridgeCredentialCustody: true}
 		}, []string{core.FeatureAgentCredentialPair}},

@@ -136,6 +136,9 @@ func (s *State) admit(op *Op, capacityPending bool) error {
 	if err := s.admitResourceLimits(op, capacityPending); err != nil {
 		return err
 	}
+	if err := s.admitBlobLimits(op); err != nil {
+		return err
+	}
 	if op.Kind != OpUpdate || op.Name == "" {
 		return nil
 	}
@@ -218,9 +221,8 @@ func (s *State) validContactHost(child, host *Agent, reason ContactReason) bool 
 //
 // So Apply must accept everything it has ever accepted, forever. Anything that
 // tightens what callers may DO belongs here, at ingress, where it binds new ops
-// and leaves history alone. Configurable non-blob bounds follow this rule too:
-// lowering a limit cannot retroactively invalidate acknowledged history.
-// Blob capacity/eviction still needs recorded decisions; tracked in issue #900.
+// and leaves history alone. Configurable metadata bounds follow this rule too.
+// Future blob puts record admission/eviction; older puts retain their old fold.
 func Admit(op *Op, lim Limits) error {
 	if err := admitResourceShape(op, lim); err != nil {
 		return err
@@ -520,7 +522,9 @@ func Admit(op *Op, lim Limits) error {
 			return errTooLarge("topic", lim.MaxNameBytes)
 		}
 	}
-	return nil
+	// Run cheap field checks first: an obviously oversized body should not
+	// allocate a second JSON copy before its ordinary size refusal.
+	return AdmitRecordSize(op)
 }
 
 // RemovedRecheckHint is shared by typed ingress and the MCP presence check.

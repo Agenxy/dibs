@@ -18,6 +18,20 @@ const inlineThreshold = 256 * 1024
 // SetBlobs attaches the side blob store (must be called before Run).
 func (e *Engine) SetBlobs(bs Store) { e.blobs = bs }
 
+// Both CommitTransfer and direct registration pass this on the single writer,
+// before any requirement marker or fold. Never trust a caller's decision.
+func (e *Engine) prepareBlobAdmission(op *core.Op, now time.Time) error {
+	if op.Kind != core.OpPutBlob {
+		return nil
+	}
+	decision, err := e.state.PlanBlobAdmission(op, now)
+	if err != nil {
+		return err
+	}
+	op.BlobAdmission = decision
+	return nil
+}
+
 // PutBlob stages bytes durably OFF the event loop, then registers the resulting
 // content id ON the loop: the object-before-ref ordering of A4.1. Exactly one
 // rate token is spent, in the pre-auth: a throttled or unauthenticated caller

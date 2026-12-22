@@ -97,9 +97,9 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 }
 
 func v24Requirements(op *core.Op) []string {
-	var features []string
-	if op.BridgeCredentialCustody {
-		features = append(features, core.FeatureAgentCredentialPair)
+	features := agentCredentialRequirements(op)
+	if op.Kind == core.OpPutBlob && op.BlobAdmission != nil {
+		features = append(features, core.FeatureBlobAdmissionInputs)
 	}
 	if op.UsesProjectManagerRules() {
 		features = append(features, core.FeatureProjectManagers)
@@ -116,8 +116,6 @@ func v24Requirements(op *core.Op) []string {
 		features = append(features, core.FeatureProjectPublicDirectory)
 	}
 	switch op.Kind {
-	case core.OpRotateAgentCredentials:
-		features = append(features, core.FeatureAgentCredentialPair)
 	case core.OpServiceAdd, core.OpServiceRevoke, core.OpServiceNotify:
 		features = append(features, core.FeatureServiceSenders)
 	case core.OpLinkInvite, core.OpLinkPrepare, core.OpLinkRedeem, core.OpLinkConfirm, core.OpLinkRevoke:
@@ -128,6 +126,13 @@ func v24Requirements(op *core.Op) []string {
 		features = append(features, core.FeatureHiveLinks)
 	}
 	return append(features, claudeContactRequirements(op)...)
+}
+
+func agentCredentialRequirements(op *core.Op) []string {
+	if op.BridgeCredentialCustody || op.Kind == core.OpRotateAgentCredentials {
+		return []string{core.FeatureAgentCredentialPair}
+	}
+	return nil
 }
 
 func claudeContactRequirements(op *core.Op) []string {

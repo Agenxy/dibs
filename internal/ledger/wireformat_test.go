@@ -123,6 +123,8 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
+		// Future puts record capacity/eviction; absent retains the legacy fold.
+		"blob_admission": true,
 		// Additive notify-only service authority. Never rename these tags.
 		"service_sender": true, "service_id": true,
 		"bridge_credential_custody": true, "expected_credential_generation": true,
@@ -502,12 +504,35 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	// The fingerprint. See the doc comment: this is what a text sweep cannot
 	// keep in step with, and it is the only reason a rename has to be noticed.
 	legacyOp := map[string]bool{}
+	preBlobOp := map[string]bool{}
+	preCredentialOp := map[string]bool{}
+	preBothOp := map[string]bool{}
 	for key := range wantOp {
+		if key != "blob_admission" {
+			preBlobOp[key] = true
+		}
+		credential := key == "bridge_credential_custody" || key == "expected_credential_generation"
+		if !credential {
+			preCredentialOp[key] = true
+			if key != "blob_admission" {
+				preBothOp[key] = true
+			}
+		}
 		switch key {
-		case "service_sender", "service_id", "bridge_credential_custody", "expected_credential_generation":
+		case "service_sender", "service_id", "blob_admission", "bridge_credential_custody", "expected_credential_generation":
 		default:
 			legacyOp[key] = true
 		}
+	}
+	// Preserve BOTH merge parents and their common pre-feature vocabulary.
+	if got := fingerprint(preBlobOp); got != "sha256:e1b72e2ff83a18d2" {
+		t.Fatalf("pre-blob-decision op tags changed: %s", got)
+	}
+	if got := fingerprint(preCredentialOp); got != "sha256:8e500193b66820c5" {
+		t.Fatalf("pre-credential-rotation op tags changed: %s", got)
+	}
+	if got := fingerprint(preBothOp); got != "sha256:168919119649d51e" {
+		t.Fatalf("pre-blob-and-credential op tags changed: %s", got)
 	}
 	if got := fingerprint(legacyOp); got != "sha256:845743f6f7577be1" {
 		t.Fatalf("non-service op tags changed: %s", got)
@@ -560,7 +585,9 @@ const (
 	// Adds only service_sender and service_id; removing those restores
 	// 845743f6f7577be1, asserted independently above.
 	// Mailbox credential ownership and the expected generation add two tags.
-	frozenOpFingerprint       = "sha256:e1b72e2ff83a18d2"
+	// Blob inputs add only blob_admission. Both parents' fingerprints and the
+	// common vocabulary are asserted independently above; no tag was renamed.
+	frozenOpFingerprint       = "sha256:e44d0a3545a0818c"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`

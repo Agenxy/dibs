@@ -103,10 +103,32 @@ Ledgered ops (bytes-free):
 `put_blob`'s impure input (the bytes) is reduced to a recorded, pure value, the
 `sha256` id: exactly as SPEC §2 requires: the op carries the id, replay applies it
 without needing the bytes. Refcounts are pure functions of live messages + explicit
-pins, so GC decisions replay deterministically. Filerefs record `{path, size?, hash?}`
+pins. Future `put_blob` operations also carry additive `blob_admission`:
+the effective store cap, maximum item size, ownership quota, TTL, grace window
+and evaluation timestamp. This is fixed-size metadata, not a victim list that
+grows with the registry. The writer validates admission without changing the
+registry; replay runs the same deterministic GC with the recorded policy and
+time rather than today's configuration. A reader-feature marker precedes the
+first input-bearing append and survives compaction in the snapshot header.
+An absent carrier retains the old configuration-dependent fold exactly. This
+does not repair old ledgers. Sweep/retention configuration dependence is
+separate (#901).
+Filerefs record `{path, size?, hash?}`
 inline on the message and touch no blob registry.
 
 ### A4.1 Write ordering: bytes durable *before* the ledger ref *(fixes P0-1, P2-1)*
+
+New encoded ledger records, including the final newline, must fit 16 MiB.
+Ingress admission conservatively accounts for aggregate metadata, encryption
+expansion and the line envelope, and the writer rechecks before reader markers
+or Apply. Oversized input returns `E_TOO_LARGE` with a limit hint, without
+changing state or bytes; the engine continues serving other callers. Append
+also checks the fully encoded record before any write, as a final invariant.
+Historical readers (Verify, Replay and history bootstrap) impose no new line
+length limit: released writers could write larger records. The native history
+content work budget remains bounded; metadata and later small rows survive an
+oversized historical content interval. Actual persistence failure after Apply
+remains fail-stop rather than continuing with unrecorded state.
 
 Ingestion follows git's object-before-ref order, off the single-writer thread for the
 byte work:

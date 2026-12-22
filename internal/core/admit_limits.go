@@ -5,7 +5,7 @@ package core
 
 // Limits constrain new requests, never an operation already accepted into the
 // ledger. Keep shape and state checks here so changing configuration cannot
-// make the daemon refuse its own history. Blob decisions remain in issue #900.
+// make the daemon refuse its own history. Future blob puts record their decision.
 type resourceBound struct {
 	size, limit int
 	field       string
@@ -48,6 +48,27 @@ func admitResourceShape(op *Op, lim Limits) error {
 	for _, b := range bounds {
 		if b.size > b.limit {
 			return errTooLarge(b.field, b.limit)
+		}
+	}
+	if SendsMessage(op.Kind) {
+		return admitAttachmentBounds(op.Attachments, lim)
+	}
+	return nil
+}
+
+func admitAttachmentBounds(atts []Attachment, lim Limits) error {
+	if len(atts) > lim.MaxAttachments {
+		return errTooLarge("attachments", lim.MaxAttachments)
+	}
+	for _, a := range atts {
+		if a.IsBlob() { // canonical blob metadata is resolved by the fold
+			continue
+		}
+		if len(a.Path) > lim.MaxPathBytes {
+			return errTooLarge("fileref path", lim.MaxPathBytes)
+		}
+		if len(a.Hash) > lim.MaxFilerefHash {
+			return errTooLarge("fileref hash", lim.MaxFilerefHash)
 		}
 	}
 	return nil

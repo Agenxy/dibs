@@ -335,6 +335,8 @@ type Op struct {
 	Blob string `json:"blob,omitempty"`
 	Mime string `json:"mime,omitempty"`
 	Size int64  `json:"size,omitempty"`
+	// Writer-recorded capacity/eviction decision; nil preserves the legacy fold.
+	BlobAdmission *BlobAdmission `json:"blob_admission,omitempty"`
 
 	// claim / release
 	Path string `json:"path,omitempty"`
