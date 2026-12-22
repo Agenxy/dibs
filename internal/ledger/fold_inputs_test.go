@@ -31,18 +31,17 @@ func recordedFoldInputsNativeHistory(t *testing.T, pending bool) {
 	limits.AgentTTL = time.Minute
 	led, path := newLedger(t)
 	live := core.NewState("test", limits)
-	write := func(op *core.Op, at time.Time) core.Result {
+	write := func(op *core.Op, at time.Time) {
 		t.Helper()
 		op.Retention, op.Fold = core.PlanRetentionInputs(op, limits), core.PlanFoldInputs(op, limits)
 		if err := live.Admit(op); err != nil {
 			t.Fatal("native history admission:", op.Kind, err)
 		}
 		before := live.Serial
-		result := apply(t, live, led, op, at)
+		apply(t, live, led, op, at)
 		if live.Serial != before+1 {
 			t.Fatal("setup: native history did not actually append:", op.Kind)
 		}
-		return result
 	}
 	features := []string{core.FeatureBoardLinks, core.FeatureBoardLinkMail, core.FeatureFoldInputs, core.FeatureRetentionInputs}
 	slices.Sort(features)
@@ -60,12 +59,17 @@ func recordedFoldInputsNativeHistory(t *testing.T, pending bool) {
 		seconds  int
 		deferred bool
 	}{
-		{"reader", 0, false}, {"reader", 1 << 30, false}, {"persistent", 1 << 30, false},
-		{"reader", 0, true}, {"persistent", 1 << 30, true},
+		{"reader", 0, false},
+		{"reader", 1 << 30, false},
+		{"persistent", 1 << 30, false},
+		{"reader", 0, true},
+		{"persistent", 1 << 30, true},
 	} {
-		write(&core.Op{Kind: core.OpSendMessage, Token: "writer", To: scenario.to,
+		write(&core.Op{
+			Kind: core.OpSendMessage, Token: "writer", To: scenario.to,
 			MsgType: core.MsgQuestion, Body: "native recorded clock", DeadlineSec: scenario.seconds,
-			DeliveryStart: scenario.deferred}, t0.Add(time.Second))
+			DeliveryStart: scenario.deferred,
+		}, t0.Add(time.Second))
 	}
 	// A short-policy writer really appended a reattachment. Without the TTL
 	// input a long-policy reader would treat it as a response-loss no-op and
@@ -76,8 +80,10 @@ func recordedFoldInputsNativeHistory(t *testing.T, pending bool) {
 	link := &core.BoardLink{ID: id, Alias: "peer", Remote: "127.0.0.1:4780", PeerPin: pin}
 	write(&core.Op{Kind: core.OpLinkPrepare, BoardLink: link}, t0.Add(6*time.Minute))
 	write(&core.Op{Kind: core.OpLinkConfirm, BoardLink: link}, t0.Add(6*time.Minute))
-	write(&core.Op{Kind: core.OpLinkEnqueue, Token: "writer-returned", LinkID: id, To: "remote@peer",
-		LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "native linked clock"}, t0.Add(6*time.Minute))
+	write(&core.Op{
+		Kind: core.OpLinkEnqueue, Token: "writer-returned", LinkID: id, To: "remote@peer",
+		LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "native linked clock",
+	}, t0.Add(6*time.Minute))
 	transfer := live.BoardLinkMail[id].Pending[0]
 	receipt := foldInputPeerReceipt(t, id, pin, transfer)
 	write(&core.Op{Kind: core.OpLinkReceipt, LinkID: id, LinkedReceipt: &receipt}, t0.Add(7*time.Minute))
@@ -86,8 +92,10 @@ func recordedFoldInputsNativeHistory(t *testing.T, pending bool) {
 		t.Fatal("setup: receipt did not start its recorded clock and release the queue")
 	}
 	if pending {
-		write(&core.Op{Kind: core.OpLinkEnqueue, Token: "writer-returned", LinkID: id, To: "remote@peer",
-			LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "actual pending linked transfer"}, t0.Add(8*time.Minute))
+		write(&core.Op{
+			Kind: core.OpLinkEnqueue, Token: "writer-returned", LinkID: id, To: "remote@peer",
+			LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "actual pending linked transfer",
+		}, t0.Add(8*time.Minute))
 	}
 	write(&core.Op{Kind: core.OpSetSlot, Token: "writer-returned", Text: "actual recent tail"}, t0.Add(49*time.Hour))
 	if err := led.Close(); err != nil {
@@ -174,8 +182,10 @@ func proveEmptyLinkQueueObservations(t *testing.T, live, restored *core.State, i
 		if err := json.Unmarshal(raw, &copy); err != nil {
 			t.Fatal(err)
 		}
-		op := &core.Op{Kind: core.OpLinkEnqueue, AgentID: "writer", LinkID: id, To: "remote@peer",
-			LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "after empty restore"}
+		op := &core.Op{
+			Kind: core.OpLinkEnqueue, AgentID: "writer", LinkID: id, To: "remote@peer",
+			LinkTransfer: &core.LinkTransfer{To: "remote"}, MsgType: core.MsgQuestion, Body: "after empty restore",
+		}
 		result, events, err := copy.Apply(op, t0.Add(50*time.Hour))
 		if err != nil || len(copy.BoardLinkMail[id].Pending) != 1 {
 			t.Fatal("post-restore fold setup:", err)
@@ -201,7 +211,8 @@ func foldInputPeerReceipt(t *testing.T, id, pin string, transfer core.LinkTransf
 	for _, op := range []*core.Op{
 		{Kind: core.OpRegister, Name: "remote", NewToken: "remote"},
 		{Kind: core.OpGrantRole, To: "remote", Mode: core.RoleAdmin},
-		{Kind: core.OpLinkPrepare, BoardLink: link}, {Kind: core.OpLinkConfirm, BoardLink: link},
+		{Kind: core.OpLinkPrepare, BoardLink: link},
+		{Kind: core.OpLinkConfirm, BoardLink: link},
 	} {
 		if err := peer.Admit(op); err != nil {
 			t.Fatal("peer setup admission:", op.Kind, err)

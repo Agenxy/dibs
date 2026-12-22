@@ -28,7 +28,6 @@ func putBlob(t *testing.T, s *State, token, content string, now time.Time) Resul
 	return res
 }
 
-//nolint:unparam // returning the Agent keeps the helper usable from new tests
 func ackReg(t *testing.T, s *State, name, token string, now time.Time) *Agent {
 	t.Helper()
 	l := reg(t, s, name, token, now)

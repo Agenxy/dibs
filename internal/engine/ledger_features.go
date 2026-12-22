@@ -98,15 +98,7 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 
 func v24Requirements(op *core.Op) []string {
 	features := agentCredentialRequirements(op)
-	if op.Retention != nil {
-		features = append(features, core.FeatureRetentionInputs)
-	}
-	if op.Fold != nil {
-		features = append(features, core.FeatureFoldInputs)
-	}
-	if op.Kind == core.OpPutBlob && op.BlobAdmission != nil {
-		features = append(features, core.FeatureBlobAdmissionInputs)
-	}
+	features = append(features, recordedInputRequirements(op)...)
 	if op.UsesProjectManagerRules() {
 		features = append(features, core.FeatureProjectManagers)
 	}
@@ -132,6 +124,20 @@ func v24Requirements(op *core.Op) []string {
 		features = append(features, core.FeatureHiveLinks)
 	}
 	return append(features, claudeContactRequirements(op)...)
+}
+
+func recordedInputRequirements(op *core.Op) []string {
+	var features []string
+	if op.Retention != nil {
+		features = append(features, core.FeatureRetentionInputs)
+	}
+	if op.Fold != nil {
+		features = append(features, core.FeatureFoldInputs)
+	}
+	if op.Kind == core.OpPutBlob && op.BlobAdmission != nil {
+		features = append(features, core.FeatureBlobAdmissionInputs)
+	}
+	return features
 }
 
 func agentCredentialRequirements(op *core.Op) []string {

@@ -53,8 +53,11 @@ func TestFoldInputsThroughProductionWriter(t *testing.T) {
 		seconds  int
 		deferred bool
 	}{
-		{"reader", 0, false}, {"reader", 1 << 30, false},
-		{"persistent", 1 << 30, false}, {"reader", 0, true}, {"persistent", 1 << 30, true},
+		{"reader", 0, false},
+		{"reader", 1 << 30, false},
+		{"persistent", 1 << 30, false},
+		{"reader", 0, true},
+		{"persistent", 1 << 30, true},
 	} {
 		do(&core.Op{
 			Kind: core.OpSendMessage, Token: tokens["writer"], To: scenario.to,

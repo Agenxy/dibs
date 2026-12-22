@@ -94,8 +94,10 @@ func TestCompletedAdoptionCapacityIsEmptyBeforeThresholdComparison(t *testing.T)
 			var want nonDropOutcome
 			for i, cap := range []int{1, 8} {
 				s, mail, request, contact := adoptionCapacityFixture(t, unread)
-				op := &Op{Kind: OpAdoptAgent, Token: "token-lead", To: "lost", Space: "heir",
-					AdoptAuthorised: true, V7Semantics: true, AdoptionRecovery: true}
+				op := &Op{
+					Kind: OpAdoptAgent, Token: "token-lead", To: "lost", Space: "heir",
+					AdoptAuthorised: true, V7Semantics: true, AdoptionRecovery: true,
+				}
 				if route == "approval" {
 					op.Kind, op.MsgSerial, op.Disposition = OpRespond, request, "approve"
 				}
