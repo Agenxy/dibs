@@ -99,7 +99,7 @@ func TestDaemonBootsAfterLoweringBlobLimits(t *testing.T) {
 		t.Fatalf("compaction: %v %v", replayErr, closeErr)
 	}
 	header, exists, err := ledger.SnapshotAnchor(path)
-	if err != nil || !exists || !slices.Contains(header.Features, core.FeatureBlobAdmission) {
+	if err != nil || !exists || !slices.Contains(header.Features, core.FeatureBlobAdmissionInputs) {
 		t.Fatalf("compactor lost the production writer's feature: %+v %v", header, err)
 	}
 	if old := os.Getenv("DIBS_TEST_BLOB_OLD_DAEMON"); old != "" {
@@ -111,7 +111,7 @@ func TestDaemonBootsAfterLoweringBlobLimits(t *testing.T) {
 func assertOldBlobReaderRefused(t *testing.T, old, dir, format string) {
 	t.Helper()
 	out, err := oldBlobReaderCheck(t, old, dir)
-	if err == nil || !strings.Contains(string(out), "recorded-blob-admission/v1") ||
+	if err == nil || !strings.Contains(string(out), "recorded-blob-inputs/v1") ||
 		!strings.Contains(string(out), "upgrade dibd") {
 		t.Fatalf("actual old reader did not refuse %s at feature fence: %v %s", format, err, out)
 	}

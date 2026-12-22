@@ -50,8 +50,13 @@ func TestRecordedBlobDecisionPreservesPolicyAndReplaysWithoutLimits(t *testing.T
 			if err != nil || string(before) != string(after) {
 				t.Fatal("planning mutated replayable state", err)
 			}
-			if len(decision.Evictions) == 0 || decision.Evictions[0].Cause != name {
-				t.Fatalf("missing ordered policy decisions: %+v", decision)
+			want := &BlobAdmission{
+				StoreBytes: 12, MaxBlobSize: 8, PerAgentBytes: 32,
+				TTL: modern.Limits.BlobTTL, Grace: modern.Limits.BlobGraceWindow, EvaluatedAt: now,
+			}
+			if !reflect.DeepEqual(decision, want) ||
+				len(oldEvents) == 0 || oldEvents[0].Data["cause"] != name {
+				t.Fatalf("missing fixed-size effective policy or baseline event: %+v %v", decision, oldEvents)
 			}
 			// This is replay, not ingress. Both caps and TTL/grace now differ.
 			modern.Limits.MaxBlobSize, modern.Limits.BlobStoreBytes, modern.Limits.PerAgentBlobBytes = 1, 1, 1
@@ -78,7 +83,7 @@ func TestBlobDecisionDedupAndCanonicalOwnership(t *testing.T) {
 	}
 	op.Blob = blobID("old1")
 	decision, err := s.PlanBlobAdmission(op, t0)
-	if err != nil || len(decision.Evictions) != 0 {
+	if err != nil || decision == nil {
 		t.Fatalf("owner dedup charged quota or evicted: %+v %v", decision, err)
 	}
 	op.BlobAdmission = decision
@@ -162,10 +167,12 @@ func TestBlobAdmissionWireFieldsAreFrozen(t *testing.T) {
 		value any
 		want  string
 	}{
-		{&BlobAdmission{}, "{}"},
 		{
-			&BlobAdmission{Evictions: []BlobEviction{{ID: "sha256:fixture", Cause: "ttl"}}},
-			`{"evictions":[{"id":"sha256:fixture","cause":"ttl"}]}`,
+			&BlobAdmission{
+				StoreBytes: 12, MaxBlobSize: 8, PerAgentBytes: 32,
+				TTL: time.Minute, EvaluatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+			},
+			`{"store_bytes":12,"max_blob_size":8,"per_agent_bytes":32,"ttl_ns":60000000000,"grace_ns":0,"evaluated_at":"2026-01-02T03:04:05Z"}`,
 		},
 	} {
 		raw, err := json.Marshal(tc.value)
@@ -182,5 +189,34 @@ func TestBlobAdmissionWireFieldsAreFrozen(t *testing.T) {
 	}
 	if legacy.BlobAdmission != nil || accepted.BlobAdmission == nil {
 		t.Fatal("omitted legacy and empty accepted decisions became indistinguishable")
+	}
+}
+
+func TestBlobInputsUseRecordedGCClock(t *testing.T) {
+	s := blobAdmissionBoard(t, false)
+	op := &Op{Kind: OpPutBlob, Token: "worker", Blob: blobID("incoming"), Size: 8}
+	var err error
+	op.BlobAdmission, err = s.PlanBlobAdmission(op, t0.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// GC uses the recorded evaluation time, not an incidental replay time.
+	// Event and creation timestamps still belong to the ledger operation.
+	when := t0.Add(8 * 24 * time.Hour)
+	_, events, err := s.Apply(op, when)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range events {
+		if event.Type == "blob.evicted" {
+			count++
+			if event.Data["cause"] != "cap" || !event.TS.Equal(when) {
+				t.Fatal("GC clock or ledger timestamp changed", event)
+			}
+		}
+	}
+	if count != 2 || !s.Blobs[op.Blob].CreatedAt.Equal(when) {
+		t.Fatal("recorded GC clock changed the transition")
 	}
 }

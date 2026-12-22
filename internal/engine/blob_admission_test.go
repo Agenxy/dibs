@@ -58,7 +58,7 @@ func TestBlobWriterRecordsReplayDecisions(t *testing.T) {
 				replay := core.NewState("blob-replay", lowered)
 				marker, firstPut, puts := -1, -1, 0
 				for i, op := range led.ops {
-					if op.Kind == core.OpRequireV24Features && slices.Contains(op.RequiredFeatures, core.FeatureBlobAdmission) {
+					if op.Kind == core.OpRequireV24Features && slices.Contains(op.RequiredFeatures, core.FeatureBlobAdmissionInputs) {
 						if marker != -1 {
 							t.Error("blob requirement marker repeated")
 						}
@@ -69,8 +69,8 @@ func TestBlobWriterRecordsReplayDecisions(t *testing.T) {
 						if firstPut < 0 {
 							firstPut = i
 						}
-						if op.BlobAdmission == nil || puts == 2 && len(op.BlobAdmission.Evictions) != 1 {
-							t.Error("writer omitted admission/ordered eviction decision")
+						if op.BlobAdmission == nil || op.BlobAdmission.StoreBytes != 12 {
+							t.Error("writer omitted bounded effective inputs or recorded an unbounded victim list")
 						}
 					}
 					data, marshalErr := json.Marshal(op)
@@ -129,7 +129,7 @@ func TestFailedBlobAdmissionDoesNotEvict(t *testing.T) {
 	}
 }
 
-func TestBlobWriterReplacesCallerSuppliedEvictionDecision(t *testing.T) {
+func TestBlobWriterReplacesCallerSuppliedPolicy(t *testing.T) {
 	e, token, ctx := transferEngineFixture(t, newMemBlobs())
 	stored, err := e.PutBlob(ctx, token, []byte("12345678"), "", "")
 	if err != nil {
@@ -143,13 +143,16 @@ func TestBlobWriterReplacesCallerSuppliedEvictionDecision(t *testing.T) {
 	}
 	op := &core.Op{
 		Kind: core.OpPutBlob, Token: token, Blob: "sha256:" + hashHex([]byte("other123")), Size: 8,
-		BlobAdmission: &core.BlobAdmission{Evictions: []core.BlobEviction{{ID: stored["blob"].(string), Cause: "ttl"}}},
+		BlobAdmission: &core.BlobAdmission{
+			StoreBytes: 8, MaxBlobSize: 8, PerAgentBytes: 16,
+			EvaluatedAt: time.Now().Add(24 * time.Hour),
+		},
 	}
 	if _, err := e.Do(ctx, op); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.query(ctx, func() core.Result {
-		if len(e.state.Blobs) != 2 || len(op.BlobAdmission.Evictions) != 0 {
+		if len(e.state.Blobs) != 2 || e.state.Blobs[stored["blob"].(string)] == nil || op.BlobAdmission.StoreBytes != 16 {
 			t.Error("caller's forged decision replaced writer admission")
 		}
 		return nil
@@ -173,7 +176,7 @@ func TestFirstRefusedBlobDoesNotAppendReaderMarker(t *testing.T) {
 	}
 	if _, err := e.query(ctx, func() core.Result {
 		for _, op := range led.ops {
-			if op.Kind == core.OpPutBlob || slices.Contains(op.RequiredFeatures, core.FeatureBlobAdmission) {
+			if op.Kind == core.OpPutBlob || slices.Contains(op.RequiredFeatures, core.FeatureBlobAdmissionInputs) {
 				t.Error("refused blob admission appended an operation or reader marker")
 			}
 		}

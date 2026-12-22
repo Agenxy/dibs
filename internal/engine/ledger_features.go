@@ -99,7 +99,7 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 func v24Requirements(op *core.Op) []string {
 	var features []string
 	if op.Kind == core.OpPutBlob && op.BlobAdmission != nil {
-		features = append(features, core.FeatureBlobAdmission)
+		features = append(features, core.FeatureBlobAdmissionInputs)
 	}
 	if op.UsesProjectManagerRules() {
 		features = append(features, core.FeatureProjectManagers)

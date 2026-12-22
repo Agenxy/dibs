@@ -103,20 +103,25 @@ Ledgered ops (bytes-free):
 `put_blob`'s impure input (the bytes) is reduced to a recorded, pure value, the
 `sha256` id: exactly as SPEC §2 requires: the op carries the id, replay applies it
 without needing the bytes. Refcounts are pure functions of live messages + explicit
-pins. Future `put_blob` operations also carry additive `blob_admission`, an
-accepted decision with an ordered `evictions: [{id, cause}]` list (empty when no
-eviction is needed; `{}` records acceptance without victims). The writer plans
-against current limits on a private
-registry before applying anything; a refused plan changes no replayable state.
-Replay folds the recorded decision without re-admitting historical size,
-ownership quota or store capacity. A reader-feature marker precedes the first
-such append and survives compaction in the snapshot header. An absent decision
-retains the old configuration-dependent fold exactly; this does not repair old
-ledgers. Sweep/retention configuration dependence is separate (#901).
+pins. Future `put_blob` operations also carry additive `blob_admission`:
+the effective store cap, maximum item size, ownership quota, TTL, grace window
+and evaluation timestamp. This is fixed-size metadata, not a victim list that
+grows with the registry. The writer validates admission without changing the
+registry; replay runs the same deterministic GC with the recorded policy and
+time rather than today's configuration. A reader-feature marker precedes the
+first input-bearing append and survives compaction in the snapshot header.
+An absent carrier retains the old configuration-dependent fold exactly. This
+does not repair old ledgers. Sweep/retention configuration dependence is
+separate (#901).
 Filerefs record `{path, size?, hash?}`
 inline on the message and touch no blob registry.
 
 ### A4.1 Write ordering: bytes durable *before* the ledger ref *(fixes P0-1, P2-1)*
+
+Encoded ledger records, including the final newline, must fit the verifier's
+16 MiB bound. Append checks the fully encoded record before writing anything;
+an oversized record is a fail-stop persistence refusal, never an acknowledged
+transition. Append and Verify use one shared bound.
 
 Ingestion follows git's object-before-ref order, off the single-writer thread for the
 byte work:

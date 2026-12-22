@@ -160,14 +160,15 @@ func (s *State) storeBytes() int64 {
 // engine has already made the bytes durable off-thread (A4.1) before this op,
 // so registration is bytes-free and pure.
 func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, error) {
+	limits, evaluatedAt := op.BlobAdmission.policy(s.Limits, now)
 	if op.Blob == "" {
 		return nil, nil, ErrNoID
 	}
 	if !ValidBlobID(op.Blob) {
 		return nil, nil, ErrBadID
 	}
-	if op.Size < 0 || op.BlobAdmission == nil && op.Size > int64(s.Limits.MaxBlobSize) {
-		return nil, nil, errTooLarge("blob", s.Limits.MaxBlobSize)
+	if op.Size < 0 || op.Size > int64(limits.MaxBlobSize) {
+		return nil, nil, errTooLarge("blob", limits.MaxBlobSize)
 	}
 	if op.Mime != "" && !ValidMime(op.Mime) {
 		return nil, nil, ErrBadMime
@@ -184,7 +185,7 @@ func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, 
 	if b != nil {
 		addl = b.Size // canonical size wins over caller-claimed
 	}
-	if op.BlobAdmission == nil && s.agentBlobBytes(l.ID)+addl > int64(s.Limits.PerAgentBlobBytes) {
+	if s.agentBlobBytes(l.ID)+addl > int64(limits.PerAgentBlobBytes) {
 		return nil, nil, ErrQuota
 	}
 
@@ -192,19 +193,19 @@ func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, 
 		// Brand-new content. Reclaim space deterministically first (A5); the
 		// eviction events ride this op's serial, so replay reproduces them.
 		var evs []Event
-		if op.BlobAdmission != nil {
-			evs = s.recordedBlobEvictions(op.BlobAdmission)
-		} else {
-			if s.storeBytes()+op.Size > int64(s.Limits.BlobStoreBytes) {
-				evs = append(evs, s.gcBlobs(now, op.Size, 0)...) // legacy fold
-			}
-			if s.storeBytes()+op.Size > int64(s.Limits.BlobStoreBytes) {
-				return nil, nil, ErrStoreFull // legacy fold, including its refusal
-			}
+		if s.storeBytes()+op.Size > int64(limits.BlobStoreBytes) {
+			evs = append(evs, s.gcBlobsWithLimits(evaluatedAt, op.Size, 0, limits)...)
+		}
+		if s.storeBytes()+op.Size > int64(limits.BlobStoreBytes) {
+			return nil, nil, ErrStoreFull // legacy fold, including its refusal
 		}
 		b = &Blob{
 			ID: op.Blob, Size: op.Size, Mime: op.Mime, CreatedAt: now,
 			Owners: map[string]bool{l.ID: true}, Pins: map[string]bool{},
+		}
+		if op.BlobAdmission != nil {
+			// Replay stores instants, not Go's process-local monotonic clock.
+			b.CreatedAt = now.Round(0)
 		}
 		s.Blobs[op.Blob] = b
 		evs = append(evs, Event{Type: "blob.registered", Agent: l.ID, Data: map[string]any{
@@ -225,7 +226,7 @@ func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, 
 // gcBlobs is the deterministic, pure blob eviction pass (A5). It runs inside
 // the sweep (for TTL) and inside put_blob (to reclaim under cap pressure before
 // registering legacy puts). Decisions also depend on configured limits, so
-// future puts plan on a private registry and record victims; legacy puts and
+// future puts record effective inputs and use them here; legacy puts and
 // sweeps retain the historical policy (the sweep follow-up is issue #901).
 // Bytes are deleted from disk afterward by the engine's reconcile pass,
 // which diffs files vs registry.
@@ -244,6 +245,10 @@ func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, 
 //
 // maxAge comes from the sweep op (Op.BlobMaxAge), never from s.Limits.
 func (s *State) gcBlobs(now time.Time, reserve int64, maxAge time.Duration) []Event {
+	return s.gcBlobsWithLimits(now, reserve, maxAge, s.Limits)
+}
+
+func (s *State) gcBlobsWithLimits(now time.Time, reserve int64, maxAge time.Duration, limits Limits) []Event {
 	var evs []Event
 	drop := func(id, cause string) {
 		delete(s.Blobs, id)
@@ -255,13 +260,13 @@ func (s *State) gcBlobs(now time.Time, reserve int64, maxAge time.Duration) []Ev
 	for _, id := range sortedKeys(s.Blobs) {
 		age := now.Sub(s.Blobs[id].CreatedAt)
 		switch {
-		case s.blobRefs(id) == 0 && age > s.Limits.BlobTTL:
+		case s.blobRefs(id) == 0 && age > limits.BlobTTL:
 			drop(id, "ttl")
 		case maxAge > 0 && age > maxAge:
 			drop(id, "age")
 		}
 	}
-	limit := int64(s.Limits.BlobStoreBytes) - reserve
+	limit := int64(limits.BlobStoreBytes) - reserve
 	if s.storeBytes() <= limit {
 		return evs
 	}
@@ -272,7 +277,7 @@ func (s *State) gcBlobs(now time.Time, reserve int64, maxAge time.Duration) []Ev
 	collect := func(unrefOnly bool) []cand {
 		var cs []cand
 		for id, b := range s.Blobs {
-			if unrefOnly && (s.blobRefs(id) != 0 || now.Sub(b.CreatedAt) <= s.Limits.BlobGraceWindow) {
+			if unrefOnly && (s.blobRefs(id) != 0 || now.Sub(b.CreatedAt) <= limits.BlobGraceWindow) {
 				continue
 			}
 			cs = append(cs, cand{id, b.CreatedAt})

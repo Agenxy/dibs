@@ -96,6 +96,10 @@ type Ledger struct {
 
 const genesis = ""
 
+// MaxRecordBytes bounds one encoded JSON record INCLUDING its final newline.
+// Append and the public verifier share it: never acknowledge unreadable bytes.
+const MaxRecordBytes = 1 << 24
+
 // Open opens (creating if needed) the ledger at path.
 func Open(path, nodeID string, box *Box) (*Ledger, error) {
 	// #nosec G304 -- `path` is the daemon's own ledger inside its data directory,
@@ -396,6 +400,11 @@ func (l *Ledger) Append(serial uint64, ts time.Time, op *core.Op) error {
 	if err != nil {
 		return err
 	}
+	if len(line) >= MaxRecordBytes {
+		return fmt.Errorf("encoded ledger record is %d bytes including newline (limit %d); "+
+			"nothing written: reduce the operation payload and report the writer with `dibs verify`",
+			len(line)+1, MaxRecordBytes)
+	}
 	if _, err := l.f.Write(append(line, '\n')); err != nil {
 		return fmt.Errorf("ledger append: %w", err)
 	}
@@ -445,7 +454,7 @@ func verifyLedger(path string) (int, string, uint64, error) {
 		return 0, "", 0, err
 	}
 	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 1<<20), 1<<24)
+	sc.Buffer(make([]byte, 0, 1<<20), MaxRecordBytes)
 	prev := genesis
 	n := 0
 	var serial uint64

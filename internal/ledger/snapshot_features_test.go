@@ -85,9 +85,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		want []string
 	}{
 		{"untouched", func(*core.State) {}, nil},
-		{"recorded blob admission", func(s *core.State) {
-			s.RequiredFeatures = []string{core.FeatureBlobAdmission}
-		}, []string{"ledger-requirements/v1", core.FeatureBlobAdmission}},
+		{"recorded blob inputs", func(s *core.State) {
+			s.RequiredFeatures = []string{core.FeatureBlobAdmissionInputs}
+		}, []string{"ledger-requirements/v1", core.FeatureBlobAdmissionInputs}},
 		{"hive link consent", func(s *core.State) {
 			s.BoardLinks = map[string]core.BoardLink{
 				"generation": {ID: "generation", Hive: &core.HiveBoardLink{AcceptedBy: core.HiveLinkLocalAdmin}},
