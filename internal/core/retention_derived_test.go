@@ -9,8 +9,10 @@ import (
 )
 
 func TestDerivedSendsKeepOuterRetentionPolicy(t *testing.T) {
-	for _, kind := range []string{OpStallNotified, OpStalledWorkNotified, OpClaudeRelayNotified,
-		OpFinishedWakeNotified, OpFinishedWakeBatchNotified, OpServiceNotify, OpLinkReceive} {
+	for _, kind := range []string{
+		OpStallNotified, OpStalledWorkNotified, OpClaudeRelayNotified,
+		OpFinishedWakeNotified, OpFinishedWakeBatchNotified, OpServiceNotify, OpLinkReceive,
+	} {
 		t.Run(kind, func(t *testing.T) {
 			want, op := derivedRetentionFixture(t, kind, 3)
 			mustApply(t, want, op, t0.Add(time.Second))
@@ -46,13 +48,17 @@ func derivedRetentionFixture(t *testing.T, kind string, current int) (*State, *O
 		mustApply(t, s, &Op{Kind: OpSendMessage, Token: "writer", To: "reader", MsgType: MsgNotify, Body: "older FYI"}, t0)
 	}
 	source := mustApply(t, s, &Op{Kind: OpSendMessage, Token: "reader", To: "worker", MsgType: MsgRequest, Body: "source"}, t0)["msg_serial"].(uint64)
-	op := &Op{Kind: kind, Token: "writer", To: "reader", MsgType: MsgNotify, Body: "notice",
-		MsgSerial: source, MsgSerials: []uint64{source}, StalledWorker: "worker", DeclarationSerial: 1}
+	op := &Op{
+		Kind: kind, Token: "writer", To: "reader", MsgType: MsgNotify, Body: "notice",
+		MsgSerial: source, MsgSerials: []uint64{source}, StalledWorker: "worker", DeclarationSerial: 1,
+	}
 	switch kind {
 	case OpServiceNotify:
 		op.ServiceID = "job"
-		s.ServiceSenders = map[string]ServiceSender{"job": {ID: "job", Name: "job", Generation: 1,
-			RecipientCreated: map[string]uint64{"reader": s.Agents["reader"].CreatedSerial}}}
+		s.ServiceSenders = map[string]ServiceSender{"job": {
+			ID: "job", Name: "job", Generation: 1,
+			RecipientCreated: map[string]uint64{"reader": s.Agents["reader"].CreatedSerial},
+		}}
 	case OpLinkReceive:
 		op.LinkID = "link"
 		s.BoardLinks = map[string]BoardLink{"link": {ID: "link", Alias: "peer"}}

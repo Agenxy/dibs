@@ -108,8 +108,10 @@ func sweepRetentionFixture(t *testing.T, kind string, limits Limits) *State {
 		s.Claims = []*Claim{{Agent: "writer", Path: "/fixture", Acquired: t0, Renewed: t0}}
 	case "consumed", "terminal":
 		for n := uint64(1); n <= 3; n++ {
-			s.Messages[n] = &Message{Serial: n, From: "writer", To: "reader", State: MsgStateAcked,
-				Type: MsgNotify, TerminalAt: t0, Consumed: kind == "consumed"}
+			s.Messages[n] = &Message{
+				Serial: n, From: "writer", To: "reader", State: MsgStateAcked,
+				Type: MsgNotify, TerminalAt: t0, Consumed: kind == "consumed",
+			}
 		}
 	case "announcements":
 		mustApply(t, s, &Op{Kind: OpSpaceOpen, Token: "writer", Space: "history", Text: "history"}, t0)
@@ -130,8 +132,10 @@ func sweepRetentionFixture(t *testing.T, kind string, limits Limits) *State {
 			s.Blobs[id] = &Blob{ID: id, Size: 4, Owners: map[string]bool{"writer": true}, CreatedAt: t0.Add(time.Duration(n) * time.Minute)}
 		}
 		if kind == "blob-grace" {
-			s.Messages[1] = &Message{Serial: 1, From: "writer", To: "reader", Type: MsgNotify, State: MsgStatePending,
-				Attachments: []Attachment{{Blob: blobID("0")}}}
+			s.Messages[1] = &Message{
+				Serial: 1, From: "writer", To: "reader", Type: MsgNotify, State: MsgStatePending,
+				Attachments: []Attachment{{Blob: blobID("0")}},
+			}
 		}
 	}
 	return s

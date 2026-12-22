@@ -47,8 +47,10 @@ func TestRetentionInputsThroughProductionWriter(t *testing.T) {
 		do(&core.Op{Kind: core.OpSpaceOpen, Token: tokens["writer"], Space: space, Text: space})
 		for n := range 3 {
 			forged := 999
-			op := &core.Op{Kind: core.OpSpacePost, Token: tokens["writer"], Space: space, Body: fmt.Sprint(n),
-				Retention: &core.RetentionInputs{PostCap: &forged}}
+			op := &core.Op{
+				Kind: core.OpSpacePost, Token: tokens["writer"], Space: space, Body: fmt.Sprint(n),
+				Retention: &core.RetentionInputs{PostCap: &forged},
+			}
 			do(op)
 			if op.Retention == nil || op.Retention.PostCap == nil || *op.Retention.PostCap != 2 {
 				t.Fatal("writer trusted caller policy or omitted its recorded post cap")
@@ -58,8 +60,10 @@ func TestRetentionInputsThroughProductionWriter(t *testing.T) {
 	do(&core.Op{Kind: core.OpSpaceMerge, Token: tokens["writer"], Space: "source", To: "destination"})
 	for n := range 3 {
 		forged := 999
-		op := &core.Op{Kind: core.OpSendMessage, Token: tokens["writer"], To: "reader", MsgType: core.MsgNotify,
-			Body: fmt.Sprint(n), Retention: &core.RetentionInputs{MailboxCap: &forged}}
+		op := &core.Op{
+			Kind: core.OpSendMessage, Token: tokens["writer"], To: "reader", MsgType: core.MsgNotify,
+			Body: fmt.Sprint(n), Retention: &core.RetentionInputs{MailboxCap: &forged},
+		}
 		do(op)
 		if op.Retention == nil || op.Retention.MailboxCap == nil || *op.Retention.MailboxCap != 2 {
 			t.Fatal("writer trusted caller mailbox policy or omitted the recorded cap")
@@ -149,8 +153,10 @@ func TestRecordedRetentionCannotBypassCurrentAdmission(t *testing.T) {
 	// The ordinary first refusal deliberately records a mailbox-full contact.
 	// Establish that episode first; this retry must neither bypass capacity
 	// nor add a retention marker/message or another contact episode.
-	if _, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: "sender-token", To: "reader",
-		MsgType: core.MsgRequest, Body: "establish ordinary full-mailbox episode"}); !errors.Is(err, core.ErrMailboxFull) {
+	if _, err := e.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: "sender-token", To: "reader",
+		MsgType: core.MsgRequest, Body: "establish ordinary full-mailbox episode",
+	}); !errors.Is(err, core.ErrMailboxFull) {
 		t.Fatal("setup: ordinary full-mailbox refusal:", err)
 	}
 	var before uint64
@@ -158,8 +164,10 @@ func TestRecordedRetentionCannotBypassCurrentAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	forged := 999
-	_, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: "sender-token", To: "reader", MsgType: core.MsgRequest,
-		Body: "must refuse", Retention: &core.RetentionInputs{MailboxCap: &forged}})
+	_, err := e.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: "sender-token", To: "reader", MsgType: core.MsgRequest,
+		Body: "must refuse", Retention: &core.RetentionInputs{MailboxCap: &forged},
+	})
 	if !errors.Is(err, core.ErrMailboxFull) {
 		t.Fatal("recorded-policy carrier bypassed current admission:", err)
 	}

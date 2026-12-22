@@ -318,17 +318,13 @@ func (s *State) archive(l *Agent, op *Op, now time.Time) []Event {
 	return append(evs, s.departAllChannels(l.ID)...)
 }
 
-// gc prunes replayable state deterministically (SPEC §4, §11): consumed
+// gcWithLimits prunes replayable state deterministically (SPEC §4, §11): consumed
 // terminal messages; unconsumed terminal beyond per-agent retention (advancing
 // the recipient's loss watermark); archived agents past retention (with their
 // nonces and dedup records); dedup records past the lesser-of bound.
 // purgeMail is the sweep op's own decision, threaded in rather than assumed:
 // see Op.PurgeMail. A sweep from before that field existed keeps the semantics
 // it was written under, because replay runs today's fold over yesterday's ops.
-func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]Event, bool) {
-	return s.gcWithLimits(now, purgeMail, clampWatermark, keepOwed, s.Limits)
-}
-
 func (s *State) gcWithLimits(now time.Time, purgeMail, clampWatermark, keepOwed bool, limits Limits) ([]Event, bool) {
 	var evs []Event
 	// pruned records mutation that emits no event. See applySweep: a deletion the
