@@ -23,6 +23,10 @@ func (e *Engine) prepareAppend(op *core.Op, now time.Time) error {
 	if err := e.prepareBlobAdmission(op, now); err != nil {
 		return err
 	}
+	e.stampReviewRetention(op, now)
+	if err := core.AdmitRecordSize(op); err != nil {
+		return err
+	}
 	return e.requireFeaturesForAppend(op, now)
 }
 
@@ -32,7 +36,6 @@ func (e *Engine) applyAndLedgerWithReceipt(
 	if err := e.prepareAppend(op, now); err != nil {
 		return nil, err
 	}
-	e.stampReviewRetention(op, now)
 	bindings := e.diagnosedBindingsBefore(op)
 	before := e.state.Serial
 	var mailBefore mailhistory.Snapshot

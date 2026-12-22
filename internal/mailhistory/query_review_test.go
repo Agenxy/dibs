@@ -5,7 +5,9 @@ package mailhistory_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -191,15 +193,22 @@ func TestMailHistoryNativeInheritedReferenceForgeryRefusesLikeGarbage(t *testing
 	}
 }
 
-func TestMailHistoryNativeOversizedContentKeepsMetadataAndLaterRows(t *testing.T) {
+func TestMailHistoryNativeLegacyOversizedContentKeepsMetadataAndLaterRows(t *testing.T) {
 	dir := t.TempDir()
 	limits := core.DefaultLimits()
 	limits.MaxBodyBytes = 18 << 20
 	l, w := reviewLedger(t, dir, limits)
-	w.apply(&core.Op{Kind: core.OpSendMessage, Token: "sender-token", To: "recipient", MsgType: core.MsgNotify, Body: strings.Repeat("x", 17<<20)})
-	w.apply(&core.Op{Kind: core.OpSendMessage, Token: "sender-token", To: "recipient", MsgType: core.MsgNotify, Body: "LATER-SMALL-CONTENT"})
+	head := l.HeadHash()
 	if err := l.Close(); err != nil {
 		t.Fatal("setup:", err)
+	}
+	// Released writers could append a record larger than the verifier's bound.
+	// Current Append correctly refuses it. Keep the historical bytes, rather
+	// than shrinking this fixture or replacing its real content read with a
+	// synthetic budget error: Replay must still serve metadata and later rows.
+	appendLegacyHistoryRecords(t, dir, w, head)
+	if _, _, err := ledger.Verify(filepath.Join(dir, "ledger.jsonl")); err != nil {
+		t.Fatal("legacy oversized record no longer verifies:", err)
 	}
 	f := nativeHistoryWithLimits(t, dir, limits)
 	f.ids["sender-token"] = "sender"
@@ -208,6 +217,58 @@ func TestMailHistoryNativeOversizedContentKeepsMetadataAndLaterRows(t *testing.T
 	raw := historyJSON(t, res)
 	if err != nil || !strings.Contains(raw, "native content work bound") || !strings.Contains(raw, "LATER-SMALL-CONTENT") || len(historyUnits(t, res)) < 2 {
 		t.Fatal("oversized content poisoned metadata or later rows:", err, raw)
+	}
+}
+
+// Frozen pre-bound encoding, used only to reproduce two historical records.
+// No production path or current-writer test may bypass Ledger.Append's bound.
+func appendLegacyHistoryRecords(t *testing.T, dir string, w *historyBudgetWriter, head string) {
+	t.Helper()
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal("setup: legacy key:", err)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "ledger.jsonl"), os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal("setup: legacy file:", err)
+	}
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil {
+			t.Error("legacy file close:", err)
+		}
+	})
+	for n, body := range []string{strings.Repeat("x", 17<<20), "LATER-SMALL-CONTENT"} {
+		op := &core.Op{Kind: core.OpSendMessage, Token: "sender-token", To: "recipient", MsgType: core.MsgNotify, Body: body}
+		// Today's aggregate admission intentionally refuses the old first
+		// record. Its released per-body policy accepted both; replay must not
+		// re-run the new admission against these historical bytes.
+		if len(body) > w.state.Limits.MaxBodyBytes {
+			t.Fatal("setup: legacy body exceeds its original policy")
+		}
+		before := w.state.Serial
+		if _, _, err := w.state.Apply(op, w.now); err != nil || w.state.Serial != before+1 {
+			t.Fatal("setup: legacy fold:", err)
+		}
+		enc := *op
+		if err := box.EncryptOp(&enc); err != nil {
+			t.Fatal("setup: legacy encoding:", err)
+		}
+		raw, err := json.Marshal(ledger.Line{S: w.state.Serial, T: w.now, N: "history-native", E: op.Kind, Prev: head, Op: &enc})
+		if err != nil {
+			t.Fatal("setup: legacy record:", err)
+		}
+		if oversized := len(raw)+1 > ledger.MaxRecordBytes; oversized != (n == 0) {
+			t.Fatal("setup: expected only the first legacy record to exceed the writer bound:", len(raw)+1)
+		}
+		if _, err := f.Write(append(raw, '\n')); err != nil {
+			t.Fatal("setup: legacy append:", err)
+		}
+		sum := sha256.Sum256(raw)
+		head = hex.EncodeToString(sum[:])
+		w.now = w.now.Add(time.Millisecond)
+	}
+	if err := f.Sync(); err != nil {
+		t.Fatal("setup: legacy sync:", err)
 	}
 }
 

@@ -96,9 +96,9 @@ type Ledger struct {
 
 const genesis = ""
 
-// MaxRecordBytes bounds one encoded JSON record INCLUDING its final newline.
-// Append and the public verifier share it: never acknowledge unreadable bytes.
-const MaxRecordBytes = 1 << 24
+// MaxRecordBytes bounds NEW encoded JSON records INCLUDING the final newline.
+// Readers remain unbounded: released writers could write larger legacy lines.
+const MaxRecordBytes = core.MaxLedgerRecordBytes
 
 // Open opens (creating if needed) the ledger at path.
 func Open(path, nodeID string, box *Box) (*Ledger, error) {
@@ -453,13 +453,22 @@ func verifyLedger(path string) (int, string, uint64, error) {
 	if err != nil {
 		return 0, "", 0, err
 	}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 1<<20), MaxRecordBytes)
+	reader := bufio.NewReaderSize(f, 1<<20)
 	prev := genesis
 	n := 0
 	var serial uint64
-	for sc.Scan() {
-		line := sc.Bytes()
+	for {
+		raw, err := reader.ReadBytes('\n')
+		if err != nil && err != io.EOF {
+			return n, prev, serial, err
+		}
+		if len(raw) == 0 {
+			break
+		}
+		line := raw
+		if raw[len(raw)-1] == '\n' {
+			line = raw[:len(raw)-1]
+		}
 		var rec struct {
 			S    uint64 `json:"s"`
 			Prev string `json:"prev"`
@@ -482,5 +491,5 @@ func verifyLedger(path string) (int, string, uint64, error) {
 		prev = anchor.Head // every line is folded into the snapshot
 		serial = anchor.Serial
 	}
-	return n, prev, serial, sc.Err()
+	return n, prev, serial, nil
 }

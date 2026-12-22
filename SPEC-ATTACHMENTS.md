@@ -118,10 +118,17 @@ inline on the message and touch no blob registry.
 
 ### A4.1 Write ordering: bytes durable *before* the ledger ref *(fixes P0-1, P2-1)*
 
-Encoded ledger records, including the final newline, must fit the verifier's
-16 MiB bound. Append checks the fully encoded record before writing anything;
-an oversized record is a fail-stop persistence refusal, never an acknowledged
-transition. Append and Verify use one shared bound.
+New encoded ledger records, including the final newline, must fit 16 MiB.
+Ingress admission conservatively accounts for aggregate metadata, encryption
+expansion and the line envelope, and the writer rechecks before reader markers
+or Apply. Oversized input returns `E_TOO_LARGE` with a limit hint, without
+changing state or bytes; the engine continues serving other callers. Append
+also checks the fully encoded record before any write, as a final invariant.
+Historical readers (Verify, Replay and history bootstrap) impose no new line
+length limit: released writers could write larger records. The native history
+content work budget remains bounded; metadata and later small rows survive an
+oversized historical content interval. Actual persistence failure after Apply
+remains fail-stop rather than continuing with unrecorded state.
 
 Ingestion follows git's object-before-ref order, off the single-writer thread for the
 byte work:

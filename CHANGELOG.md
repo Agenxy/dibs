@@ -21,10 +21,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ledgers or change sweep retention. Older readers refuse new feature-bearing
   ledgers and snapshots with upgrade guidance. Attachment count and fileref
   path/hash bounds constrain new sends, not acknowledged history.
-- The ledger refuses an encoded record larger than its verifier can read,
-  before writing any bytes or acknowledging the operation. Both sides share
-  the unchanged 16 MiB bound, including the terminating newline; persistence
-  refusal stops the writer rather than continuing with unrecorded state.
+- New operations must fit a conservative 16 MiB encoded ledger budget,
+  including encryption and the terminating newline. Oversized aggregate text
+  or metadata is refused before changing state or writing a reader marker;
+  the caller receives a size limit and the board keeps serving other agents.
+  Append also checks the exact encoded bytes before writing. Historical
+  records remain readable without that new limit, including by `dibs verify`.
 
 ## [0.0.43] - 2026-12-21
 

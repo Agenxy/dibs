@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -17,8 +18,8 @@ import (
 )
 
 // Enter the real writer, not Append alone: an oversized encoded operation may
-// never get an acknowledgement, even when core accepted its transition.
-func TestEngineDoesNotAcknowledgeUnreadableRecord(t *testing.T) {
+// never become a transition, and must not take the board down with it.
+func TestEngineRefusesOversizedRecordAndContinues(t *testing.T) {
 	l, path := newLedger(t)
 	e := engine.New(core.NewState("test", core.DefaultLimits()), l, nil)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -36,13 +37,9 @@ func TestEngineDoesNotAcknowledgeUnreadableRecord(t *testing.T) {
 	// Description is intentionally an otherwise unused field on check_in.
 	// This tests the persistence boundary independently of tool-shape limits.
 	result, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: r["token"].(string), Description: strings.Repeat("x", 1<<24)})
-	if err == nil || result != nil {
-		t.Errorf("oversized operation acknowledged: result=%v error=%v", result, err)
-	}
-	cancel()
-	failure := <-finished
-	if !strings.Contains(fmt.Sprint(failure), "ledger persistence failure") {
-		t.Errorf("writer did not fail-stop on unreadable persistence: %v", failure)
+	var ce *core.Error
+	if !errors.As(err, &ce) || ce.Code != "E_TOO_LARGE" || !strings.Contains(ce.Hint, "16777216") || result != nil {
+		t.Errorf("oversized operation lacks an ordinary size refusal and hint: result=%v error=%v", result, err)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
@@ -51,9 +48,16 @@ func TestEngineDoesNotAcknowledgeUnreadableRecord(t *testing.T) {
 	if _, _, err := Verify(path); err != nil {
 		t.Error("last acknowledged prefix no longer verifies", err)
 	}
+	if _, err := e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "later-caller"}); err != nil {
+		t.Error("oversized request stopped service for the next caller", err)
+	}
+	cancel()
+	if failure := <-finished; failure != nil {
+		t.Error("refused request caused fail-stop", failure)
+	}
 }
 
-func TestAppendAndVerifierShareExactNewlineBound(t *testing.T) {
+func TestAppendExactNewlineBound(t *testing.T) {
 	for _, extra := range []int{0, 1} {
 		t.Run(fmt.Sprintf("extra-%d", extra), func(t *testing.T) {
 			l, path := newLedger(t)

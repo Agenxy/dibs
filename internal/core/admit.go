@@ -519,7 +519,9 @@ func Admit(op *Op, lim Limits) error {
 			return errTooLarge("topic", lim.MaxNameBytes)
 		}
 	}
-	return nil
+	// Run cheap field checks first: an obviously oversized body should not
+	// allocate a second JSON copy before its ordinary size refusal.
+	return AdmitRecordSize(op)
 }
 
 // RemovedRecheckHint is shared by typed ingress and the MCP presence check.
