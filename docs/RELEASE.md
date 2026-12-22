@@ -1,5 +1,32 @@
 # Gate before tag, then resumable publication
 
+## Recorded retention inputs: keep the old board for rollback
+
+On the first engine startup with `recorded-retention-inputs/v1`, Dibs writes
+the reader requirement before serving requests, even on an empty board. An
+older daemon without this feature then refuses that ledger and its compacted
+snapshot. **Replacing only the binary with an older one cannot roll that board
+back.** Do not delete the requirement or prune history to get past the refusal.
+
+If a way back is needed, stop the board through its normal service-management
+path and keep a private, consistent copy of the **entire pre-upgrade data
+directory before the new daemon starts**, together with a compatible older
+build. The copy must include the key, ledger, snapshot if present, attachments
+and configuration/authority files, not just the executable or `dibs.toml`.
+
+The current `dibs upgrade` path **does not create this full-board rollback
+copy**. Its wake-setting migration can back up `dibs.toml` alone; that is not
+a board backup. `--adopt-dir` moves the existing directory rather than copying
+it, and `--fetch` installs release files rather than saving the old board.
+
+To return to the older build, stop the writer and use that build with the
+complete pre-upgrade copy, retaining the newer board separately. The restored
+board lacks coordination recorded after the copy; do not merge later ledger
+records into it or restore over a live writer. Without a pre-upgrade board
+copy, keep using a daemon that understands the requirement instead of trying
+an older binary. The automatic recovery of a failed service cutover restarts
+the installed build; it is not a data-format rollback.
+
 ## Reader fence and rollback from v0.0.17
 
 The reader-fence change writes `require_dibs_v0.0.17` before the first new

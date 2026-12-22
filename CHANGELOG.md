@@ -18,7 +18,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   those historical drops on raw replay versus snapshot replay. Legacy ops keep
   their existing behavior; older readers refuse new ledgers and snapshots with
   upgrade guidance. The reader requirement is recorded once at startup before
-  requests, not at an arbitrary maintenance tick. Non-drop fold inputs such as deadlines remain a separate
+  requests, not at an arbitrary maintenance tick. After that first boot, an
+  older daemon without this feature cannot run the updated board: replacing
+  only the binary is not a rollback. Keep a private pre-upgrade copy of the
+  entire data directory if a way back is needed; `dibs upgrade` does not make
+  that copy. Non-drop fold inputs such as deadlines remain a separate
   follow-up; this does not retroactively repair old history.
 - Lowering non-blob admission limits no longer makes the daemon refuse its
   previously accepted ledger. Agent and space capacity, declarations, mail,
