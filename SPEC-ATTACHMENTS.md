@@ -103,7 +103,17 @@ Ledgered ops (bytes-free):
 `put_blob`'s impure input (the bytes) is reduced to a recorded, pure value, the
 `sha256` id: exactly as SPEC §2 requires: the op carries the id, replay applies it
 without needing the bytes. Refcounts are pure functions of live messages + explicit
-pins, so GC decisions replay deterministically. Filerefs record `{path, size?, hash?}`
+pins. Future `put_blob` operations also carry additive `blob_admission`, an
+accepted decision with an ordered `evictions: [{id, cause}]` list (empty when no
+eviction is needed; `{}` records acceptance without victims). The writer plans
+against current limits on a private
+registry before applying anything; a refused plan changes no replayable state.
+Replay folds the recorded decision without re-admitting historical size,
+ownership quota or store capacity. A reader-feature marker precedes the first
+such append and survives compaction in the snapshot header. An absent decision
+retains the old configuration-dependent fold exactly; this does not repair old
+ledgers. Sweep/retention configuration dependence is separate (#901).
+Filerefs record `{path, size?, hash?}`
 inline on the message and touch no blob registry.
 
 ### A4.1 Write ordering: bytes durable *before* the ledger ref *(fixes P0-1, P2-1)*

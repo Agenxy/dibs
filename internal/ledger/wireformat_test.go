@@ -123,6 +123,8 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
+		// Future puts record capacity/eviction; absent retains the legacy fold.
+		"blob_admission": true,
 		// Additive notify-only service authority. Never rename these tags.
 		"service_sender": true, "service_id": true,
 		"board_link": true, "link_id": true, "link_transfer": true, "link_receipt": true, "public_members": true,
@@ -501,10 +503,17 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	// The fingerprint. See the doc comment: this is what a text sweep cannot
 	// keep in step with, and it is the only reason a rename has to be noticed.
 	legacyOp := map[string]bool{}
+	preBlobOp := map[string]bool{}
 	for key := range wantOp {
-		if key != "service_sender" && key != "service_id" {
+		if key != "blob_admission" {
+			preBlobOp[key] = true
+		}
+		if key != "service_sender" && key != "service_id" && key != "blob_admission" {
 			legacyOp[key] = true
 		}
+	}
+	if got := fingerprint(preBlobOp); got != "sha256:168919119649d51e" {
+		t.Fatalf("pre-blob-decision op tags changed: %s", got)
 	}
 	if got := fingerprint(legacyOp); got != "sha256:845743f6f7577be1" {
 		t.Fatalf("non-service op tags changed: %s", got)
@@ -556,7 +565,9 @@ const (
 	// Adds host_credential. Removing it restores e8494ad266521b15.
 	// Adds only service_sender and service_id; removing those restores
 	// 845743f6f7577be1, asserted independently above.
-	frozenOpFingerprint       = "sha256:168919119649d51e"
+	// Adds only blob_admission; removing it restores 168919119649d51e,
+	// also asserted independently above. No historical tag was renamed.
+	frozenOpFingerprint       = "sha256:8e500193b66820c5"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`

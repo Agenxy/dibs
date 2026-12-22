@@ -280,10 +280,10 @@ func TestAttachmentLimit(t *testing.T) {
 	atts := []Attachment{
 		{Path: "/a"}, {Path: "/b"}, {Path: "/c"},
 	}
-	_, _, err := s.Apply(&Op{
+	err := s.Admit(&Op{
 		Kind: OpSendMessage, Token: "ta", To: "beta",
 		MsgType: MsgNotify, Body: "x", Attachments: atts,
-	}, t0)
+	})
 	var e *Error
 	if !errors.As(err, &e) || e.Code != "E_TOO_LARGE" {
 		t.Fatalf("over-limit attachments: got %v, want E_TOO_LARGE", err)

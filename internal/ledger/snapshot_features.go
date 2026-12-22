@@ -469,7 +469,10 @@ func validateSnapshotFeatures(h SnapshotHeader) error {
 		}
 		seen[name] = true
 		declared := slices.ContainsFunc(snapshotFeatures, func(f snapshotFeature) bool { return f.name == name })
-		if !core.SupportsV17Feature(name) && !core.SupportsReaderRequirement(core.OpRequireV19Features, name) && !declared {
+		// The blob decision is op-only. RequiredFeatures keeps its fence after
+		// compaction, without adding or assigning any new snapshot state field.
+		if !core.SupportsV17Feature(name) && !core.SupportsReaderRequirement(core.OpRequireV19Features, name) &&
+			name != core.FeatureBlobAdmission && !declared {
 			return fmt.Errorf("snapshot requires feature %q; upgrade dibd before opening this board", name)
 		}
 	}

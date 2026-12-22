@@ -17,10 +17,19 @@ func (e *Engine) applyAndLedger(op *core.Op, now time.Time) (core.Result, error)
 	return e.applyAndLedgerWithReceipt(op, now, nil, nil)
 }
 
+// Resolve admission before writing even the reader fence. A rejected capacity
+// plan must leave both the registry and the durable feature set unchanged.
+func (e *Engine) prepareAppend(op *core.Op, now time.Time) error {
+	if err := e.prepareBlobAdmission(op, now); err != nil {
+		return err
+	}
+	return e.requireFeaturesForAppend(op, now)
+}
+
 func (e *Engine) applyAndLedgerWithReceipt(
 	op *core.Op, now time.Time, receipt chan core.Result, attempt *SendAttempt,
 ) (core.Result, error) {
-	if err := e.requireFeaturesForAppend(op, now); err != nil {
+	if err := e.prepareAppend(op, now); err != nil {
 		return nil, err
 	}
 	e.stampReviewRetention(op, now)

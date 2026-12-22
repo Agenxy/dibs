@@ -11,10 +11,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   previously accepted ledger. Agent and space capacity, declarations, mail,
   claims and metadata bounds still constrain new requests; existing slot
   updates, claim renewals and registration/mailbox policies are preserved.
-  Blob capacity and eviction during replay remain a known lowered-limit boot
-  risk, tracked separately in [#900](https://github.com/Agenxy/dibs/issues/900).
   Snapshot and retention dependence on changed limits is tracked in
   [#901](https://github.com/Agenxy/dibs/issues/901).
+- Future blob uploads record their admission and ordered eviction decisions,
+  so replay does not re-apply changed size, ownership or store limits. A rejected
+  upload cannot evict unledgered registry entries. Older blob operations retain
+  their original fold and its lowered-limit risk; this does not repair old
+  ledgers or change sweep retention. Older readers refuse new feature-bearing
+  ledgers and snapshots with upgrade guidance. Attachment count and fileref
+  path/hash bounds constrain new sends, not acknowledged history.
 
 ## [0.0.43] - 2026-12-21
 
