@@ -58,7 +58,12 @@ func TestClaudeRelayNativeSnapshotUnavailable(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	stopPipes := context.AfterFunc(ctx, func() {
+		_ = in.Close()
+		_ = out.Close()
+	})
 	defer func() {
+		defer stopPipes()
 		_ = in.Close()
 		if err := cmd.Wait(); err != nil {
 			t.Errorf("Desktop fixture did not exit within the 5s budget: %v", err)
