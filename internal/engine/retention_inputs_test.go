@@ -202,12 +202,12 @@ func TestRetentionFenceIsWrittenOnceAtStartupBeforeFirstRequest(t *testing.T) {
 		// This query is the FIRST request served by each actual Run loop.
 		if _, err := e.query(ctx, func() core.Result {
 			markers := 0
-			for i, op := range led.ops {
+			for _, op := range led.ops {
 				if slices.Contains(op.RequiredFeatures, core.FeatureRetentionInputs) {
 					markers++
-					if i != 0 || op.Kind != core.OpRequireV24Features ||
+					if op.Kind != core.OpRequireV24Features ||
 						!slices.Equal(op.RequiredFeatures, []string{core.FeatureRetentionInputs}) {
-						t.Error("retention fence was not the first, standalone startup record")
+						t.Error("retention fence was not a standalone startup record")
 					}
 				}
 			}

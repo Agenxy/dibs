@@ -280,7 +280,8 @@ func TestBootFencesHistoricalRecoveryOnce(t *testing.T) {
 		}
 		raw, err := json.Marshal(second.state)
 		var fields map[string]any
-		if err != nil || json.Unmarshal(raw, &fields) != nil || !reflect.DeepEqual(fields["required_features"], []any{"mailbox-recovery/v1"}) {
+		if err != nil || json.Unmarshal(raw, &fields) != nil ||
+			!reflect.DeepEqual(fields["required_features"], []any{"mailbox-recovery/v1", core.FeatureRetentionInputs}) {
 			t.Errorf("requirement set was not replayed: %v %v", fields["required_features"], err)
 		}
 		return nil

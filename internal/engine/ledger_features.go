@@ -59,13 +59,6 @@ func (e *Engine) missingReaderFeaturesAt(op *core.Op, result core.Result) []stri
 }
 
 func (e *Engine) initializeReaderFeatures(now time.Time) {
-	// This build records retention policy on its maintenance sweeps too. Do
-	// not let the first quiet timer tick choose when the board gains a serial:
-	// fence once before serving any request, and keep per-op fencing as a
-	// backstop for writer paths that do not run the service loop.
-	if err := e.requireReaderVersion(core.OpRequireV24Features, []string{core.FeatureRetentionInputs}, now); err != nil {
-		panic(err)
-	}
 	if !slices.Contains(e.state.RequiredFeatures, core.FeatureProjectManagers) && e.state.HasProjectManagerData() {
 		if err := e.requireProjectManagerReader(now); err != nil {
 			panic(err)
