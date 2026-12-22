@@ -28,6 +28,7 @@ import (
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machoidentity"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/selfupdate"
 	"github.com/agenxy/dibs/internal/ui"
 )
@@ -308,7 +309,9 @@ func (p *plan) captureReaderCut() error {
 
 func (p *plan) stoppedUpgradeCheck() (boardbackup.UpgradeCheck, error) {
 	// #nosec G204 -- same installed daemon, local directory and address as proveReplacement.
-	check := exec.Command(p.installed, checkArgs(p)...)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	check := procexec.Command(ctx, p.installed, checkArgs(p)...)
 	check.Env = append(os.Environ(), boardbackup.UpgradeCheckEnv+"=1")
 	out, err := check.CombinedOutput()
 	probe, ok := decodeUpgradeCheck(out)
@@ -344,7 +347,7 @@ func (p *plan) verifyPreviousAt(previous, dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	// #nosec G204 -- verified retained daemon, private scratch directory and local address.
-	command := exec.CommandContext(ctx, filepath.Join(previous, "dibd"), args...)
+	command := procexec.Command(ctx, filepath.Join(previous, "dibd"), args...)
 	command.Env = append(os.Environ(), boardbackup.UpgradeCheckEnv+"=0")
 	out, err := command.CombinedOutput()
 	if err != nil || checkedVersion(out) != cut.version {
