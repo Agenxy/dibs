@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.43] - 2026-12-21
+
 ### Added
 
 - Machine-local host binding lets a Dibs hub move and return without Supgang.
