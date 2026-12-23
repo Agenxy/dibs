@@ -41,6 +41,35 @@ func TestDirectUpgradeStartCopyFailureNamesTheRetry(t *testing.T) {
 	}
 }
 
+// Enter through the candidate's real read-only CLI path. The registry added
+// for pre-upgrade copies must also advertise this branch's new retention fence.
+func TestUpgradeCheckAdvertisesRetentionBeforeWritingFence(t *testing.T) {
+	dir, ledgerPath, before := unfencedUpgradeBoard(t, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
+	cmd := procexec.Command(ctx, os.Args[0], "-test.run=^TestQDaemonChild$")
+	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""),
+		"DIBS_Q_DAEMON_CHILD=1", "DIBS_Q_CHECK=1", "DIBS_DIR="+dir,
+		"DIBS_ADDR="+port.Addr, boardbackup.UpgradeCheckEnv+"=1")
+	port.Release(t)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("candidate read-only check failed: %v %s", err, out)
+	}
+	var check boardbackup.UpgradeCheck
+	if err := json.NewDecoder(bytes.NewReader(out)).Decode(&check); err != nil {
+		t.Fatalf("candidate did not emit its upgrade inventory: %v %s", err, out)
+	}
+	if check.Cut.Serial != 2 || !slices.Contains(check.Missing, core.FeatureRetentionInputs) {
+		t.Fatalf("candidate did not advertise retention before its first fence: %+v", check)
+	}
+	after, err := os.ReadFile(ledgerPath)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("read-only upgrade check changed the pre-fence ledger: %v", err)
+	}
+}
+
 func TestDirectUpgradeStartSavesBeforeStartupReaderFence(t *testing.T) {
 	t.Run("contiguous history", func(t *testing.T) { testDirectUpgradeStartCut(t, 1) })
 	t.Run("forward serial gap", func(t *testing.T) { testDirectUpgradeStartCut(t, 7) })

@@ -329,6 +329,7 @@ func (s *State) applyLinkReceive(op *Op, now time.Time) (Result, []Event, error)
 		link := s.BoardLinks[op.LinkID]
 		actor := &Agent{ID: t.From + "@" + link.Alias}
 		send := linkInboundSend(t)
+		send.Retention = op.Retention
 		result, evs, err := s.applySend(actor, &send, now)
 		if err != nil {
 			return nil, nil, err

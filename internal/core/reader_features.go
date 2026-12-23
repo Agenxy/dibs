@@ -45,6 +45,7 @@ const (
 	FeatureClaudeRelaySeats      = "claude-desktop-relay-seats/v1"
 	FeatureClaudeHostContact     = "claude-desktop-host-contact/v1"
 	FeatureBlobAdmissionInputs   = "recorded-blob-inputs/v1"
+	FeatureRetentionInputs       = "recorded-retention-inputs/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -82,7 +83,7 @@ var readerRequirements = map[string][]string{
 	OpRequireV24Features: {
 		FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
 		FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
-		FeatureServiceSenders, FeatureBlobAdmissionInputs,
+		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs,
 		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
 		FeatureAgentCredentialPair,
 	},

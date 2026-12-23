@@ -268,7 +268,13 @@ func nativeGuestFixture(t *testing.T, cert tls.Certificate, host string) (string
 	eng := engine.New(core.NewState("native-guest-probe", core.DefaultLimits()), led, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	go eng.Run(ctx)
-	t.Cleanup(func() { cancel(); _ = led.Close() })
+	t.Cleanup(func() {
+		cancel()
+		<-eng.Done()
+		if err := led.Close(); err != nil {
+			t.Errorf("close native guest fixture ledger: %v", err)
+		}
+	})
 	network, address := "tcp6", "[::1]:0"
 	if host == "127.0.0.1" {
 		network, address = "tcp4", "127.0.0.1:0"

@@ -139,6 +139,13 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
 
 - **Command sourcing**: the ledger records ops (with timestamps and all recorded impure
   inputs); replay re-applies them through the pure core.
+  New drop decisions also record their effective policy: post/merge trim caps,
+  mailbox displacement caps and sweep lifecycle/history/blob retention inputs.
+  The writer stamps them before the reader fence and fold; replay never replaces
+  them with current configuration. Nil inputs retain the historical fold,
+  including its known limit dependence. `recorded-retention-inputs/v1` fences
+  older readers in raw ledgers and compacted snapshots. See
+  [the drop-path inventory and remaining non-drop inputs](docs/REPLAY-RETENTION.md).
 - **Hash chain**: `prev` = SHA-256 of the previous line's raw bytes (covers ciphertext;
   `dibs verify` needs no key). Snapshots (v1.1) anchor the head hash; `agents
   checkpoint` exports it.
@@ -227,8 +234,12 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   desktop-approval policy/provenance or mailbox-recovery state. Version-1-only
   binaries refuse it before gob decoding can silently discard new fields;
   current readers refuse unknown feature requirements with upgrade guidance.
-  Untouched boards keep version 1. New readers still accept historical
-  version-1 snapshots carrying recovery fields.
+  Historical untouched boards can retain version 1. Current engine startup
+  records `recorded-retention-inputs/v1` once before serving requests, even on
+  an empty board: maintenance itself writes recorded retention inputs, so its
+  reader boundary must not depend on when the first quiet timer tick runs.
+  Compacted snapshots retain that requirement and use version 2. New readers
+  still accept historical version-1 snapshots carrying recovery fields.
 
   Before a new recovery-bearing append or desktop-approval policy change, the
   writer records any missing reader requirements in a separate
