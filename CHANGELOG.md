@@ -5,6 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Before starting an upgrade that can add reader fences, `dibs upgrade`
+  saves and verifies an owner-only copy of the board with its previous build.
+  If the install has already replaced the previous build, it can recover the
+  exact signed release. A directly restarted daemon also saves a cut before
+  it can write a new reader requirement.
+
 ### Fixed
 
 - New post/merge trims, mailbox displacement and sweep retention decisions
@@ -14,10 +22,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   upgrade guidance. The reader requirement is recorded once at startup before
   requests, not at an arbitrary maintenance tick. After that first boot, an
   older daemon without this feature cannot run the updated board: replacing
-  only the binary is not a rollback. Keep a private pre-upgrade copy of the
-  entire data directory if a way back is needed; `dibs upgrade` does not make
-  that copy. Non-drop fold inputs such as deadlines remain a separate
-  follow-up; this does not retroactively repair old history.
+  only the binary is not a rollback. Use the verified pre-upgrade board copy
+  saved by upgrade or direct-start protection; saving that copy does not
+  automate restoration. Non-drop fold inputs such as deadlines remain a
+  separate follow-up; this does not retroactively repair old history.
 
 ## [0.0.44] - 2026-12-22
 

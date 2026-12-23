@@ -1,6 +1,38 @@
 # Gate before tag, then resumable publication
 
-## Recorded retention inputs: keep the old board for rollback
+## Pre-upgrade copies for reader fences
+
+`dibs upgrade` asks the candidate daemon which reader requirements it can add.
+When the current board lacks any of those requirements, upgrade stops the
+writer and saves a verified private copy before starting the candidate. The
+path and serial are printed. The copy includes encrypted board state,
+attachments, and required same-host credentials, and records the previous
+verified software payload. The upgrade keeps the two latest verified cuts
+after a successful cutover. The copies stay on the same machine.
+
+If Homebrew has already replaced the installed files, `dibs upgrade` uses a
+matching retained payload or fetches the serving daemon's exact published
+release with signature and digest verification. It keeps a copy of the build
+that comes up for the next upgrade.
+
+`dibs upgrade --dry-run` reports whether a copy is planned. If the previous
+payload cannot be identified or the copy cannot be made and verified, upgrade
+refuses to start the candidate. This change saves the copy for recovery. The
+automated restore command is a separate change.
+An unclassified file or directory is reported before stopping. Keep
+operator-created files outside the selected board directory.
+
+The daemon also protects a direct restart after package replacement. It opens
+the board under its writer lock, verifies a cut before it compacts or writes
+a new reader requirement, and refuses to start if the copy fails. The copy
+can fail if the board's volume is full or if a large attachment store takes
+longer than the five-minute capture limit. Homebrew may already have replaced
+the previous build. Free space on the board's volume if needed, let other
+disk-intensive work finish if the copy timed out, then start `dibd` again.
+When the daemon has no previous binary to verify the copy with, the receipt
+records that distinction.
+
+## Recorded retention inputs and rollback
 
 On the first engine startup with `recorded-retention-inputs/v1`, Dibs writes
 the reader requirement before serving requests, even on an empty board. An
@@ -8,16 +40,10 @@ older daemon without this feature then refuses that ledger and its compacted
 snapshot. **Replacing only the binary with an older one cannot roll that board
 back.** Do not delete the requirement or prune history to get past the refusal.
 
-If a way back is needed, stop the board through its normal service-management
-path and keep a private, consistent copy of the **entire pre-upgrade data
-directory before the new daemon starts**, together with a compatible older
-build. The copy must include the key, ledger, snapshot if present, attachments
-and configuration/authority files, not just the executable or `dibs.toml`.
-
-The current `dibs upgrade` path **does not create this full-board rollback
-copy**. Its wake-setting migration can back up `dibs.toml` alone; that is not
-a board backup. `--adopt-dir` moves the existing directory rather than copying
-it, and `--fetch` installs release files rather than saving the old board.
+Use the verified pre-upgrade copy described above if a way back is needed.
+It must preserve the entire pre-upgrade board and compatible software, not
+just the executable or `dibs.toml`. The wake-setting migration's config backup
+alone is not a board backup.
 
 To return to the older build, stop the writer and use that build with the
 complete pre-upgrade copy, retaining the newer board separately. The restored
@@ -25,7 +51,8 @@ board lacks coordination recorded after the copy; do not merge later ledger
 records into it or restore over a live writer. Without a pre-upgrade board
 copy, keep using a daemon that understands the requirement instead of trying
 an older binary. The automatic recovery of a failed service cutover restarts
-the installed build; it is not a data-format rollback.
+the installed build; it is not a data-format rollback. Automated board restore
+remains a separate change.
 
 ## Reader fence and rollback from v0.0.17
 

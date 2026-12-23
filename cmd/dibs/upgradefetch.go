@@ -23,14 +23,12 @@ import (
 // said so: "It does NOT fetch anything." That is a defensible split between
 // getting a build and cutting over to it, and it left a hole with nothing in
 // it, because nothing anywhere told an operator a newer version existed. The
-// answer is not to make `upgrade` always fetch, which would turn a command
-// that is safe to run under a live fleet into one that reaches the network;
-// it is to make asking cheap and fetching explicit.
+// ordinary cutover may recover the exact previous release when a restorable
+// cut requires it. Getting a new release still takes --fetch.
 //
 // So: `--check` asks and changes nothing, `--fetch` asks, gets it, proves it,
 // installs it and then performs exactly the cutover that already exists.
-// Nothing here runs on a timer and the daemon never calls it: the only
-// requests Dibs makes to the network are ones a person asked for.
+// Nothing here runs on a timer and the daemon never calls it.
 
 // checkForUpdate prints where this build stands against the published one.
 func checkForUpdate() error {
@@ -99,6 +97,16 @@ func currentStanding() (selfupdate.Release, selfupdate.Standing, error) {
 // upgrade, which is the step that proves the new binary can rebuild this
 // board BEFORE stopping anything.
 func fetchUpgrade(o upgradeOpts) error {
+	unlock, err := lockUpgradeTransaction()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	o.transactionLocked = true
+	return fetchUpgradeLocked(o)
+}
+
+func fetchUpgradeLocked(o upgradeOpts) error {
 	if by := managedInstall(); by != "" {
 		return fmt.Errorf("this Dibs was installed by %s, and replacing a file it owns "+
 			"would leave its records and the disk disagreeing: the next `brew upgrade` "+
@@ -153,7 +161,7 @@ func fetchUpgrade(o upgradeOpts) error {
 	if err := selfupdate.Fetch(ctx, c, rel, goos, goarch, staged, proved); err != nil {
 		return err
 	}
-	if err := installFetchedPayload(staged, into, rel.Tag); err != nil {
+	if err := installFetchedUpgrade(staged, into, rel.Tag, &o); err != nil {
 		return err
 	}
 	if err = retainInstalledEvidence(o, evidence, rel.Tag); err != nil {
@@ -166,6 +174,13 @@ func fetchUpgrade(o upgradeOpts) error {
 		return nil
 	}
 	return upgrade(o)
+}
+
+func installFetchedUpgrade(staged, into, tag string, opts *upgradeOpts) error {
+	if err := holdFetchedPrevious(staged, into, opts); err != nil {
+		return err
+	}
+	return installFetchedPayload(staged, into, tag)
 }
 
 func installFetchedPayload(staged, into, tag string) error {
