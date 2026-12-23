@@ -15,12 +15,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   previous build, keeps the newer board and payload in quarantine, and
   provides a recovery command if interrupted.
 
+## [0.0.44] - 2026-12-22
+
+### Added
+
 - Qualified Claude Code bridges rotate both mailbox credentials when adopting
   explicit credentials from an existing session. Doctor and board settings
   list agents whose credential custody is still explicit or unconfirmed.
 
 ### Fixed
 
+- Capacity eviction for large attachment stores checks the byte limit in one
+  pass through the ordered victims, reducing upload stalls on the board writer.
 - Lowering non-blob admission limits no longer makes the daemon refuse its
   previously accepted ledger. Agent and space capacity, declarations, mail,
   claims and metadata bounds still constrain new requests; existing slot

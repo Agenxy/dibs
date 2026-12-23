@@ -48,6 +48,7 @@ type shardResult struct {
 	Failed   []string
 	Err      error
 	Tail     string
+	LogName  string
 	Duration time.Duration
 }
 
@@ -97,6 +98,9 @@ func runSuite(ctx context.Context, target suite, opts runOptions) error {
 	var failures []error
 	for i, result := range results {
 		if err := result.Err; err != nil {
+			if reportErr := printFailedTests(output, i+1, opts.Root, result.LogName, result.Failed); reportErr != nil {
+				err = errors.Join(err, fmt.Errorf("report failing tests: %w", reportErr))
+			}
 			output.printf("CLI shard %d last output:\n%s\n", i+1, result.Tail)
 			failures = append(failures, fmt.Errorf("CLI shard %d: %w", i+1, err))
 		}
@@ -146,6 +150,7 @@ func runShard(parent context.Context, target suite, opts runOptions, index int, 
 	}
 	defer func() { _ = pipeline.output.Close() }()
 	result = readEvents(ctx, pipeline.output, log)
+	result.LogName = name + ".jsonl"
 	if result.Err != nil {
 		cancel() // malformed/truncated output cannot leave a writer blocked
 	}
@@ -154,6 +159,57 @@ func runShard(parent context.Context, target suite, opts runOptions, index int, 
 		result.Err = errors.Join(result.Err, fmt.Errorf("test2json: %s", &pipeline.diagnostics))
 	}
 	return result
+}
+
+// Read the private artifact after the shard exits so passing tests do not
+// require in-memory output buffers. Each block includes descendant test events
+// in their original order, including output emitted during cleanup.
+func printFailedTests(output *lockedOutput, shard int, dir, logName string, failed []string) error {
+	var log *os.File
+	for _, name := range failed {
+		if name == "<package>" {
+			continue // Unattributed output remains in the shard tail.
+		}
+		if log == nil {
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = root.Close() }()
+			log, err = root.Open(logName)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = log.Close() }()
+		}
+		if _, err := log.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		output.printf("CLI shard %d failing test %s:\n", shard, name)
+		if err := copyTestOutput(output, log, name); err != nil {
+			return err
+		}
+		output.printf("\n")
+	}
+	return nil
+}
+
+func copyTestOutput(output io.Writer, log io.Reader, name string) error {
+	scan := bufio.NewScanner(log)
+	scan.Buffer(make([]byte, 4096), 8<<20)
+	branch := name + "/"
+	for scan.Scan() {
+		var event testEvent
+		if err := json.Unmarshal(scan.Bytes(), &event); err != nil {
+			return err
+		}
+		if event.Output != "" && (event.Test == name || strings.HasPrefix(event.Test, branch)) {
+			if _, err := io.WriteString(output, event.Output); err != nil {
+				return err
+			}
+		}
+	}
+	return scan.Err()
 }
 
 type shardPipeline struct {

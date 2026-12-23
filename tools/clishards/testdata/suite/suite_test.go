@@ -35,10 +35,21 @@ func TestOne(t *testing.T) {
 		t.Fatal("expected failing shard")
 	case "panic":
 		panic("expected panicking shard")
+	case "buried-failure":
+		t.Run("child", func(t *testing.T) {
+			t.Cleanup(func() { t.Log("failed child cleanup receipt") })
+			t.Fatal("failed child assertion receipt")
+		})
 	}
 }
 
-func TestTwo(_ *testing.T) {}
+func TestTwo(t *testing.T) {
+	if os.Getenv("DIBS_SHARD_FIXTURE_MODE") == "buried-failure" {
+		for range 32 {
+			t.Log(strings.Repeat("later passing fixture output ", 32))
+		}
+	}
+}
 
 func FuzzSeeds(f *testing.F) {
 	f.Add(7)
