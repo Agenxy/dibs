@@ -375,7 +375,7 @@ func (j *rollbackJournal) swap() error {
 	if err := j.verifyPreviousPair(filepath.Dir(j.Installed)); err != nil {
 		return err
 	}
-	_, _, err = boardbackup.Replay(j.Dir, j.Saved)
+	_, _, err = boardbackup.ReplayUpgradeCut(j.Dir, j.Saved)
 	return err
 }
 

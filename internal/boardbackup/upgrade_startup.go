@@ -80,7 +80,7 @@ func verifyStartupCut(ctx context.Context, dir string, saved Manifest) error {
 		marker.Cut.Head != saved.Head || !marker.Cut.At.Equal(saved.At) {
 		return errors.New("the pre-upgrade copy does not carry its verified cold fence")
 	}
-	state, box, err := Replay(dir, saved)
+	state, box, err := ReplayUpgradeCut(dir, saved)
 	if err != nil {
 		return err
 	}

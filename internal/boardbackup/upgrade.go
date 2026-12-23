@@ -231,7 +231,7 @@ func copyUpgradeState(ctx context.Context, dir, stage string, cut Manifest, reta
 			return err
 		}
 	}
-	state, box, err := Replay(stage, cut)
+	state, box, err := ReplayUpgradeCut(stage, cut)
 	if err != nil {
 		return err
 	}
