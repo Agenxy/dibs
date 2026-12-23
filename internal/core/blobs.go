@@ -4,6 +4,7 @@
 package core
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -226,8 +227,9 @@ func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, 
 // gcBlobs is the deterministic, pure blob eviction pass (A5). It runs inside
 // the sweep (for TTL) and inside put_blob (to reclaim under cap pressure before
 // registering legacy puts). Decisions also depend on configured limits, so
-// future puts record effective inputs and use them here; legacy puts and
-// sweeps retain the historical policy (the sweep follow-up is issue #901).
+// future puts and sweeps pass recorded effective inputs to gcBlobsWithLimits.
+// This wrapper retains the historical policy for legacy puts; the sweep selects
+// legacy or recorded retention inputs before calling gcBlobsWithLimits.
 // Bytes are deleted from disk afterward by the engine's reconcile pass,
 // which diffs files vs registry.
 //
@@ -249,7 +251,19 @@ func (s *State) gcBlobs(now time.Time, reserve int64, maxAge time.Duration) []Ev
 }
 
 func (s *State) gcBlobsWithLimits(now time.Time, reserve int64, maxAge time.Duration, limits Limits) []Event {
+	if len(s.Blobs) == 0 {
+		return nil
+	}
+	referenced := make(map[string]bool)
+	for _, message := range s.Messages {
+		for _, attachment := range message.Attachments {
+			if _, present := s.Blobs[attachment.Blob]; present {
+				referenced[attachment.Blob] = true
+			}
+		}
+	}
 	var evs []Event
+	var total int64
 	drop := func(id, cause string) {
 		delete(s.Blobs, id)
 		evs = append(evs, Event{Type: "blob.evicted", Data: map[string]any{"id": id, "cause": cause}})
@@ -258,51 +272,52 @@ func (s *State) gcBlobsWithLimits(now time.Time, reserve int64, maxAge time.Dura
 	// audit history. Map order differs per process, so an unsorted traversal
 	// reordered those events on replay.
 	for _, id := range sortedKeys(s.Blobs) {
-		age := now.Sub(s.Blobs[id].CreatedAt)
+		blob := s.Blobs[id]
+		age := now.Sub(blob.CreatedAt)
 		switch {
-		case s.blobRefs(id) == 0 && age > limits.BlobTTL:
+		case !referenced[id] && len(blob.Pins) == 0 && age > limits.BlobTTL:
 			drop(id, "ttl")
 		case maxAge > 0 && age > maxAge:
 			drop(id, "age")
+		default:
+			total += blob.Size
 		}
 	}
 	limit := int64(limits.BlobStoreBytes) - reserve
-	if s.storeBytes() <= limit {
+	if total <= limit {
 		return evs
 	}
-	type cand struct {
+	type candidate struct {
 		id      string
 		created time.Time
+		size    int64
+		pass    int
 	}
-	collect := func(unrefOnly bool) []cand {
-		var cs []cand
-		for id, b := range s.Blobs {
-			if unrefOnly && (s.blobRefs(id) != 0 || now.Sub(b.CreatedAt) <= limits.BlobGraceWindow) {
-				continue
-			}
-			cs = append(cs, cand{id, b.CreatedAt})
+	candidates := make([]candidate, 0, len(s.Blobs))
+	for id, blob := range s.Blobs {
+		pass := 1
+		if !referenced[id] && len(blob.Pins) == 0 && now.Sub(blob.CreatedAt) > limits.BlobGraceWindow {
+			pass = 0
 		}
-		slices.SortFunc(cs, func(a, b cand) int {
-			if a.created.Equal(b.created) {
-				return strings.Compare(a.id, b.id) // stable tiebreak for determinism
-			}
-			return a.created.Compare(b.created)
-		})
-		return cs
+		candidates = append(candidates, candidate{id: id, created: blob.CreatedAt, size: blob.Size, pass: pass})
 	}
-	for _, c := range collect(true) {
-		if s.storeBytes() <= limit {
+	// Preserve the old two-pass order with one sort. Newly created,
+	// referenced, and pinned entries are still ordered together as fallback.
+	slices.SortFunc(candidates, func(a, b candidate) int {
+		if order := cmp.Compare(a.pass, b.pass); order != 0 {
+			return order
+		}
+		if order := a.created.Compare(b.created); order != 0 {
+			return order
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	for _, victim := range candidates {
+		if total <= limit {
 			break
 		}
-		drop(c.id, "cap")
-	}
-	for _, c := range collect(false) { // last resort: referenced too
-		if s.storeBytes() <= limit {
-			break
-		}
-		if _, still := s.Blobs[c.id]; still {
-			drop(c.id, "cap")
-		}
+		total -= victim.size
+		drop(victim.id, "cap")
 	}
 	return evs
 }
