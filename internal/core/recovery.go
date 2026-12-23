@@ -13,6 +13,8 @@ const (
 	recoveryProposalV2Prefix = "v2:"
 	recoveryConsentV3Prefix  = "v3:"
 	recoveryConsentV4Prefix  = "v4:"
+	// New previews follow this alias; recorded version prefixes stay frozen.
+	recoveryCurrentFencePrefix = recoveryConsentV4Prefix
 )
 
 // RecoveryProposalFence permits the recipient's normal wake/check_in/contact
@@ -78,7 +80,9 @@ func (s *State) CurrentRecoveryFence(r *RecoveryRequest, proposer string, ignore
 		return s.recoveryConsentFence(r, proposer, ignore, recoveryConsentV3Prefix, "v3")
 	}
 	canonical, _ := s.canonicalPreviewCollections(r.From, r.Into)
-	return canonical.recoveryConsentFence(r, proposer, ignore, recoveryConsentV4Prefix, "v4")
+	return canonical.recoveryConsentFence(
+		r, proposer, ignore, recoveryCurrentFencePrefix, strings.TrimSuffix(recoveryCurrentFencePrefix, ":"),
+	)
 }
 
 func (s *State) recoveryConsentFence(
