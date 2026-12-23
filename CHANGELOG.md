@@ -15,6 +15,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Capacity eviction for large attachment stores checks the byte limit in one
+  pass through the ordered victims, reducing upload stalls on the board writer.
 - Lowering non-blob admission limits no longer makes the daemon refuse its
   previously accepted ledger. Agent and space capacity, declarations, mail,
   claims and metadata bounds still constrain new requests; existing slot
