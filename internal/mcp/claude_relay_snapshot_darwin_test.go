@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,20 +46,51 @@ func TestClaudeRelayNativeSnapshotUnavailable(t *testing.T) {
 	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"register",` +
 		`"arguments":{"name":"snapshot-relay","claude_relay":true}}}`
 	cmd := procexec.Command(ctx, app, "--child", bridge, "--rpc", socket)
-	cmd.Stdin = strings.NewReader(req + "\n")
-	started := time.Now()
-	out, err := cmd.Output()
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
 	if err != nil {
-		t.Fatalf("native UNKNOWN failed to answer within the unchanged 5s budget: %v (%s)", err, trace)
+		t.Fatal(err)
 	}
-	reader := bufio.NewReader(strings.NewReader(string(out)))
-	if _, err := reader.ReadString('\n'); err != nil {
-		t.Fatal("setup: Desktop fixture never became ready:", err)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stopPipes := context.AfterFunc(ctx, func() {
+		_ = in.Close()
+		_ = out.Close()
+	})
+	defer func() {
+		defer stopPipes()
+		_ = in.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("Desktop fixture did not exit within the 5s budget: %v", err)
+		}
+	}()
+	reader := bufio.NewReader(out)
+	ready, err := reader.ReadString('\n')
+	var pid int
+	if _, scanErr := fmt.Sscan(ready, &pid); err != nil || scanErr != nil || pid <= 1 {
+		t.Fatalf("setup: invalid Desktop fixture readiness %q: %v / %v", ready, err, scanErr)
+	}
+	// Time the RPC across the live transport after the peer is ready. Process
+	// launch and exit still share the enclosing deadline.
+	trace.Reset()
+	started := time.Now()
+	if _, err := fmt.Fprintln(in, req); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := readHeadlessFixtureReply(reader, trace)
+	if err != nil {
+		t.Fatalf("native UNKNOWN failed to reply within the 5s budget: %v (%s)", err, trace)
+	}
+	elapsed := time.Since(started)
 	var envelope struct {
 		Result struct{ Content []struct{ Text string } }
 	}
-	if err := json.NewDecoder(reader).Decode(&envelope); err != nil || len(envelope.Result.Content) != 1 {
+	if err := json.Unmarshal(reply, &envelope); err != nil || len(envelope.Result.Content) != 1 {
 		t.Fatalf("relay response was not a complete MCP reply: %v", err)
 	}
 	var result map[string]any
@@ -72,13 +104,15 @@ func TestClaudeRelayNativeSnapshotUnavailable(t *testing.T) {
 	if replay().Agents["snapshot-relay"] != nil {
 		t.Fatal("denied relay registration mutated the replayable board")
 	}
-	if elapsed := time.Since(started); elapsed > 1800*time.Millisecond {
-		t.Errorf("one relay request paid more than one native inventory budget: %s", elapsed)
+	if elapsed > 1800*time.Millisecond {
+		t.Errorf("relay RPC exceeded its 1.8s reply limit: %s (%s)", elapsed, trace)
 	}
+	// A line on the client pipe can arrive just before ServeHTTP returns.
+	// Wait for the real handler boundary before checking the probe receipt.
 	select {
 	case <-requestDone:
-	default:
+	case <-ctx.Done():
 		t.Fatal("setup: relay fixture did not observe the HTTP handler return")
 	}
-	t.Logf("real Desktop relay denied UNKNOWN with a hint after %s (%s)", time.Since(started), trace)
+	t.Logf("real Desktop relay denied UNKNOWN with a hint after %s (%s)", elapsed, trace)
 }
