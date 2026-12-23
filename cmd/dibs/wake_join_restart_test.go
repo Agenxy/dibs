@@ -40,7 +40,7 @@ func TestWake835ActualJoinRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
 	const host = "matrix-restarting-host"
-	client := wake835Joined(f, f.admin("add", host))
+	client := wake835Joined(f, f.admin(t, "add", host))
 	app := testcodexipc.Start(t, "idle", nil)
 	worker := wake835Register(t, f, client, "restart-codex", "Codex", harnessenv.ChatGPTApp, testcodexipc.Thread, nil)
 	sender := f.tool(t, "register", map[string]any{"name": "restart-hub-source", "nonce": "restart-sender-fixture"})["token"]
@@ -67,7 +67,7 @@ func TestWake835ActualJoinRestart(t *testing.T) {
 	wake835Start(t, ctx, b, client)
 	expectQuietJoinedWake(t, ctx, client, app, 1, "reattach to same hub")
 
-	oldPID, newPID := f.restart()
+	oldPID, newPID := f.restart(t)
 	if oldPID == newPID {
 		t.Fatal("scratch daemon did not restart")
 	}
@@ -137,7 +137,7 @@ func TestWake835ActualJoinedCodexAppRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 48*time.Second)
 	defer cancel()
 	const host = "matrix-app-restart-host"
-	client := wake835Joined(f, f.admin("add", host))
+	client := wake835Joined(f, f.admin(t, "add", host))
 	app := testcodexipc.Start(t, "idle", nil)
 	worker := wake835Register(t, f, client, "app-restart-codex", "Codex", harnessenv.ChatGPTApp, testcodexipc.Thread, nil)
 	freshThread := "01a0696b-8446-7821-a992-9dc7f6a43a29"
@@ -166,7 +166,7 @@ func TestWake835ActualJoinedCodexAppRestart(t *testing.T) {
 		return cache.HostEpochs[host] == firstEpoch && len(cache.Items[key]) != 0
 	})
 
-	f.restart()
+	f.restart(t)
 	waitRelayFixture(t, ctx, client.attach, "joined bridge reattached after hub restart")
 	expectQuietJoinedWake(t, ctx, client, app, 1, "unchanged app after hub restart")
 
@@ -213,7 +213,7 @@ func TestWake835ActualJoinRestartRecoversUnconfirmed(t *testing.T) {
 			const host = "matrix-unconfirmed-host"
 			var drop atomic.Bool
 			drop.Store(state == "unreported")
-			client := wake835Joined(f, f.admin("add", host), func(r engine.WakeResult) bool {
+			client := wake835Joined(f, f.admin(t, "add", host), func(r engine.WakeResult) bool {
 				return r.NativeDelivery == "accepted" && drop.CompareAndSwap(true, false)
 			})
 			mode := "idle"
@@ -241,7 +241,7 @@ func TestWake835ActualJoinRestartRecoversUnconfirmed(t *testing.T) {
 				t.Fatal("setup: first app did not receive one attempt")
 			}
 			recovered := testcodexipc.Start(t, "idle", nil)
-			f.restart()
+			f.restart(t)
 			waitRelayFixture(t, ctx, client.attach, "bridge reattached after unconfirmed wake")
 			report = wake835Report(t, ctx, client, delivery)
 			if report.status != 200 || !report.result.OK || report.result.NativeDelivery != "accepted" {

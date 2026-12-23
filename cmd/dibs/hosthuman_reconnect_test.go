@@ -44,7 +44,7 @@ func TestHostHumanReenrollsAfterHostReissue(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
 	fixture := hostHumanRecoveryDaemon(t)
 	origin, client, admin := fixture.joinURL, fixture.join, fixture.admin
-	credential := admin("add")
+	credential := admin(t, "add")
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	installed := make(chan struct{})
@@ -166,9 +166,9 @@ func TestHostHumanReenrollsAfterHostReissue(t *testing.T) {
 	if enrollments.Load() != 1 {
 		t.Fatal("setup: presenter did not enroll exactly once")
 	}
-	admin("revoke")
+	admin(t, "revoke")
 	wait(streamEnded, "setup: revocation did not close the actual human stream")
-	renewed := admin("add")
+	renewed := admin(t, "add")
 	if renewed == "" || renewed == credential {
 		t.Fatal("setup: host credential was not reissued")
 	}
@@ -232,8 +232,8 @@ type hostHumanDaemonFixture struct {
 	joinURL, mainURL, secret string
 	dataDir                  string
 	join, main               *http.Client
-	admin                    func(string, ...string) string
-	restart                  func() (int, int)
+	admin                    func(testing.TB, string, ...string) string
+	restart                  func(testing.TB) (int, int)
 }
 
 func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
@@ -319,7 +319,7 @@ func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
 	if !ready {
 		t.Fatal("setup: actual fixture daemon did not become ready")
 	}
-	admin := func(action string, host ...string) string {
+	admin := func(t testing.TB, action string, host ...string) string {
 		t.Helper()
 		hostID := "human-recovery-host"
 		if len(host) != 0 {
@@ -338,7 +338,10 @@ func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
 	joinTLS.TLSClientConfig.ServerName = boardconfig.JoinTLSName
 	joinClient := &http.Client{Transport: joinTLS}
 	t.Cleanup(joinClient.CloseIdleConnections)
-	restart := func() (int, int) {
+	// The fixture owns the replacement process until its own cleanup. The
+	// caller owns failures, but must not shorten the daemon's lifetime.
+	ownerContext := t.Context()
+	restart := func(t testing.TB) (int, int) {
 		t.Helper()
 		old := cmd.Process.Pid
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -355,7 +358,7 @@ func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
 		client.CloseIdleConnections()
 		joinClient.CloseIdleConnections()
 		previous := cmd
-		cmd = procexec.Command(t.Context(), binary, "-allow-parallel", "-dir", dir, "-addr", origin)
+		cmd = procexec.Command(ownerContext, binary, "-allow-parallel", "-dir", dir, "-addr", origin)
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = previous.Dir, previous.Env, log, log
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
