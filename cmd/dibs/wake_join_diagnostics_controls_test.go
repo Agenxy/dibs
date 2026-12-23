@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestWake835FailureDetailsNameObservedState(t *testing.T) {
@@ -90,7 +90,7 @@ func TestWake835DiagnosticsSurviveFixtureFailurePaths(t *testing.T) {
 	}
 	for _, mode := range []string{"helper-fatal", "cleanup-error", "parent-already-failed"} {
 		t.Run(mode, func(t *testing.T) {
-			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWake835DiagnosticsSurviveFixtureFailurePaths$",
+			cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestWake835DiagnosticsSurviveFixtureFailurePaths$",
 				"-test.v", "-test.timeout=10s")
 			cmd.Env = append(os.Environ(), key+"="+mode)
 			output, err := cmd.CombinedOutput()
@@ -135,7 +135,7 @@ func TestWake835AdminFailureUsesCallingTest(t *testing.T) {
 		t.Log(continued)
 		return
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWake835AdminFailureUsesCallingTest$",
+	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestWake835AdminFailureUsesCallingTest$",
 		"-test.v", "-test.timeout=60s")
 	cmd.Env = append(os.Environ(), key+"=1")
 	output, err := cmd.CombinedOutput()
