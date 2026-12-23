@@ -24,8 +24,13 @@ operator-created files outside the selected board directory.
 
 The daemon also protects a direct restart after package replacement. It opens
 the board under its writer lock, verifies a cut before it compacts or writes
-a new reader requirement, and refuses to start if the copy fails. When it
-has no previous binary to verify with, the receipt records that distinction.
+a new reader requirement, and refuses to start if the copy fails. The copy
+can fail if the board's volume is full or if a large attachment store takes
+longer than the five-minute capture limit. Homebrew may already have replaced
+the previous build. Free space on the board's volume if needed, let other
+disk-intensive work finish if the copy timed out, then start `dibd` again.
+When the daemon has no previous binary to verify the copy with, the receipt
+records that distinction.
 
 ## Reader fence and rollback from v0.0.17
 

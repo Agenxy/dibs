@@ -5,9 +5,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
@@ -47,10 +49,21 @@ func prepareUpgradeStartup(dir, node string, led *ledger.Ledger, limits core.Lim
 	}
 	saved, err := protectStartupCut(dir, previous, check)
 	if err != nil {
-		return "", fmt.Errorf("could not protect this board before writing reader requirements: %w; "+
-			"resolve the copy error or start the previous build", err)
+		return "", startupCutFailure(err)
 	}
 	return saved, boardbackup.RecordServingBuild(dir, build.Version)
+}
+
+func startupCutFailure(err error) error {
+	hint := "correct the copy error, then start dibd again"
+	switch {
+	case errors.Is(err, syscall.ENOSPC):
+		hint = "free disk space on the board's volume, then start dibd again"
+	case errors.Is(err, context.DeadlineExceeded):
+		hint = "the copy reached its five-minute limit. Free disk space if needed, " +
+			"let other disk-intensive work finish, then start dibd again"
+	}
+	return fmt.Errorf("could not protect this board before writing reader requirements: %w; %s", err, hint)
 }
 
 func startupReplayFailure(dir string, err error) error {

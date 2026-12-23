@@ -9,10 +9,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,6 +24,22 @@ import (
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
 )
+
+func TestDirectUpgradeStartCopyFailureNamesTheRetry(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		hint  string
+	}{
+		{syscall.ENOSPC, "free disk space on the board's volume, then start dibd again"},
+		{context.DeadlineExceeded, "the copy reached its five-minute limit"},
+	} {
+		err := startupCutFailure(&os.PathError{Op: "copy", Path: "fixture", Err: tc.cause})
+		if !errors.Is(err, tc.cause) || !strings.Contains(err.Error(), tc.hint) ||
+			!strings.Contains(err.Error(), "start dibd again") {
+			t.Errorf("startup copy failure lost its cause or corrective action: %v", err)
+		}
+	}
+}
 
 func TestDirectUpgradeStartSavesBeforeStartupReaderFence(t *testing.T) {
 	dir, ledgerPath, before := unfencedUpgradeBoard(t)
