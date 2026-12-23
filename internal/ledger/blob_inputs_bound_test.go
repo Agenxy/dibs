@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/gob"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -21,18 +20,32 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 )
 
-// The original RED witness: 200000 victims made a 19000837-byte acknowledged
-// ledger which Verify refused. Keep the scale and the production writer door.
+const (
+	blobDecisionBoard          = "blob-input-bound"
+	blobDecisionScale          = 200_000
+	blobDecisionSnapshotSample = 256
+)
+
+// At 200,000 expired blobs, the real writer must record a bounded decision
+// that Verify can read and low-limit Replay can reproduce. The same checks
+// run on a 256-blob production encrypted snapshot. The codec operates on
+// serialized state bytes, so that case exercises sealing, opening and the
+// snapshot anchor.
 func TestLargeBlobDecisionStaysReadable(t *testing.T) {
-	// Keep the expired victims available until the production writer handles
-	// put_blob. The fixture uses real disk I/O, so wall-clock time can pass
-	// during setup or admission without making the sweep run ahead of it.
-	synctest.Test(t, checkLargeBlobDecision)
+	t.Run("scale", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { checkLargeBlobDecision(t, blobDecisionScale, false) })
+	})
+	t.Run("encrypted_snapshot", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { checkLargeBlobDecision(t, blobDecisionSnapshotSample, true) })
+	})
 }
 
-func checkLargeBlobDecision(t *testing.T) {
-	const count = 200000
-	l, path, state := largeBlobSnapshot(t, count)
+func checkLargeBlobDecision(t *testing.T, count int, sealedSnapshot bool) {
+	// Keep the expired victims available until the writer handles put_blob.
+	// The fixture uses real disk I/O even under synctest.
+	const age = 8 * 24 * time.Hour
+	now := time.Now().UTC()
+	l, path, state := openBlobDecisionFixture(t, count, now, age, sealedSnapshot)
 	e := engine.New(state, l, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	finished := make(chan any, 1)
@@ -82,14 +95,20 @@ func checkLargeBlobDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := OpenReadOnly(path, "blob-input-bound", box)
+	reader, err := OpenReadOnly(path, blobDecisionBoard, box)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
 	low := core.DefaultLimits()
 	low.MaxBlobSize, low.PerAgentBlobBytes, low.BlobStoreBytes = 1, 1, 1
-	replayed := core.NewState("blob-input-bound", low)
+	replayed := core.NewState(blobDecisionBoard, low)
+	if !sealedSnapshot {
+		// Reconstruct the writer's full prestate independently so the fold
+		// has every victim and observes the reader's own lower limits.
+		replayed = blobDecisionPrestate(t, count, now, age)
+		replayed.Limits = low
+	}
 	if _, err := reader.Replay(replayed); err != nil {
 		t.Fatal("recorded inputs failed lower-limit replay", err)
 	}
@@ -97,11 +116,6 @@ func checkLargeBlobDecision(t *testing.T) {
 		t.Fatal("recorded inputs changed the eviction fold on replay")
 	}
 	t.Logf("victims=%d decision_bytes=%d ledger_bytes=%d replay_serial=%d", count, len(encoded), len(raw), replayed.Serial)
-}
-
-func largeBlobSnapshot(t *testing.T, count int) (*Ledger, string, *core.State) {
-	t.Helper()
-	return blobSnapshotWithAge(t, count, 8*24*time.Hour)
 }
 
 // The ledger sees only the upload's declared size and content address. Reuse
@@ -114,19 +128,13 @@ func maximumBlobFixtureUpload(state *core.State) *core.Op {
 	}
 }
 
-func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, string, *core.State) {
+func blobDecisionPrestate(t *testing.T, count int, now time.Time, age time.Duration) *core.State {
 	t.Helper()
-	dir := t.TempDir()
-	box, err := LoadOrCreateKey(filepath.Join(dir, "key"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	limits := core.DefaultLimits()
 	limits.BlobStoreBytes = limits.MaxBlobSize
-	now := time.Now().UTC()
 	created := now.Add(-age)
-	s := core.NewState("blob-input-bound", limits)
-	_, _, err = s.Apply(&core.Op{
+	s := core.NewState(blobDecisionBoard, limits)
+	_, _, err := s.Apply(&core.Op{
 		Kind: core.OpRegister, Name: "owner", AgentKind: core.KindPersistent,
 		Nonce: "private-bound-fixture-nonce", NewToken: "fixture-token",
 	}, created)
@@ -154,39 +162,34 @@ func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, s
 	if _, _, err := s.Apply(&core.Op{Kind: core.OpAckBoard, Token: "fixture-token"}, now); err != nil {
 		t.Fatal(err)
 	}
-	writeBlobFixtureSnapshot(t, filepath.Join(dir, SnapshotName), s, box, now)
+	return s
+}
+
+func openBlobDecisionFixture(
+	t *testing.T, count int, now time.Time, age time.Duration, sealedSnapshot bool,
+) (*Ledger, string, *core.State) {
+	t.Helper()
+	dir := t.TempDir()
+	box, err := LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := blobDecisionPrestate(t, count, now, age)
+	if sealedSnapshot {
+		header := SnapshotHeader{Node: loaded.NodeID, Serial: loaded.Serial, Created: now}
+		if err := writeSnapshot(filepath.Join(dir, SnapshotName), header, loaded, box); err != nil {
+			t.Fatal(err)
+		}
+		loaded = core.NewState(blobDecisionBoard, loaded.Limits)
+	}
 	path := filepath.Join(dir, "ledger.jsonl")
-	l, err := Open(path, s.NodeID, box)
+	l, err := Open(path, blobDecisionBoard, box)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
-	loaded := core.NewState(s.NodeID, limits)
 	if _, err := l.Replay(loaded); err != nil || len(loaded.Blobs) != count {
-		t.Fatal("snapshot fixture did not load its complete registry", err)
+		t.Fatalf("fixture replay left %d of %d blobs: %v", len(loaded.Blobs), count, err)
 	}
 	return l, path, loaded
-}
-
-// This fixture starts at an already compacted board. Write the real encrypted
-// snapshot format once. Production Replay checks the registry before the
-// writer acts on it.
-func writeBlobFixtureSnapshot(t *testing.T, path string, s *core.State, box *Box, now time.Time) {
-	t.Helper()
-	header := snapshotHeaderForState(SnapshotHeader{Node: s.NodeID, Serial: s.Serial, Created: now}, s)
-	raw, err := json.Marshal(header)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var encoded bytes.Buffer
-	if err := gob.NewEncoder(&encoded).Encode(s); err != nil {
-		t.Fatal(err)
-	}
-	sealed, err := box.SealBytes(encoded.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, append(append(raw, '\n'), sealed...), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }

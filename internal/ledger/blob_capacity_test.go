@@ -13,9 +13,21 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 )
 
+// At 200,000 young blobs, the production writer must reclaim capacity within
+// the time bound and leave a compact, readable decision. The timer starts
+// after loading the state, so a 256-blob case separately exercises opening
+// the encrypted snapshot and putting after restore.
 func TestYoungBlobCapacityDecision(t *testing.T) {
-	const count = 200000
-	l, path, state := blobSnapshotWithAge(t, count, time.Hour)
+	t.Run("scale", func(t *testing.T) {
+		checkYoungBlobCapacityDecision(t, blobDecisionScale, false)
+	})
+	t.Run("encrypted_snapshot", func(t *testing.T) {
+		checkYoungBlobCapacityDecision(t, blobDecisionSnapshotSample, true)
+	})
+}
+
+func checkYoungBlobCapacityDecision(t *testing.T, count int, sealedSnapshot bool) {
+	l, path, state := openBlobDecisionFixture(t, count, time.Now().UTC(), time.Hour, sealedSnapshot)
 	e := engine.New(state, l, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	go e.Run(ctx)
