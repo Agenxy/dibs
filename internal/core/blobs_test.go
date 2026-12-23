@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -266,6 +267,33 @@ func TestBlobCapEviction(t *testing.T) {
 	}
 	if _, ok := s.Blobs[blobID("dddddddddd")]; !ok {
 		t.Fatal("new blob should be present after last-resort eviction")
+	}
+}
+
+func TestBlobCapacityKeepsExpiryAndFallbackOrder(t *testing.T) {
+	limits := DefaultLimits()
+	limits.BlobStoreBytes = 60
+	limits.BlobTTL = 2 * time.Hour
+	limits.BlobGraceWindow = time.Minute
+	s := NewState("n1", limits)
+	s.Blobs = map[string]*Blob{
+		"expired":    {Size: 10, CreatedAt: t0},
+		"a-ordinary": {Size: 10, CreatedAt: t0.Add(2 * time.Hour)},
+		"b-ordinary": {Size: 10, CreatedAt: t0.Add(2 * time.Hour)},
+		"referenced": {Size: 10, CreatedAt: t0.Add(90 * time.Minute)},
+		"pinned":     {Size: 10, CreatedAt: t0.Add(100 * time.Minute), Pins: map[string]bool{"owner": true}},
+		"fresh":      {Size: 10, CreatedAt: t0.Add(3*time.Hour - time.Second)},
+	}
+	s.Messages[1] = &Message{Attachments: []Attachment{{Blob: "referenced"}}}
+
+	events := s.gcBlobs(t0.Add(3*time.Hour), 50, 0)
+	got := make([]string, 0, len(events))
+	for _, event := range events {
+		got = append(got, event.Data["id"].(string)+":"+event.Data["cause"].(string))
+	}
+	want := []string{"expired:ttl", "a-ordinary:cap", "b-ordinary:cap", "referenced:cap", "pinned:cap"}
+	if !slices.Equal(got, want) || len(s.Blobs) != 1 || s.Blobs["fresh"] == nil {
+		t.Fatalf("eviction order %v, want %v with only the fresh blob left", got, want)
 	}
 }
 
