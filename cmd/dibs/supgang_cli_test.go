@@ -67,7 +67,11 @@ func TestMain(m *testing.M) {
 			_, _ = os.Stderr.WriteString("fixture preflight received unexpected argv: " + strings.Join(os.Args, " "))
 			os.Exit(19)
 		}
-		_, _ = os.Stdout.WriteString("ok: 0.0.16 replays 0 record(s) to serial 7\n")
+		if os.Getenv("DIBS_UPGRADE_CHECK") == "1" {
+			_, _ = os.Stdout.WriteString(`{"build":"0.0.16","cut":{"version":1,"node":"app-fixture","serial":7,"head":"fixture"},"missing_reader_features":[]}` + "\n")
+		} else {
+			_, _ = os.Stdout.WriteString("ok: 0.0.16 replays 0 record(s) to serial 7\n")
+		}
 		os.Exit(0)
 	}
 	if os.Getenv("DIBS_SETTINGS_HELPER_MODE") != "" && filepath.Base(os.Args[0]) == "dibs-notify" {

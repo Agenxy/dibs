@@ -5,6 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Before starting an upgrade that can add reader fences, `dibs upgrade`
+  saves and verifies an owner-only copy of the board with its previous build.
+  If the install has already replaced the previous build, it can recover the
+  exact signed release. A directly restarted daemon also saves a cut before
+  it can write a new reader requirement.
+
 ### Fixed
 
 - RISC-V CI retains per-test JSON timings and reports each package's slowest
