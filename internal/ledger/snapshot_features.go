@@ -453,6 +453,20 @@ func requiredSnapshotFeatures(st *core.State) []string {
 	return names
 }
 
+// MissingReaderFeatures compares this writer's possible ledger and snapshot
+// requirements with the fences already durable at the replayed board cut.
+// Data from historical unfenced forms is not itself a durable fence.
+func (l *Ledger) MissingReaderFeatures(st *core.State) []string {
+	writable := core.WritableReaderRequirements()
+	for _, feature := range snapshotFeatures {
+		writable = append(writable, feature.name)
+	}
+	slices.Sort(writable)
+	return slices.DeleteFunc(slices.Compact(writable), func(feature string) bool {
+		return slices.Contains(st.RequiredFeatures, feature) || slices.Contains(l.anchor.Features, feature)
+	})
+}
+
 func snapshotHeaderForState(h SnapshotHeader, st *core.State) SnapshotHeader {
 	h.Features = requiredSnapshotFeatures(st)
 	h.Version = snapshotVersion

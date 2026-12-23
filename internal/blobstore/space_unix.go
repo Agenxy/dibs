@@ -13,8 +13,13 @@ import (
 
 // FreeBytes measures the same filesystem that receives ciphertext staging.
 func (s *Store) FreeBytes() (uint64, error) {
+	return FreeBytesAt(s.blobsDir)
+}
+
+// FreeBytesAt measures the available capacity on the filesystem containing path.
+func FreeBytesAt(path string) (uint64, error) {
 	var stat unix.Statfs_t
-	if err := unix.Statfs(s.blobsDir, &stat); err != nil {
+	if err := unix.Statfs(path, &stat); err != nil {
 		return 0, err
 	}
 	if stat.Bsize <= 0 {

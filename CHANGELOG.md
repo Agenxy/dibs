@@ -5,8 +5,27 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Before starting an upgrade that can add reader fences, `dibs upgrade`
+  saves and verifies an owner-only copy of the board with its previous build.
+  If the install has already replaced the previous build, it can recover the
+  exact signed release. A directly restarted daemon also saves a cut before
+  it can write a new reader requirement.
+
 ### Fixed
 
+- New post/merge trims, mailbox displacement and sweep retention decisions
+  record their effective limits, so changed configuration no longer changes
+  those historical drops on raw replay versus snapshot replay. Legacy ops keep
+  their existing behavior; older readers refuse new ledgers and snapshots with
+  upgrade guidance. The reader requirement is recorded once at startup before
+  requests, not at an arbitrary maintenance tick. After that first boot, an
+  older daemon without this feature cannot run the updated board: replacing
+  only the binary is not a rollback. Use the verified pre-upgrade board copy
+  saved by upgrade or direct-start protection; saving that copy does not
+  automate restoration. Non-drop fold inputs are covered separately below;
+  this does not retroactively repair old history.
 - New sends, linked delivery receipts and registration retries record the
   non-drop limits that choose response clocks and retry/reattach behavior.
   Raw and snapshot-tail replay use those recorded inputs, not today's limits;
@@ -15,16 +34,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reply wording remains current presentation, not stored coordination state.
   A typed Apply-path guard catches new unrecorded limit reads, indirect helpers
   and method values. Older readers refuse rather than silently ignoring inputs.
-- New post/merge trims, mailbox displacement and sweep retention decisions
-  record their effective limits, so changed configuration no longer changes
-  those historical drops on raw replay versus snapshot replay. Legacy ops keep
-  their existing behavior; older readers refuse new ledgers and snapshots with
-  upgrade guidance. The reader requirement is recorded once at startup before
-  requests, not at an arbitrary maintenance tick. After that first boot, an
-  older daemon without this feature cannot run the updated board: replacing
-  only the binary is not a rollback. Keep a private pre-upgrade copy of the
-  entire data directory if a way back is needed; `dibs upgrade` does not make
-  that copy. This does not retroactively repair old history.
+- RISC-V CI retains per-test JSON timings and reports each package's slowest
+  tests after failure or timeout, without changing its test selection or limits.
 
 ## [0.0.44] - 2026-12-22
 
