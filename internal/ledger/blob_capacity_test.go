@@ -5,9 +5,7 @@ package ledger
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"testing"
 	"time"
 
@@ -30,9 +28,8 @@ func TestYoungBlobCapacityDecision(t *testing.T) {
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: "fixture-token"}); err != nil {
 		t.Fatal(err)
 	}
-	payload := make([]byte, state.Limits.MaxBlobSize)
-	id := fmt.Sprintf("sha256:%x", sha256.Sum256(payload))
-	op := &core.Op{Kind: core.OpPutBlob, Token: "fixture-token", Blob: id, Size: int64(len(payload))}
+	op := maximumBlobFixtureUpload(state)
+	id := op.Blob
 	started := time.Now()
 	if _, err := e.Do(ctx, op); err != nil {
 		t.Fatal(err)

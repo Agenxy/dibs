@@ -7,8 +7,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/gob"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -43,10 +44,8 @@ func checkLargeBlobDecision(t *testing.T) {
 			<-finished
 		}
 	})
-	// Metadata-only direct registration: the bytes are not part of the fold.
-	payload := make([]byte, state.Limits.MaxBlobSize)
-	id := fmt.Sprintf("sha256:%x", sha256.Sum256(payload))
-	op := &core.Op{Kind: core.OpPutBlob, Token: "fixture-token", Blob: id, Size: int64(len(payload))}
+	op := maximumBlobFixtureUpload(state)
+	id := op.Blob
 	if _, err := e.Do(ctx, op); err != nil {
 		t.Fatal("production writer refused a fitting item", err)
 	}
@@ -105,6 +104,16 @@ func largeBlobSnapshot(t *testing.T, count int) (*Ledger, string, *core.State) {
 	return blobSnapshotWithAge(t, count, 8*24*time.Hour)
 }
 
+// The ledger sees only the upload's declared size and content address. Reuse
+// the digest of the original 64 MiB zero fixture without hashing its bytes
+// on every run. Each upload still declares the board's full size limit.
+func maximumBlobFixtureUpload(state *core.State) *core.Op {
+	return &core.Op{
+		Kind: core.OpPutBlob, Token: "fixture-token", Size: int64(state.Limits.MaxBlobSize),
+		Blob: "sha256:3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351",
+	}
+}
+
 func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, string, *core.State) {
 	t.Helper()
 	dir := t.TempDir()
@@ -124,14 +133,19 @@ func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, s
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.Blobs = make(map[string]*core.Blob, count)
+	var address [len("sha256:") + sha256.Size*2]byte
+	copy(address[:], "sha256:")
 	for i := range count {
-		id := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte{byte(i >> 16), byte(i >> 8), byte(i)}))
+		sum := sha256.Sum256([]byte{byte(i >> 16), byte(i >> 8), byte(i)})
+		hex.Encode(address[len("sha256:"):], sum[:])
+		id := string(address[:])
 		if s.Blobs[id] != nil {
 			t.Fatal("fixture unexpectedly deduplicated content")
 		}
 		s.Blobs[id] = &core.Blob{
 			ID: id, Size: 3, CreatedSerial: uint64(i + 2), CreatedAt: created,
-			Owners: map[string]bool{"owner": true}, Pins: map[string]bool{},
+			Owners: map[string]bool{"owner": true},
 		}
 	}
 	s.Serial = uint64(count + 1)
@@ -140,9 +154,7 @@ func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, s
 	if _, _, err := s.Apply(&core.Op{Kind: core.OpAckBoard, Token: "fixture-token"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSnapshot(filepath.Join(dir, SnapshotName), SnapshotHeader{Node: s.NodeID, Serial: s.Serial, Created: now}, s, box); err != nil {
-		t.Fatal(err)
-	}
+	writeBlobFixtureSnapshot(t, filepath.Join(dir, SnapshotName), s, box, now)
 	path := filepath.Join(dir, "ledger.jsonl")
 	l, err := Open(path, s.NodeID, box)
 	if err != nil {
@@ -154,4 +166,27 @@ func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, s
 		t.Fatal("snapshot fixture did not load its complete registry", err)
 	}
 	return l, path, loaded
+}
+
+// This fixture starts at an already compacted board. Write the real encrypted
+// snapshot format once. Production Replay checks the registry before the
+// writer acts on it.
+func writeBlobFixtureSnapshot(t *testing.T, path string, s *core.State, box *Box, now time.Time) {
+	t.Helper()
+	header := snapshotHeaderForState(SnapshotHeader{Node: s.NodeID, Serial: s.Serial, Created: now}, s)
+	raw, err := json.Marshal(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded bytes.Buffer
+	if err := gob.NewEncoder(&encoded).Encode(s); err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := box.SealBytes(encoded.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(append(raw, '\n'), sealed...), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
