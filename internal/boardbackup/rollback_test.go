@@ -70,6 +70,24 @@ func TestUpgradeRollbackStagesColdCopyAndNamesTheDiscardedOperations(t *testing.
 	}
 }
 
+func TestUpgradeRollbackRecognizesADataOnlyStartupCut(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("private local directory enforcement is unavailable")
+	}
+	dir, receipt, _ := stoppedUpgradeFixture(t)
+	cut, err := SaveStartupUpgradeCut(t.Context(), dir, "0.0.43", receipt.Check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, data, err := FindUpgradeCut(UpgradeStore(dir), receipt.Check.Cut.Node, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != cut || data.Previous != "" || data.PreviousVerified || data.PreviousVersion != "0.0.43" {
+		t.Fatalf("lookup lost the distinction between a startup cut and a verified payload: %+v", data)
+	}
+}
+
 func appendRollbackFixture(t *testing.T, dir string, saved Manifest) Manifest {
 	t.Helper()
 	_, box, err := Replay(dir, saved)
