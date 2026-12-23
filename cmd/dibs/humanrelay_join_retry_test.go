@@ -144,7 +144,7 @@ func TestJoinedHostRetainsHumanAnswerAcrossOutage(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
 	fixture := hostHumanRecoveryDaemon(t)
-	other := fixture.admin("add", "answer-retry-other")
+	other := fixture.admin(t, "add", "answer-retry-other")
 	backProxy := httputil.NewSingleHostReverseProxy(mustRelayURL(t, fixture.joinURL))
 	backProxy.Transport = fixture.join.Transport
 	backend := httptest.NewTLSServer(backProxy)
@@ -157,7 +157,7 @@ func TestJoinedHostRetainsHumanAnswerAcrossOutage(t *testing.T) {
 			proxy := httptest.NewTLSServer(outage)
 			defer proxy.Close()
 			host := "answer-retry-" + mode
-			credential := fixture.admin("add", host)
+			credential := fixture.admin(t, "add", host)
 			var prompts atomic.Int32
 			disposition := "answer"
 			if mode == "expired" {
@@ -185,7 +185,7 @@ func TestJoinedHostRetainsHumanAnswerAcrossOutage(t *testing.T) {
 				answerJoinedRetryOnBoard(t, backend, other, serial)
 			}
 			if mode == "revoked" {
-				fixture.admin("revoke", host)
+				fixture.admin(t, "revoke", host)
 				close(outage.restore)
 				select {
 				case err := <-done:
