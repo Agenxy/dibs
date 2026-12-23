@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- RISC-V CI retains per-test JSON timings and reports each package's slowest
+  tests after failure or timeout, without changing its test selection or limits.
+
 ## [0.0.44] - 2026-12-22
 
 ### Added
