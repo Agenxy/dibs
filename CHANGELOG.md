@@ -9,7 +9,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Before starting an upgrade that can add reader fences, `dibs upgrade`
   saves and verifies an owner-only copy of the board with its previous build.
-  Upgrades that need a cut no longer depend on a manual data directory copy.
+  If the install has already replaced the previous build, it can recover the
+  exact signed release. A directly restarted daemon also saves a cut before
+  it can write a new reader requirement.
 
 ## [0.0.44] - 2026-12-22
 

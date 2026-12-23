@@ -107,8 +107,9 @@ func upgradeCmd(args []string) error {
 
 const upgradeHelp = `dibs upgrade: move the running daemon onto the dibd you have installed.
 
-  Bare, it does NOT fetch anything: install the new build first (brew upgrade,
-  or task install from a checkout) and this puts the fleet onto it. Run bare on
+  Install the new build first (brew upgrade or task install from a checkout).
+  If a pre-upgrade copy needs the previous build and no matching copy exists,
+  this fetches and verifies that exact published release before stopping. Run on
   an up-to-date install and it leaves the daemon alone. It also refreshes an
   already installed, enabled Codex Dibs plugin to the current content version.
   Plugin failures warn and fail doctor, but do not block the daemon upgrade:
@@ -320,6 +321,7 @@ func upgradeAppLocked(o upgradeOpts, app *appServicePlan) error {
 	// pre-release review, round fifty-three.
 	if info, ierr := daemonBuildAt(runningOrigin(p)); ierr == nil && p.nothingToDo(info) {
 		fmt.Printf("already on %s: the daemon is serving the build you installed, nothing to do\n", info.Version)
+		p.retainAfterUpgrade(info.Version)
 		reportUpgradeNotifications()
 		return nil
 	}
@@ -331,8 +333,15 @@ func upgradeAppLocked(o upgradeOpts, app *appServicePlan) error {
 	}
 	p.reportUpgraded()
 	p.pruneReaderCuts()
+	p.retainAfterUpgrade(p.checked)
 	reportUpgradeNotifications()
 	return nil
+}
+
+func (p *plan) retainAfterUpgrade(version string) {
+	if err := p.retainRunningPayload(version); err != nil {
+		fmt.Fprintf(os.Stderr, "the new build is serving; could not retain its payload for the next upgrade: %v\n", err)
+	}
 }
 
 // runningOrigin is where the daemon the plan will replace answers, from the
