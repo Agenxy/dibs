@@ -147,6 +147,11 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 				t.Fatalf("setup: real native stall was not entered: %q %v\n%s", proof, err, out)
 			}
 			t.Logf("native stall receipt: %s\n%s", proof, out)
+			if mode == "relay" {
+				if budgets := snapshotBudgetCount(string(proof), "snapshot-relay-budget "); budgets != 1 {
+					t.Errorf("relay RPC paid %d native inventory budgets, want one", budgets)
+				}
+			}
 			if mode == "daemon-two-budgets" {
 				// This mutation discards the shared deadline at the real native
 				// wait boundary. The real request then pays independent budgets;
@@ -161,6 +166,16 @@ func TestRegisterSnapshotBudgetProbe(t *testing.T) {
 			}
 		})
 	}
+}
+
+func snapshotBudgetCount(proof, prefix string) int {
+	budgets := map[string]bool{}
+	for _, line := range strings.Split(proof, "\n") {
+		if budget, ok := strings.CutPrefix(line, prefix); ok {
+			budgets[budget] = true
+		}
+	}
+	return len(budgets)
 }
 
 func TestRegisterSnapshotBudgetProbeInner(t *testing.T) {
@@ -182,17 +197,12 @@ func TestRegisterSnapshotBudgetProbeInner(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		budgets := map[string]bool{}
-		for _, line := range strings.Split(string(proof), "\n") {
-			if budget, ok := strings.CutPrefix(line, "worker-budget "); ok {
-				budgets[budget] = true
-			}
-		}
-		if len(budgets) == 0 {
+		budgets := snapshotBudgetCount(string(proof), "worker-budget ")
+		if budgets == 0 {
 			t.Fatalf("setup: real worker registration recorded no native budget: %s", proof)
 		}
-		if len(budgets) != 1 {
-			t.Errorf("request received multiple native inventory budgets: %d\n%s", len(budgets), proof)
+		if budgets != 1 {
+			t.Errorf("request received multiple native inventory budgets: %d\n%s", budgets, proof)
 		}
 	}
 	if os.Getenv("DIBS_TEST_SNAPSHOT_MODE") == "retention" {
@@ -288,14 +298,14 @@ const snapshotProbeBudget = `
 type snapshotProbeRequestKey struct{}
 
 func SnapshotProbeRequest(ctx context.Context, tool, name string) context.Context {
- if tool=="register" && name=="worker" {
-  return context.WithValue(ctx,snapshotProbeRequestKey{},true)
+ if tool=="register" && (name=="worker" || name=="snapshot-relay") {
+  return context.WithValue(ctx,snapshotProbeRequestKey{},name)
  }
  return ctx
 }
 
 func snapshotProbeParent(parent context.Context) context.Context {
- if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-two-budgets" && parent.Value(snapshotProbeRequestKey{})==true {
+ if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-two-budgets" && parent.Value(snapshotProbeRequestKey{})=="worker" {
   // Fault control: sibling inventories no longer inherit their request's
   // absolute deadline, so each pays a new nativeSnapshotBudget.
   return context.WithValue(parent,snapshotBudgetKey{},nil)
@@ -304,7 +314,7 @@ func snapshotProbeParent(parent context.Context) context.Context {
 }
 
 func SnapshotProbeExtraInventory(ctx context.Context) {
- if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-two-budgets" && ctx.Value(snapshotProbeRequestKey{})==true {
+ if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-two-budgets" && ctx.Value(snapshotProbeRequestKey{})=="worker" {
   // Actually pay a first stalled inventory budget before the request's
   // normal identity inventory. No synthetic counter increment.
   _,_ = Snapshot(ctx)
@@ -312,7 +322,7 @@ func SnapshotProbeExtraInventory(ctx context.Context) {
 }
 
 func SnapshotProbeSlowReply(ctx context.Context) {
- if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-slow-reply" && ctx.Value(snapshotProbeRequestKey{})==true {
+ if os.Getenv("DIBS_TEST_SNAPSHOT_MODE")=="daemon-slow-reply" && ctx.Value(snapshotProbeRequestKey{})=="worker" {
   // Real response latency unrelated to native inventory is not evidence
   // that registration paid another budget. The ordinary 5s hang guard stays.
   time.Sleep(2*time.Second)
@@ -320,12 +330,13 @@ func SnapshotProbeSlowReply(ctx context.Context) {
 }
 
 func snapshotProbeBudget(parent, wait context.Context) {
- if parent.Value(snapshotProbeRequestKey{})!=true {return}
+ name,ok:=parent.Value(snapshotProbeRequestKey{}).(string)
+ if !ok {return}
  deadline,ok:=wait.Deadline()
  if !ok {panic("native inventory returned no deadline")}
  f,err:=os.OpenFile(os.Getenv("DIBS_TEST_SNAPSHOT_RECEIPT"),os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600)
  if err!=nil {panic(err)}
- if _,err=fmt.Fprintf(f,"worker-budget %d\n",deadline.UnixNano());err!=nil {panic(err)}
+ if _,err=fmt.Fprintf(f,"%s-budget %d\n",name,deadline.UnixNano());err!=nil {panic(err)}
  if err=f.Close();err!=nil {panic(err)}
 }
 `
