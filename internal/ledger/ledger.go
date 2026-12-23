@@ -70,6 +70,8 @@ type Ledger struct {
 
 	// Derived writer activity: background history yields; the writer never waits.
 	historyWriter historyWriterActivity
+	// Optional resource-probe callback, installed before Replay.
+	onHistoryProgress func(records uint64)
 
 	// OnEvents, if set, receives every event regenerated during Replay.
 	OnEvents func([]core.Event)

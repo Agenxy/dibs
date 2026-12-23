@@ -57,11 +57,6 @@ jobs:
         env:
           DIBS_HISTORY_PROBE_ARM: production
         run: mise exec -- go test -count=1 -timeout=20m -run '^TestMailHistoryProductionProbe$' -v ./internal/ledger
-      - name: Verify the large-body marked-heap bound at natural GC pacing
-        if: ${{ !cancelled() && steps.production.outcome != 'skipped' && matrix.case == 'large-body' }}
-        env:
-          DIBS_HISTORY_PROBE_ARM: production-natural
-        run: mise exec -- go test -count=1 -timeout=20m -run '^TestMailHistoryProductionProbe$' -v ./internal/ledger
       - name: Profile a failed 1M simple replay diagnostically
         id: profile
         if: ${{ failure() && steps.production.outcome == 'failure' && matrix.records == 1000000 && matrix.case == 'simple' }}

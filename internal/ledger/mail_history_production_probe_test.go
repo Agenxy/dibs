@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"runtime/metrics"
 	"slices"
 	"strconv"
@@ -55,8 +54,7 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		return
 	}
 	baselineArm := arm == "baseline" || arm == "baseline-repeat-1" || arm == "baseline-repeat-2"
-	naturalLargeBody := arm == "production-natural" && mode == "large-body"
-	if !baselineArm && arm != "production" && !naturalLargeBody {
+	if !baselineArm && arm != "production" {
 		t.Fatal("setup: unknown arm", arm)
 	}
 	// Arms run sequentially in separate processes; each replaces this private
@@ -68,8 +66,11 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
+	var allocations historyWarmAllocations
 	if baselineArm {
 		l.mail = nil
+	} else if count > 0 {
+		l.onHistoryProgress = allocations.sample
 	}
 	st := core.NewState("history-probe", core.DefaultLimits())
 	started := time.Now()
@@ -96,15 +97,6 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		t.Fatal("setup: writer did not reach serving:", err)
 	}
 	bootSeconds := time.Since(started).Seconds()
-	if arm == "production" && mode == "large-body" {
-		// The large-body allocation profile shows transient decode and fold
-		// churn. With the ordinary doubling target, a marked peak of about
-		// 7 MiB can give the collector a goal beyond the observed 8 MiB
-		// headroom. Pin the warm-to-live growth target here. The separately
-		// launched natural arm retains the original marked-heap acceptance.
-		previousGCPercent := debug.SetGCPercent(50)
-		defer debug.SetGCPercent(previousGCPercent)
-	}
 	runtime.GC()
 	var mem runtime.MemStats
 	marked := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
@@ -147,6 +139,17 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		"warming_peak_marked_heap_bytes": warm.marked, "steady_marked_heap_bytes": steadyMarked,
 		"warm_seconds": warm.seconds, "warming_coordination_p99_seconds": warm.p99,
 	}
+	if arm == "production" && count > 0 {
+		wantWindows := (uint64(count) + historyBootstrapChunk - 1) / historyBootstrapChunk
+		if allocations.firstBytes == 0 || allocations.lastRecord != uint64(count) || allocations.windows != wantWindows {
+			t.Fatalf("setup: sampled %d of %d records in %d of %d allocation windows",
+				allocations.lastRecord, count, allocations.windows, wantWindows)
+		}
+		receipt["warming_allocated_bytes"] = allocations.lastBytes - allocations.firstBytes
+		receipt["warming_allocated_peak_bytes_per_record"] = float64(allocations.peakBytes) / float64(allocations.peakRecords)
+		receipt["warming_allocated_peak_first_record"] = allocations.peakFirst + 1
+		receipt["warming_allocated_peak_records"] = allocations.peakRecords
+	}
 	raw, err := json.Marshal(receipt)
 	if err != nil {
 		t.Fatal(err)
@@ -155,28 +158,15 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("HISTORY_PRODUCTION_MEASUREMENT %s", raw)
-	if arm == "production" || naturalLargeBody {
+	if arm == "production" {
 		assertProductionHistoryBudget(t, dir, count, mem.HeapAlloc, seconds)
+		if count > 0 {
+			assertWarmAllocationBudget(t, mode, count, allocations)
+		}
 		baseline := readProductionProbeArm(t, dir, "baseline")
 		proportional := float64(count) * float64(64<<20) / 1_000_000
-		allowance := max(proportional, float64(8<<20))
-		// The runtime's goal includes collector headroom. The observed heap
-		// guard covers actual allocation, including unswept objects.
-		above := float64(warm.heap) - float64(mem.HeapAlloc)
-		goalAbove := float64(warm.goal) - float64(mem.HeapAlloc)
-		t.Logf("HISTORY_WARM_PEAK_BOUND above_steady_bytes=%.0f proportional_bytes=%.0f "+
-			"floor_bytes=%d allowance_bytes=%.0f proportional_pass=%t accepted_pass=%t goal_above_steady_bytes=%.0f metric=heap_alloc",
-			above, proportional, 8<<20, allowance, above <= proportional, above <= allowance, goalAbove)
-		// Architect58415 applies the previously stated56771 fixed working-set
-		// floor. Preserve the proportional verdict alongside the fixed-cost steady bound.
-		if naturalLargeBody {
-			t.Log("natural pacing observed heap is telemetry; the production arm enforces the same observed limit")
-		}
-		if count > 0 && above > allowance && !naturalLargeBody {
-			t.Error("warming observed heap exceeds steady heap plus max(64 MiB per million records, 8 MiB)")
-		}
-		// Marked bytes exclude collector headroom. Half the observed
-		// per-record allowance bounds the live component. The 3 MiB floor
+		// Marked bytes exclude collector headroom. Keep the live component
+		// at 32 MiB per million records. The 3 MiB floor
 		// separates ordinary decoding and folding from the retained-memory
 		// control on the small fixtures.
 		markedAllowance := max(proportional/2, float64(3<<20))

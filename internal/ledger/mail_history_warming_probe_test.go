@@ -22,6 +22,67 @@ type historyWarmMeasurement struct {
 	seconds, p99       float64
 }
 
+// The allocation counters are written only by the private builder. The test reads the
+// result after observing Ready through the index lock.
+type historyWarmAllocations struct {
+	firstBytes, lastBytes, lastRecord uint64
+	peakBytes, peakFirst, peakRecords uint64
+	windows                           uint64
+	metric                            [1]metrics.Sample
+}
+
+func (a *historyWarmAllocations) sample(records uint64) {
+	a.metric[0].Name = "/gc/heap/allocs:bytes"
+	metrics.Read(a.metric[:])
+	allocated := a.metric[0].Value.Uint64()
+	if records == 0 {
+		a.firstBytes, a.lastBytes = allocated, allocated
+		return
+	}
+	windowRecords := records - a.lastRecord
+	windowBytes := allocated - a.lastBytes
+	if windowBytes*a.peakRecords > a.peakBytes*windowRecords || a.windows == 0 {
+		a.peakBytes, a.peakFirst, a.peakRecords = windowBytes, a.lastRecord, windowRecords
+	}
+	a.lastBytes, a.lastRecord = allocated, records
+	a.windows++
+}
+
+func assertWarmAllocationBudget(t *testing.T, mode string, count int, measured historyWarmAllocations) {
+	t.Helper()
+	type fixture struct {
+		mode    string
+		records int
+	}
+	// Highest allocation rate in any builder window on main e9d67897
+	// (Go 1.27.5, darwin/arm64), rounded up to whole bytes per record.
+	mainPeaks := map[fixture]uint64{
+		{"simple", 100_000}:        7_614,
+		{"simple", 1_000_000}:      10_332,
+		{"simple", 2_000_000}:      10_234,
+		{"many", 1_000_000}:        11_695,
+		{"rich", 1_000_000}:        11_918,
+		{"adopt-merge", 1_000_000}: 11_787,
+		{"large-body", 100_000}:    62_411,
+	}
+	mainPeak, ok := mainPeaks[fixture{mode, count}]
+	if !ok {
+		t.Fatalf("setup: no warm allocation budget for %s at %d records", mode, count)
+	}
+	// Allow 25% above the measured peak, rounded up to the next KiB per
+	// record, for process-wide runtime and foreground coordination costs.
+	const kibibyte = 1 << 10
+	withMargin := mainPeak + (mainPeak+3)/4
+	budget := ((withMargin + kibibyte - 1) / kibibyte) * kibibyte
+	peak := float64(measured.peakBytes) / float64(measured.peakRecords)
+	passed := measured.peakBytes <= budget*measured.peakRecords
+	t.Logf("HISTORY_WARM_ALLOCATION_BOUND first_record=%d records=%d peak_bytes_per_record=%.2f budget_bytes_per_record=%d accepted_pass=%t",
+		measured.peakFirst+1, measured.peakRecords, peak, budget, passed)
+	if !passed {
+		t.Errorf("warming allocation exceeds the %s budget of %d bytes per record", mode, budget)
+	}
+}
+
 // Each arm may append real coordination ops after replay, so it MUST get its
 // own byte-identical copy. Setup I/O is outside both arms' replay timing.
 func copyHistoryProbeLedger(t *testing.T, source, destination string) string {
