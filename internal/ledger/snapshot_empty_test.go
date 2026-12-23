@@ -25,6 +25,17 @@ func TestSnapshotKeepsObservableEmptySessionAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := led.Close(); err != nil {
+		t.Fatal("close actual committed ledger:", err)
+	}
+	rawReplay := reopen(t, path)
+	if rawReplay.Agents["worker"].SessionAliases != nil || rawReplay.Agents["worker"].GuessedSessions != nil {
+		t.Fatal("setup: raw replay must have the omitted session arrays")
+	}
+	raw, err := json.Marshal(rawReplay.Board())
+	if err != nil || !bytes.Equal(before, raw) {
+		t.Errorf("raw replay changed observable board JSON: %v\nlive %s\nraw %s", err, before, raw)
+	}
 	snapshot := filepath.Join(filepath.Dir(path), SnapshotName)
 	if err := writeSnapshot(snapshot, SnapshotHeader{Serial: st.Serial, Node: "test"}, st, led.box); err != nil {
 		t.Fatal(err)
@@ -32,6 +43,9 @@ func TestSnapshotKeepsObservableEmptySessionAliases(t *testing.T) {
 	_, restored, exists, err := readSnapshot(snapshot, led.box)
 	if err != nil || !exists {
 		t.Fatal("actual snapshot read:", err)
+	}
+	if restored.Agents["worker"].SessionAliases != nil || restored.Agents["worker"].GuessedSessions != nil {
+		t.Fatal("setup: real gob snapshot must erase the empty session slices")
 	}
 	after, err := json.Marshal(restored.Board())
 	if err != nil || !bytes.Equal(before, after) {
@@ -42,12 +56,13 @@ func TestSnapshotKeepsObservableEmptySessionAliases(t *testing.T) {
 // Enumerate every exported slice field reachable from State, including nested
 // pointer/map values. The log distinguishes gob shape loss from JSON omission;
 // the actual board test above decides whether the loss is observable.
-func TestGobEmptyStateSliceInventory(t *testing.T) {
-	type field struct {
-		owner reflect.Type
-		index int
-	}
-	fields := map[string]field{}
+type stateSliceField struct {
+	owner reflect.Type
+	index int
+}
+
+func stateSliceInventory() map[string]stateSliceField {
+	fields := map[string]stateSliceField{}
 	seen := map[reflect.Type]bool{}
 	var visit func(reflect.Type)
 	visit = func(typ reflect.Type) {
@@ -67,13 +82,23 @@ func TestGobEmptyStateSliceInventory(t *testing.T) {
 					continue
 				}
 				if f.Type.Kind() == reflect.Slice {
-					fields[typ.String()+"."+f.Name] = field{typ, i}
+					fields[typ.String()+"."+f.Name] = stateSliceField{typ, i}
 				}
 				visit(f.Type)
 			}
+		case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+			reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func,
+			reflect.Interface, reflect.String, reflect.UnsafePointer:
+			// Scalar/opaque leaves contain no statically reachable slice field.
 		}
 	}
 	visit(reflect.TypeFor[core.State]())
+	return fields
+}
+
+func TestGobEmptyStateSliceInventory(t *testing.T) {
+	fields := stateSliceInventory()
 	if len(fields) == 0 {
 		t.Fatal("inventory did not reach any State slice")
 	}

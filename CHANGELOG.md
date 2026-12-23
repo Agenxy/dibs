@@ -13,6 +13,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Snapshot restoration no longer changes empty session arrays on the board or
+  newly minted merge/recovery preview fingerprints. Fresh previews use explicit
+  merge-v3/recovery-v4 formats and a durable reader requirement; historical
+  encodings remain unchanged. Older pending approvals can recover only erased
+  nil/empty membership-evidence, membership-footprint and space-queue encodings,
+  with all other inputs still checked. This compatibility search is limited to
+  five empty fields (32 variants); larger old previews refuse with the exact
+  re-preview call instead of doing unbounded work. No approval is automatic.
 - New sends, linked delivery receipts and registration retries record the
   non-drop limits that choose response clocks and retry/reattach behavior.
   Raw and snapshot-tail replay use those recorded inputs, not today's limits;

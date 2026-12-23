@@ -49,12 +49,13 @@ func (imports collectionGuardImports) Import(path string) (*types.Package, error
 }
 
 type collectionGuard struct {
-	fields  map[types.Object]bool
-	funcs   map[*ssa.Function]bool
-	origins map[ssa.Value]bool
-	memory  map[collectionLocation]bool
-	returns map[*ssa.Function]map[int]bool
-	changed bool
+	fields         map[types.Object]bool
+	funcs          map[*ssa.Function]bool
+	origins        map[ssa.Value]bool
+	memory         map[collectionLocation]bool
+	returns        map[*ssa.Function]map[int]bool
+	returnedFields map[collectionReturn]bool
+	changed        bool
 }
 
 func buildCollectionGuard(t *testing.T, fset *token.FileSet, files []*ast.File, path string, config *types.Config) *collectionGuard {
@@ -81,7 +82,7 @@ func buildCollectionGuard(t *testing.T, fset *token.FileSet, files []*ast.File, 
 	g := &collectionGuard{
 		fields: stateCollectionFields(pkg.Pkg), funcs: map[*ssa.Function]bool{},
 		origins: map[ssa.Value]bool{}, memory: map[collectionLocation]bool{},
-		returns: map[*ssa.Function]map[int]bool{},
+		returns: map[*ssa.Function]map[int]bool{}, returnedFields: map[collectionReturn]bool{},
 	}
 	for _, object := range info.Defs {
 		if object, ok := object.(*types.Func); ok {
@@ -179,6 +180,10 @@ func collectionAddress(value ssa.Value) collectionLocation {
 
 func (g *collectionGuard) copyMemory(from, into ssa.Value) {
 	source, target := collectionAddress(from), collectionAddress(into)
+	g.copyMemoryLocations(source, target)
+}
+
+func (g *collectionGuard) copyMemoryLocations(source, target collectionLocation) {
 	for address := range g.memory {
 		if address.base != source.base || address.path != source.path && !strings.HasPrefix(address.path, source.path+".") {
 			continue
@@ -214,6 +219,9 @@ func (g *collectionGuard) propagate(fn *ssa.Function, instruction ssa.Instructio
 			g.mark(instruction)
 		}
 	case *ssa.Field:
+		source := collectionAddress(instruction.X)
+		source.path += "." + strconv.Itoa(instruction.Field)
+		g.copyMemoryLocations(source, collectionAddress(instruction))
 		if g.stateSlice(instruction.X.Type(), instruction.Field) {
 			g.mark(instruction)
 		}
@@ -225,6 +233,10 @@ func (g *collectionGuard) propagate(fn *ssa.Function, instruction ssa.Instructio
 	case *ssa.UnOp:
 		if instruction.Op == token.MUL {
 			g.copyMemory(instruction.X, instruction)
+		}
+	case *ssa.Phi:
+		for _, edge := range instruction.Edges {
+			g.copyMemory(edge, instruction)
 		}
 	case *ssa.MapUpdate:
 		if g.origins[instruction.Value] {
@@ -252,6 +264,7 @@ func (g *collectionGuard) propagate(fn *ssa.Function, instruction ssa.Instructio
 
 func (g *collectionGuard) recordReturns(fn *ssa.Function, ret *ssa.Return) {
 	for i, result := range ret.Results {
+		g.recordReturnedFields(fn, i, result)
 		if !g.origins[result] || g.returns[fn][i] {
 			continue
 		}

@@ -477,13 +477,26 @@ func validateSnapshotFeatures(h SnapshotHeader) error {
 		}
 		seen[name] = true
 		declared := slices.ContainsFunc(snapshotFeatures, func(f snapshotFeature) bool { return f.name == name })
-		// Blob and retention decisions are op-only. RequiredFeatures keeps their fence after
-		// compaction, without adding or assigning any new snapshot state field.
+		// Recorded inputs and canonical preview encodings add no new State
+		// fields. RequiredFeatures keeps their reader fence after compaction;
+		// FeatureData also identifies retained new-format preview envelopes.
 		if !core.SupportsV17Feature(name) && !core.SupportsReaderRequirement(core.OpRequireV19Features, name) &&
-			name != core.FeatureBlobAdmissionInputs && name != core.FeatureRetentionInputs &&
-			name != core.FeatureFoldInputs && !declared {
+			!snapshotEncodingRequirement(name) && !declared {
 			return fmt.Errorf("snapshot requires feature %q; upgrade dibd before opening this board", name)
 		}
 	}
 	return nil
+}
+
+// These formats change encodings/recorded inputs, not snapshot field ownership.
+// Do not generalize this to every v24 feature: new State fields still need their
+// explicit snapshotFeatures coverage entry above.
+func snapshotEncodingRequirement(name string) bool {
+	switch name {
+	case core.FeatureBlobAdmissionInputs, core.FeatureRetentionInputs, core.FeatureFoldInputs,
+		core.FeatureCanonicalPreviewCollections:
+		return true
+	default:
+		return false
+	}
 }

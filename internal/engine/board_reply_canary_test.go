@@ -98,7 +98,10 @@ func TestLiveBoardReplyProjectionPreservesBytesAndFold(t *testing.T) {
 				}
 			}
 		}
-		resultHash := boardReplyHash(t, res)
+		// Keep every historical hash. This helper first checks the exact new
+		// public array shape, then reverses only those two session fields on
+		// copies; all other reply bytes and all fold/event bytes stay covered.
+		resultHash := boardReplyHash(t, beforeCanonicalBoardArrays(t, res, e.state))
 		foldHash := boardReplyHash(t, []any{foldWithoutNewConfiguredLimits(t, e.state), e.ring})
 		t.Logf("BOARD_REPLY_CANARY %s %s %s", entry.name, resultHash, foldHash)
 		expected, ok := want[entry.name]

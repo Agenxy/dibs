@@ -51,7 +51,11 @@ func (g *collectionGuard) call(instruction ssa.CallInstruction) {
 			if index < len(fn.Params) && g.origins[argument] {
 				g.mark(fn.Params[index])
 			}
+			if index < len(fn.Params) {
+				g.copyMemory(argument, fn.Params[index])
+			}
 		}
+		g.copyReturnedFields(fn, 0, instruction.Value())
 		if g.callResultOrigin(common, 0) {
 			g.mark(instruction.Value())
 		}
@@ -80,6 +84,9 @@ func (g *collectionGuard) callResultOrigin(common *ssa.CallCommon, index int) bo
 func (g *collectionGuard) extract(extract *ssa.Extract) {
 	switch tuple := extract.Tuple.(type) {
 	case *ssa.Call:
+		for _, fn := range g.callees(tuple.Common()) {
+			g.copyReturnedFields(fn, extract.Index, extract)
+		}
 		if g.callResultOrigin(tuple.Common(), extract.Index) {
 			g.mark(extract)
 		}
