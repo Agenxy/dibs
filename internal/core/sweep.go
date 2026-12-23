@@ -28,6 +28,7 @@ const neverShownAliveDetail = "recipient alive and its claims still stand, but i
 
 func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 	var evs []Event
+	limits := op.sweepRetention(s.Limits)
 	// Probed, not assumed.
 	//
 	// AlivePIDs is a positive-only set, so `alive[pid]` returns false for a
@@ -127,11 +128,11 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 				})
 			}
 		case StatusStale:
-			if now.Sub(l.StaleSince) > s.Limits.StaleGrace {
+			if now.Sub(l.StaleSince) > limits.StaleGrace {
 				evs = append(evs, s.archive(l, op, now)...)
 			}
 		case StatusDormant:
-			if now.Sub(l.DormantSince) > s.Limits.DormancyMax {
+			if now.Sub(l.DormantSince) > limits.DormancyMax {
 				evs = append(evs, s.archive(l, op, now)...)
 			}
 		}
@@ -142,7 +143,7 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 	// Claim lease expiry: renewable lease + hard max life.
 	var kept []*Claim
 	for _, c := range s.Claims {
-		if now.Sub(c.Renewed) > s.Limits.ClaimLease || now.Sub(c.Acquired) > s.Limits.ClaimMaxLife {
+		if now.Sub(c.Renewed) > limits.ClaimLease || now.Sub(c.Acquired) > limits.ClaimMaxLife {
 			evs = append(evs, Event{
 				Type: "claim.expired", Agent: c.Agent,
 				Data: map[string]any{"path": c.Path, "cause": "lease"},
@@ -255,12 +256,12 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 		}})
 	}
 
-	gcEvents, pruned := s.gc(now, op.PurgeMail, op.V7Semantics, op.KeepOwed)
+	gcEvents, pruned := s.gcWithLimits(now, op.PurgeMail, op.V7Semantics, op.KeepOwed, limits)
 	evs = append(evs, gcEvents...)
 	if s.gcRestartNotices() {
 		pruned = true
 	}
-	evs = append(evs, s.gcBlobs(now, 0, op.BlobMaxAge)...) // TTL/age/cap blob eviction (A5)
+	evs = append(evs, s.gcBlobsWithLimits(now, 0, op.BlobMaxAge, limits)...) // TTL/age/cap blob eviction (A5)
 
 	// Ledger the sweep if it MUTATED anything, not only if it announced
 	// something.
@@ -317,20 +318,20 @@ func (s *State) archive(l *Agent, op *Op, now time.Time) []Event {
 	return append(evs, s.departAllChannels(l.ID)...)
 }
 
-// gc prunes replayable state deterministically (SPEC §4, §11): consumed
+// gcWithLimits prunes replayable state deterministically (SPEC §4, §11): consumed
 // terminal messages; unconsumed terminal beyond per-agent retention (advancing
 // the recipient's loss watermark); archived agents past retention (with their
 // nonces and dedup records); dedup records past the lesser-of bound.
 // purgeMail is the sweep op's own decision, threaded in rather than assumed:
 // see Op.PurgeMail. A sweep from before that field existed keeps the semantics
 // it was written under, because replay runs today's fold over yesterday's ops.
-func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]Event, bool) {
+func (s *State) gcWithLimits(now time.Time, purgeMail, clampWatermark, keepOwed bool, limits Limits) ([]Event, bool) {
 	var evs []Event
 	// pruned records mutation that emits no event. See applySweep: a deletion the
 	// ledger never hears about is a deletion replay will not repeat.
 	pruned := false
 
-	annEvents := s.gcAnnouncements()
+	annEvents := s.gcAnnouncementsWithRetention(limits.AnnouncementRetention)
 	evs = append(evs, annEvents...)
 
 	// Consumed terminal messages go immediately; unconsumed terminal beyond
@@ -346,7 +347,7 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 		if m.Tracked && now.Sub(m.SentAt) <= TaskTTL {
 			continue // an MCP task its sender may still poll: see Message.Tracked
 		}
-		if m.Terminal() && m.Consumed && m.consumedRetentionExpired(now, s.Limits.ConsumedRetention) {
+		if m.Terminal() && m.Consumed && m.consumedRetentionExpired(now, limits.ConsumedRetention) {
 			delete(s.Messages, serial) // sender had its read window (real-agent finding)
 			s.mailChanged()
 			pruned = true
@@ -358,11 +359,11 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 	}
 	for _, agent := range sortedKeys(perAgent) {
 		ms := perAgent[agent]
-		if len(ms) <= s.Limits.TerminalRetention {
+		if len(ms) <= limits.TerminalRetention {
 			continue
 		}
 		sortMessages(ms)
-		evict := ms[:len(ms)-s.Limits.TerminalRetention]
+		evict := ms[:len(ms)-limits.TerminalRetention]
 		l := s.Agents[agent]
 		// THE FENCE THIS SWEEP FOUND, which the clamp below may not go under.
 		// Registration raises the watermark to hide a previous occupant's
@@ -445,7 +446,7 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 		}
 		// Retention counts from the ledgered archival itself (replayable),
 		// never from the earlier dormant/stale transition.
-		if l.ArchivedAt.IsZero() || now.Sub(l.ArchivedAt) <= s.Limits.ArchiveRetention {
+		if l.ArchivedAt.IsZero() || now.Sub(l.ArchivedAt) <= limits.ArchiveRetention {
 			continue
 		}
 		delete(s.Agents, id)
@@ -562,7 +563,7 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 	// Dedup records: lesser of window and per-agent cap (SPEC §4).
 	counts := map[string][]*DedupRec{}
 	for k, rec := range s.Dedup {
-		if now.Sub(rec.At) > s.Limits.DedupWindow {
+		if now.Sub(rec.At) > limits.DedupWindow {
 			delete(s.Dedup, k)
 			pruned = true
 			continue
@@ -572,7 +573,7 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 	// Sorted by agent so eviction order does not depend on map iteration.
 	for _, agent := range sortedKeys(counts) {
 		recs := counts[agent]
-		if len(recs) <= s.Limits.DedupPerAgent {
+		if len(recs) <= limits.DedupPerAgent {
 			continue
 		}
 		// Tie-broken by ID, because timestamps collide.
@@ -589,7 +590,7 @@ func (s *State) gc(now time.Time, purgeMail, clampWatermark, keepOwed bool) ([]E
 			}
 			return strings.Compare(a.ID, b.ID)
 		})
-		for _, rec := range recs[:len(recs)-s.Limits.DedupPerAgent] {
+		for _, rec := range recs[:len(recs)-limits.DedupPerAgent] {
 			delete(s.Dedup, dedupKey(rec.Agent, rec.ID))
 			pruned = true
 		}
@@ -1088,7 +1089,10 @@ func (s *State) siblingByName(name, exclude string) *Agent {
 // Deterministic, like the rest of the fold: eligible announcements are ordered by
 // serial and the oldest go first, so a replay prunes identically.
 func (s *State) gcAnnouncements() []Event {
-	keep := s.Limits.AnnouncementRetention
+	return s.gcAnnouncementsWithRetention(s.Limits.AnnouncementRetention)
+}
+
+func (s *State) gcAnnouncementsWithRetention(keep int) []Event {
 	if keep <= 0 {
 		return nil
 	}

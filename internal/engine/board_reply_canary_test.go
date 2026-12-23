@@ -6,8 +6,11 @@ package engine
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/gob"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +20,12 @@ import (
 func TestLiveBoardReplyProjectionPreservesBytesAndFold(t *testing.T) {
 	now := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
 	e := New(core.NewState("reply-canary", core.DefaultLimits()), &memLedger{}, deadProber{})
+	// This canary guards the historical reply/fold bytes, not the newly
+	// recorded reader requirement. Preseed only that requirement to avoid a
+	// new marker shifting every later serial. The dormant-step counterweight
+	// below tests the UNNORMALISED writer against exactly one explicit marker
+	// followed by the legacy fold; every historical hash remains unchanged.
+	e.state.RequiredFeatures = []string{core.FeatureRetentionInputs}
 	empty := []uint64{}
 	type step struct {
 		name string
@@ -64,6 +73,9 @@ func TestLiveBoardReplyProjectionPreservesBytesAndFold(t *testing.T) {
 	}
 	for n, entry := range steps {
 		at := now.Add(time.Duration(n) * time.Second)
+		if entry.name == "dormant" {
+			assertRetentionCanaryFenceDelta(t, e, entry.op, at)
+		}
 		res, err := e.applyAndLedger(&entry.op, at)
 		if err != nil {
 			t.Fatalf("setup %s: %v", entry.name, err)
@@ -112,7 +124,12 @@ func boardReplyHash(t *testing.T, value any) string {
 // the daemon's configuration for them, so neither is a ledger output.
 func foldWithoutNewConfiguredLimits(t *testing.T, st *core.State) json.RawMessage {
 	t.Helper()
-	raw, err := json.Marshal(st)
+	if !slices.Equal(st.RequiredFeatures, []string{core.FeatureRetentionInputs}) {
+		t.Fatal("canary normalisation may omit exactly the new retention requirement, nothing else")
+	}
+	copy := *st
+	copy.RequiredFeatures = nil
+	raw, err := json.Marshal(&copy)
 	if err != nil {
 		t.Fatal("setup: canonical canary encoding", err)
 	}
@@ -126,4 +143,54 @@ func foldWithoutNewConfiguredLimits(t *testing.T, st *core.State) json.RawMessag
 		raw = bytes.Replace(raw, []byte(field), nil, 1)
 	}
 	return raw
+}
+
+func assertRetentionCanaryFenceDelta(t *testing.T, before *Engine, op core.Op, at time.Time) {
+	t.Helper()
+	clone := func() *core.State {
+		t.Helper()
+		var buf bytes.Buffer
+		var state core.State
+		if err := gob.NewEncoder(&buf).Encode(before.state); err != nil {
+			t.Fatal(err)
+		}
+		if err := gob.NewDecoder(&buf).Decode(&state); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(state.RequiredFeatures, []string{core.FeatureRetentionInputs}) {
+			t.Fatal("setup: counterweight must remove only the preseeded retention requirement")
+		}
+		state.RequiredFeatures = nil
+		return &state
+	}
+	// Expected delta is explicit, not a new golden hash: one requirement op,
+	// then the unchanged nil-carrier core fold, including exact serials/events.
+	expected := clone()
+	marker := &core.Op{Kind: core.OpRequireV24Features, RequiredFeatures: []string{core.FeatureRetentionInputs}}
+	_, markerEvents, err := expected.Apply(marker, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := op
+	legacy.Retention = nil
+	wantResult, events, err := expected.Apply(&legacy, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRing := append(slices.Clone(before.ring), markerEvents...)
+	wantRing = append(wantRing, events...)
+	led := &memLedger{}
+	actual := New(clone(), led, deadProber{}, slices.Clone(before.ring))
+	gotResult, err := actual.applyAndLedger(&op, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(led.ops) != 2 || led.ops[0].Kind != core.OpRequireV24Features ||
+		!slices.Equal(led.ops[0].RequiredFeatures, []string{core.FeatureRetentionInputs}) || led.ops[1].Kind != op.Kind {
+		t.Fatal("unnormalised writer added something other than the single retention marker before its effect")
+	}
+	if boardReplyHash(t, actual.state) != boardReplyHash(t, expected) ||
+		!reflect.DeepEqual(actual.ring, wantRing) || !reflect.DeepEqual(gotResult, wantResult) {
+		t.Fatal("unnormalised canary differs beyond the one requirement and its serial/event consequences")
+	}
 }

@@ -15,6 +15,17 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- New post/merge trims, mailbox displacement and sweep retention decisions
+  record their effective limits, so changed configuration no longer changes
+  those historical drops on raw replay versus snapshot replay. Legacy ops keep
+  their existing behavior; older readers refuse new ledgers and snapshots with
+  upgrade guidance. The reader requirement is recorded once at startup before
+  requests, not at an arbitrary maintenance tick. After that first boot, an
+  older daemon without this feature cannot run the updated board: replacing
+  only the binary is not a rollback. Use the verified pre-upgrade board copy
+  saved by upgrade or direct-start protection; saving that copy does not
+  automate restoration. Non-drop fold inputs such as deadlines remain a
+  separate follow-up; this does not retroactively repair old history.
 - RISC-V CI retains per-test JSON timings and reports each package's slowest
   tests after failure or timeout, without changing its test selection or limits.
 

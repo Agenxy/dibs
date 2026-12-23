@@ -32,6 +32,28 @@ disk-intensive work finish if the copy timed out, then start `dibd` again.
 When the daemon has no previous binary to verify the copy with, the receipt
 records that distinction.
 
+## Recorded retention inputs and rollback
+
+On the first engine startup with `recorded-retention-inputs/v1`, Dibs writes
+the reader requirement before serving requests, even on an empty board. An
+older daemon without this feature then refuses that ledger and its compacted
+snapshot. **Replacing only the binary with an older one cannot roll that board
+back.** Do not delete the requirement or prune history to get past the refusal.
+
+Use the verified pre-upgrade copy described above if a way back is needed.
+It must preserve the entire pre-upgrade board and compatible software, not
+just the executable or `dibs.toml`. The wake-setting migration's config backup
+alone is not a board backup.
+
+To return to the older build, stop the writer and use that build with the
+complete pre-upgrade copy, retaining the newer board separately. The restored
+board lacks coordination recorded after the copy; do not merge later ledger
+records into it or restore over a live writer. Without a pre-upgrade board
+copy, keep using a daemon that understands the requirement instead of trying
+an older binary. The automatic recovery of a failed service cutover restarts
+the installed build; it is not a data-format rollback. Automated board restore
+remains a separate change.
+
 ## Reader fence and rollback from v0.0.17
 
 The reader-fence change writes `require_dibs_v0.0.17` before the first new
