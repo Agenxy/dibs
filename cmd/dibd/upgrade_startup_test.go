@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+//go:build darwin || linux
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/ledger"
+	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/testport"
+)
+
+func TestDirectUpgradeStartSavesBeforeStartupReaderFence(t *testing.T) {
+	dir, ledgerPath, before := unfencedUpgradeBoard(t)
+	_, stop := qStartBoard(t, dir)
+	stop()
+
+	cuts, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(dir), "cut-*", "upgrade-cut.json"))
+	if err != nil || len(cuts) != 1 {
+		t.Fatalf("direct restart did not publish one cut: %v %v", cuts, err)
+	}
+	var cut boardbackup.UpgradeCut
+	body, err := os.ReadFile(cuts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, &cut); err != nil {
+		t.Fatal(err)
+	}
+	saved := cut.Check.Cut
+	if cut.PreviousVerified || saved.Serial != 2 || !slices.Contains(cut.Check.Missing, core.FeatureDesktopApproval) {
+		t.Fatalf("cut did not describe the unfenced previous state: %+v", cut)
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(cuts[0]), "ledger.jsonl"))
+	if err != nil || !bytes.Equal(raw, before) {
+		t.Fatalf("cut did not retain the pre-fence ledger bytes: %v", err)
+	}
+	baseline, _, err := boardbackup.Replay(filepath.Dir(cuts[0]), saved)
+	if err != nil || slices.Contains(baseline.RequiredFeatures, core.FeatureDesktopApproval) {
+		t.Fatalf("saved cut was fenced or unreadable: %v", err)
+	}
+	after, err := os.ReadFile(ledgerPath)
+	if err != nil || !bytes.Contains(after, []byte(core.OpRequireV17Features)) {
+		t.Fatalf("fixture did not trigger the startup reader fence: %v", err)
+	}
+}
+
+func TestDirectUpgradeStartRefusesBeforeAppendingWhenCutFails(t *testing.T) {
+	dir, ledgerPath, before := unfencedUpgradeBoard(t)
+	if err := os.WriteFile(filepath.Join(dir, "unclassified-test-file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := procexec.Command(ctx, os.Args[0], "-test.run=^TestQDaemonChild$")
+	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""),
+		"DIBS_Q_DAEMON_CHILD=1", "DIBS_DIR="+dir, "DIBS_ADDR="+port.Addr)
+	port.Release(t)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil || err == nil || !strings.Contains(string(out), "unclassified upgrade state") {
+		t.Fatalf("startup did not refuse the failed cut: %v %s", err, out)
+	}
+	after, err := os.ReadFile(ledgerPath)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("failed cut changed the ledger: %v", err)
+	}
+}
+
+func unfencedUpgradeBoard(t *testing.T) (string, string, []byte) {
+	t.Helper()
+	dir := filepath.Join(qShortDir(t), "board")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const node = "cut-test"
+	for name, value := range map[string]string{"node_id": node, "local.secret": qFixtureSecret} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ledger.jsonl")
+	led, err := ledger.Open(path, node, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	state := core.NewState(node, core.DefaultLimits())
+	now := time.Now().UTC()
+	for _, op := range []*core.Op{
+		{Kind: core.OpRegister, Name: "cut-fixture-agent", NewToken: "fixture-token"},
+		{
+			Kind: core.OpSetDesktopApprovalSetting, Token: "fixture-token", SettingValue: "true",
+			SettingKey: core.DesktopApprovalSettingKey,
+		},
+	} {
+		if _, _, err := state.Apply(op, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := led.Append(state.Serial, now, op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := led.Close(); err != nil {
+		t.Fatal(err)
+	}
+	bytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, path, bytes
+}

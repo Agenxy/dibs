@@ -53,6 +53,7 @@ var dataFiles = map[string]fileClass{
 	"guest-ca.pem":                   {control, "guest trust root"},
 	"guest-ca-key.pem":               {control, "guest issuer key"},
 	"machine":                        {control, "source identity for relocation"},
+	servingBuildFile:                 {control, "last admitted reader build"},
 	"host_id":                        {control, "source host binding"},
 	"supgang_node_id":                {control, "source host binding"},
 	"supgang_node_id.pending":        {control, "pending host identity evidence"},

@@ -76,7 +76,7 @@ func ReadUpgradeCut(dir string) (UpgradeCut, error) {
 	}
 	saved := cut.Check.Cut
 	if saved.Version != 1 || saved.Node == "" || (saved.Serial != 0 || saved.Head != "") && !digestString(saved.Head) ||
-		!digestString(cut.PreviousID) || !digestString(cut.PreviousCLI) || cut.Previous == "" {
+		!hasValidCutPayload(cut) {
 		return UpgradeCut{}, errors.New("invalid pre-upgrade cut receipt")
 	}
 	var guard restoreGuard
@@ -87,6 +87,13 @@ func ReadUpgradeCut(dir string) (UpgradeCut, error) {
 		return UpgradeCut{}, errors.New("retained cut and its cold fence disagree")
 	}
 	return cut, nil
+}
+
+func hasValidCutPayload(cut UpgradeCut) bool {
+	if cut.Previous == "" {
+		return !cut.PreviousVerified && cut.PreviousID == "" && cut.PreviousCLI == ""
+	}
+	return digestString(cut.PreviousID) && digestString(cut.PreviousCLI)
 }
 
 func sameReceiptCut(a, b ReceiptCut) bool {

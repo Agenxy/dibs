@@ -343,6 +343,10 @@ func run() error {
 	if old := oldVocabularyFailure(*dir); old != nil {
 		return old
 	}
+	startupCut, err := prepareUpgradeStartup(*dir, nodeID, led, limits)
+	if err != nil {
+		return err
+	}
 	// History older than [ledger] history is folded into the snapshot during
 	// this replay and dropped from the file, so the next start replays only
 	// what is kept.
@@ -360,16 +364,7 @@ func run() error {
 		// operator was left with `replay: replay apply serial 416: E_AGENT_CLOSED`
 		// and no next step at all: a fault with no corrective action, on the one
 		// surface where the whole product is unavailable until it is resolved.
-		return fmt.Errorf("%w\n\n"+
-			"  This board cannot be rebuilt from its own ledger: one record will not\n"+
-			"  apply, so every record after it describes a board that no longer follows.\n"+
-			"  The ledger file is intact and nothing has been changed.\n\n"+
-			"  See what is there:      dibs verify %s\n"+
-			"  Recover the board:      dibs admin repair-ledger\n"+
-			"                          (keeps every record up to the last one that\n"+
-			"                          applies, archives the original beside it, and\n"+
-			"                          shows you what it would discard before doing it)",
-			err, filepath.Join(*dir, "ledger.jsonl"))
+		return startupReplayFailure(*dir, err)
 	}
 	if err := boardbackup.CheckRestoreCut(*dir, nodeID, st.Serial, led.HeadHash()); err != nil {
 		return err
@@ -745,6 +740,7 @@ func run() error {
 	}
 	up = append(up, "hint", "run `dibs web` for a board link, `dibs mcp-config` for the agent config")
 	slog.Info("dibd up", up...)
+	pruneStartupUpgradeCuts(*dir, nodeID, startupCut)
 	warnIfTheFirewallWillSwallowThis(listenAddr)
 	clientDriftBanners = clientDriftBannerAllowed(runtime.GOOS, *opts.appService)
 	go monitorClientDrift(ctx, eng, *dir)

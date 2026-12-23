@@ -8,9 +8,12 @@ writer and saves a verified private copy before starting the candidate. The
 path and serial are printed. The copy includes encrypted board state,
 attachments, and required same-host credentials, and records the previous
 verified software payload. The upgrade keeps the two latest verified cuts
-after a successful cutover. These cuts cover upgrades that use the command and
-have an identifiable previous payload. They replace the manual data-copy step
-on that path and stay on the same machine.
+after a successful cutover. The copies stay on the same machine.
+
+If Homebrew has already replaced the installed files, `dibs upgrade` uses a
+matching retained payload or fetches the serving daemon's exact published
+release with signature and digest verification. It keeps a copy of the build
+that comes up for the next upgrade.
 
 `dibs upgrade --dry-run` reports whether a copy is planned. If the previous
 payload cannot be identified or the copy cannot be made and verified, upgrade
@@ -18,12 +21,19 @@ refuses to start the candidate.
 An unclassified file or directory is reported before stopping. Keep
 operator-created files outside the selected board directory.
 
+The daemon also protects a direct restart after package replacement. It opens
+the board under its writer lock, verifies a cut before it compacts or writes
+a new reader requirement, and refuses to start if the copy fails. When it
+has no previous binary to verify with, the receipt records that distinction.
+
 On the same host, run `dibs upgrade --rollback --dry-run` to preview restoring
 the newest verified cut and its previous build. The preview shows the serial
 range that would be left behind and counts the operation kinds still available
 in that range. For compacted history it reports how many serials lack detail.
 An adopted board can use `--rollback-cut=<absolute path>` for a cut in a
 sibling upgrade-cut store.
+Automatic rollback requires a cut with verified previous binaries. A direct
+startup cut without those binaries remains available for offline recovery.
 
 Use the confirmation command printed by the preview. The confirmation names
 both the cut and the current ledger head. If the head changes before the writer

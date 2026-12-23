@@ -35,16 +35,24 @@ const upgradeManifest = "upgrade-cut.json"
 // UpgradeCut pairs a stopped board with the retained software payload. The
 // receipt describes where the payload lives and what was verified.
 type UpgradeCut struct {
-	Previous    string       `json:"previous_payload"`
-	PreviousID  string       `json:"previous_daemon_sha256"`
-	PreviousCLI string       `json:"previous_cli_sha256"`
-	Check       UpgradeCheck `json:"check"`
+	Previous         string       `json:"previous_payload"`
+	PreviousID       string       `json:"previous_daemon_sha256"`
+	PreviousCLI      string       `json:"previous_cli_sha256"`
+	PreviousVersion  string       `json:"previous_version,omitempty"`
+	PreviousVerified bool         `json:"previous_verified"`
+	Check            UpgradeCheck `json:"check"`
 }
 
 // UpgradeStore is a private sibling of the active data directory, so earlier
 // software and data copies never become inputs to a later copy.
 func UpgradeStore(dir string) string {
 	return filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-upgrade-cuts")
+}
+
+// UpgradePayloadCache holds one working payload independently of its install
+// path. A published board cut embeds its own pair when using this cache.
+func UpgradePayloadCache(dir string) string {
+	return filepath.Join(UpgradeStore(dir), "last-payload")
 }
 
 // SaveUpgradeCut saves the exact stopped generation. The caller holds the
@@ -63,8 +71,11 @@ func SaveUpgradeCut(
 	if err := stageUpgradeState(ctx, dir, stage, receipt.Check.Cut); err != nil {
 		return "", err
 	}
-	if err := verify(stage); err != nil {
-		return "", fmt.Errorf("previous daemon could not verify the captured board: %w", err)
+	if verify != nil {
+		if err := verify(stage); err != nil {
+			return "", fmt.Errorf("previous daemon could not verify the captured board: %w", err)
+		}
+		receipt.PreviousVerified = true
 	}
 	data, err := json.Marshal(receipt)
 	if err != nil {

@@ -23,14 +23,12 @@ import (
 // said so: "It does NOT fetch anything." That is a defensible split between
 // getting a build and cutting over to it, and it left a hole with nothing in
 // it, because nothing anywhere told an operator a newer version existed. The
-// answer is not to make `upgrade` always fetch, which would turn a command
-// that is safe to run under a live fleet into one that reaches the network;
-// it is to make asking cheap and fetching explicit.
+// ordinary cutover may recover the exact previous release when a restorable
+// cut requires it. Getting a new release still takes --fetch.
 //
 // So: `--check` asks and changes nothing, `--fetch` asks, gets it, proves it,
 // installs it and then performs exactly the cutover that already exists.
-// Nothing here runs on a timer and the daemon never calls it: the only
-// requests Dibs makes to the network are ones a person asked for.
+// Nothing here runs on a timer and the daemon never calls it.
 
 // checkForUpdate prints where this build stands against the published one.
 func checkForUpdate() error {

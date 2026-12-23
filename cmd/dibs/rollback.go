@@ -219,6 +219,10 @@ func findRollbackCut(dir, node, requested string) (string, boardbackup.UpgradeCu
 
 func previousRollbackPayload(dir, cutDir string, cut boardbackup.UpgradeCut) (string, error) {
 	previous := cut.Previous
+	if previous == "" {
+		return "", errors.New("this startup cut saved the board without a verified previous payload; " +
+			"choose a paired cut with --rollback-cut or retain this one for offline recovery")
+	}
 	if previous == "payload" {
 		previous = filepath.Join(cutDir, "payload")
 	} else {

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,7 +99,7 @@ func (p *plan) prepareReaderCut() error {
 		return errors.New("private upgrade copies are unavailable on this platform; " +
 			"keep the previous build and take a verified offline board copy before updating")
 	}
-	previous, err := p.findPreviousPayload(running)
+	previous, err := p.acquirePreviousPayload(running)
 	if err != nil {
 		return err
 	}
@@ -168,7 +169,7 @@ func (p *plan) findPreviousPayload(running buildInfo) (string, error) {
 			}
 		}
 	}
-	dirs = append(dirs, p.opts.previousPayload)
+	dirs = append(dirs, boardbackup.UpgradePayloadCache(p.dir), p.opts.previousPayload)
 	if filepath.IsAbs(running.BinaryPath) {
 		dir := filepath.Dir(running.BinaryPath)
 		if filepath.Base(dir) == "MacOS" && filepath.Base(filepath.Dir(dir)) == "Contents" {
@@ -182,8 +183,62 @@ func (p *plan) findPreviousPayload(running buildInfo) (string, error) {
 		}
 		return filepath.Abs(dir)
 	}
-	return "", fmt.Errorf("no retained payload for the running build %s; restore its release files "+
-		"to the existing rollback directory before retrying. Nothing was stopped", running.Version)
+	return "", nil
+}
+
+func (p *plan) acquirePreviousPayload(running buildInfo) (string, error) {
+	previous, err := p.findPreviousPayload(running)
+	if err != nil || previous != "" {
+		return previous, err
+	}
+	rel, err := selfupdate.ReleaseForTag("v" + strings.TrimPrefix(running.Version, "v"))
+	if err != nil {
+		return "", fmt.Errorf("running build %s has no matching retained payload or exact release to fetch: %w",
+			running.Version, err)
+	}
+	cache := boardbackup.UpgradePayloadCache(p.dir)
+	if err := boardbackup.PrepareUpgradeStore(filepath.Dir(cache)); err != nil {
+		return "", err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(cache), ".release-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err := fetchPreviousRelease(ctx, rel, stage); err != nil {
+		return "", fmt.Errorf("could not recover the signed previous build %s; nothing was stopped: %w", rel.Tag, err)
+	}
+	if !matchesUpgradePayload(stage, running.Version, p.app != nil || machoidentity.Bundled(running.BinaryPath)) {
+		return "", fmt.Errorf("the verified release %s is missing its matching previous payload", rel.Tag)
+	}
+	return cache, replaceHeldPayload(stage, cache)
+}
+
+func fetchPreviousRelease(ctx context.Context, rel selfupdate.Release, stage string) error {
+	client := &http.Client{}
+	evidence, err := selfupdate.AcquireVerifiedRelease(ctx, client, rel, stage)
+	if err != nil {
+		return err
+	}
+	goos, goarch := selfupdate.Platform()
+	return selfupdate.Fetch(ctx, client, rel, goos, goarch, stage, evidence.Checksums())
+}
+
+func (p *plan) retainRunningPayload(version string) error {
+	installed := filepath.Dir(p.installed)
+	if !matchesUpgradePayload(installed, version, p.app != nil) {
+		return fmt.Errorf("cannot retain an installed payload matching the serving build %s", version)
+	}
+	dest := boardbackup.UpgradePayloadCache(p.dir)
+	if matchesUpgradePayload(dest, version, p.app != nil) {
+		return nil
+	}
+	if err := boardbackup.PrepareUpgradeStore(filepath.Dir(dest)); err != nil {
+		return err
+	}
+	return replaceHeldPayload(installed, dest)
 }
 
 func isRetainedUpgradePayload(dataDir, dir string) bool {
@@ -293,7 +348,7 @@ func (p *plan) captureReaderCut() error {
 	}
 	cut := p.readerCut
 	receipt := boardbackup.UpgradeCut{
-		Check: probe, Previous: cut.previous, PreviousID: cut.daemonID, PreviousCLI: cut.cliID,
+		Check: probe, Previous: cut.previous, PreviousID: cut.daemonID, PreviousCLI: cut.cliID, PreviousVersion: cut.version,
 	}
 	if cut.retainPayload {
 		receipt.Previous = "payload"
@@ -377,7 +432,7 @@ func holdFetchedPrevious(staged, installed string, opts *upgradeOpts) error {
 	if err != nil || !provenPayloadVersion(running.Version) {
 		return errors.New("cannot identify the previous daemon; the installed payload is unchanged")
 	}
-	previous, err := p.findPreviousPayload(running)
+	previous, err := p.acquirePreviousPayload(running)
 	if err != nil {
 		return err
 	}
@@ -431,7 +486,10 @@ func copyUpgradePayload(source, dest string) error {
 		return err
 	}
 	for _, name := range selfupdate.Payload() {
-		path := filepath.Join(source, name)
+		path, err := upgradePayloadEntry(source, name)
+		if err != nil {
+			return err
+		}
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) && optionalUpgradePayload(name) {
 			continue
@@ -455,6 +513,15 @@ func copyUpgradePayload(source, dest string) error {
 		}
 	}
 	return boardbackup.SyncDir(dest)
+}
+
+func upgradePayloadEntry(source, name string) (string, error) {
+	if name == "Dibs.app" && runtime.GOOS == "darwin" {
+		if app, err := machoidentity.PairedApp(filepath.Join(source, "dibd")); app != "" || err != nil {
+			return app, err
+		}
+	}
+	return filepath.Join(source, name), nil
 }
 
 func optionalUpgradePayload(name string) bool {
