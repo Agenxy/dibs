@@ -14,9 +14,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
 )
+
+func TestRollbackQuarantineRefusesTheReplacedBuildAtStartup(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "board")
+	root := boardbackup.UpgradeRollbackRoot(dir)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := boardbackup.RecordQuarantinedBuild(dir, build.Version); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{false, true} {
+		if err := prepareBoardDirectory(dir, check, false); err == nil ||
+			!strings.Contains(err.Error(), "this build is quarantined") {
+			t.Fatalf("quarantined build entered startup (check=%t): %v", check, err)
+		}
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatalf("refused startup touched the active path: %v", err)
+	}
+}
 
 func TestDaemonStartupTightensOnlySafeExistingDirectories(t *testing.T) {
 	for _, mode := range []os.FileMode{0o755, 0o750, 0o711} {

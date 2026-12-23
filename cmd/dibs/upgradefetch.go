@@ -179,6 +179,9 @@ func fetchUpgradeLocked(o upgradeOpts) error {
 }
 
 func installFetchedUpgrade(staged, into, tag string, opts *upgradeOpts) error {
+	if err := refuseQuarantinedUpgrade(paths.DataDir(), tag); err != nil {
+		return err
+	}
 	if err := holdFetchedPrevious(staged, into, opts); err != nil {
 		return err
 	}

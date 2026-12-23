@@ -10,6 +10,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Before starting an upgrade that can add reader fences, `dibs upgrade`
   saves and verifies an owner-only copy of the board with its previous build.
   Upgrades that need a cut no longer depend on a manual data directory copy.
+- `dibs upgrade --rollback` previews the operation counts left behind by
+  restoring a verified pre-upgrade cut. Confirming restores the cut and its
+  previous build, keeps the newer board and payload in quarantine, and
+  provides a recovery command if interrupted.
 
 - Qualified Claude Code bridges rotate both mailbox credentials when adopting
   explicit credentials from an existing session. Doctor and board settings

@@ -145,6 +145,10 @@ func UpgradeStateBytes(dir string) (uint64, error) {
 }
 
 func upgradeStateNames(root *os.Root) ([]string, error) {
+	return upgradeStateInventory(root, false)
+}
+
+func upgradeStateInventory(root *os.Root, retained bool) ([]string, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err
@@ -152,6 +156,9 @@ func upgradeStateNames(root *os.Root) ([]string, error) {
 	var names []string
 	for _, entry := range entries {
 		name := entry.Name()
+		if retained && (name == upgradeManifest || name == RestoreMarker || name == "payload") {
+			continue
+		}
 		class, known := classification(name)
 		switch {
 		case class.kind == control, class.kind == ledgerFile, class.kind == filteredNonces,
@@ -189,13 +196,17 @@ func oldLedgerArtifact(name string) bool {
 }
 
 func stageUpgradeState(ctx context.Context, dir, stage string, cut Manifest) error {
+	return copyUpgradeState(ctx, dir, stage, cut, false)
+}
+
+func copyUpgradeState(ctx context.Context, dir, stage string, cut Manifest, retained bool) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	capture := Capture{root: root}
 	defer capture.Close()
-	names, err := upgradeStateNames(root)
+	names, err := upgradeStateInventory(root, retained)
 	if err != nil {
 		return err
 	}
@@ -221,11 +232,11 @@ func stageUpgradeState(ctx context.Context, dir, stage string, cut Manifest) err
 	if err := CheckBlobs(ctx, stage, box, state); err != nil {
 		return err
 	}
-	return verifyUpgradeGeneration(root, names, capture.files)
+	return verifyUpgradeGeneration(root, names, capture.files, retained)
 }
 
-func verifyUpgradeGeneration(root *os.Root, names []string, files []archiveFile) error {
-	after, err := upgradeStateNames(root)
+func verifyUpgradeGeneration(root *os.Root, names []string, files []archiveFile, retained bool) error {
+	after, err := upgradeStateInventory(root, retained)
 	if err != nil {
 		return err
 	}

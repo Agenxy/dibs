@@ -73,6 +73,9 @@ type Ledger struct {
 
 	// OnEvents, if set, receives every event regenerated during Replay.
 	OnEvents func([]core.Event)
+	// OnRecord receives metadata for successfully applied records. Snapshotted
+	// records are absent; callers can inspect Anchor to distinguish that gap.
+	OnRecord func(serial uint64, kind string, head string)
 
 	// OnSerialGap, if set, is told when Replay finds the ledger's serial ahead
 	// of the replayed state: a serial the writer allocated but never appended.
@@ -289,6 +292,9 @@ func (l *Ledger) Replay(st *core.State) (int, error) {
 			sum := sha256.Sum256(line)
 			prev = hex.EncodeToString(sum[:])
 			prevSum = sum
+			if l.OnRecord != nil {
+				l.OnRecord(rec.S, rec.Op.Kind, prev)
+			}
 			off += int64(len(raw))
 			validOff = off
 			lastT = rec.T

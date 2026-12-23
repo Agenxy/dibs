@@ -14,10 +14,30 @@ on that path and stay on the same machine.
 
 `dibs upgrade --dry-run` reports whether a copy is planned. If the previous
 payload cannot be identified or the copy cannot be made and verified, upgrade
-refuses to start the candidate. This change saves the copy for recovery. The
-automated restore command is a separate change.
+refuses to start the candidate.
 An unclassified file or directory is reported before stopping. Keep
 operator-created files outside the selected board directory.
+
+On the same host, run `dibs upgrade --rollback --dry-run` to preview restoring
+the newest verified cut and its previous build. The preview shows the serial
+range that would be left behind and counts the operation kinds still available
+in that range. For compacted history it reports how many serials lack detail.
+An adopted board can use `--rollback-cut=<absolute path>` for a cut in a
+sibling upgrade-cut store.
+
+Use the confirmation command printed by the preview. The confirmation names
+both the cut and the current ledger head. If the head changes before the writer
+is fenced, get a fresh preview. Rollback replaces the board and its software
+together and verifies the restored daemon and board before reporting success.
+The newer state and software stay in the private quarantine. The command
+prints their locations, including any payload stored beside its installation
+for a same-filesystem move. It refuses to replace files owned by a package
+manager.
+
+If interrupted after confirmation, run the printed recovery command. It uses
+the preserved CLI with `upgrade --resume-rollback` because the installed CLI
+may already have been replaced. A later upgrade refuses the quarantined
+build. Keep the newer board cold if you archive a completed quarantine.
 
 ## Reader fence and rollback from v0.0.17
 
