@@ -11,6 +11,33 @@ import (
 
 const versionSymbol = "github.com/agenxy/dibs/internal/build.Version"
 
+// ArtifactVersion reports the version a disk image will advertise without
+// executing it. Release packaging can stamp an explicit version.
+func ArtifactVersion(info *debug.BuildInfo) (string, error) {
+	version := resolve(info)
+	for _, setting := range info.Settings {
+		if setting.Key != "-ldflags" {
+			continue
+		}
+		args, err := linkerArgs(setting.Value)
+		if err != nil {
+			return "", err
+		}
+		for i, arg := range args {
+			assignment := strings.TrimPrefix(arg, "-X=")
+			if arg == "-X" && i+1 < len(args) {
+				assignment = args[i+1]
+			} else if assignment == arg {
+				continue
+			}
+			if value, ok := strings.CutPrefix(assignment, versionSymbol+"="); ok && value != unstamped {
+				version = value
+			}
+		}
+	}
+	return version, nil
+}
+
 // CheckInstallStamp prevents a normal source install from silently changing
 // version policy through GOFLAGS. Release packaging may deliberately link a
 // tag; task install must preserve what this artifact's module/VCS data says.

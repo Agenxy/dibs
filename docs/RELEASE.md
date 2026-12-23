@@ -1,5 +1,37 @@
 # Gate before tag, then resumable publication
 
+## Pre-upgrade copies for reader fences
+
+`dibs upgrade` asks the candidate daemon which reader requirements it can add.
+When the current board lacks any of those requirements, upgrade stops the
+writer and saves a verified private copy before starting the candidate. The
+path and serial are printed. The copy includes encrypted board state,
+attachments, and required same-host credentials, and records the previous
+verified software payload. The upgrade keeps the two latest verified cuts
+after a successful cutover. The copies stay on the same machine.
+
+If Homebrew has already replaced the installed files, `dibs upgrade` uses a
+matching retained payload or fetches the serving daemon's exact published
+release with signature and digest verification. It keeps a copy of the build
+that comes up for the next upgrade.
+
+`dibs upgrade --dry-run` reports whether a copy is planned. If the previous
+payload cannot be identified or the copy cannot be made and verified, upgrade
+refuses to start the candidate. This change saves the copy for recovery. The
+automated restore command is a separate change.
+An unclassified file or directory is reported before stopping. Keep
+operator-created files outside the selected board directory.
+
+The daemon also protects a direct restart after package replacement. It opens
+the board under its writer lock, verifies a cut before it compacts or writes
+a new reader requirement, and refuses to start if the copy fails. The copy
+can fail if the board's volume is full or if a large attachment store takes
+longer than the five-minute capture limit. Homebrew may already have replaced
+the previous build. Free space on the board's volume if needed, let other
+disk-intensive work finish if the copy timed out, then start `dibd` again.
+When the daemon has no previous binary to verify the copy with, the receipt
+records that distinction.
+
 ## Reader fence and rollback from v0.0.17
 
 The reader-fence change writes `require_dibs_v0.0.17` before the first new

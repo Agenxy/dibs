@@ -20,6 +20,17 @@ import (
 
 // Replay verifies the committed board cut without repairing or creating files.
 func Replay(dir string, manifest Manifest) (*core.State, *ledger.Box, error) {
+	return replayCut(dir, manifest, false)
+}
+
+// ReplayUpgradeCut verifies an exact same-host generation. A forward serial
+// gap is accepted by daemon replay and can already be present on a serving
+// board. The chain, final serial and head must still match the stopped writer.
+func ReplayUpgradeCut(dir string, manifest Manifest) (*core.State, *ledger.Box, error) {
+	return replayCut(dir, manifest, true)
+}
+
+func replayCut(dir string, manifest Manifest, allowForwardGap bool) (*core.State, *ledger.Box, error) {
 	if manifest.Version != 1 || manifest.Node == "" {
 		return nil, nil, errors.New("unsupported backup manifest")
 	}
@@ -38,7 +49,9 @@ func Replay(dir string, manifest Manifest) (*core.State, *ledger.Box, error) {
 	defer func() { _ = l.Close() }()
 	var damage error
 	l.OnTornTail = func(_ int, at int64) { damage = fmt.Errorf("torn ledger tail at byte %d", at) }
-	l.OnSerialGap = func(before, after uint64) { damage = fmt.Errorf("ledger serial gap %d to %d", before, after) }
+	if !allowForwardGap {
+		l.OnSerialGap = func(before, after uint64) { damage = fmt.Errorf("ledger serial gap %d to %d", before, after) }
+	}
 	state := core.NewState(manifest.Node, manifest.Limits)
 	if _, err := l.Replay(state); err != nil {
 		return nil, nil, err

@@ -7,7 +7,12 @@ import "golang.org/x/sys/windows"
 
 // FreeBytes measures the same filesystem that receives ciphertext staging.
 func (s *Store) FreeBytes() (uint64, error) {
-	path, err := windows.UTF16PtrFromString(s.blobsDir)
+	return FreeBytesAt(s.blobsDir)
+}
+
+// FreeBytesAt measures the available capacity on the filesystem containing dir.
+func FreeBytesAt(dir string) (uint64, error) {
+	path, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
 		return 0, err
 	}

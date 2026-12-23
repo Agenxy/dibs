@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/ui"
@@ -55,9 +56,11 @@ type upgradeOpts struct {
 	// a newer version existed. Separate flags rather than new behaviour for
 	// the bare command, because a bare `dibs upgrade` is safe to run under a
 	// live fleet and must not become a command that reaches the network.
-	fetch         bool
-	check         bool
-	allowUnsigned bool
+	fetch             bool
+	check             bool
+	allowUnsigned     bool
+	previousPayload   string
+	transactionLocked bool
 }
 
 func upgradeCmd(args []string) error {
@@ -104,8 +107,9 @@ func upgradeCmd(args []string) error {
 
 const upgradeHelp = `dibs upgrade: move the running daemon onto the dibd you have installed.
 
-  Bare, it does NOT fetch anything: install the new build first (brew upgrade,
-  or task install from a checkout) and this puts the fleet onto it. Run bare on
+  Install the new build first (brew upgrade or task install from a checkout).
+  If a pre-upgrade copy needs the previous build and no matching copy exists,
+  this fetches and verifies that exact published release before stopping. Run on
   an up-to-date install and it leaves the daemon alone. It also refreshes an
   already installed, enabled Codex Dibs plugin to the current content version.
   Plugin failures warn and fail doctor, but do not block the daemon upgrade:
@@ -148,12 +152,14 @@ type plan struct {
 	// checked is the version the installed daemon reported for itself when
 	// the preflight asked it to rebuild the board: the replacement's own
 	// build, which is not this CLI's. See nothingToDo.
-	checked string
-	running daemonState
-	before  fleet
-	serving bool
-	app     *appServicePlan
-	after   fleet
+	checked      string
+	upgradeCheck *boardbackup.UpgradeCheck
+	readerCut    *upgradeFenceCut
+	running      daemonState
+	before       fleet
+	serving      bool
+	app          *appServicePlan
+	after        fleet
 	// Set only around a native app-service registration. Observation is local
 	// to this short-lived installer, never a daemon watcher or launch receipt.
 	launchFailure func() error
@@ -266,6 +272,18 @@ func upgrade(o upgradeOpts) error {
 }
 
 func upgradeApp(o upgradeOpts, app *appServicePlan) error {
+	if o.dryRun || o.transactionLocked {
+		return upgradeAppLocked(o, app)
+	}
+	unlock, err := lockUpgradeTransaction()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return upgradeAppLocked(o, app)
+}
+
+func upgradeAppLocked(o upgradeOpts, app *appServicePlan) error {
 	p, err := planUpgradeForApp(o, app)
 	if err != nil {
 		return err
@@ -303,15 +321,27 @@ func upgradeApp(o upgradeOpts, app *appServicePlan) error {
 	// pre-release review, round fifty-three.
 	if info, ierr := daemonBuildAt(runningOrigin(p)); ierr == nil && p.nothingToDo(info) {
 		fmt.Printf("already on %s: the daemon is serving the build you installed, nothing to do\n", info.Version)
+		p.retainAfterUpgrade(info.Version)
 		reportUpgradeNotifications()
 		return nil
+	}
+	if err := p.prepareReaderCut(); err != nil {
+		return err
 	}
 	if err := p.cutover(); err != nil {
 		return err
 	}
 	p.reportUpgraded()
+	p.pruneReaderCuts()
+	p.retainAfterUpgrade(p.checked)
 	reportUpgradeNotifications()
 	return nil
+}
+
+func (p *plan) retainAfterUpgrade(version string) {
+	if err := p.retainRunningPayload(version); err != nil {
+		fmt.Fprintf(os.Stderr, "the new build is serving; could not retain its payload for the next upgrade: %v\n", err)
+	}
 }
 
 // runningOrigin is where the daemon the plan will replace answers, from the
@@ -458,7 +488,9 @@ func (p *plan) proveReplacement() error {
 	// #nosec G204 -- installed comes from daemonPath(), which resolves the
 	// daemon beside this binary or on PATH; dir and addr are this machine's own
 	// resolved data directory and the address its daemon registered.
-	out, err := exec.Command(p.installed, checkArgs(p)...).CombinedOutput()
+	check := exec.Command(p.installed, checkArgs(p)...)
+	check.Env = append(os.Environ(), boardbackup.UpgradeCheckEnv+"=1")
+	out, err := check.CombinedOutput()
 	switch {
 	case err != nil && tooOldForCheck(out):
 		// A refusal, and a different one, said in its own words.
@@ -479,8 +511,14 @@ func (p *plan) proveReplacement() error {
 			"stopped and the daemon now running is untouched:\n\n%s",
 			p.installed, p.dir, strings.TrimSpace(string(out)))
 	}
-	say("  %s", strings.TrimSpace(string(out)))
-	p.checked = checkedVersion(out)
+	if probe, ok := decodeUpgradeCheck(out); ok {
+		p.upgradeCheck = &probe
+		p.checked = probe.Build
+		say("  %s replays the board to serial %d", probe.Build, probe.Cut.Serial)
+	} else {
+		say("  %s", strings.TrimSpace(string(out)))
+		p.checked = checkedVersion(out)
+	}
 	return nil
 }
 
@@ -534,6 +572,7 @@ func (p *plan) report() error {
 	if p.inherited != "" && !p.opts.adoptDir {
 		say("  %s is named by an older version; --adopt-dir would move it", ui.Path(p.inherited))
 	}
+	p.reportReaderCut()
 	say("  would restart the daemon and wait for it to serve again")
 	return nil
 }
@@ -668,7 +707,7 @@ func (p *plan) cutover() error {
 		if !stopped || restored {
 			return
 		}
-		p.recover(recoverDir)
+		p.recoverUpgradeFailure(recoverDir)
 	}()
 	// A registered daemon is stopped whether or not it answered a moment ago.
 	// UNKNOWN COUNTS AS RUNNING. Stopping a daemon that was not there costs a
@@ -695,6 +734,10 @@ func (p *plan) cutover() error {
 			return fmt.Errorf("the daemon did not stop cleanly; the board will be "+
 				"restarted rather than left down: %w", stopErr)
 		}
+	}
+
+	if err := p.captureReaderCut(); err != nil {
+		return err
 	}
 
 	// The directory FIRST, then the error. reconcile reports where the data
