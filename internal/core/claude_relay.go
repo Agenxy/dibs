@@ -141,6 +141,7 @@ func (s *State) applyClaudeRelayNotified(actor *Agent, op *Op, now time.Time) (R
 	}
 	res, events, err := s.applySend(actor, &Op{
 		To: op.To, MsgType: MsgNotify, Body: op.Body,
+		Retention:       op.Retention,
 		MailboxCapacity: op.MailboxCapacity, MailboxUnreadOnly: op.MailboxUnreadOnly,
 	}, now)
 	if err != nil {

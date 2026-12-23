@@ -98,6 +98,9 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 
 func v24Requirements(op *core.Op) []string {
 	features := agentCredentialRequirements(op)
+	if op.Retention != nil {
+		features = append(features, core.FeatureRetentionInputs)
+	}
 	if op.Kind == core.OpPutBlob && op.BlobAdmission != nil {
 		features = append(features, core.FeatureBlobAdmissionInputs)
 	}

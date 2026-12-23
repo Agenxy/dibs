@@ -227,8 +227,9 @@ func (s *State) applyPutBlob(l *Agent, op *Op, now time.Time) (Result, []Event, 
 // gcBlobs is the deterministic, pure blob eviction pass (A5). It runs inside
 // the sweep (for TTL) and inside put_blob (to reclaim under cap pressure before
 // registering legacy puts). Decisions also depend on configured limits, so
-// future puts record effective inputs and use them here; legacy puts and
-// sweeps retain the historical policy (the sweep follow-up is issue #901).
+// future puts and sweeps pass recorded effective inputs to gcBlobsWithLimits.
+// This wrapper retains the historical policy for legacy puts; the sweep selects
+// legacy or recorded retention inputs before calling gcBlobsWithLimits.
 // Bytes are deleted from disk afterward by the engine's reconcile pass,
 // which diffs files vs registry.
 //

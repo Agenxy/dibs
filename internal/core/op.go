@@ -337,6 +337,8 @@ type Op struct {
 	Size int64  `json:"size,omitempty"`
 	// Writer-recorded capacity/eviction decision; nil preserves the legacy fold.
 	BlobAdmission *BlobAdmission `json:"blob_admission,omitempty"`
+	// Retention is the writer-owned drop policy; nil preserves legacy replay.
+	Retention *RetentionInputs `json:"retention_inputs,omitempty"`
 
 	// claim / release
 	Path string `json:"path,omitempty"`

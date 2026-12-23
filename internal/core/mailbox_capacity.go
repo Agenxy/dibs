@@ -129,7 +129,11 @@ func (m *Message) FYIPresented() bool {
 }
 
 func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
-	full := s.sendMailboxDepth(op) >= s.Limits.MaxMailboxDepth
+	return s.capacityDisplacementWithLimit(op, s.Limits.MaxMailboxDepth)
+}
+
+func (s *State) capacityDisplacementWithLimit(op *Op, limit int) (*Message, bool) {
+	full := s.sendMailboxDepth(op) >= limit
 	var oldest *Message
 	fyis := 0
 	for _, m := range s.Messages {
@@ -149,7 +153,7 @@ func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
 	}
 	// Exempt FYIs have a separate retention bound. New FYIs may replace their
 	// oldest sibling without consuming an ask's admission budget.
-	if op.MsgType == MsgNotify && fyis >= s.Limits.MaxMailboxDepth {
+	if op.MsgType == MsgNotify && fyis >= limit {
 		return oldest, false
 	}
 	return nil, false

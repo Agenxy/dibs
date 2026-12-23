@@ -1446,7 +1446,7 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 	}
 	var displaced *Message
 	if op.MailboxCapacity {
-		displaced, _ = s.capacityDisplacement(op)
+		displaced, _ = s.capacityDisplacementWithLimit(op, op.mailboxRetention(s.Limits.MaxMailboxDepth))
 		if displaced != nil {
 			displaced.State = MsgStateDisplaced
 			displaced.TerminalAt = now
@@ -1457,7 +1457,7 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 	if op.QueueDebt {
 		depth += s.AcceptedDebtCount(to.ID)
 	} // recorded opt-in preserves old send folds
-	if depth >= s.Limits.MaxMailboxDepth {
+	if depth >= op.mailboxRetention(s.Limits.MaxMailboxDepth) {
 		// A notify may displace the oldest displaceable notify; nothing
 		// expecting an answer is ever displaced (SPEC §8).
 		displaced = s.oldestDisplaceableNotify(to.ID)
