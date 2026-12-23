@@ -238,11 +238,14 @@ func wake835WaitDisconnected(t *testing.T, ctx context.Context, f hostHumanDaemo
 	}
 }
 
-func wake835Report(t *testing.T, ctx context.Context, client wake835Client, match func(wake835Receipt) bool) wake835Receipt {
+func wake835Report(t *testing.T, ctx context.Context, client wake835Client, match func(wake835Receipt) bool, observed ...func(wake835Receipt)) wake835Receipt {
 	t.Helper()
 	for {
 		select {
 		case r := <-client.receipts:
+			for _, observe := range observed {
+				observe(r)
+			}
 			t.Logf("join receipt HTTP=%d request=%d native=%q attestation=%t claude=%t ok=%v", r.status, r.result.ID, r.result.NativeDelivery, r.result.Attestation != "", r.result.ClaudeHost != nil, r.result.OK)
 			if match(r) {
 				return r
@@ -301,7 +304,7 @@ func TestWake835ActualJoinedMatrix(t *testing.T) {
 	t.Run("1_claude_own_bridge_idle", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 		defer cancel()
-		cred := f.admin("add", "matrix-claude-idle")
+		cred := f.admin(t, "add", "matrix-claude-idle")
 		client := wake835Joined(f, cred)
 		thread := "077beed2-ffd4-4547-be6a-5dec9aef49d1"
 		row := wake835Register(t, f, client, "claude-idle", "Claude Code", harnessenv.ClaudeDesktop, thread, nil)
@@ -321,7 +324,7 @@ func TestWake835ActualJoinedMatrix(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 16*time.Second)
 		defer cancel()
 		const host = "matrix-claude-relay"
-		client := wake835Joined(f, f.admin("add", host))
+		client := wake835Joined(f, f.admin(t, "add", host))
 		target := wake835Register(t, f, client, "claude-target", "Claude Code", harnessenv.ClaudeDesktop, joinedClaudeTarget, nil)
 		relay := wake835Register(t, f, client, "claude-relay", "Claude Code", harnessenv.ClaudeDesktop, joinedClaudeRelay, nil)
 		wake835Call(t, f, client, "hook_poll", map[string]any{"session_id": joinedClaudeRelay, "event": "Stop"}, map[string]any{"com.dibs/token": relay["token"]})
@@ -359,49 +362,70 @@ func TestWake835ActualJoinedMatrix(t *testing.T) {
 	})
 	for _, scenario := range []string{"idle", "active", "reconnect"} {
 		t.Run("codex_"+scenario, func(t *testing.T) {
+			started := time.Now()
 			ctx, cancel := context.WithTimeout(t.Context(), 14*time.Second)
 			defer cancel()
+			deadline, _ := ctx.Deadline()
+			diagnostic := &wake835CodexDiagnostic{stage: "host-admin-add", started: started, deadline: deadline}
+			defer diagnostic.logFailure(t)
+			t.Cleanup(func() { diagnostic.logFailure(t) })
 			host := "matrix-codex-" + scenario
-			client := wake835Joined(f, f.admin("add", host))
+			client := wake835Joined(f, f.admin(t, "add", host))
 			mode := scenario
 			if mode == "reconnect" {
 				mode = "idle"
 			}
+			diagnostic.stage = "native-app-start"
 			app := testcodexipc.Start(t, mode, nil)
+			diagnostic.inputs = app.Inputs
+			t.Cleanup(func() { diagnostic.stage = "cleanup/native-app" })
+			diagnostic.stage = "joined-register/check_in"
 			row := wake835Register(t, f, client, "codex-"+scenario, "Codex", harnessenv.ChatGPTApp, testcodexipc.Thread, nil)
 			t.Cleanup(func() {
+				diagnostic.stage = "cleanup/release-session"
 				wake835Call(t, f, client, "update", map[string]any{"token": row["token"], "release_session": true}, nil)
+				diagnostic.stage = "cleanup/sign-off"
 				wake835Call(t, f, client, "sign_off", map[string]any{"token": row["token"]}, nil)
 			})
 			if scenario != "active" {
+				diagnostic.stage = "joined-hook-poll"
 				wake835Call(t, f, client, "hook_poll", map[string]any{"session_id": testcodexipc.Thread, "event": "Stop"}, map[string]any{"com.dibs/token": row["token"]})
 			}
 			b := wake835HostBridge(t, f, client, host, map[string]boardconfig.WakeExec{
 				"codex": {Argv: []string{"codex", "queue", "--thread", "{thread}", "--message", "{message}"}},
 			})
+			diagnostic.stage = "bridge-attach"
+			t.Cleanup(func() { diagnostic.logFailure(t) })
 			stop := wake835Start(t, ctx, b, client)
+			t.Cleanup(func() { diagnostic.stage = "cleanup/bridge-stop" })
 			if scenario == "reconnect" {
+				diagnostic.stage = "bridge-disconnect"
 				stop()
 				wake835WaitDisconnected(t, ctx, f, client)
 				t.Log("previously attached bridge disconnected; authenticated /api/hosts returned zero attached hosts")
 			}
+			diagnostic.stage = "hub-mail-send"
 			serial := wake835Mail(t, f, sender, row["agent_id"], "835 test private codex payload")
 			if scenario == "reconnect" {
+				diagnostic.stage = "pre-attach-input-check"
 				if got := len(app.Inputs()); got != 0 {
-					t.Fatalf("mail delivered before the host bridge attached: %d", got)
+					diagnostic.fatalf(t, "mail delivered before the host bridge attached: %d", got)
 				}
+				diagnostic.stage = "bridge-reattach"
 				wake835Start(t, ctx, b, client)
 			}
+			diagnostic.stage = "native-receipt"
 			r := wake835Report(t, ctx, client, func(r wake835Receipt) bool {
 				return r.result.NativeDelivery != "" && r.result.CodexObservation == nil
-			})
+			}, diagnostic.observe)
 			wantNative := "accepted"
 			if mode == "active" {
 				wantNative = "steered"
 			}
 			if !r.result.OK || r.result.NativeDelivery != wantNative || r.status != 200 {
-				t.Fatalf("native delivery for serial %v wanted %s: %v", serial, wantNative, r)
+				diagnostic.fatalf(t, "native delivery for serial %v wanted %s: %v", serial, wantNative, r)
 			}
+			diagnostic.stage = "input-check/after-1.1s-duplicate-window"
 			time.Sleep(1100 * time.Millisecond)
 			inputs := app.Inputs()
 			method := "thread-follower-start-turn"
@@ -409,11 +433,12 @@ func TestWake835ActualJoinedMatrix(t *testing.T) {
 				method = "thread-follower-steer-turn"
 			}
 			if len(inputs) != 1 || inputs[0]["method"] != method {
-				t.Fatalf("serial %v wanted one %s, got %v", serial, method, inputs)
+				diagnostic.fatalf(t, "serial %v wanted one %s, got %v", serial, method, inputs)
 			}
+			diagnostic.stage = "mail-body-privacy"
 			raw, _ := json.Marshal(inputs[0])
 			if strings.Contains(string(raw), "835 test private codex payload") {
-				t.Fatal("wake sent the mail body")
+				diagnostic.fatalf(t, "wake sent the mail body")
 			}
 			t.Logf("PASS serial=%v fake native method=%s; one input, real join accepted receipt=%d", serial, method, r.result.ID)
 		})
@@ -422,7 +447,7 @@ func TestWake835ActualJoinedMatrix(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 13*time.Second)
 		defer cancel()
 		const host = "matrix-antigravity"
-		client := wake835Joined(f, f.admin("add", host))
+		client := wake835Joined(f, f.admin(t, "add", host))
 		const thread = joinedWakeThread
 		meta := map[string]any{antigravity.BridgeMeta: true, antigravity.ConversationMeta: thread}
 		row := wake835Register(t, f, client, "matrix-antigravity", antigravity.Client, "", "", meta)
