@@ -99,6 +99,9 @@ func (tx *appCutover) run() error {
 	if err := tx.removePreviousSupervisor(); err != nil {
 		return err
 	}
+	if err := p.captureReaderCut(); err != nil {
+		return err
+	}
 	if err := p.app.writePin(p.dir); err != nil {
 		return err
 	}
@@ -184,16 +187,8 @@ func (tx *appCutover) restoreCutover(cause error) error {
 			return err
 		}
 	}
-	if tx.changedPin && !tx.p.app.repairPin {
-		var err error
-		if tx.hadPin {
-			err = restoreServicePin(tx.pin, tx.before)
-		} else {
-			err = os.Remove(tx.pin)
-		}
-		if err != nil {
-			return fmt.Errorf("restoring service directory pin: %w", err)
-		}
+	if err := tx.restorePreviousPin(); err != nil {
+		return fmt.Errorf("restoring service directory pin: %w", err)
 	}
 	if !tx.stopped && !tx.legacyOut {
 		return nil
@@ -201,6 +196,9 @@ func (tx *appCutover) restoreCutover(cause error) error {
 	// If manual setup failed before the bounded native refresh could begin,
 	// keep the ordinary rollback's positively removed job and verified fallback.
 	unsupervised := errors.Is(cause, errAppServiceLaunchRefused) && tx.p.app.legacy == ""
+	if tx.p.readerCut != nil && tx.p.readerCut.published == "" {
+		return tx.recoverPreviousReader()
+	}
 	if err := tx.restorePreviousSupervisor(unsupervised); err != nil {
 		return fmt.Errorf("service recovery did not complete: %w; run dibs doctor", err)
 	}
@@ -216,6 +214,27 @@ func (tx *appCutover) restoreCutover(cause error) error {
 		tx.recovery = "the previous service mode is serving again; the upgrade still failed."
 	}
 	fmt.Fprintln(os.Stderr, "recovered: "+tx.recovery)
+	return nil
+}
+
+func (tx *appCutover) restorePreviousPin() error {
+	if !tx.changedPin || tx.p.app.repairPin {
+		return nil
+	}
+	if tx.hadPin {
+		return restoreServicePin(tx.pin, tx.before)
+	}
+	return os.Remove(tx.pin)
+}
+
+func (tx *appCutover) recoverPreviousReader() error {
+	if err := tx.p.startBeforeReaderCut(tx.p.dir); err != nil {
+		return err
+	}
+	if err := tx.p.confirmPreviousReader(tx.p.dir); err != nil {
+		return err
+	}
+	tx.recovery = "the previous daemon is serving again; the upgrade did not continue"
 	return nil
 }
 

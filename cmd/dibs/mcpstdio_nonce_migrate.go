@@ -22,26 +22,15 @@ import (
 // remains inside it for old bridges, but its timed unlocked fallback cannot
 // allow two NEW claimers to transfer one legacy credential.
 func lockScopedNonceStore(path string) (func(), error) {
-	f, err := os.OpenFile(path+".scope.lock", os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- fixed private cache path
+	release, err := paths.LockNonceScope(path)
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if err = paths.LockExclusive(f, false); err == nil {
-			release := func() { paths.Unlock(f); _ = f.Close() }
-			if err := recoverNonceWrites(filepath.Dir(path)); err != nil {
-				release()
-				return nil, err
-			}
-			return release, nil
-		}
-		if !paths.LockHeldElsewhere(err) || time.Now().After(deadline) {
-			_ = f.Close()
-			return nil, fmt.Errorf("credential cache is busy or unavailable: %w", err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := recoverNonceWrites(filepath.Dir(path)); err != nil {
+		release()
+		return nil, err
 	}
+	return release, nil
 }
 
 func readNonceStore(path string) (map[string]string, error) {

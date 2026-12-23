@@ -72,39 +72,44 @@ func admitReaderFeatures(op *Op) error {
 
 // SupportsV17Feature is reader-format knowledge, shared with ledger decoding.
 func SupportsV17Feature(feature string) bool {
-	return feature == FeatureDesktopApproval || feature == FeatureMailboxRecovery ||
-		feature == FeatureRecoveryConsent || feature == FeatureFullBoardPolicy
+	return SupportsReaderRequirement(OpRequireV17Features, feature)
+}
+
+var readerRequirements = map[string][]string{
+	OpRequireV17Features: {FeatureDesktopApproval, FeatureMailboxRecovery, FeatureRecoveryConsent, FeatureFullBoardPolicy},
+	OpRequireV19Features: {
+		FeatureUnreadMailbox, FeatureSupersedingSend, FeatureMailboxEpisode, FeatureAntigravityQuota, FeatureCodexTurnReports,
+	},
+	OpRequireV20Features: {FeatureAntigravityQuotaRetry, FeatureReattachParentVouch},
+	OpRequireV24Features: {
+		FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
+		FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
+		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
+		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
+		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections,
+	},
 }
 
 // ReaderRequirement identifies ledger reader-generation boundaries.
 func ReaderRequirement(kind string) bool {
-	return kind == OpRequireV17Features || kind == OpRequireV19Features ||
-		kind == OpRequireV20Features || kind == OpRequireV24Features
+	_, ok := readerRequirements[kind]
+	return ok
 }
 
 // SupportsReaderRequirement binds each known feature to its own generation.
 func SupportsReaderRequirement(kind, feature string) bool {
-	switch kind {
-	case OpRequireV17Features:
-		return SupportsV17Feature(feature)
-	case OpRequireV19Features:
-		return feature == FeatureUnreadMailbox || feature == FeatureSupersedingSend ||
-			feature == FeatureMailboxEpisode || feature == FeatureAntigravityQuota || feature == FeatureCodexTurnReports
-	case OpRequireV20Features:
-		return feature == FeatureAntigravityQuotaRetry || feature == FeatureReattachParentVouch
-	case OpRequireV24Features:
-		switch feature {
-		case FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
-			FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
-			FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
-			FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
-			FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections:
-			return true
-		}
-		return false
-	default:
-		return false
+	return slices.Contains(readerRequirements[kind], feature)
+}
+
+// WritableReaderRequirements returns the fences this build can record. Its
+// source is the same registry that admits those fences.
+func WritableReaderRequirements() []string {
+	var features []string
+	for _, names := range readerRequirements {
+		features = append(features, names...)
 	}
+	slices.Sort(features)
+	return slices.Compact(features)
 }
 
 func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, error) {
