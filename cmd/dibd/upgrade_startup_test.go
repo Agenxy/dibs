@@ -42,7 +42,13 @@ func TestDirectUpgradeStartCopyFailureNamesTheRetry(t *testing.T) {
 }
 
 func TestDirectUpgradeStartSavesBeforeStartupReaderFence(t *testing.T) {
-	dir, ledgerPath, before := unfencedUpgradeBoard(t)
+	t.Run("contiguous history", func(t *testing.T) { testDirectUpgradeStartCut(t, 1) })
+	t.Run("forward serial gap", func(t *testing.T) { testDirectUpgradeStartCut(t, 7) })
+}
+
+func testDirectUpgradeStartCut(t *testing.T, firstSerial uint64) {
+	t.Helper()
+	dir, ledgerPath, before := unfencedUpgradeBoard(t, firstSerial)
 	_, stop := qStartBoard(t, dir)
 	stop()
 
@@ -59,16 +65,23 @@ func TestDirectUpgradeStartSavesBeforeStartupReaderFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := cut.Check.Cut
-	if cut.PreviousVerified || saved.Serial != 2 || !slices.Contains(cut.Check.Missing, core.FeatureDesktopApproval) {
+	if cut.PreviousVerified || saved.Serial != firstSerial+1 ||
+		!slices.Contains(cut.Check.Missing, core.FeatureDesktopApproval) {
 		t.Fatalf("cut did not describe the unfenced previous state: %+v", cut)
 	}
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(cuts[0]), "ledger.jsonl"))
 	if err != nil || !bytes.Equal(raw, before) {
 		t.Fatalf("cut did not retain the pre-fence ledger bytes: %v", err)
 	}
-	baseline, _, err := boardbackup.Replay(filepath.Dir(cuts[0]), saved)
+	baseline, _, err := boardbackup.ReplayUpgradeCut(filepath.Dir(cuts[0]), saved)
 	if err != nil || slices.Contains(baseline.RequiredFeatures, core.FeatureDesktopApproval) {
 		t.Fatalf("saved cut was fenced or unreadable: %v", err)
+	}
+	if firstSerial > 1 {
+		if _, _, err := boardbackup.Replay(filepath.Dir(cuts[0]), saved); err == nil ||
+			!strings.Contains(err.Error(), "ledger serial gap") {
+			t.Fatalf("remote backup verification changed its serial-gap rule: %v", err)
+		}
 	}
 	after, err := os.ReadFile(ledgerPath)
 	if err != nil || !bytes.Contains(after, []byte(core.OpRequireV17Features)) {
@@ -77,7 +90,7 @@ func TestDirectUpgradeStartSavesBeforeStartupReaderFence(t *testing.T) {
 }
 
 func TestDirectUpgradeStartRefusesBeforeAppendingWhenCutFails(t *testing.T) {
-	dir, ledgerPath, before := unfencedUpgradeBoard(t)
+	dir, ledgerPath, before := unfencedUpgradeBoard(t, 1)
 	if err := os.WriteFile(filepath.Join(dir, "unclassified-test-file"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +111,7 @@ func TestDirectUpgradeStartRefusesBeforeAppendingWhenCutFails(t *testing.T) {
 	}
 }
 
-func unfencedUpgradeBoard(t *testing.T) (string, string, []byte) {
+func unfencedUpgradeBoard(t *testing.T, firstSerial uint64) (string, string, []byte) {
 	t.Helper()
 	dir := filepath.Join(qShortDir(t), "board")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -122,7 +135,7 @@ func unfencedUpgradeBoard(t *testing.T) (string, string, []byte) {
 	t.Cleanup(func() { _ = led.Close() })
 	state := core.NewState(node, core.DefaultLimits())
 	now := time.Now().UTC()
-	for _, op := range []*core.Op{
+	for offset, op := range []*core.Op{
 		{Kind: core.OpRegister, Name: "cut-fixture-agent", NewToken: "fixture-token"},
 		{
 			Kind: core.OpSetDesktopApprovalSetting, Token: "fixture-token", SettingValue: "true",
@@ -132,7 +145,7 @@ func unfencedUpgradeBoard(t *testing.T) (string, string, []byte) {
 		if _, _, err := state.Apply(op, now); err != nil {
 			t.Fatal(err)
 		}
-		if err := led.Append(state.Serial, now, op); err != nil {
+		if err := led.Append(firstSerial+uint64(offset), now, op); err != nil {
 			t.Fatal(err)
 		}
 	}
