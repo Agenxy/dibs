@@ -64,7 +64,10 @@ func proofWorkflowParity(release, proof string) error {
 	if err != nil {
 		return err
 	}
-	want := map[string]string{"runner": prod["runner"]}
+	// Validation needs the same verification pins, not preflight's native
+	// packaging runner. The runner guard separately keeps both validation jobs
+	// on Linux and preflight/full publication on macOS.
+	want := map[string]string{"runner": "ubuntu-latest"}
 	for key, value := range prod {
 		for _, action := range []string{"actions/checkout", "jdx/mise-action", "sigstore/cosign-installer"} {
 			if key == "action/"+action || strings.HasPrefix(key, "input/"+action+"/") {

@@ -31,7 +31,8 @@ env:
 jobs:
   proof-check:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-latest
+    # Same read-only validate door: signatures and digests, not Darwin execution/build.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
