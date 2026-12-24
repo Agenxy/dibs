@@ -122,6 +122,11 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 	if !e.queueWakeEligible(agent) {
 		return nil
 	}
+	if u := e.currentUsageWake(agent); u != nil && u.view != nil {
+		v := copyUsageView(u.view)
+		v["scope"] = "agent"
+		return v
+	}
 	e.wakers.mu.Lock()
 	cmd := e.wakers.byHarness[wakeHarness(agent)]
 	r, found := e.wakers.queueObserved[agent.ID]

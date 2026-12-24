@@ -38,7 +38,7 @@ func (p wakePlan) queuedDelivery() bool {
 }
 
 func (e *Engine) armFailedWakePlan(p wakePlan, n int, agent string, keys []string, after time.Duration) {
-	if p.retryAllowed() {
+	if !p.usageProbe && p.retryAllowed() {
 		e.armFirstFailedWake(n, agent, keys, after)
 	}
 }

@@ -170,7 +170,10 @@ func (e *Engine) runWakeAndReport(cmd wakePlan, agent string) bool {
 	return e.runWakeAndReportPlan(&cmd, agent)
 }
 
-func (e *Engine) runWakeAndReportPlan(cmd *wakePlan, agent string) bool {
+func (e *Engine) runWakeAndReportPlan(cmd *wakePlan, agent string) (accepted bool) {
+	if cmd.usageProbe {
+		defer func() { e.finishUsageWakeAttempt(*cmd, accepted) }()
+	}
 	started := time.Now()
 	cmd.trackOffer = true
 	written := false
@@ -197,6 +200,7 @@ func (e *Engine) runWakeAndReportPlan(cmd *wakePlan, agent string) bool {
 			cmd.notice = fresh // never copy private mail into command argv
 		}
 	}
+	cmd.usageAttempted = cmd.usageProbe
 	ok := e.runWakePlan(cmd, agent)
 	// A remote handoff may have selected a fresh local route. Record the
 	// route actually executed, including its refreshed keys and socket write.

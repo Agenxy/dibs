@@ -95,6 +95,7 @@ type Engine struct {
 	acceptedDebtEpisodes map[string]acceptedDebtEpisode // derived stalled-work warnings, writer-owned
 	senderWakeWatches    map[string]*senderWakeWatch    // accepted app inputs and per-message observations; writer-owned
 	codexTurnCauses      map[string]codexTurnCause      // derived account failure causes; writer-owned
+	codexUsageWakes      map[string]*codexUsageWake     // bound event-driven usage probes and sender receipts
 	senderWakeAlertAfter time.Duration
 	acceptedContacts     map[string]acceptedContact // native acceptance without later model contact; writer-owned
 	// Which seen stamps were granted at boot rather than observed. This map
@@ -1292,6 +1293,7 @@ func (e *Engine) sweep(now time.Time) {
 	e.reconsiderNativeTurns(now)
 	e.reconsiderAcceptedContacts(now)
 	e.trimSenderWakeWatches()
+	e.trimUsageWakeReceipts()
 	e.reconsiderAntigravityContacts(now)
 	e.reconsiderQueuedOpenContacts(now)
 }

@@ -102,25 +102,17 @@ func TestStuckNoticeNamesAnExhaustedUsageLimit(t *testing.T) {
 		t.Fatalf("diagnose_wake does not carry the cause and reset: %v", diagnosis)
 	}
 
-	// Until the reset every wake starts a turn that ends at once, so new mail
-	// waits rather than starting one.
+	// Preserve the harness's reset as evidence, not as a prohibition on new
+	// usage. Positively observed failures use bounded event-driven backoff.
 	var hold time.Time
 	if _, err := f.e.query(f.ctx, func() core.Result {
-		hold = f.e.usageLimitHold(f.e.state.Agents["worker"], time.Now())
+		hold = f.e.codexTurnCauses["worker"].retryAt
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if !hold.Equal(reset) {
 		t.Fatalf("usage-limit hold = %v, want ChatGPT's reset %v", hold, reset)
-	}
-	if _, err := f.e.query(f.ctx, func() core.Result {
-		if !f.e.usageLimitHold(f.e.state.Agents["worker"], reset.Add(time.Second)).IsZero() {
-			t.Error("the hold outlived ChatGPT's reset time")
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 	// Through the door production uses: mail sent during the hold reaches no
 	// app input at all.
@@ -145,7 +137,7 @@ func TestStuckNoticeNamesAnExhaustedUsageLimit(t *testing.T) {
 	deadline = time.Now().Add(10 * time.Second)
 	for {
 		if _, err := f.e.query(f.ctx, func() core.Result {
-			hold = f.e.usageLimitHold(f.e.state.Agents["worker"], time.Now())
+			hold = f.e.codexTurnCauses["worker"].retryAt
 			return nil
 		}); err != nil {
 			t.Fatal(err)

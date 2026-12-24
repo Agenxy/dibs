@@ -57,8 +57,10 @@ func TestUsageLimitSuccessAfterMailReadAllowsNextAppInput(t *testing.T) {
 	write(map[string]any{"type": "task_started", "turn_id": "limited"})
 	write(map[string]any{
 		"type": "task_complete", "turn_id": "limited", "duration_ms": 900, "last_agent_message": nil,
-		"error": map[string]any{"codex_error_info": "usage_limit_exceeded",
-			"message": "You’ve hit your usage limit; try again at " + resetText + "."},
+		"error": map[string]any{
+			"codex_error_info": "usage_limit_exceeded",
+			"message":          "You’ve hit your usage limit; try again at " + resetText + ".",
+		},
 	})
 	wait := func(wantSuccess bool) bool {
 		t.Helper()
@@ -68,9 +70,9 @@ func TestUsageLimitSuccessAfterMailReadAllowsNextAppInput(t *testing.T) {
 				l := f.e.state.Agents["worker"]
 				r := f.e.codexTurnReport(l)
 				if wantSuccess {
-					return core.Result{"ready": r != nil && r.Failures == 0 && f.e.usageLimitHold(l, time.Now()).IsZero()}
+					return core.Result{"ready": r != nil && r.Failures == 0 && f.e.codexTurnCauses[l.ID].cause == ""}
 				}
-				return core.Result{"ready": r != nil && r.Failures == 1 && !f.e.usageLimitHold(l, time.Now()).IsZero()}
+				return core.Result{"ready": r != nil && r.Failures == 1 && f.e.codexTurnCauses[l.ID].cause == harnessenv.CodexCauseUsageLimit}
 			})
 			if queryErr != nil {
 				t.Fatal(queryErr)

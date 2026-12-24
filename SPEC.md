@@ -2032,6 +2032,34 @@ The tool does not send or consume mail, wake a thread, return input bodies, or
 record authenticated contact. A binding change during app observation requires
 a fresh call.
 
+For local ChatGPT agents with an observed usage-limit failure, delivery reads
+a bounded rollout tail outside the writer before holding input. A newer
+successful turn clears the hold even if the recipient already read its mail.
+Missing, unreadable or stale evidence is unknown and permits an attempt; the
+derived account cause is reconstructed from current bound evidence after a
+daemon restart, not inferred from a missing cache. Incarnation, activation,
+session, thread and route fences prevent a different binding inheriting a hold.
+
+The harness's stated reset is a hint, not an embargo: new delivery events can
+probe after 1, 2, 4, 8 and at most 15 minutes of backoff. No timer schedules
+these probes. Success resets the backoff; a future reset alone cannot prevent
+an eligible event from attempting delivery. Startup/reconnect reconsideration
+uses the same check. This does not alter model-refusal handling or bypass the
+operator's wake policy.
+
+`send` remains non-blocking. Its `queue_wake` view reports `usage_wake` as
+`check_pending` with known `usage_limit_at` and `stated_reset_at`, without
+borrowing an earlier input's acceptance. A settled `held` outcome includes
+`next_attempt_after` and `requires_event:true`; `attempt_pending`, `attempted`
+and `not_attempted` distinguish an ongoing adapter, its result, and a preflight
+that submitted no input. Route acceptance never proves a turn or a mail read.
+Each changed settled outcome produces one sender update per covered message,
+coalesced by recipient and outcome; unchanged state does not repeat it.
+These updates are normal informational wakes, not obligations, and respect
+`extend_turn_for`. `read_mail` and `diagnose_wake` expose the same settled
+view. Holds are logged at Info. A coordinator-initiated ChatGPT usage nudge is
+not part of this surface yet; `retry_antigravity_quota` remains Antigravity-only.
+
 `retry_antigravity_quota(token, agent)` requires a coordinator. It records
 the caller and reserves one wake for outstanding mail on the agent's verified
 local Antigravity conversation. A repeat for the same observed quota failure

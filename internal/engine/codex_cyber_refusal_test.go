@@ -108,7 +108,7 @@ func stuckNoticeNamesRefusal(t *testing.T, code, message, notice string) {
 		t.Fatalf("diagnose_wake does not carry the refusal cause: %v", diagnosis)
 	}
 	if _, err := f.e.query(f.ctx, func() core.Result {
-		if !f.e.usageLimitHold(f.e.state.Agents["worker"], time.Now()).IsZero() {
+		if u := f.e.currentUsageWake(f.e.state.Agents["worker"]); u != nil && u.view["usage_wake"] == "held" {
 			t.Errorf("a %s refusal must not hold wakes", code)
 		}
 		return nil
