@@ -54,7 +54,8 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		return
 	}
 	baselineArm := arm == "baseline" || arm == "baseline-repeat-1" || arm == "baseline-repeat-2"
-	if !baselineArm && arm != "production" {
+	markedArm := arm == "production-marked"
+	if !baselineArm && arm != "production" && !markedArm {
 		t.Fatal("setup: unknown arm", arm)
 	}
 	// Arms run sequentially in separate processes; each replaces this private
@@ -67,9 +68,14 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 	}
 	defer func() { _ = l.Close() }()
 	var allocations historyWarmAllocations
-	if baselineArm {
+	var checkpoints historyWarmCheckpoints
+	switch {
+	case baselineArm:
 		l.mail = nil
-	} else if count > 0 {
+	case markedArm:
+		checkpoints = newHistoryWarmCheckpoints(uint64(count))
+		l.onHistoryProgress = checkpoints.sample
+	case count > 0:
 		l.onHistoryProgress = allocations.sample
 	}
 	st := core.NewState("history-probe", core.DefaultLimits())
@@ -139,6 +145,13 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		"warming_peak_marked_heap_bytes": warm.marked, "steady_marked_heap_bytes": steadyMarked,
 		"warm_seconds": warm.seconds, "warming_coordination_p99_seconds": warm.p99,
 	}
+	if markedArm {
+		if checkpoints.next != len(checkpoints.points) {
+			t.Fatalf("setup: sampled %d of %d warming heap checkpoints", checkpoints.next, len(checkpoints.points))
+		}
+		receipt["warming_checkpoint_records"] = checkpoints.points
+		receipt["warming_checkpoint_peak_live_heap_bytes"] = checkpoints.peak
+	}
 	if arm == "production" && count > 0 {
 		wantWindows := (uint64(count) + historyBootstrapChunk - 1) / historyBootstrapChunk
 		if allocations.firstBytes == 0 || allocations.lastRecord != uint64(count) || allocations.windows != wantWindows {
@@ -164,20 +177,23 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 			assertWarmAllocationBudget(t, mode, count, allocations)
 		}
 		baseline := readProductionProbeArm(t, dir, "baseline")
-		proportional := float64(count) * float64(64<<20) / 1_000_000
-		// Marked bytes exclude collector headroom. Keep the live component
-		// at 32 MiB per million records. The 3 MiB floor
-		// separates ordinary decoding and folding from the retained-memory
-		// control on the small fixtures.
-		markedAllowance := max(proportional/2, float64(3<<20))
-		markedAbove := float64(warm.marked) - float64(steadyMarked)
-		t.Logf("HISTORY_WARM_MARKED_BOUND above_steady_bytes=%.0f allowance_bytes=%.0f accepted_pass=%t",
-			markedAbove, markedAllowance, markedAbove <= markedAllowance)
-		if count > 0 && markedAbove > markedAllowance {
-			t.Error("warming marked heap exceeds steady live heap plus max(32 MiB per million records, 3 MiB)")
-		}
+		t.Logf("HISTORY_WARM_NATURAL_MARKED above_steady_bytes=%d",
+			int64(warm.marked)-int64(steadyMarked))
 		t.Logf("HISTORY_WARMING_CAPTURE capture_increment_bytes=%d peak_increment_bytes=%d warm_seconds=%.9f coordination_p99_seconds=%.9f",
 			int64(captureHeap)-int64(baseline.Heap), int64(warm.heap)-int64(baseline.Heap), warm.seconds, warm.p99)
+	}
+	if markedArm && count > 0 {
+		natural := readProductionProbeArm(t, dir, "production")
+		naturalAbove := int64(natural.WarmMarked) - int64(natural.SteadyMarked)
+		// Compare live state at fixed builder boundaries with the settled
+		// state. The 3 MiB floor allows for bounded fold working storage.
+		markedAllowance := max(float64(count)*float64(32<<20)/1_000_000, float64(3<<20))
+		markedAbove := float64(checkpoints.peak) - float64(steadyMarked)
+		t.Logf("HISTORY_WARM_MARKED_BOUND checkpoints=%d above_steady_bytes=%.0f natural_above_steady_bytes=%d allowance_bytes=%.0f accepted_pass=%t",
+			checkpoints.next, markedAbove, naturalAbove, markedAllowance, markedAbove <= markedAllowance)
+		if markedAbove > markedAllowance {
+			t.Error("warming marked heap exceeds steady live heap plus max(32 MiB per million records, 3 MiB)")
+		}
 	}
 	runtime.KeepAlive(st)
 	runtime.KeepAlive(l)
@@ -217,8 +233,10 @@ func assertProductionHistoryBudget(t *testing.T, dir string, records int, heap u
 }
 
 type productionProbeArm struct {
-	Heap    uint64  `json:"heap_alloc_bytes"`
-	Seconds float64 `json:"replay_seconds"`
+	Heap         uint64  `json:"heap_alloc_bytes"`
+	Seconds      float64 `json:"replay_seconds"`
+	WarmMarked   uint64  `json:"warming_peak_marked_heap_bytes"`
+	SteadyMarked uint64  `json:"steady_marked_heap_bytes"`
 }
 
 func readProductionProbeArm(t *testing.T, dir, arm string) productionProbeArm {

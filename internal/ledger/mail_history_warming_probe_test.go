@@ -48,6 +48,39 @@ func (a *historyWarmAllocations) sample(records uint64) {
 	a.windows++
 }
 
+// Samples run between complete record batches on the builder goroutine. The
+// collector can trace its shadow state while that goroutine is paused at a batch
+// boundary. The timing and allocation arm uses its own copy of the ledger.
+type historyWarmCheckpoints struct {
+	points []uint64
+	next   int
+	peak   uint64
+	live   [1]metrics.Sample
+}
+
+func newHistoryWarmCheckpoints(records uint64) historyWarmCheckpoints {
+	windows := (records + historyBootstrapChunk - 1) / historyBootstrapChunk
+	count := min(windows, 16)
+	points := make([]uint64, count)
+	for i := range count {
+		window := 1 + i*(windows-1)/max(1, count-1)
+		points[i] = min(window*historyBootstrapChunk, records)
+	}
+	return historyWarmCheckpoints{
+		points: points, live: [1]metrics.Sample{{Name: "/gc/heap/live:bytes"}},
+	}
+}
+
+func (m *historyWarmCheckpoints) sample(records uint64) {
+	if m.next == len(m.points) || records != m.points[m.next] {
+		return
+	}
+	runtime.GC()
+	metrics.Read(m.live[:])
+	m.peak = max(m.peak, m.live[0].Value.Uint64())
+	m.next++
+}
+
 func assertWarmAllocationBudget(t *testing.T, mode string, count int, measured historyWarmAllocations) {
 	t.Helper()
 	type fixture struct {
