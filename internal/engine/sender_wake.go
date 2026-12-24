@@ -144,6 +144,7 @@ func (e *Engine) observeSenderWake(
 		e.recordCodexTurn(l, watch, now)
 		e.usageTurnObserved(l, turn, now)
 		probe := e.updateSenderWakeWatch(l, watch, now)
+		e.usageFailureObserved(l, watch, now)
 		e.considerAcceptedContact(agent, now)
 		return core.Result{"probe": probe}
 	})

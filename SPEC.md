@@ -2056,6 +2056,12 @@ evidence and ordinary policy/route admission. Foreign-host or other-harness
 receipts cannot fund that attempt. A newer in-progress turn follows ordinary
 live-turn delivery, rather than inheriting the previous terminal failure's hold.
 
+When a receipt attributes a newer usage-limit failure to an accepted recovery
+input, its still-unread covered mail returns to held in the same episode. The
+exact offer is released without requiring Stop, and the grown event-driven
+backoff applies. A later actual input gets a fresh receipt/turn association;
+unrelated failures or already-read mail cannot release that offer.
+
 `send` remains non-blocking. Its `queue_wake` view reports `usage_wake` as
 `check_pending` with known `usage_limit_at` and `stated_reset_at`, without
 borrowing an earlier input's acceptance. A settled `held` outcome includes
@@ -2068,6 +2074,7 @@ informational wake, coalesced by recipient. Release, attempt and later backoff
 boundaries stay passive, and unchanged state does not repeat an update.
 The person, retired senders and self-senders receive no usage outcome notices.
 Held-outcome news never spends a capped sender's recovery attempt.
+Ordinary terminal checks add no sender update.
 All delivery respects `extend_turn_for`. `read_mail` and `diagnose_wake` expose the same settled
 view. Holds are logged at Info. A coordinator-initiated ChatGPT usage nudge is
 not part of this surface yet; `retry_antigravity_quota` remains Antigravity-only.

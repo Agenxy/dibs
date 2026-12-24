@@ -205,10 +205,7 @@ func (e *Engine) usageNewerRunningTurn(l *core.Agent, turn harnessenv.WakeTurn, 
 }
 
 func (e *Engine) resumeOrdinaryUsageCheck(l *core.Agent, u *codexUsageWake) {
-	e.setUsageWakeView(l, u, core.Result{
-		"scope": "message", "wake_check": "ordinary",
-		"outcome": "terminal check settled; ordinary delivery applies",
-	}, time.Now())
+	e.retireUsageHeldNotices(u)
 	delete(e.codexUsageWakes, l.ID)
 	e.maybeWakeChecked(u.event, true) // evidence checked, but NOT a usage probe
 }

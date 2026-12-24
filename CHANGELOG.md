@@ -29,7 +29,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   per message/episode wakes its eligible sender; release and attempt updates
   stay passive. Own success and paced same-host app success/Stop events
   reconsider already-held mail without another send. Ordinary errors and
-  running turns retain ordinary delivery. Read-mail and wake diagnostics show
+  running turns retain ordinary delivery without synthetic sender updates.
+  An accepted recovery input that hits the limit again releases its exact
+  unread offer and re-holds it in the same episode without needing Stop.
+  Read-mail and wake diagnostics show
   that same state; holds are logged at Info.
 - New post/merge trims, mailbox displacement and sweep retention decisions
   record their effective limits, so changed configuration no longer changes
