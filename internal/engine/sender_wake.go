@@ -142,7 +142,9 @@ func (e *Engine) observeSenderWake(
 		now := time.Now()
 		watch.turn = turn
 		e.recordCodexTurn(l, watch, now)
+		e.usageTurnObserved(l, turn, now)
 		probe := e.updateSenderWakeWatch(l, watch, now)
+		e.usageFailureObserved(l, watch, now)
 		e.considerAcceptedContact(agent, now)
 		return core.Result{"probe": probe}
 	})
@@ -336,7 +338,7 @@ func wakeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 func senderWakeNotice(n notice) bool {
 	return n.Kind == senderWakeOutcome || n.Kind == senderWakeDelayed || n.Kind == senderWakeQueued ||
-		n.Kind == senderWakeFailed
+		n.Kind == senderWakeFailed || n.Kind == senderUsageWake
 }
 
 func (e *Engine) senderWakeNoticeObsolete(agent string, n notice, m *core.Message) bool {
@@ -349,16 +351,23 @@ func (e *Engine) senderWakeNoticeObsolete(agent string, n notice, m *core.Messag
 		!recipient.SessionIsCurrent(n.WakeBinding.session) || threadIDOf(recipient) != n.WakeBinding.thread {
 		return true
 	}
-	return n.Kind != senderWakeOutcome && n.Kind != senderWakeFailed && (m.State != core.MsgStatePending || m.Consumed)
+	return n.Kind != senderWakeOutcome && n.Kind != senderWakeFailed && n.Kind != senderUsageWake &&
+		(m.State != core.MsgStatePending || m.Consumed)
 }
 
 type senderWakeTurnGroup struct {
 	recipient string
 	started   time.Time
+	usage     string
 }
 
 func (n notice) senderWakeTurnGroup() (senderWakeTurnGroup, bool) {
-	return senderWakeTurnGroup{n.WakeRecipient, n.WakeBehind}, n.Kind == senderWakeQueued && !n.WakeBehind.IsZero()
+	if n.Kind == senderUsageWake {
+		_, text, _ := strings.Cut(n.Text, ": ")
+		return senderWakeTurnGroup{recipient: n.WakeRecipient, usage: text}, true
+	}
+	group := senderWakeTurnGroup{recipient: n.WakeRecipient, started: n.WakeBehind}
+	return group, n.Kind == senderWakeQueued && !n.WakeBehind.IsZero()
 }
 
 func (e *Engine) settleSenderWakeQueue(m *core.Message) {
@@ -420,7 +429,12 @@ func (e *Engine) trimSenderWakeWatches() {
 					delete(watch.items, id)
 				}
 			}
-			if len(watch.items) != 0 || e.codexTurnReport(l).Stuck() {
+			// Mail awareness settles delivery receipts, not account health.
+			// Even one failed turn may hold usage-limited input. Keep the
+			// event-driven observer until a newer success settles that report,
+			// rather than dropping it while the recipient is still working.
+			report := e.codexTurnReport(l)
+			if len(watch.items) != 0 || report != nil && report.Failures != 0 {
 				continue
 			}
 		}
@@ -547,6 +561,9 @@ func (e *Engine) senderWakeView(l *core.Agent, m *core.Message, now time.Time) c
 	if l == nil || m == nil || m.To != l.ID {
 		return nil
 	}
+	if view := e.usageWakeMessageView(l, m); view != nil {
+		return view
+	}
 	watch := e.senderWakeWatches[l.ID]
 	if watch != nil && e.acceptedContactMatches(watch.fence, l) {
 		if receipt := watch.items[m.Serial]; receipt != nil {
@@ -593,6 +610,9 @@ func senderMailboxPollAdvice(poll time.Time) string {
 }
 
 func senderQueuedNotice(group senderWakeTurnGroup, serials []string, poll time.Time, first string) string {
+	if group.usage != "" {
+		return fmt.Sprintf("%s to %s: %s", strings.Join(serials, ", "), group.recipient, group.usage)
+	}
 	if !poll.IsZero() {
 		return fmt.Sprintf("%s to %s: %s", strings.Join(serials, ", "), group.recipient, senderMailboxPollAdvice(poll))
 	}
