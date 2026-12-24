@@ -46,6 +46,7 @@ const (
 	FeatureClaudeHostContact     = "claude-desktop-host-contact/v1"
 	FeatureBlobAdmissionInputs   = "recorded-blob-inputs/v1"
 	FeatureRetentionInputs       = "recorded-retention-inputs/v1"
+	FeatureFoldInputs            = "recorded-fold-inputs/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -83,9 +84,9 @@ var readerRequirements = map[string][]string{
 	OpRequireV24Features: {
 		FeatureProjectManagers, FeatureProjectPublicDirectory, FeatureBoardLinks,
 		FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
-		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs,
+		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
 		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
-		FeatureAgentCredentialPair,
+		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections,
 	},
 }
 
@@ -132,6 +133,9 @@ func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, err
 // written before requirement markers existed. Reading it never changes history.
 func (s *State) FeatureData() []string {
 	var features []string
+	if s.HasCanonicalPreviewData() {
+		features = append(features, FeatureCanonicalPreviewCollections)
+	}
 	if len(s.ServiceSenders) != 0 {
 		features = append(features, FeatureServiceSenders)
 	}

@@ -57,6 +57,11 @@ jobs:
         env:
           DIBS_HISTORY_PROBE_ARM: production
         run: mise exec -- go test -count=1 -timeout=20m -run '^TestMailHistoryProductionProbe$' -v ./internal/ledger
+      - name: Measure retained warming heap at fixed builder checkpoints
+        if: ${{ !cancelled() && steps.production.outcome != 'skipped' && matrix.records != 0 }}
+        env:
+          DIBS_HISTORY_PROBE_ARM: production-marked
+        run: mise exec -- go test -count=1 -timeout=20m -run '^TestMailHistoryProductionProbe$' -v ./internal/ledger
       - name: Profile a failed 1M simple replay diagnostically
         id: profile
         if: ${{ failure() && steps.production.outcome == 'failure' && matrix.records == 1000000 && matrix.case == 'simple' }}

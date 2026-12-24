@@ -391,7 +391,8 @@ func (e *Engine) boot(now time.Time) {
 	// before adding this build's maintenance boundary. It must be durable
 	// before requests, never chosen by the first quiet timer tick. Per-op
 	// fencing remains a backstop for writer paths outside Run.
-	if err := e.requireReaderVersion(core.OpRequireV24Features, []string{core.FeatureRetentionInputs}, now); err != nil {
+	startupInputs := []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}
+	if err := e.requireReaderVersion(core.OpRequireV24Features, startupInputs, now); err != nil {
 		panic(err)
 	}
 	// STAMPED HERE, because this op never passes exec, where every other op

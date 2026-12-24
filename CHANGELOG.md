@@ -12,6 +12,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preserves delivery safeguards and one-shot FYIs, coalesces concurrent calls,
   and permits one extra explicit attempt after a daemon restart without adding
   a persisted format or timer. Route acceptance is not turn or read proof.
+
+## [0.0.45] - 2026-12-24
+
+### Added
+
 - Before starting an upgrade that can add reader fences, `dibs upgrade`
   saves and verifies an owner-only copy of the board with its previous build.
   If the install has already replaced the previous build, it can recover the
@@ -24,6 +29,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Snapshot restoration no longer changes empty session arrays on the board or
+  newly minted merge/recovery preview fingerprints. Fresh previews use explicit
+  merge-v3/recovery-v4 formats and a durable reader requirement; historical
+  encodings remain unchanged. Older pending approvals can recover only erased
+  nil/empty membership-evidence, membership-footprint and space-queue encodings,
+  with all other inputs still checked. This compatibility search is limited to
+  five empty fields (32 variants); larger old previews refuse with the exact
+  re-preview call instead of doing unbounded work. No approval is automatic.
+- Current wake views discard an old usage-limit hold after a newer model
+  refusal or ordinary error. Board, mail receipts and diagnostics report the
+  newer failure. Refusals do not schedule recovery; ordinary errors release
+  held mail to ordinary delivery with its normal failure handling.
 - ChatGPT usage-limit holds clear after a later successful turn even if its
   mail was read first. New delivery events check bounded rollout evidence off
   the writer before holding, and unknown evidence permits an attempt. The
@@ -51,8 +68,16 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   older daemon without this feature cannot run the updated board: replacing
   only the binary is not a rollback. Use the verified pre-upgrade board copy
   saved by upgrade or direct-start protection; saving that copy does not
-  automate restoration. Non-drop fold inputs such as deadlines remain a
-  separate follow-up; this does not retroactively repair old history.
+  automate restoration. Non-drop fold inputs are covered separately below;
+  this does not retroactively repair old history.
+- New sends, linked delivery receipts and registration retries record the
+  non-drop limits that choose response clocks and retry/reattach behavior.
+  Raw and snapshot-tail replay use those recorded inputs, not today's limits;
+  absent carriers keep the exact historical fold. A distinct reader requirement
+  is durable before service, including on empty boards. Archived-recipient
+  reply wording remains current presentation, not stored coordination state.
+  A typed Apply-path guard catches new unrecorded limit reads, indirect helpers
+  and method values. Older readers refuse rather than silently ignoring inputs.
 - RISC-V CI retains per-test JSON timings and reports each package's slowest
   tests after failure or timeout, without changing its test selection or limits.
 

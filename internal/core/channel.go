@@ -601,7 +601,7 @@ func (s *State) applySpacePost(l *Agent, op *Op, now time.Time) (Result, []Event
 	// Bounded like every other replayed collection, and by simple truncation
 	// rather than a GC pass: a post carries no obligation, so the oldest is
 	// always the one to drop and nothing has to be checked before dropping it.
-	if excess := len(ch.Posts) - op.postRetention(s.Limits.PostRetention); excess > 0 {
+	if excess := len(ch.Posts) - op.postRetention(s); excess > 0 {
 		ch.Posts = append([]Post(nil), ch.Posts[excess:]...)
 	}
 	return Result{"agent_id": ch.ID, "serial": serial}, evs, nil
@@ -1845,7 +1845,7 @@ func (s *State) applySpaceMerge(l *Agent, op *Op, now time.Time) (Result, []Even
 
 	queued, admitted := s.carryQueue(src, dst)
 	s.carryAnnouncements(src, dst)
-	s.carryPosts(src, dst, op.postRetention(s.Limits.PostRetention))
+	s.carryPosts(src, dst, op.postRetention(s))
 
 	delete(s.Spaces, src.ID)
 	evs := []Event{{Type: "agent.merged", Agent: l.ID, Data: map[string]any{

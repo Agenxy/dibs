@@ -339,6 +339,8 @@ type Op struct {
 	BlobAdmission *BlobAdmission `json:"blob_admission,omitempty"`
 	// Retention is the writer-owned drop policy; nil preserves legacy replay.
 	Retention *RetentionInputs `json:"retention_inputs,omitempty"`
+	// Fold is writer-owned non-drop policy; nil preserves legacy replay.
+	Fold *FoldInputs `json:"fold_inputs,omitempty"`
 
 	// claim / release
 	Path string `json:"path,omitempty"`

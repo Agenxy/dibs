@@ -21,11 +21,11 @@ func TestLiveBoardReplyProjectionPreservesBytesAndFold(t *testing.T) {
 	now := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
 	e := New(core.NewState("reply-canary", core.DefaultLimits()), &memLedger{}, deadProber{})
 	// This canary guards the historical reply/fold bytes, not the newly
-	// recorded reader requirement. Preseed only that requirement to avoid a
+	// recorded reader requirements. Preseed only those requirements to avoid a
 	// new marker shifting every later serial. The dormant-step counterweight
 	// below tests the UNNORMALISED writer against exactly one explicit marker
 	// followed by the legacy fold; every historical hash remains unchanged.
-	e.state.RequiredFeatures = []string{core.FeatureRetentionInputs}
+	e.state.RequiredFeatures = []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}
 	empty := []uint64{}
 	type step struct {
 		name string
@@ -98,7 +98,10 @@ func TestLiveBoardReplyProjectionPreservesBytesAndFold(t *testing.T) {
 				}
 			}
 		}
-		resultHash := boardReplyHash(t, res)
+		// Keep every historical hash. This helper first checks the exact new
+		// public array shape, then reverses only those two session fields on
+		// copies; all other reply bytes and all fold/event bytes stay covered.
+		resultHash := boardReplyHash(t, beforeCanonicalBoardArrays(t, res, e.state))
 		foldHash := boardReplyHash(t, []any{foldWithoutNewConfiguredLimits(t, e.state), e.ring})
 		t.Logf("BOARD_REPLY_CANARY %s %s %s", entry.name, resultHash, foldHash)
 		expected, ok := want[entry.name]
@@ -124,8 +127,8 @@ func boardReplyHash(t *testing.T, value any) string {
 // the daemon's configuration for them, so neither is a ledger output.
 func foldWithoutNewConfiguredLimits(t *testing.T, st *core.State) json.RawMessage {
 	t.Helper()
-	if !slices.Equal(st.RequiredFeatures, []string{core.FeatureRetentionInputs}) {
-		t.Fatal("canary normalisation may omit exactly the new retention requirement, nothing else")
+	if !slices.Equal(st.RequiredFeatures, []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}) {
+		t.Fatal("canary normalisation may omit exactly the new fold and retention requirements, nothing else")
 	}
 	copy := *st
 	copy.RequiredFeatures = nil
@@ -157,8 +160,8 @@ func assertRetentionCanaryFenceDelta(t *testing.T, before *Engine, op core.Op, a
 		if err := gob.NewDecoder(&buf).Decode(&state); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(state.RequiredFeatures, []string{core.FeatureRetentionInputs}) {
-			t.Fatal("setup: counterweight must remove only the preseeded retention requirement")
+		if !slices.Equal(state.RequiredFeatures, []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}) {
+			t.Fatal("setup: counterweight must remove only the preseeded fold and retention requirements")
 		}
 		state.RequiredFeatures = nil
 		return &state
@@ -173,6 +176,7 @@ func assertRetentionCanaryFenceDelta(t *testing.T, before *Engine, op core.Op, a
 	}
 	legacy := op
 	legacy.Retention = nil
+	legacy.Fold = nil
 	wantResult, events, err := expected.Apply(&legacy, at)
 	if err != nil {
 		t.Fatal(err)

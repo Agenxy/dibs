@@ -32,12 +32,11 @@ func TestV3ConsentReaderFencePrecedesRecordAndSurvivesRollback(t *testing.T) {
 			f.stop()
 			assertV3RollbackReader(t, f.dir, false)
 			f.srv, f.e, f.stop = supportedMergeServer(t, f.dir)
-			request := recoveryRequest
 			approver := f.lead
 			if direction == "coordinator" {
-				request, approver = coordinatorRecoveryRequest, f.into
+				approver = f.into
 			}
-			serial := request(f)
+			serial := recordedV3RecoveryRequest(f, direction)
 			f.stop()
 			assertV3MarkerBeforeData(t, f.dir)
 			assertV3RollbackReader(t, f.dir, true)

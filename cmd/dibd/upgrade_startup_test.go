@@ -44,6 +44,19 @@ func TestDirectUpgradeStartCopyFailureNamesTheRetry(t *testing.T) {
 // Enter through the candidate's real read-only CLI path. The registry added
 // for pre-upgrade copies must also advertise this branch's new retention fence.
 func TestUpgradeCheckAdvertisesRetentionBeforeWritingFence(t *testing.T) {
+	assertUpgradeCheckAdvertisesFeature(t, core.FeatureRetentionInputs)
+}
+
+func TestUpgradeCheckAdvertisesFoldBeforeWritingFence(t *testing.T) {
+	assertUpgradeCheckAdvertisesFeature(t, core.FeatureFoldInputs)
+}
+
+func TestUpgradeCheckAdvertisesCanonicalBeforeWritingFence(t *testing.T) {
+	assertUpgradeCheckAdvertisesFeature(t, core.FeatureCanonicalPreviewCollections)
+}
+
+func assertUpgradeCheckAdvertisesFeature(t *testing.T, feature string) {
+	t.Helper()
 	dir, ledgerPath, before := unfencedUpgradeBoard(t, 1)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -61,8 +74,8 @@ func TestUpgradeCheckAdvertisesRetentionBeforeWritingFence(t *testing.T) {
 	if err := json.NewDecoder(bytes.NewReader(out)).Decode(&check); err != nil {
 		t.Fatalf("candidate did not emit its upgrade inventory: %v %s", err, out)
 	}
-	if check.Cut.Serial != 2 || !slices.Contains(check.Missing, core.FeatureRetentionInputs) {
-		t.Fatalf("candidate did not advertise retention before its first fence: %+v", check)
+	if check.Cut.Serial != 2 || !slices.Contains(check.Missing, feature) {
+		t.Fatalf("candidate did not advertise %s before its first fence: %+v", feature, check)
 	}
 	after, err := os.ReadFile(ledgerPath)
 	if err != nil || !bytes.Equal(after, before) {

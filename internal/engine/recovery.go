@@ -205,7 +205,7 @@ func (e *Engine) prepareRecoveryEffect(op *core.Op, actor *core.Agent) error {
 	if err != nil {
 		return err
 	}
-	if r.Fence != e.state.CurrentRecoveryFence(r, proposer, ignore) {
+	if !e.state.MatchesCurrentRecoveryFence(r, proposer, ignore) {
 		return recoveryStale()
 	}
 	if approving {

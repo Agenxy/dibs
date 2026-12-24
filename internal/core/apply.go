@@ -475,7 +475,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 	if op.Nonce != "" {
 		if id, ok := s.Nonces[op.Nonce]; ok {
 			l := s.Agents[id]
-			if s.isLiveRegisterRetry(l, now) {
+			if liveRegisterRetry(l, now, op.registerTTL(s)) {
 				res, evs := s.resumeLiveAgent(l, op, now)
 				return res, evs, nil
 			}
@@ -1446,7 +1446,7 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 	}
 	var displaced *Message
 	if op.MailboxCapacity {
-		displaced, _ = s.capacityDisplacementWithLimit(op, op.mailboxRetention(s.Limits.MaxMailboxDepth))
+		displaced, _ = s.capacityDisplacementWithLimit(op, op.mailboxRetention(s))
 		if displaced != nil {
 			displaced.State = MsgStateDisplaced
 			displaced.TerminalAt = now
@@ -1457,7 +1457,7 @@ func (s *State) applySend(l *Agent, op *Op, now time.Time) (Result, []Event, err
 	if op.QueueDebt {
 		depth += s.AcceptedDebtCount(to.ID)
 	} // recorded opt-in preserves old send folds
-	if depth >= op.mailboxRetention(s.Limits.MaxMailboxDepth) {
+	if depth >= op.mailboxRetention(s) {
 		// A notify may displace the oldest displaceable notify; nothing
 		// expecting an answer is ever displaced (SPEC §8).
 		displaced = s.oldestDisplaceableNotify(to.ID)
@@ -1478,11 +1478,12 @@ func (s *State) finishSend(
 	var deadline time.Time
 	var responseWindow time.Duration
 	if expecting {
-		maxD := s.Limits.MaxDeadline
+		policy := op.sendFoldInputs(s)
+		maxD := policy.MaxDeadline
 		if to.Kind == KindPersistent {
-			maxD = s.Limits.MaxDeadlineDormant // dormancy-aware ceiling
+			maxD = policy.PersistentDeadline // dormancy-aware ceiling
 		}
-		d := s.Limits.DefaultDeadline
+		d := policy.DefaultDeadline
 		if op.DeadlineSec > 0 {
 			// Clamp in SECONDS, before converting to a Duration.
 			//

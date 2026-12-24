@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -95,7 +96,10 @@ func TestRecoveryWriterFencesBeforeFirstFeatureAppend(t *testing.T) {
 	if err != nil {
 		t.Fatal("setup recovery:", err)
 	}
-	assertFeatureMarkerCount(t, e, ctx, led, 1, "mailbox-recovery-consent/v3", "mailbox-recovery/v1")
+	// Fresh requests are v4: keep the v1 custody fence and require the
+	// additive canonical-format marker separately, before the actual send.
+	assertFeatureMarkerCount(t, e, ctx, led, 1, "mailbox-recovery/v1")
+	assertCanonicalPreviewMarkerBeforeSend(t, e, ctx, led)
 	if _, err := e.query(ctx, func() core.Result {
 		for i, op := range led.ops {
 			if op.Kind == core.OpSendMessage && op.Recovery != nil {
@@ -109,7 +113,8 @@ func TestRecoveryWriterFencesBeforeFirstFeatureAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 	contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRespond, Token: tokens["lead"], MsgSerial: req["msg_serial"].(uint64), Disposition: "approve"})
-	assertFeatureMarkerCount(t, e, ctx, led, 1, "mailbox-recovery-consent/v3", "mailbox-recovery/v1")
+	assertFeatureMarkerCount(t, e, ctx, led, 1, "mailbox-recovery/v1")
+	assertCanonicalPreviewMarkerBeforeSend(t, e, ctx, led)
 }
 
 // The strict prefix guard above remains separate. This guard also runs under
@@ -128,18 +133,18 @@ func TestRecoveryWriterAlwaysFencesAndWarnsOnBackstop(t *testing.T) {
 	if _, err := e.RecoverAgent(ctx, tokens["survivor"], "source", MergeOptions{Fence: plan["fence"].(string)}); err != nil {
 		t.Fatal("setup recovery:", err)
 	}
-	assertFeatureMarkerCount(t, e, ctx, led, 1, "mailbox-recovery-consent/v3", "mailbox-recovery/v1")
+	assertFeatureMarkerCount(t, e, ctx, led, 1, "mailbox-recovery/v1")
 	if _, err := e.query(ctx, func() core.Result {
 		marker, feature := -1, -1
 		for i, op := range led.ops {
-			if op.Kind == requiredV17Kind {
+			if op.Kind == requiredV17Kind || slices.Contains(op.RequiredFeatures, core.FeatureCanonicalPreviewCollections) {
 				marker = i
 			}
 			if op.Kind == core.OpSendMessage && op.Recovery != nil {
 				feature = i
 			}
 		}
-		wantFeatures := append(e.state.FeatureData(), core.FeatureUnreadMailbox, core.FeatureRetentionInputs)
+		wantFeatures := append(e.state.FeatureData(), core.FeatureUnreadMailbox, core.FeatureRetentionInputs, core.FeatureFoldInputs)
 		sort.Strings(wantFeatures)
 		if marker < 0 || feature < 0 || !reflect.DeepEqual(e.state.RequiredFeatures, wantFeatures) {
 			t.Error("completed recovery append has unfenced feature data")
@@ -281,7 +286,7 @@ func TestBootFencesHistoricalRecoveryOnce(t *testing.T) {
 		raw, err := json.Marshal(second.state)
 		var fields map[string]any
 		if err != nil || json.Unmarshal(raw, &fields) != nil ||
-			!reflect.DeepEqual(fields["required_features"], []any{"mailbox-recovery/v1", core.FeatureRetentionInputs}) {
+			!reflect.DeepEqual(fields["required_features"], []any{"mailbox-recovery/v1", core.FeatureFoldInputs, core.FeatureRetentionInputs}) {
 			t.Errorf("requirement set was not replayed: %v %v", fields["required_features"], err)
 		}
 		return nil

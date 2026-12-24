@@ -206,7 +206,7 @@ func TestRetentionFenceIsWrittenOnceAtStartupBeforeFirstRequest(t *testing.T) {
 				if slices.Contains(op.RequiredFeatures, core.FeatureRetentionInputs) {
 					markers++
 					if op.Kind != core.OpRequireV24Features ||
-						!slices.Equal(op.RequiredFeatures, []string{core.FeatureRetentionInputs}) {
+						!slices.Equal(op.RequiredFeatures, []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}) {
 						t.Error("retention fence was not a standalone startup record")
 					}
 				}

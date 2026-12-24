@@ -60,30 +60,34 @@ func PlanRetentionInputs(op *Op, limits Limits) *RetentionInputs {
 	return &inputs
 }
 
-func (op *Op) postRetention(current int) int {
+// replay-limit-boundary: only nil historical post carriers read today's policy.
+func (op *Op) postRetention(s *State) int {
 	if op.Retention != nil && op.Retention.PostCap != nil {
 		return *op.Retention.PostCap
 	}
-	return current
+	return s.Limits.PostRetention
 }
 
-func (op *Op) mailboxRetention(current int) int {
+// replay-limit-boundary: only nil historical mailbox carriers read today's policy.
+func (op *Op) mailboxRetention(s *State) int {
 	if op.Retention != nil && op.Retention.MailboxCap != nil {
 		return *op.Retention.MailboxCap
 	}
-	return current
+	return s.Limits.MaxMailboxDepth
 }
 
-func (op *Op) sweepRetention(current Limits) Limits {
+// replay-limit-boundary: only nil historical sweep carriers read today's policy.
+func (op *Op) sweepRetention(s *State) Limits {
 	if op.Retention == nil || op.Retention.Sweep == nil {
-		return current
+		return s.Limits
 	}
 	r := op.Retention.Sweep
-	current.StaleGrace, current.DormancyMax = r.StaleGrace, r.DormancyMax
-	current.ClaimLease, current.ClaimMaxLife = r.ClaimLease, r.ClaimMaxLife
-	current.ConsumedRetention, current.TerminalRetention = r.Consumed, r.Terminal
-	current.AnnouncementRetention, current.ArchiveRetention = r.Announcements, r.Archive
-	current.DedupWindow, current.DedupPerAgent = r.DedupWindow, r.DedupPerAgent
-	current.BlobTTL, current.BlobGraceWindow, current.BlobStoreBytes = r.BlobTTL, r.BlobGrace, r.BlobStoreBytes
-	return current
+	return Limits{
+		StaleGrace: r.StaleGrace, DormancyMax: r.DormancyMax,
+		ClaimLease: r.ClaimLease, ClaimMaxLife: r.ClaimMaxLife,
+		ConsumedRetention: r.Consumed, TerminalRetention: r.Terminal,
+		AnnouncementRetention: r.Announcements, ArchiveRetention: r.Archive,
+		DedupWindow: r.DedupWindow, DedupPerAgent: r.DedupPerAgent,
+		BlobTTL: r.BlobTTL, BlobGraceWindow: r.BlobGrace, BlobStoreBytes: r.BlobStoreBytes,
+	}
 }

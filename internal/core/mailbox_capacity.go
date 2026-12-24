@@ -22,13 +22,19 @@ type MailboxCapacity struct {
 
 // MailboxCapacity counts current admission debt and separately retained FYIs.
 func (s *State) MailboxCapacity(agent string) MailboxCapacity {
+	return s.finishMailboxCapacity(s.mailboxCounts(agent))
+}
+
+// mailboxCounts is historical ownership/read evidence, independent of today's
+// admission thresholds. Fold decisions must not call the presentation wrapper.
+func (s *State) mailboxCounts(agent string) MailboxCapacity {
 	var c MailboxCapacity
 	for _, m := range s.MailTo(agent) {
 		if m.To == agent {
 			s.countMailboxCapacity(&c, m)
 		}
 	}
-	return s.finishMailboxCapacity(c)
+	return c
 }
 
 // Board is a fleet view: aggregate once, rather than rescan all mail per row.
@@ -163,7 +169,7 @@ func (s *State) sendMailboxDepth(op *Op) int {
 	if !op.MailboxUnreadOnly {
 		return s.legacyMailboxDepth(op.To)
 	}
-	depth := s.MailboxCapacity(op.To).Depth
+	depth := s.mailboxCounts(op.To).Depth
 	for _, serial := range op.Supersedes {
 		if s.UnreadMailboxMail(s.Messages[serial], op.To) {
 			depth--
