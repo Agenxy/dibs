@@ -5,12 +5,18 @@ package core
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 func TestRecoveryAdmissionRequiresSelfDescribingFenceShape(t *testing.T) {
 	legacy := "sha256:" + strings.Repeat("a", 64)
+	currentVersion, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(recoveryCurrentFencePrefix, "v"), ":"))
+	if err != nil || currentVersion < 1 {
+		t.Fatalf("invalid current production recovery prefix %q: %v", recoveryCurrentFencePrefix, err)
+	}
+	unknownPrefix := "v" + strconv.Itoa(currentVersion+1) + ":"
 	for _, tc := range []struct {
 		name, fence string
 		valid       bool
@@ -18,22 +24,32 @@ func TestRecoveryAdmissionRequiresSelfDescribingFenceShape(t *testing.T) {
 		{"v1", legacy, true},
 		{"v2", "v2:" + legacy, true},
 		{"v3", "v3:" + legacy, true},
+		{"v4", recoveryConsentV4Prefix + legacy, true},
+		{"current", recoveryCurrentFencePrefix + legacy, true},
 		{"empty", "", false},
 		{"short", legacy[:70], false},
 		{"long", legacy + "a", false},
 		{"v2-short", "v2:" + legacy[:70], false},
 		{"v2-long", "v2:" + legacy + "a", false},
-		{"unknown-version", "v4:" + legacy, false},
+		{"unknown-version", unknownPrefix + legacy, false},
 		{"v3-short", "v3:" + legacy[:70], false},
 		{"v3-long", "v3:" + legacy + "a", false},
+		{"v4-short", recoveryConsentV4Prefix + legacy[:70], false},
+		{"v4-long", recoveryConsentV4Prefix + legacy + "a", false},
 		{"wrong-hash", "sha512:" + strings.Repeat("a", 64), false},
 		{"wrong-v2-hash", "v2:sha512:" + strings.Repeat("a", 64), false},
+		{"wrong-v4-hash", recoveryConsentV4Prefix + "sha512:" + strings.Repeat("a", 64), false},
 		{"non-hex", "sha256:" + strings.Repeat("g", 64), false},
 		{"upper-hex", "sha256:" + strings.Repeat("A", 64), false},
+		{"v4-non-hex", recoveryConsentV4Prefix + "sha256:" + strings.Repeat("g", 64), false},
+		{"v4-upper-hex", recoveryConsentV4Prefix + "sha256:" + strings.Repeat("A", 64), false},
 		{"nested-prefix", "v2:v2:" + legacy, false},
 		{"nested-v3-prefix", "v3:v3:" + legacy, false},
 		{"mixed-prefix", "v3:v2:" + legacy, false},
 		{"reverse-mixed-prefix", "v2:v3:" + legacy, false},
+		{"nested-current-prefix", recoveryCurrentFencePrefix + recoveryCurrentFencePrefix + legacy, false},
+		{"mixed-current-v3-prefix", recoveryCurrentFencePrefix + recoveryConsentV3Prefix + legacy, false},
+		{"mixed-v3-current-prefix", recoveryConsentV3Prefix + recoveryCurrentFencePrefix + legacy, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			op := &Op{Kind: OpSendMessage, MsgType: MsgRequest, Recovery: &RecoveryRequest{From: "source", Into: "survivor", SourceCreated: 1, SurvivorCreated: 2, CoordinatorCreated: 3, Fence: tc.fence}}

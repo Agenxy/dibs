@@ -121,7 +121,7 @@ func (s *State) MergePlan(from, into string, ignore uint64) Result {
 		"outgoing_rewrites": outgoing, "claims": claims, "spaces": spaces,
 		"nonce_mappings": nonces,
 		"source":         mergeRowSummary(s.Agents[from]), "survivor": mergeRowSummary(s.Agents[into]),
-		"fence_serial": s.Serial, "fence": s.MergeFence(from, into, ignore),
+		"fence_serial": s.Serial, "fence": s.CurrentMergeFence(from, into, ignore),
 	}
 }
 

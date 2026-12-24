@@ -264,6 +264,11 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   including when its pending records were historical and unfenced. The
   requirement survives their collection. Builds such as 48773abc refuse a
   board after v3 is recorded; rollback cannot silently recompute an older fence.
+  Fresh merge-v3 and recovery-v4 preview envelopes additionally require
+  `canonical-preview-collections/v1` in a preceding `require_dibs_v0.0.24`
+  marker. Boot derives it from retained envelopes; affected-record checks
+  supply the same backstop. Compaction retains the requirement even after
+  every envelope is collected. This format adds no State or Op fields.
   After each successful append, a separate check of affected message serials
   and named agents, plus the address-map length and policy value, writes any
   missing requirement and logs a warning naming the operation. Already-fenced
@@ -614,13 +619,16 @@ rewrites remain fenced, including source-authored mail addressed to the survivor
 and survivor-authored mail addressed to the source. Session/activation/authority,
 declarations, credentials, claims and memberships remain fenced; current
 eligibility is always rechecked. Current proposal fences have the explicit
-`recovery:v3:sha256:<64 lowercase hex digits>` form; survivor-initiated recovery
-uses `v3:sha256:<64 lowercase hex digits>`. The recorded inner prefix selects
-the fold's projection. Historical survivor/v1 and proposal/v1/v2 records retain
-their exact encodings during replay, snapshots and compaction; general human
-and coordinator merge encodings are unchanged. Old pending requests refuse
-current consent with `E_RECOVERY_STALE`: preview again, then send a fresh
-request with that fence. Nothing retries or consents automatically.
+`recovery:v4:sha256:<64 lowercase hex digits>` form; survivor-initiated recovery
+uses `v4:sha256:<64 lowercase hex digits>`. V4 retains v3's custody projection
+and canonicalizes empty membership evidence/footprints and space queues at the
+preview boundary. The recorded inner prefix selects the fold's projection.
+Historical v1/v2/v3 encodings remain unchanged during replay, snapshots and
+compaction. Pending v3 consent can match only the erased nil/empty choices of
+those named fields, within five independent empty fields (32 variants); all
+other inputs remain strict. Above that bound, or after a substantive change,
+`E_RECOVERY_STALE` names the new preview/request call. Older v1/v2 requests still
+require a fresh current preview. Nothing retries or consents automatically.
 
 V3 excludes only incoming messages' `contact_escalated_serial` and
 `stall_notified_declaration_serial` from copied fence input. Stored markers
@@ -688,6 +696,14 @@ relationships, claims, space relationships and nonce mappings, in canonical
 order. Unrelated traffic does not invalidate it; unchanged inputs survive a
 daemon restart. An identical change and revert is acceptable. A missing or
 changed fence refuses before any effect and requires a fresh preview.
+Fresh versioned previews use `merge:v3:`; their direct and approval projections
+canonicalize only the empty State-owned collection inputs. They do not change
+the historical direct-merge or merge-v2 encodings. An old pending preview may
+match only the erased nil/empty variants of `Membership.Evidence`,
+`Membership.Predicted` and `Space.Queue`, including referenced pending
+memberships. At most five empty fields are searched; more fails closed with
+`merge_agents(dry_run:true)` guidance. Nonempty values, scores, ownership,
+credentials and every other fenced input remain strict.
 
 An execution refusal offers a concrete `send(to:"human", type:"request",
 merge:{from,into,fence}, body:...)`. The effect is mutually exclusive with

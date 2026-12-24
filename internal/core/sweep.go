@@ -672,8 +672,8 @@ func (s *State) Board() map[string]any {
 			lm["mailbox_capacity"] = c
 		}
 		lm["sessions"] = map[string]any{
-			"host_id": agentHostID(l), "primary": l.SessionID, "aliases": slices.Clone(l.SessionAliases),
-			"current": l.CurrentSession, "guessed": slices.Clone(l.GuessedSessions),
+			"host_id": agentHostID(l), "primary": l.SessionID, "aliases": append([]string{}, l.SessionAliases...),
+			"current": l.CurrentSession, "guessed": append([]string{}, l.GuessedSessions...),
 		}
 		// Role and parent, only when they are not the default. A `role: "member"`
 		// on every agent and a `parent: ""` on almost all of them is payload the

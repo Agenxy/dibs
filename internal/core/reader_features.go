@@ -86,7 +86,7 @@ var readerRequirements = map[string][]string{
 		FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
 		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
 		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
-		FeatureAgentCredentialPair,
+		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections,
 	},
 }
 
@@ -133,6 +133,9 @@ func (s *State) applyReaderFeatures(op *Op, now time.Time) (Result, []Event, err
 // written before requirement markers existed. Reading it never changes history.
 func (s *State) FeatureData() []string {
 	var features []string
+	if s.HasCanonicalPreviewData() {
+		features = append(features, FeatureCanonicalPreviewCollections)
+	}
 	if len(s.ServiceSenders) != 0 {
 		features = append(features, FeatureServiceSenders)
 	}

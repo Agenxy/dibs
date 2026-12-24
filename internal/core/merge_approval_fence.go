@@ -31,7 +31,7 @@ const mergeApprovalDigestSize = sha256.Size * 2
 // checks only its commitments. Direct execution still checks the entire
 // preview, including the mail it shows.
 func (s *State) MergePreviewFence(from, into, direct string) string {
-	return mergePreviewV2Prefix + direct + "/" + s.mergeApprovalDigests(from, into, 0)
+	return mergePreviewV3Prefix + direct + "/" + s.currentMergeApprovalDigests(from, into, 0)
 }
 
 // MatchesDirectMergeFence also accepts an unchanged preview minted before v2.
@@ -46,12 +46,27 @@ func MatchesDirectMergeFence(proposed, current string) bool {
 func (s *State) MergeApprovalChanges(r *MergeRequest, ignore uint64) []string {
 	_, approved, ok := splitMergePreviewFence(r.Fence)
 	if !ok {
-		if r.Fence == s.MergeFence(r.From, r.Into, ignore) {
+		matched, _ := s.matchesLegacyPreviewCollections(r.From, r.Into, func(candidate *State) bool {
+			return r.Fence == candidate.MergeFence(r.From, r.Into, ignore)
+		})
+		if matched {
 			return nil
 		}
 		return []string{"inputs covered by the older preview"}
 	}
-	current := s.mergeApprovalDigests(r.From, r.Into, ignore)
+	current := s.currentMergeApprovalDigests(r.From, r.Into, ignore)
+	if strings.HasPrefix(r.Fence, mergePreviewV2Prefix) {
+		matched, bounded := s.matchesLegacyPreviewCollections(r.From, r.Into, func(candidate *State) bool {
+			return approved == candidate.mergeApprovalDigests(r.From, r.Into, ignore)
+		})
+		if matched {
+			return nil
+		}
+		if !bounded {
+			return []string{"older preview has too many erased empty-array fields; call merge_agents(dry_run:true) again"}
+		}
+		current = s.mergeApprovalDigests(r.From, r.Into, ignore)
+	}
 	var changes []string
 	for i, label := range mergeApprovalInputs {
 		start, end := i*mergeApprovalDigestSize, (i+1)*mergeApprovalDigestSize
@@ -62,9 +77,9 @@ func (s *State) MergeApprovalChanges(r *MergeRequest, ignore uint64) []string {
 	return changes
 }
 
-// Historical sends rehash after the author's coordination checkpoint. V2
-// excludes that checkpoint and the control envelope and preserves the exact
-// commitments submitted for the human's review.
+// Historical sends rehash after the author's coordination checkpoint. V2/V3
+// exclude that checkpoint and the control envelope and preserve the exact
+// commitments submitted for the human's review; their prefixes select encoding.
 func (s *State) recordedMergeApprovalFence(r *MergeRequest, serial uint64) string {
 	if _, _, versioned := splitMergePreviewFence(r.Fence); versioned {
 		return r.Fence
@@ -75,7 +90,10 @@ func (s *State) recordedMergeApprovalFence(r *MergeRequest, serial uint64) strin
 func splitMergePreviewFence(fence string) (direct, approval string, ok bool) {
 	versioned, ok := strings.CutPrefix(fence, mergePreviewV2Prefix)
 	if !ok {
-		return "", "", false
+		versioned, ok = strings.CutPrefix(fence, mergePreviewV3Prefix)
+		if !ok {
+			return "", "", false
+		}
 	}
 	direct, approval, ok = strings.Cut(versioned, "/")
 	valid := ok && validMergeHash(direct) && validMergeHex(approval, len(mergeApprovalInputs)*mergeApprovalDigestSize)
@@ -100,13 +118,17 @@ func validMergeHex(digest string, size int) bool {
 }
 
 func (s *State) mergeApprovalDigests(from, into string, ignore uint64) string {
+	return s.mergeApprovalDigestsVersion(from, into, ignore, "merge-approval:v2")
+}
+
+func (s *State) mergeApprovalDigestsVersion(from, into string, ignore uint64, domain string) string {
 	source, survivor := s.Agents[from], s.Agents[into]
 	var digests strings.Builder
 	digests.Grow(len(mergeApprovalInputs) * mergeApprovalDigestSize)
 	for _, label := range mergeApprovalInputs {
 		sum := sha256.New()
 		enc := newMergeEncoder(sum)
-		enc([]string{"merge-approval:v2", label, from, into})
+		enc([]string{domain, label, from, into})
 		switch label {
 		case mergeIdentities:
 			enc([]Agent{mergeApprovalIdentity(source), mergeApprovalIdentity(survivor)})

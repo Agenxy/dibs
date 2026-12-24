@@ -80,7 +80,7 @@ func (e *Engine) mergeLocked(token, from, into string, options []MergeOptions) (
 	if err != nil {
 		return nil, err
 	}
-	if !core.MatchesDirectMergeFence(opt.Fence, plan["fence"].(string)) {
+	if !e.state.MatchesCurrentMergeFence(opt.Fence, plan["fence"].(string), from, into, 0) {
 		return nil, mergeStale()
 	}
 	op.MergeActor = actor

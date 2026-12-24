@@ -51,6 +51,10 @@ func TestUpgradeCheckAdvertisesFoldBeforeWritingFence(t *testing.T) {
 	assertUpgradeCheckAdvertisesFeature(t, core.FeatureFoldInputs)
 }
 
+func TestUpgradeCheckAdvertisesCanonicalBeforeWritingFence(t *testing.T) {
+	assertUpgradeCheckAdvertisesFeature(t, core.FeatureCanonicalPreviewCollections)
+}
+
 func assertUpgradeCheckAdvertisesFeature(t *testing.T, feature string) {
 	t.Helper()
 	dir, ledgerPath, before := unfencedUpgradeBoard(t, 1)

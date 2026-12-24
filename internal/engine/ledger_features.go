@@ -27,6 +27,11 @@ func (e *Engine) finishReaderBackstop(
 	if observed {
 		e.mailSource.ObserveMail(before, e.state, op, events)
 	}
+	if slices.Contains(missing, core.FeatureCanonicalPreviewCollections) {
+		if err := e.requireCanonicalPreviewReader(now); err != nil {
+			return observed, err
+		}
+	}
 	if err := e.requireReaderFeatures(missing, now); err != nil {
 		return observed, err
 	}
@@ -38,6 +43,10 @@ func (e *Engine) finishReaderBackstop(
 // prediction. Already-fenced features require no further inspection.
 func (e *Engine) missingReaderFeaturesAt(op *core.Op, result core.Result) []string {
 	var missing []string
+	if !slices.Contains(e.state.RequiredFeatures, core.FeatureCanonicalPreviewCollections) &&
+		e.state.HasCanonicalPreviewAt(op, e.state.Serial) {
+		missing = append(missing, core.FeatureCanonicalPreviewCollections)
+	}
 	if !slices.Contains(e.state.RequiredFeatures, core.FeatureFullBoardPolicy) &&
 		(op.Displaced != nil || !e.state.FullBoardSetting.IsZero()) {
 		missing = append(missing, core.FeatureFullBoardPolicy)
@@ -59,6 +68,11 @@ func (e *Engine) missingReaderFeaturesAt(op *core.Op, result core.Result) []stri
 }
 
 func (e *Engine) initializeReaderFeatures(now time.Time) {
+	if e.state.HasCanonicalPreviewData() {
+		if err := e.requireCanonicalPreviewReader(now); err != nil {
+			panic(err)
+		}
+	}
 	if !slices.Contains(e.state.RequiredFeatures, core.FeatureProjectManagers) && e.state.HasProjectManagerData() {
 		if err := e.requireProjectManagerReader(now); err != nil {
 			panic(err)
@@ -98,6 +112,9 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 
 func v24Requirements(op *core.Op) []string {
 	features := agentCredentialRequirements(op)
+	if op.UsesCanonicalPreview() {
+		features = append(features, core.FeatureCanonicalPreviewCollections)
+	}
 	features = append(features, recordedInputRequirements(op)...)
 	if op.UsesProjectManagerRules() {
 		features = append(features, core.FeatureProjectManagers)
@@ -213,6 +230,10 @@ func v20Requirements(op *core.Op) []string {
 
 func (e *Engine) requireReaderFeatures(features []string, now time.Time) error {
 	return e.requireReaderVersion(core.OpRequireV17Features, features, now)
+}
+
+func (e *Engine) requireCanonicalPreviewReader(now time.Time) error {
+	return e.requireReaderVersion(core.OpRequireV24Features, []string{core.FeatureCanonicalPreviewCollections}, now)
 }
 
 func (e *Engine) requireReaderVersion(kind string, features []string, now time.Time) error {
