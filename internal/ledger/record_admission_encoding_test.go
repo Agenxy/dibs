@@ -16,14 +16,26 @@ import (
 func TestRecordAdmissionBudgetCoversNativeEncoding(t *testing.T) {
 	for _, value := range []string{"x", "\x00", "<", "界"} {
 		t.Run(value, func(t *testing.T) {
+			const bodyBytes = 11 << 20
+			escaping := value == "\x00" || value == "<"
+			var body string
+			if escaping {
+				// A quarter MiB of escaped bytes adds 1.25 MiB on the wire.
+				// The raw JSON fits and the conservative sealing estimate
+				// exceeds the record limit. The full body stays at 11 MiB.
+				const escapingBytes = 256 << 10
+				body = strings.Repeat(value, escapingBytes) + strings.Repeat("x", bodyBytes-escapingBytes)
+			} else {
+				body = strings.Repeat(value, bodyBytes/len(value))
+			}
 			op := &core.Op{
-				Kind: core.OpSendMessage, Body: strings.Repeat(value, (11<<20)/len(value)),
+				Kind: core.OpSendMessage, Body: body,
 				NewToken: strings.Repeat(value, 128), Nonce: strings.Repeat(value, 128),
 				MintedNonce: strings.Repeat(value, 128),
 				Choices:     []string{value, value, value, value},
 			}
 			admitted := core.AdmitRecordSize(op)
-			if value == "\x00" || value == "<" {
+			if escaping {
 				if admitted == nil {
 					t.Fatal("JSON escaping escaped the conservative admission budget")
 				}
