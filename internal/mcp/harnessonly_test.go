@@ -142,7 +142,12 @@ func TestToolListingStaysAffordable(t *testing.T) {
 		// Raised to 53 x perTool for merge_agents' dry_run/fence parameters
 		// and the typed human-request merge effect, composed with the one-call
 		// done help. The measured average is 770: wider, not wordier (189540).
-		budget = 42400 // 53 x perTool, ~10.6k tokens
+		//
+		// Raised to 54 x perTool for nudge, the 65th tool. It is what lets a person
+		// or a waiting sender reach an agent held after a usage limit, which until
+		// now needed an operator at a shell. The measured average is 660, well
+		// under the standard: wider, not wordier.
+		budget = 43200 // 54 x perTool, ~10.8k tokens
 	)
 	if len(b) > budget {
 		t.Errorf("tools/list is %d chars (~%d tokens), over the %d budget. Every agent pays "+

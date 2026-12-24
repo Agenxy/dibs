@@ -28,7 +28,7 @@ func ClassifyWake(event string, m *Message, requiresAction bool) WakeCause {
 		}
 	case "message.denied", "message.answered", "message.declined", "message.done", "message.withdrawn":
 		return WakeActionRequired
-	case "wake.usage_limit":
+	case "wake.usage_limit", "wake.nudge_outcome":
 		// The first settled delivery hold is useful news to its
 		// sender, not a new obligation. Passive-only policy still defers it.
 		return WakeNormal

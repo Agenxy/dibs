@@ -58,6 +58,9 @@ func (e *Engine) retireUsageFailure(l *core.Agent, latest harnessenv.WakeTurnCom
 	}
 	e.retireUsageHeldNotices(u)
 	delete(e.codexUsageWakes, l.ID)
+	if !ordinary {
+		e.settleNudgeWithoutAttempt(l, "newer own evidence reports a model refusal; "+core.CodexRefusalHint)
+	}
 	if ordinary {
 		// A hold opened by an accepted failure has no captured send event.
 		// Use current unread mail, not u.event, and keep ordinary retry rules.

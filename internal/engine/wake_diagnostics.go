@@ -74,6 +74,7 @@ func (e *Engine) DiagnoseWake(ctx context.Context, token, ref string) (core.Resu
 			}}
 		}
 		res["app"] = app
+		e.decorateLastNudge(res, a)
 		e.cacheWakeDiagnosticTurn(target, app)
 		if q := e.queueWakeView(a, time.Now()); q != nil {
 			res["last_queue_observation"] = q
@@ -124,6 +125,7 @@ func (e *Engine) localWakeDiagnostics(l *core.Agent, target wakeDiagnosticTarget
 		"session": target.session, "thread": target.thread, "serial": e.state.Serial,
 	}
 	e.decorateExitedRegistration(out, l)
+	e.decorateLastNudge(out, l)
 	if surfaceOf(l) == harnessenv.ChatGPTCloudExec {
 		out["thread_source"] = "cloud"
 	}

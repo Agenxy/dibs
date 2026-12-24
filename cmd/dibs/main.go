@@ -438,7 +438,7 @@ var mcpTools = []string{
 	"leave_space", "lock_space", "mail_history", "merge_agents", "merge_spaces", "open_space",
 	"post", "prune",
 	"put_blob", "queue_lock", "queue_update", "read_mail", "read_space", "recover_agent",
-	"release", "relocate", "respond", "retry_antigravity_quota",
+	"release", "relocate", "respond", "retry_antigravity_quota", "nudge",
 	"resume", "retitle_space", "service_senders", "settings", "sign_off", "spawned_agents",
 	"undeclare", "unlock_space", "update", "vouch_child", "watch_space",
 }

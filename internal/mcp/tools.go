@@ -263,6 +263,13 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("agent id or name")}, "token", "agent"),
 		},
 		{
+			"name": "nudge",
+			"description": "Skip one usage-limit backoff on a local ChatGPT app seat with unread mail. " +
+				"Person/coordinator or that mail's sender. Returns a receipt, then one outcome notice. " +
+				"No safeguards bypassed. One submitted attempt per failure; not_attempted may be retried.",
+			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("one agent id or name")}, "token", "agent"),
+		},
+		{
 			"name": "recover_agent", "description": "Recover a lost seat into YOUR identity. Preview with dry_run:true; " +
 				"its fence requests distinct coordinator approval. Read dibs://skills.",
 			"inputSchema": b.obj(map[string]any{

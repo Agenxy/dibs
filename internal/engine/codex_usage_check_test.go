@@ -26,7 +26,11 @@ type usageCheckFixture struct {
 
 func newUsageCheckFixture(t *testing.T) usageCheckFixture {
 	t.Helper()
-	f := newAcceptedContactFixture(t)
+	return usageCheckFixtureFrom(t, newAcceptedContactFixture(t))
+}
+
+func usageCheckFixtureFrom(t *testing.T, f *acceptedContactFixture) usageCheckFixture {
+	t.Helper()
 	dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

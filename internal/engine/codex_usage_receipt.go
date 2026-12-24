@@ -98,27 +98,43 @@ func (e *Engine) finishUsageWakeAttempt(plan wakePlan, ok bool) {
 	_, _ = e.query(e.deliveryContext(), func() core.Result {
 		l := e.state.Agents[plan.agent]
 		u := e.currentUsageWake(l)
+		if !plan.usageAttempted {
+			if plan.usageBudget != nil && !e.refundUsageBudget(l, plan.usageBudget) {
+				return nil // a superseded preflight cannot rewrite the newer attempt's view either
+			}
+		}
 		if u == nil || u.fence != plan.nativeContactFence() || u.view["usage_wake"] != "attempt_pending" {
 			return nil
 		}
 		v := usageAttemptView(u.view, plan, ok)
-		// Restrict this completion to messages actually covered by the plan.
-		all := u.items
-		u.items = map[uint64]core.Result{}
-		for _, key := range plan.commandKeys {
-			who, raw, _ := strings.Cut(strings.TrimPrefix(key, "mail:"), "\x00")
-			id, _ := strconv.ParseUint(raw, 10, 64)
-			if strings.HasPrefix(key, "mail:") && who == l.ID && all[id] != nil {
-				u.items[id] = all[id]
+		if !plan.usageAttempted {
+			usageBudgetBoundary(v, u)
+			if plan.usageBudget != nil {
+				plan.commandKeys = plan.usageBudget.keys
 			}
 		}
-		e.setUsageWakeView(l, u, v, time.Now())
-		for id, item := range u.items {
-			all[id] = item
-		}
-		u.items = all
+		e.settleUsageAttemptMail(l, u, v, plan.commandKeys)
 		return nil
 	})
+}
+
+// Restrict this completion to messages actually covered by the plan. Mail
+// arriving during the adapter keeps its own pending check/receipt state.
+func (e *Engine) settleUsageAttemptMail(l *core.Agent, u *codexUsageWake, v core.Result, keys []string) {
+	all := u.items
+	u.items = map[uint64]core.Result{}
+	for _, key := range keys {
+		who, raw, _ := strings.Cut(strings.TrimPrefix(key, "mail:"), "\x00")
+		id, _ := strconv.ParseUint(raw, 10, 64)
+		if strings.HasPrefix(key, "mail:") && who == l.ID && all[id] != nil {
+			u.items[id] = all[id]
+		}
+	}
+	e.setUsageWakeView(l, u, v, time.Now())
+	for id, item := range u.items {
+		all[id] = item
+	}
+	u.items = all
 }
 
 func usageAttemptView(previous core.Result, plan wakePlan, ok bool) core.Result {
