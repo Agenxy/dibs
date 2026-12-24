@@ -12,6 +12,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   If the install has already replaced the previous build, it can recover the
   exact signed release. A directly restarted daemon also saves a cut before
   it can write a new reader requirement.
+- `dibs upgrade --rollback` previews the operation counts left behind by
+  restoring a verified pre-upgrade cut. Confirming restores the cut and its
+  previous build, keeps the newer board and payload in quarantine, and
+  provides a recovery command if interrupted.
 
 ### Fixed
 
@@ -26,6 +30,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   saved by upgrade or direct-start protection; saving that copy does not
   automate restoration. Non-drop fold inputs such as deadlines remain a
   separate follow-up; this does not retroactively repair old history.
+- RISC-V CI retains per-test JSON timings and reports each package's slowest
+  tests after failure or timeout, without changing its test selection or limits.
 
 ## [0.0.44] - 2026-12-22
 

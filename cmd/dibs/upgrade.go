@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,8 +51,12 @@ import (
 // The ordering rule this whole command is built around: **nothing is stopped
 // until the replacement has proven it can take over.**
 type upgradeOpts struct {
-	dryRun   bool
-	adoptDir bool
+	dryRun          bool
+	adoptDir        bool
+	rollback        bool
+	resumeRollback  bool
+	rollbackCut     string
+	confirmRollback string
 	// fetch and check are the half R12 was missing: nothing told an operator
 	// a newer version existed. Separate flags rather than new behaviour for
 	// the bare command, because a bare `dibs upgrade` is safe to run under a
@@ -64,6 +69,9 @@ type upgradeOpts struct {
 }
 
 func upgradeCmd(args []string) error {
+	if slices.ContainsFunc(args, isUpgradeRollbackArg) {
+		return upgradeRollbackCmd(args)
+	}
 	var o upgradeOpts
 	for _, a := range args {
 		switch a {
@@ -78,9 +86,7 @@ func upgradeCmd(args []string) error {
 		case "--allow-unsigned":
 			o.allowUnsigned = true
 		case "--help", "-h":
-			fmt.Println("usage: dibs upgrade [--dry-run] [--adopt-dir] [--check | --fetch]")
-			fmt.Print(upgradeHelp)
-			return nil
+			return printUpgradeHelp()
 		default:
 			// Same rule as `dibs stop`: an argument this command does not
 			// understand is a misunderstanding about what it does, and it
@@ -103,6 +109,12 @@ func upgradeCmd(args []string) error {
 			strings.TrimRight(upgradeHelp, "\n"))
 	}
 	return upgrade(o)
+}
+
+func printUpgradeHelp() error {
+	fmt.Println("usage: dibs upgrade [--dry-run] [--adopt-dir] [--check | --fetch | --rollback]")
+	fmt.Print(upgradeHelp)
+	return nil
 }
 
 const upgradeHelp = `dibs upgrade: move the running daemon onto the dibd you have installed.
@@ -134,6 +146,12 @@ const upgradeHelp = `dibs upgrade: move the running daemon onto the dibd you hav
   --adopt-dir     also move a data directory named by an older version, and
                   repoint the service unit at the new path (daemon stopped for
                   the move; refused if anything about it is ambiguous)
+
+  --rollback     preview restoring the newest verified pre-upgrade cut
+                 and the previous build. The preview prints the exact
+                 --confirm-rollback value required for the stopped swap.
+  --rollback-cut=<path>   preview a specific saved cut beside this board
+  --resume-rollback      continue an interrupted confirmed rollback
 `
 
 // plan is everything upgrade() resolved before it touched anything, so the
@@ -286,6 +304,9 @@ func upgradeApp(o upgradeOpts, app *appServicePlan) error {
 func upgradeAppLocked(o upgradeOpts, app *appServicePlan) error {
 	p, err := planUpgradeForApp(o, app)
 	if err != nil {
+		return err
+	}
+	if err := refuseQuarantinedUpgrade(p.dir, p.checked); err != nil {
 		return err
 	}
 	if o.dryRun {

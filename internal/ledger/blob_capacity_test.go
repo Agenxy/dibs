@@ -5,9 +5,7 @@ package ledger
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"testing"
 	"time"
 
@@ -15,9 +13,21 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 )
 
+// At 200,000 young blobs, the production writer must reclaim capacity within
+// the time bound and leave a compact, readable decision. The timer starts
+// after loading the state, so a 256-blob case separately exercises opening
+// the encrypted snapshot and putting after restore.
 func TestYoungBlobCapacityDecision(t *testing.T) {
-	const count = 200000
-	l, path, state := blobSnapshotWithAge(t, count, time.Hour)
+	t.Run("scale", func(t *testing.T) {
+		checkYoungBlobCapacityDecision(t, blobDecisionScale, false)
+	})
+	t.Run("encrypted_snapshot", func(t *testing.T) {
+		checkYoungBlobCapacityDecision(t, blobDecisionSnapshotSample, true)
+	})
+}
+
+func checkYoungBlobCapacityDecision(t *testing.T, count int, sealedSnapshot bool) {
+	l, path, state := openBlobDecisionFixture(t, count, time.Now().UTC(), time.Hour, sealedSnapshot)
 	e := engine.New(state, l, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	go e.Run(ctx)
@@ -30,9 +40,8 @@ func TestYoungBlobCapacityDecision(t *testing.T) {
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: "fixture-token"}); err != nil {
 		t.Fatal(err)
 	}
-	payload := make([]byte, state.Limits.MaxBlobSize)
-	id := fmt.Sprintf("sha256:%x", sha256.Sum256(payload))
-	op := &core.Op{Kind: core.OpPutBlob, Token: "fixture-token", Blob: id, Size: int64(len(payload))}
+	op := maximumBlobFixtureUpload(state)
+	id := op.Blob
 	started := time.Now()
 	if _, err := e.Do(ctx, op); err != nil {
 		t.Fatal(err)

@@ -120,14 +120,25 @@ jobs:
         run: sudo -n apt-get update
       - name: install user-mode emulation
         run: sudo -n apt-get install --yes qemu-user
+      - name: build native test timing reporter
+        run: mise exec -- go build -o "$RUNNER_TEMP/dibs-testtimings" ./tools/testtimings
       - name: build and run RISC-V tests under QEMU
         env:
           CGO_ENABLED: '0'
           GOOS: linux
           GOARCH: riscv64
         run: >-
-          mise exec -- go test -exec qemu-riscv64 -count=1 -timeout=5m
+          mise exec -- "$RUNNER_TEMP/dibs-testtimings" -json-out "$RUNNER_TEMP/riscv-tests.jsonl" --
+          -exec qemu-riscv64 -count=1 -timeout=5m
           ./internal/core ./internal/ledger ./internal/boardconfig
+      - name: retain RISC-V timing evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: riscv-test-timings-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/riscv-tests.jsonl
+          if-no-files-found: warn
+          retention-days: 7
   windows:
     runs-on: windows-latest
     steps:
