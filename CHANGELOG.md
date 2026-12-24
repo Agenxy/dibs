@@ -20,8 +20,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Current wake views discard an old usage-limit hold after a newer model
-  refusal. Board, mail receipts and diagnostics then report the refusal; the
-  transition does not schedule a usage recovery attempt.
+  refusal or ordinary error. Board, mail receipts and diagnostics report the
+  newer failure. Refusals do not schedule recovery; ordinary errors release
+  held mail to ordinary delivery with its normal failure handling.
 - ChatGPT usage-limit holds clear after a later successful turn even if its
   mail was read first. New delivery events check bounded rollout evidence off
   the writer before holding, and unknown evidence permits an attempt. The

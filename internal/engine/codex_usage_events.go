@@ -12,18 +12,19 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
-// The observer already checked the exact binding. A refusal retires stale
-// usage state without scheduling a recovery. Only success is a recovery
-// event, not a timer or proof about another app seat's account.
+// The observer already checked the exact binding. A newer non-usage failure
+// retires stale usage state; ordinary errors resume ordinary delivery, while
+// refusals do not. Only success can fund another app seat's recovery attempt.
 func (e *Engine) usageTurnObserved(l *core.Agent, turn harnessenv.WakeTurn, now time.Time) {
 	latest := turn.Completed[0]
 	if !e.queueWakeEligible(l) || !e.ownsHost(l) ||
 		latest.StartedAt.IsZero() || latest.CompletedAt.Before(latest.StartedAt) || latest.CompletedAt.After(now) {
 		return
 	}
-	if latest.Outcome == core.CodexTurnModelRefusal {
-		e.retireUsageRefusal(l, latest)
-		return // a refusal is not success and cannot fund recovery attempts
+	if latest.Outcome == core.CodexTurnModelRefusal ||
+		latest.Outcome == core.CodexTurnError && latest.Cause != harnessenv.CodexCauseUsageLimit {
+		e.retireUsageFailure(l, latest)
+		return // neither failure is success or funds a peer recovery attempt
 	}
 	if latest.Outcome != core.CodexTurnSucceeded {
 		return
@@ -45,14 +46,24 @@ func (e *Engine) usageTurnObserved(l *core.Agent, turn harnessenv.WakeTurn, now 
 	e.reconsiderUsagePeerAfter(l, now, latest.CompletedAt)
 }
 
-func (e *Engine) retireUsageRefusal(l *core.Agent, latest harnessenv.WakeTurnCompletion) {
+func (e *Engine) retireUsageFailure(l *core.Agent, latest harnessenv.WakeTurnCompletion) {
 	r := e.codexTurnReport(l)
-	if r == nil || r.Outcome != core.CodexTurnModelRefusal || !r.CompletedAt.Equal(latest.CompletedAt) {
+	if r == nil || r.Outcome != latest.Outcome || !r.CompletedAt.Equal(latest.CompletedAt) {
 		return // a delayed old observation cannot clear a newer usage failure
 	}
-	if u := e.currentUsageWake(l); u != nil {
-		e.retireUsageHeldNotices(u)
-		delete(e.codexUsageWakes, l.ID)
+	u := e.currentUsageWake(l)
+	ordinary := latest.Outcome == core.CodexTurnError
+	if u == nil || ordinary && u.episode.IsZero() && !u.probe && !u.recovered {
+		return // do not cancel a fresh ordinary terminal check on re-observation
+	}
+	e.retireUsageHeldNotices(u)
+	delete(e.codexUsageWakes, l.ID)
+	if ordinary {
+		// A hold opened by an accepted failure has no captured send event.
+		// Use current unread mail, not u.event, and keep ordinary retry rules.
+		if ev, ok := e.usagePendingEvent(l); ok {
+			e.maybeWakeChecked(ev, true)
+		}
 	}
 }
 
