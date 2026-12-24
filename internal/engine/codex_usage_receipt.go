@@ -31,8 +31,12 @@ func (e *Engine) setUsageWakeView(l *core.Agent, u *codexUsageWake, v core.Resul
 		if !e.senderWakeMail(l, m) {
 			continue
 		}
-		u.items[id] = v
-		outcome := fmt.Sprint(v["outcome"])
+		item := v
+		if awaitingUsageFYI(m) {
+			item = e.usageFYIWaiting(l)
+		}
+		u.items[id] = item
+		outcome := fmt.Sprint(item["outcome"])
 		if u.settled[id] == outcome {
 			continue
 		}
@@ -44,7 +48,7 @@ func (e *Engine) setUsageWakeView(l *core.Agent, u *codexUsageWake, v core.Resul
 			u.notified = map[uint64]string{}
 		}
 		episode := wakeTime(u.episode)
-		held := v["usage_wake"] == "held" && u.notified[id] != episode
+		held := item["usage_wake"] == "held" && u.notified[id] != episode
 		kind := senderWakeOutcome // release/attempt/news stays passive
 		if held {
 			kind, u.notified[id] = senderUsageWake, episode
@@ -63,6 +67,9 @@ func (e *Engine) setUsageWakeView(l *core.Agent, u *codexUsageWake, v core.Resul
 func (e *Engine) usageWakeMessageView(l *core.Agent, m *core.Message) core.Result {
 	if l == nil || m == nil || m.To != l.ID {
 		return nil
+	}
+	if e.awaitingUsageFYIFor(l, m) {
+		return e.usageFYIWaiting(l)
 	}
 	if u := e.currentUsageWake(l); u != nil {
 		if v := u.items[m.Serial]; v != nil {

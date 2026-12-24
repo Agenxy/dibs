@@ -32,6 +32,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   running turns retain ordinary delivery without synthetic sender updates.
   An accepted recovery input that hits the limit again releases its exact
   unread offer and re-holds it in the same episode without needing Stop.
+  A first accepted input's quota failure opens that episode too. Announced
+  FYIs remain one-shot and visible at the next activation, with an honest
+  waiting-for-activation status rather than a promise to retry.
   Read-mail and wake diagnostics show
   that same state; holds are logged at Info.
 - New post/merge trims, mailbox displacement and sweep retention decisions

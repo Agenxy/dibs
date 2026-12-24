@@ -21,7 +21,8 @@ func TestUsageAcceptedFailureReholdsOneUnreadMessageWithoutStop(t *testing.T) {
 	})
 	// This is the ONLY message in the test. All later triggers are real
 	// lifecycle receipts or rollout observations, never another send.
-	id := usageReviewSend(t, f, f.sender)
+	sent := f.senderWakeOp(t, &core.Op{Kind: core.OpSendMessage, Token: f.sender, To: "worker", MsgType: core.MsgRequest, Body: "one unread request"})
+	id := sent["msg_serial"].(uint64)
 	waitUsageReceipt(t, f, id, "held")
 	first := usageReviewNotices(t, f, "sender")[id]
 	if first.IsZero() {
@@ -73,7 +74,7 @@ func TestUsageAcceptedFailureReholdsOneUnreadMessageWithoutStop(t *testing.T) {
 		return core.Result{
 			"status": u.view["usage_wake"], "after": u.after,
 			"offered":  f.e.commandWritten["mail:"+noticeKey("worker", id)],
-			"messages": len(f.e.state.Messages), "unread": m.State == core.MsgStatePending && !m.Consumed && m.DeliveredAt == 0,
+			"messages": len(f.e.state.Messages), "unread": f.e.state.UnreadMailboxMail(m, "worker"),
 		}
 	})
 	if err != nil || v["status"] != "held" || v["offered"] != false || v["messages"] != 1 || v["unread"] != true {

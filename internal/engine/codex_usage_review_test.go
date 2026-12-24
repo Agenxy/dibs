@@ -107,7 +107,8 @@ func TestUsageSameEpisodeBackoffDoesNotRepeatHeldWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second := usageReviewSend(t, f, f.sender)
+	secondSend := f.senderWakeOp(t, &core.Op{Kind: core.OpSendMessage, Token: f.sender, To: "worker", MsgType: core.MsgRequest, Body: "canonical unread recovery"})
+	second := secondSend["msg_serial"].(uint64)
 	waitUsageReceipt(t, f, second, "attempted")
 	third := usageReviewSend(t, f, f.sender)
 	waitUsageReceipt(t, f, third, "held")
@@ -157,7 +158,8 @@ func TestUsageRunningTurnTakesOrdinaryLiveTurnPath(t *testing.T) {
 	f := newUsageCheckFixture(t)
 	stopSenderWakeWatcher(t, f.acceptedContactFixture)
 	f.write(map[string]any{"type": "task_started", "turn_id": "working-after-limit"})
-	id := usageReviewSend(t, f, f.sender)
+	sent := f.senderWakeOp(t, &core.Op{Kind: core.OpSendMessage, Token: f.sender, To: "worker", MsgType: core.MsgRequest, Body: "ordinary live-turn request"})
+	id := sent["msg_serial"].(uint64)
 	awaitNative(t, f.ipc, 2)
 	waitWakeDone(t, f.e, "worker")
 	read, err := f.e.ReadMail(f.ctx, f.sender, id, false)

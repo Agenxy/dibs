@@ -52,6 +52,16 @@ func (e *Engine) checkUsageWake(l *core.Agent, ev core.Event) bool {
 	if !e.currentUsageCause(l, c) && (r == nil || r.Outcome != core.CodexTurnError || r.Failures == 0) {
 		return false
 	}
+	u := e.ensureUsageWake(l)
+	u.event = ev // later arrivals share this read and its single attempt
+	e.captureUsageMail(l, u)
+	if !u.checking {
+		e.startUsageCheck(u)
+	}
+	return true
+}
+
+func (e *Engine) ensureUsageWake(l *core.Agent) *codexUsageWake {
 	u := e.currentUsageWake(l)
 	if u == nil {
 		target := e.wakeDiagnosticTarget(l)
@@ -64,12 +74,7 @@ func (e *Engine) checkUsageWake(l *core.Agent, ev core.Event) bool {
 		}
 		e.codexUsageWakes[l.ID] = u
 	}
-	u.event = ev // later arrivals share this read and its single attempt
-	e.captureUsageMail(l, u)
-	if !u.checking {
-		e.startUsageCheck(u)
-	}
-	return true
+	return u
 }
 
 func (e *Engine) captureUsageMail(l *core.Agent, u *codexUsageWake) {

@@ -122,8 +122,7 @@ func (e *Engine) queueWakeView(agent *core.Agent, now time.Time) core.Result {
 	if !e.queueWakeEligible(agent) {
 		return nil
 	}
-	if u := e.currentUsageWake(agent); u != nil && u.view != nil {
-		v := copyUsageView(u.view)
+	if v := e.usageAgentView(agent); v != nil {
 		v["scope"] = "agent"
 		return v
 	}

@@ -13,19 +13,23 @@ import (
 // A usage failure can end a genuinely accepted input without any Stop. Only
 // the receipt's exact attributed turn may release that input's unread mail.
 func (e *Engine) usageFailureObserved(l *core.Agent, watch *senderWakeWatch, now time.Time) {
-	u := e.currentUsageWake(l)
-	if u == nil || u.fence != watch.fence || !e.currentUsageCause(l, e.codexTurnCauses[l.ID]) {
+	if !e.currentUsageCause(l, e.codexTurnCauses[l.ID]) || e.usageNewerRunningTurn(l, watch.turn, now) {
 		return
 	}
 	r := e.codexTurnReport(l)
+	var u *codexUsageWake
 	reheld := false
 	for id, receipt := range watch.items {
 		failure := receipt.failure
 		m := e.state.Messages[id]
-		if failure.Cause != harnessenv.CodexCauseUsageLimit || !failure.CompletedAt.Equal(r.CompletedAt) ||
-			!e.senderWakeMail(l, m) || m.DeliveredAt != 0 || u.items[id] == nil {
+		if !e.usageFailureCovers(l, r, m, failure) {
 			continue
 		}
+		u = e.ensureUsageWake(l)
+		if u.fence != watch.fence {
+			return
+		}
+		e.captureUsageMail(l, u)
 		delete(e.commandWritten, "mail:"+noticeKey(l.ID, id))
 		// The next actual offer must get its own turn id and attribution. An
 		// old failed receipt otherwise keeps describing the first attempt.
@@ -42,6 +46,13 @@ func (e *Engine) usageFailureObserved(l *core.Agent, watch *senderWakeWatch, now
 	if reheld {
 		e.holdUsageWake(l, u, watch.turn.Completed[0], now)
 	}
+}
+
+func (e *Engine) usageFailureCovers(
+	l *core.Agent, r *core.CodexTurnReport, m *core.Message, failure harnessenv.WakeTurnCompletion,
+) bool {
+	return failure.Cause == harnessenv.CodexCauseUsageLimit && failure.CompletedAt.Equal(r.CompletedAt) &&
+		e.senderWakeMail(l, m) && e.state.UnreadMailboxMail(m, l.ID)
 }
 
 // A settled ordinary path needs no sender update. Retire only obsolete

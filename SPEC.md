@@ -2061,6 +2061,15 @@ input, its still-unread covered mail returns to held in the same episode. The
 exact offer is released without requiring Stop, and the grown event-driven
 backoff applies. A later actual input gets a fresh receipt/turn association;
 unrelated failures or already-read mail cannot release that offer.
+The first accepted input's own usage-limit failure opens an episode by the
+same exact-turn rule, even when no hold existed before. A restarted daemon
+reconstructs the hold from the durable failure and fresh bound rollout; unknown
+evidence permits an attempt instead of stranding the unread request.
+Announced FYIs remain one-shot: a quota failure never erases their recorded
+announcement or lets that FYI start another turn. They remain in the mailbox
+for the recipient's next activation. Their sender sees `waiting_activation`,
+not a hold or a promise to retry. Requests, questions and handoffs still use
+their canonical recipient-read evidence to decide whether they need recovery.
 
 `send` remains non-blocking. Its `queue_wake` view reports `usage_wake` as
 `check_pending` with known `usage_limit_at` and `stated_reset_at`, without

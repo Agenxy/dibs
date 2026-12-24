@@ -76,7 +76,7 @@ func (e *Engine) usagePeerDue(source string, l *core.Agent, u *codexUsageWake, n
 
 func (e *Engine) usagePendingEvent(l *core.Agent) (core.Event, bool) {
 	for _, m := range e.state.Inbox(l.ID) {
-		if m.State == core.MsgStatePending && !m.Consumed && e.mailBelongsTo(m, l) {
+		if e.state.UnreadMailboxMail(m, l.ID) && e.mailBelongsTo(m, l) {
 			return core.Event{
 				Type: "message.sent", To: l.ID, Agent: m.From, Serial: m.Serial,
 				Data: map[string]any{"from": m.From, "msg_type": m.Type, "priority": m.RequestPriority},
