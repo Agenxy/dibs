@@ -12,6 +12,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   If the install has already replaced the previous build, it can recover the
   exact signed release. A directly restarted daemon also saves a cut before
   it can write a new reader requirement.
+- `dibs upgrade --rollback` previews the operation counts left behind by
+  restoring a verified pre-upgrade cut. Confirming restores the cut and its
+  previous build, keeps the newer board and payload in quarantine, and
+  provides a recovery command if interrupted.
 
 ### Fixed
 

@@ -68,7 +68,7 @@ func decodeUpgradeCheck(out []byte) (boardbackup.UpgradeCheck, bool) {
 	var check boardbackup.UpgradeCheck
 	err := json.Unmarshal(bytes.TrimSpace(out), &check)
 	return check, err == nil && check.Build != "" && check.Cut.Version == 1 &&
-		check.Cut.Node != "" && check.Cut.Head != ""
+		check.Cut.Node != "" && (check.Cut.Head != "" || check.Cut.Serial == 0)
 }
 
 func (p *plan) reportReaderCut() {

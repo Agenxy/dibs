@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/localtransport"
@@ -61,7 +62,13 @@ func prepareBoardDirectory(dir string, check, relocate bool) error {
 	if err := rejectJoinedDaemon(dir); err != nil {
 		return err
 	}
+	if err := boardbackup.CheckQuarantinedBuild(dir, build.Version); err != nil {
+		return err
+	}
 	if !check {
+		if err := boardbackup.CheckRollbackStart(dir); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
@@ -85,6 +92,12 @@ func prepareBoardDirectory(dir string, check, relocate bool) error {
 // Repeat both checks under the lock shared with the client-profile publisher.
 func checkBoardServingMode(dir string, relocate bool) error {
 	if err := rejectJoinedDaemon(dir); err != nil {
+		return err
+	}
+	if err := boardbackup.CheckRollbackStart(dir); err != nil {
+		return err
+	}
+	if err := boardbackup.CheckQuarantinedBuild(dir, build.Version); err != nil {
 		return err
 	}
 	if err := boardbackup.CheckRestoreStart(dir, relocate); err != nil {
