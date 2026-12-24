@@ -84,7 +84,8 @@ func (e *Engine) nudgeSeat(actor, seat *core.Agent, now time.Time) core.Result {
 }
 
 func nudgeRepeat(n *usageNudge, report *core.CodexTurnReport) bool {
-	return n != nil && (!n.settled || report != nil && n.failure.Equal(report.CompletedAt))
+	return n != nil && (!n.settled || n.view["status"] != "not_attempted" &&
+		report != nil && n.failure.Equal(report.CompletedAt))
 }
 
 func nudgeKnownCaller(n *usageNudge, actor *core.Agent) bool {

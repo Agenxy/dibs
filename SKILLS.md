@@ -747,7 +747,9 @@ after an offline peer recovers.
   seat's backoff. The person/coordinators/admins may call it, or you may when
   your own unread wakeable mail is waiting there. It returns `check_pending`
   and one settled outcome notice; acceptance is not a started turn or read
-  mail. Concurrent/repeated calls share one attempt per observed failure.
+  mail. Concurrent calls share the in-flight receipt; a submitted attempt
+  reserves that failure. A settled `not_attempted` call may be repeated for a
+  fresh check and new receipt, without spending the usage backoff.
   That reservation is derived: daemon restart permits another explicit nudge.
   Ordinary delivery safeguards and one-shot FYIs are unchanged. No timer is
   armed. For other seats, follow the refusal's `diagnose_wake` hint.

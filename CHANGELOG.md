@@ -10,7 +10,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `nudge(agent)` lets the person, coordinators/admins or an unread sender
   skip one ChatGPT usage-limit backoff and receive one settled outcome. It
   preserves delivery safeguards and one-shot FYIs, coalesces concurrent calls,
-  and permits one extra explicit attempt after a daemon restart without adding
+  permits another call after `not_attempted`, and refunds an unspent current
+  backoff reservation when delivery stops before the adapter. Submitted
+  attempts still reserve their observed failure. One extra explicit attempt
+  is permitted after a daemon restart without adding
   a persisted format or timer. Route acceptance is not turn or read proof.
 
 ## [0.0.45] - 2026-12-24

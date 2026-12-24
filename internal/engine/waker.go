@@ -1214,7 +1214,8 @@ type wakePlan struct {
 	nudge              *usageNudge // one explicit caller-owned attempt, never timer-retried
 	terminalChecked    bool        // off-writer evidence check also covers ordinary errors
 	usageProbe         bool        // an event-driven usage-limit recovery attempt; never timer-retried
-	usageAttempted     bool        // the adapter ran, not merely its receipt/freshness preflight
+	usageBudget        *usageAttemptBudget
+	usageAttempted     bool // the adapter ran, not merely its receipt/freshness preflight
 	remoteContactProbe uint64
 	antigravity        uint64
 	quotaRetry         uint64                     // this plan's one reserved retry of a known quota failure

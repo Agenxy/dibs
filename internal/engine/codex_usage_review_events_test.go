@@ -20,7 +20,7 @@ import (
 
 // Folded registration/terminal evidence is the real restart boundary. Every
 // delivery below enters through Engine.Do and every peer receipt through HookPoll.
-func usageReviewRestart(t *testing.T, code, mode string, seats int) (usageCheckFixture, map[string]func(map[string]any)) {
+func usageReviewRestart(t *testing.T, code, mode string, seats int, route ...bool) (usageCheckFixture, map[string]func(map[string]any)) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DIBS_DIR", t.TempDir())
@@ -85,9 +85,11 @@ func usageReviewRestart(t *testing.T, code, mode string, seats int) (usageCheckF
 	apply(&core.Op{Kind: core.OpRegister, Name: "sender", NewToken: "sender", V7Semantics: true})
 	e := New(state, &memLedger{}, deadProber{})
 	e.SetHumanNotifier(noContactDesktop{})
-	e.SetWakeCommands(map[string]WakeCommand{"codex": {Argv: []string{
-		filepath.Join(t.TempDir(), "codex"), "queue", "--thread", "{thread}", "--message", "{message}",
-	}}})
+	if len(route) == 0 || route[0] {
+		e.SetWakeCommands(map[string]WakeCommand{"codex": {Argv: []string{
+			filepath.Join(t.TempDir(), "codex"), "queue", "--thread", "{thread}", "--message", "{message}",
+		}}})
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go e.Run(ctx)
 	t.Cleanup(func() { cancel(); <-e.Done() })

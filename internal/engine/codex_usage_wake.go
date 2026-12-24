@@ -31,6 +31,7 @@ type codexUsageWake struct {
 	items     map[uint64]core.Result
 	notified  map[uint64]string // settled signatures survive a transient check/attempt_pending view
 	settled   map[uint64]string
+	budget    *usageAttemptBudget
 }
 
 func usageProbeDelay(attempts int) time.Duration {
@@ -233,6 +234,9 @@ func (e *Engine) checkedUsagePlan(l *core.Agent, plan wakePlan, checked bool) wa
 	plan.terminalChecked = checked
 	u := e.currentUsageWake(l)
 	plan.usageProbe = checked && u != nil && u.probe
+	if plan.usageProbe {
+		plan.usageBudget = u.budget
+	}
 	return e.attachNudge(l, plan)
 }
 
@@ -282,9 +286,9 @@ func (e *Engine) attemptUsageWake(l *core.Agent, u *codexUsageWake, limited, val
 		e.resumeOrdinaryUsageCheck(l, u)
 		return
 	}
+	u.budget = nil
 	if limited {
-		u.attempts++
-		u.after = now.Add(usageProbeDelay(u.attempts))
+		u.budget = e.reserveUsageBudget(l, u, now)
 	}
 	v := e.usageCheckPending(l)
 	v["usage_wake"], v["outcome"] = "attempt_pending", "usage check settled; wake attempt pending"
@@ -301,7 +305,9 @@ func (e *Engine) attemptUsageWake(l *core.Agent, u *codexUsageWake, limited, val
 		}
 	}
 	if !e.maybeWakeChecked(u.event, true) {
+		e.refundUsageBudget(l, u.budget)
 		v = copyUsageView(v)
+		usageBudgetBoundary(v, u)
 		v["usage_wake"], v["outcome"] = "not_attempted",
 			"usage check allowed input; ordinary delivery route did not start an attempt"
 		e.setUsageWakeView(l, u, v, now)

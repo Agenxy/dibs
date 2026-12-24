@@ -98,10 +98,21 @@ func (e *Engine) finishUsageWakeAttempt(plan wakePlan, ok bool) {
 	_, _ = e.query(e.deliveryContext(), func() core.Result {
 		l := e.state.Agents[plan.agent]
 		u := e.currentUsageWake(l)
+		if !plan.usageAttempted {
+			if plan.usageBudget != nil && !e.refundUsageBudget(l, plan.usageBudget) {
+				return nil // a superseded preflight cannot rewrite the newer attempt's view either
+			}
+		}
 		if u == nil || u.fence != plan.nativeContactFence() || u.view["usage_wake"] != "attempt_pending" {
 			return nil
 		}
 		v := usageAttemptView(u.view, plan, ok)
+		if !plan.usageAttempted {
+			usageBudgetBoundary(v, u)
+			if plan.usageBudget != nil {
+				plan.commandKeys = plan.usageBudget.keys
+			}
+		}
 		// Restrict this completion to messages actually covered by the plan.
 		all := u.items
 		u.items = map[uint64]core.Result{}

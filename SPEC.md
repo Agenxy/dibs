@@ -2122,8 +2122,10 @@ binding/host/route fences and one-shot FYIs remain unchanged. Nothing read or
 already announced is made unread to manufacture an attempt.
 
 The immediate receipt has `nudge_id` and `status:check_pending`. Concurrent
-calls share an in-flight receipt; another call for the same observed failure
-returns that receipt without buying another input. Each caller gets one
+calls share an in-flight receipt. A settled `not_attempted` receipt does not
+reserve the failure: another authorized call gets a new id and fresh check.
+An `attempted` or accepted receipt still reserves that observed failure, so
+repeating it returns the same receipt without buying another input. Each caller gets one
 settled outcome through the existing notice path, without an extra duplicate
 update when the caller is also the sender. `not_attempted`, `attempted` and
 `accepted` distinguish preflight, adapter execution and route acceptance,
@@ -2132,6 +2134,12 @@ with the actor. Reservations and outcomes are derived engine state: a daemon
 restart permits one more explicit nudge for that failure, not a new persisted
 format or rollback fence. No retry timer is added. Other harnesses refuse
 with a corrective hint; Antigravity names `retry_antigravity_quota`.
+
+Manual and ordinary usage-recovery paths refund their backoff reservation
+when no route starts an attempt, or a later receipt/freshness preflight stops
+before the adapter. Both the attempt count and `next_attempt_after` revert.
+A refund belongs to that exact current reservation and observed failure;
+an old callback cannot rewind a newer failure or recovery attempt.
 
 For a requesting sender, `read_mail.nudge` carries the same manual receipt;
 coordinator diagnostics expose it as `last_nudge`. Its `scope:agent` and
