@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -30,6 +31,7 @@ type codexUsageWake struct {
 	items     map[uint64]core.Result
 	notified  map[uint64]string // settled signatures survive a transient check/attempt_pending view
 	settled   map[uint64]string
+	budget    *usageAttemptBudget
 }
 
 func usageProbeDelay(attempts int) time.Duration {
@@ -46,7 +48,7 @@ func (e *Engine) checkUsageWake(l *core.Agent, ev core.Event) bool {
 	r := e.codexTurnReport(l)
 	// Delivery news cannot buy another recovery attempt on a capped sender.
 	// Real mail, terminal observations and peer Stop receipts remain events.
-	if ev.Type == senderUsageWake && e.currentUsageCause(l, c) {
+	if (ev.Type == senderUsageWake || ev.Type == nudgeOutcome) && e.currentUsageCause(l, c) {
 		return true
 	}
 	if !e.currentUsageCause(l, c) && (r == nil || r.Outcome != core.CodexTurnError || r.Failures == 0) {
@@ -97,6 +99,7 @@ func (e *Engine) startUsageCheck(u *codexUsageWake) {
 		_, _ = e.query(e.wakeContext, func() core.Result {
 			current := e.state.Agents[u.binding.agent]
 			if e.currentUsageWake(current) != u {
+				e.staleNudge(u)
 				return nil
 			}
 			u.checking = false
@@ -143,6 +146,7 @@ func (e *Engine) releaseUsageHold(agent string, now time.Time) {
 }
 
 func (e *Engine) trimUsageWakeReceipts() {
+	e.trimUsageNudges()
 	for binding := range e.codexUsageSignals {
 		l := e.state.Agents[binding.agent]
 		if l == nil || !e.codexStartupBindingCurrent(binding, l) {
@@ -189,6 +193,12 @@ func (e *Engine) settleUsageCheck(
 	latest := turn.Completed[0]
 	valid := e.refreshUsageEvidence(l, u, turn, unknown, now)
 	limited := valid && latest.Failed() && latest.Cause == harnessenv.CodexCauseUsageLimit
+	if e.refuseNudgeEvidence(l, u, latest, valid) {
+		return
+	}
+	if n := e.currentUsageNudge(l); limited && n != nil && !n.started && !n.settled {
+		n.failure = latest.CompletedAt // reserve the observation actually refreshed, not a stale report
+	}
 	if !unknown && e.usageNewerRunningTurn(l, turn, now) {
 		e.resumeOrdinaryUsageCheck(l, u)
 		return
@@ -210,16 +220,24 @@ func (e *Engine) usageNewerRunningTurn(l *core.Agent, turn harnessenv.WakeTurn, 
 }
 
 func (e *Engine) resumeOrdinaryUsageCheck(l *core.Agent, u *codexUsageWake) {
+	if n := e.currentUsageNudge(l); n != nil && !n.settled {
+		n.ordinary = true
+	}
 	e.retireUsageHeldNotices(u)
 	delete(e.codexUsageWakes, l.ID)
-	e.maybeWakeChecked(u.event, true) // evidence checked, but NOT a usage probe
+	if !e.maybeWakeChecked(u.event, true) { // evidence checked, but NOT a usage probe
+		e.settleNudgeWithoutAttempt(l, "fresh evidence selected ordinary delivery; its existing gates submitted no input")
+	}
 }
 
 func (e *Engine) checkedUsagePlan(l *core.Agent, plan wakePlan, checked bool) wakePlan {
 	plan.terminalChecked = checked
 	u := e.currentUsageWake(l)
 	plan.usageProbe = checked && u != nil && u.probe
-	return plan
+	if plan.usageProbe {
+		plan.usageBudget = u.budget
+	}
+	return e.attachNudge(l, plan)
 }
 
 func (e *Engine) refreshUsageEvidence(
@@ -248,7 +266,7 @@ func (e *Engine) holdUsageWake(
 	if u.episode.IsZero() {
 		u.episode = latest.CompletedAt
 	}
-	if !now.Before(u.after) && u.event.Type != senderUsageWake {
+	if e.nudgeSkipsBackoff(l) || (!now.Before(u.after) && u.event.Type != senderUsageWake) {
 		return false
 	}
 	v := e.usageCheckPending(l)
@@ -268,9 +286,9 @@ func (e *Engine) attemptUsageWake(l *core.Agent, u *codexUsageWake, limited, val
 		e.resumeOrdinaryUsageCheck(l, u)
 		return
 	}
+	u.budget = nil
 	if limited {
-		u.attempts++
-		u.after = now.Add(usageProbeDelay(u.attempts))
+		u.budget = e.reserveUsageBudget(l, u, now)
 	}
 	v := e.usageCheckPending(l)
 	v["usage_wake"], v["outcome"] = "attempt_pending", "usage check settled; wake attempt pending"
@@ -287,9 +305,12 @@ func (e *Engine) attemptUsageWake(l *core.Agent, u *codexUsageWake, limited, val
 		}
 	}
 	if !e.maybeWakeChecked(u.event, true) {
+		e.refundUsageBudget(l, u.budget)
 		v = copyUsageView(v)
+		usageBudgetBoundary(v, u)
 		v["usage_wake"], v["outcome"] = "not_attempted",
 			"usage check allowed input; ordinary delivery route did not start an attempt"
 		e.setUsageWakeView(l, u, v, now)
+		e.settleNudgeWithoutAttempt(l, fmt.Sprint(v["outcome"]))
 	}
 }

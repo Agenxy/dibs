@@ -1211,8 +1211,10 @@ func wakeSessionOf(l *core.Agent) string {
 // rules were each paid for by a bug, and a second delivery path that skipped
 // them would re-buy every one.
 type wakePlan struct {
-	terminalChecked    bool // off-writer evidence check also covers ordinary errors
-	usageProbe         bool // an event-driven usage-limit recovery attempt; never timer-retried
+	nudge              *usageNudge // one explicit caller-owned attempt, never timer-retried
+	terminalChecked    bool        // off-writer evidence check also covers ordinary errors
+	usageProbe         bool        // an event-driven usage-limit recovery attempt; never timer-retried
+	usageBudget        *usageAttemptBudget
 	usageAttempted     bool // the adapter ran, not merely its receipt/freshness preflight
 	remoteContactProbe uint64
 	antigravity        uint64

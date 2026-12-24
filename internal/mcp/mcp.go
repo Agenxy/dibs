@@ -1290,6 +1290,8 @@ func (s *Server) run(
 		return s.eng.DiagnoseWake(ctx, a.Token, a.AgentRef)
 	case "retry_antigravity_quota":
 		return s.eng.RetryAntigravityQuota(ctx, a.Token, a.AgentRef)
+	case "nudge":
+		return s.eng.Nudge(ctx, a.Token, a.AgentRef)
 	case "claim_coordinator":
 		// The secret rides in `nonce`: it is the same shape of thing, a
 		// credential the caller holds and the daemon checks.

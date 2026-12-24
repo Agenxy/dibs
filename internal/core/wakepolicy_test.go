@@ -37,6 +37,8 @@ func TestClassifyWake(t *testing.T) {
 		{"wake.failed", nil, true, WakePassive},
 		{"wake.usage_limit", nil, false, WakeNormal},
 		{"wake.usage_limit", nil, true, WakeNormal},
+		{"wake.nudge_outcome", nil, false, WakeNormal},
+		{"wake.nudge_outcome", nil, true, WakeNormal},
 		{"message.review", nil, false, WakePassive},
 		{"message.review", nil, true, WakeActionRequired},
 		{"agent.registered", nil, false, WakePassive},

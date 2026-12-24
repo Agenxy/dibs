@@ -382,6 +382,9 @@ func (e *Engine) settleSenderWakeQueue(m *core.Message) {
 func (e *Engine) replaceSenderWakeNotice(
 	m *core.Message, binding nativeContactFence, text, kind string, behind, now time.Time,
 ) {
+	if e.nudgeOwnsCallerOutcome(m.To, m.From) {
+		return // the explicit caller receives one nudge outcome, not this duplicate
+	}
 	if previous := e.notices[m.From]; len(previous) != 0 {
 		e.notices[m.From] = slices.DeleteFunc(previous, func(n notice) bool {
 			return n.Msg == m.Serial && senderWakeNotice(n)
