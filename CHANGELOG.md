@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.46] - 2026-12-24
+
 ### Added
 
 - `nudge(agent)` lets the person, coordinators/admins or an unread sender
