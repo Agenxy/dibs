@@ -5,7 +5,9 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/testcodexipc"
 )
 
@@ -30,9 +33,7 @@ func nudgeUnspentCase(t *testing.T, version string) {
 	t.Setenv("DIBS_DIR", t.TempDir())
 	t.Setenv("DIBS_NOTIFY", "off")
 	ipc := testcodexipc.Start(t, "idle", nil)
-	srv, eng, _ := newServerWithEngine(t) // deliberately no configured wake route
-	registerObservationAppWorker(t, srv, eng, testcodexipc.Thread, home)
-	seedUnspentQuotaObservation(t, eng)
+	srv, eng := newUnspentRestartServer(t) // deliberately no configured wake route
 	call := func(name string, args map[string]any) map[string]any {
 		t.Helper()
 		return toolCallOn(t, srv, version, name, args)
@@ -99,7 +100,7 @@ func nudgeUnspentCase(t *testing.T, version string) {
 
 // The durable report is the restart input, not a derived usage-cache setter.
 // The subsequent HTTP send must reconstruct the cause from this real file.
-func seedUnspentQuotaObservation(t *testing.T, eng *engine.Engine) {
+func seedUnspentQuotaObservation(t *testing.T) []*core.Op {
 	t.Helper()
 	at := time.Now().UTC().Add(-10 * time.Second)
 	var data bytes.Buffer
@@ -127,9 +128,44 @@ func seedUnspentQuotaObservation(t *testing.T, eng *engine.Engine) {
 	if turn.Cause != harnessenv.CodexCauseUsageLimit {
 		t.Fatal("setup: typed usage evidence missing:", turn)
 	}
-	if _, err := eng.Do(t.Context(), &core.Op{Kind: core.OpCodexTurnObserved, AgentID: "queue-worker", CodexTurnReport: &core.CodexTurnReport{
-		Session: testcodexipc.Thread, Thread: testcodexipc.Thread, CompletedAt: turn.CompletedAt, Outcome: turn.Outcome, Failures: 1,
-	}}); err != nil {
-		t.Fatal("setup: durable own failure observation:", err)
+	return []*core.Op{
+		{
+			Kind: core.OpRegister, Name: "queue-worker", NewToken: "unspent-worker", SessionID: testcodexipc.Thread, V7Semantics: true,
+			Agent: &core.AgentInfo{Harness: "Codex", Surface: harnessenv.ChatGPTApp},
+		},
+		{
+			Kind: core.OpCodexTurnObserved, AgentID: "queue-worker", CodexTurnReport: &core.CodexTurnReport{
+				Session: testcodexipc.Thread, Thread: testcodexipc.Thread, CompletedAt: turn.CompletedAt, Outcome: turn.Outcome, Failures: 1,
+			},
+		},
 	}
+}
+
+func newUnspentRestartServer(t *testing.T) (*httptest.Server, *engine.Engine) {
+	t.Helper()
+	dir := t.TempDir()
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := ledger.Open(filepath.Join(dir, "ledger.jsonl"), "unspent", box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := core.NewState("unspent", core.DefaultLimits())
+	for _, op := range seedUnspentQuotaObservation(t) {
+		now := time.Now()
+		if _, _, err := state.Apply(op, now); err != nil {
+			t.Fatal("setup: fold restart input:", err)
+		}
+		if err := journal.Append(state.Serial, now, op); err != nil {
+			t.Fatal("setup: ledger restart input:", err)
+		}
+	}
+	eng := engine.New(state, journal, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	go eng.Run(ctx)
+	srv := httptest.NewServer(New(eng))
+	t.Cleanup(func() { srv.Close(); cancel(); <-eng.Done(); _ = journal.Close() })
+	return srv, eng
 }
