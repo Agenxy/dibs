@@ -12,12 +12,20 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 )
 
-// The observer already checked the exact binding. A successful turn is an
-// event, not a timer and not proof about another app seat's account.
+// The observer already checked the exact binding. A refusal retires stale
+// usage state without scheduling a recovery. Only success is a recovery
+// event, not a timer or proof about another app seat's account.
 func (e *Engine) usageTurnObserved(l *core.Agent, turn harnessenv.WakeTurn, now time.Time) {
 	latest := turn.Completed[0]
-	if !e.queueWakeEligible(l) || !e.ownsHost(l) || latest.Outcome != core.CodexTurnSucceeded ||
+	if !e.queueWakeEligible(l) || !e.ownsHost(l) ||
 		latest.StartedAt.IsZero() || latest.CompletedAt.Before(latest.StartedAt) || latest.CompletedAt.After(now) {
+		return
+	}
+	if latest.Outcome == core.CodexTurnModelRefusal {
+		e.retireUsageRefusal(l, latest)
+		return // a refusal is not success and cannot fund recovery attempts
+	}
+	if latest.Outcome != core.CodexTurnSucceeded {
 		return
 	}
 	binding := startupCodexBinding(l, "")
@@ -35,6 +43,17 @@ func (e *Engine) usageTurnObserved(l *core.Agent, turn harnessenv.WakeTurn, now 
 		}
 	}
 	e.reconsiderUsagePeerAfter(l, now, latest.CompletedAt)
+}
+
+func (e *Engine) retireUsageRefusal(l *core.Agent, latest harnessenv.WakeTurnCompletion) {
+	r := e.codexTurnReport(l)
+	if r == nil || r.Outcome != core.CodexTurnModelRefusal || !r.CompletedAt.Equal(latest.CompletedAt) {
+		return // a delayed old observation cannot clear a newer usage failure
+	}
+	if u := e.currentUsageWake(l); u != nil {
+		e.retireUsageHeldNotices(u)
+		delete(e.codexUsageWakes, l.ID)
+	}
 }
 
 func (e *Engine) reconsiderUsagePeer(source *core.Agent, now time.Time) {

@@ -179,10 +179,28 @@ func (e *Engine) decorateFailedWakeRead(out core.Result, reader *core.Agent, mes
 	if message.From != reader.ID {
 		return
 	}
-	view := e.senderWakeView(e.state.Agents[message.To], message, now)
+	seat := e.state.Agents[message.To]
+	view := e.senderWakeView(seat, message, now)
+	if view["turn_failed_at"] == nil && view["usage_wake"] == nil {
+		view = e.pendingRefusalContext(seat, message)
+	}
 	if view["turn_failed_at"] != nil || view["usage_wake"] != nil {
 		out["queue_wake"] = view
 	}
+}
+
+// A held, unoffered message has no input receipt to fail. Report the seat's
+// current refusal as agent-wide context, never as that message's acceptance
+// or a claim that its own turn failed.
+func (e *Engine) pendingRefusalContext(seat *core.Agent, message *core.Message) core.Result {
+	r := e.codexTurnReport(seat)
+	if r == nil || r.Outcome != core.CodexTurnModelRefusal || !e.queueWakeEligible(seat) ||
+		!e.state.UnreadMailboxMail(message, seat.ID) {
+		return nil
+	}
+	view := core.Result{"scope": "agent"}
+	e.decorateCodexTurnFailure(view, seat)
+	return view
 }
 
 func (e *Engine) failedSenderWake(agent string, fence nativeContactFence, id uint64) bool {
