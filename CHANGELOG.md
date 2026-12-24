@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.45] - 2026-12-24
+
 ### Added
 
 - Before starting an upgrade that can add reader fences, `dibs upgrade`
@@ -27,6 +29,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with all other inputs still checked. This compatibility search is limited to
   five empty fields (32 variants); larger old previews refuse with the exact
   re-preview call instead of doing unbounded work. No approval is automatic.
+- Current wake views discard an old usage-limit hold after a newer model
+  refusal or ordinary error. Board, mail receipts and diagnostics report the
+  newer failure. Refusals do not schedule recovery; ordinary errors release
+  held mail to ordinary delivery with its normal failure handling.
 - ChatGPT usage-limit holds clear after a later successful turn even if its
   mail was read first. New delivery events check bounded rollout evidence off
   the writer before holding, and unknown evidence permits an attempt. The

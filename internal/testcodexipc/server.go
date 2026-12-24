@@ -44,7 +44,17 @@ type Server struct {
 // Start publishes an isolated private socket and removes it at test cleanup.
 func Start(t *testing.T, mode string, before func()) *Server {
 	t.Helper()
-	s := &Server{Mode: mode, BeforeSnapshot: before}
+	return start(t, &Server{Mode: mode, BeforeSnapshot: before})
+}
+
+// StartWithOwner fixes the discovery callback before the server accepts calls.
+func StartWithOwner(t *testing.T, mode string, owns func(string) bool) *Server {
+	t.Helper()
+	return start(t, &Server{Mode: mode, Owns: owns})
+}
+
+func start(t *testing.T, s *Server) *Server {
+	t.Helper()
 	s.socket = privateHome(t)
 	s.listen(t)
 	return s
