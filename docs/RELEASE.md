@@ -17,8 +17,7 @@ that comes up for the next upgrade.
 
 `dibs upgrade --dry-run` reports whether a copy is planned. If the previous
 payload cannot be identified or the copy cannot be made and verified, upgrade
-refuses to start the candidate. This change saves the copy for recovery. The
-automated restore command is a separate change.
+refuses to start the candidate.
 An unclassified file or directory is reported before stopping. Keep
 operator-created files outside the selected board directory.
 
@@ -31,6 +30,31 @@ the previous build. Free space on the board's volume if needed, let other
 disk-intensive work finish if the copy timed out, then start `dibd` again.
 When the daemon has no previous binary to verify the copy with, the receipt
 records that distinction.
+
+## Restore a pre-upgrade cut
+
+On the same host, run `dibs upgrade --rollback --dry-run` to preview restoring
+the newest verified cut and its previous build. The preview shows the serial
+range that would be left behind and counts the operation kinds still available
+in that range. For compacted history it reports how many serials lack detail.
+An adopted board can use `--rollback-cut=<absolute path>` for a cut in a
+sibling upgrade-cut store.
+Automatic rollback requires a cut with verified previous binaries. A direct
+startup cut without those binaries remains available for offline recovery.
+
+Use the confirmation command printed by the preview. The confirmation names
+both the cut and the current ledger head. If the head changes before the writer
+is fenced, get a fresh preview. Rollback replaces the board and its software
+together and verifies the restored daemon and board before reporting success.
+The newer state and software stay in the private quarantine. The command
+prints their locations, including any payload stored beside its installation
+for a same-filesystem move. It refuses to replace files owned by a package
+manager.
+
+If interrupted after confirmation, run the printed recovery command. It uses
+the preserved CLI with `upgrade --resume-rollback` because the installed CLI
+may already have been replaced. A later upgrade refuses the quarantined
+build. Keep the newer board cold if you archive a completed quarantine.
 
 ## Recorded fold inputs and rollback
 
@@ -46,14 +70,13 @@ It must preserve the entire pre-upgrade board and compatible software, not
 just the executable or `dibs.toml`. The wake-setting migration's config backup
 alone is not a board backup.
 
-To return to the older build, stop the writer and use that build with the
-complete pre-upgrade copy, retaining the newer board separately. The restored
-board lacks coordination recorded after the copy; do not merge later ledger
-records into it or restore over a live writer. Without a pre-upgrade board
-copy, keep using a daemon that understands the requirement instead of trying
-an older binary. The automatic recovery of a failed service cutover restarts
-the installed build; it is not a data-format rollback. Automated board restore
-remains a separate change.
+Use the same-host rollback command above where the retained cut and install
+support it. For a manual restore, stop the writer and use the older build
+with the complete pre-upgrade copy, retaining the newer board separately.
+The restored board lacks coordination recorded after the copy. Keep later
+ledger records with the newer board. Without a pre-upgrade copy, keep using a
+daemon that understands the requirement. Recovery from a failed service
+cutover restarts the installed build.
 
 ## Reader fence and rollback from v0.0.17
 

@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,18 +20,32 @@ import (
 	"github.com/agenxy/dibs/internal/engine"
 )
 
-// The original RED witness: 200000 victims made a 19000837-byte acknowledged
-// ledger which Verify refused. Keep the scale and the production writer door.
+const (
+	blobDecisionBoard          = "blob-input-bound"
+	blobDecisionScale          = 200_000
+	blobDecisionSnapshotSample = 256
+)
+
+// At 200,000 expired blobs, the real writer must record a bounded decision
+// that Verify can read and low-limit Replay can reproduce. The same checks
+// run on a 256-blob production encrypted snapshot. The codec operates on
+// serialized state bytes, so that case exercises sealing, opening and the
+// snapshot anchor.
 func TestLargeBlobDecisionStaysReadable(t *testing.T) {
-	// Keep the expired victims available until the production writer handles
-	// put_blob. The fixture uses real disk I/O, so wall-clock time can pass
-	// during setup or admission without making the sweep run ahead of it.
-	synctest.Test(t, checkLargeBlobDecision)
+	t.Run("scale", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { checkLargeBlobDecision(t, blobDecisionScale, false) })
+	})
+	t.Run("encrypted_snapshot", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { checkLargeBlobDecision(t, blobDecisionSnapshotSample, true) })
+	})
 }
 
-func checkLargeBlobDecision(t *testing.T) {
-	const count = 200000
-	l, path, state := largeBlobSnapshot(t, count)
+func checkLargeBlobDecision(t *testing.T, count int, sealedSnapshot bool) {
+	// Keep the expired victims available until the writer handles put_blob.
+	// The fixture uses real disk I/O even under synctest.
+	const age = 8 * 24 * time.Hour
+	now := time.Now().UTC()
+	l, path, state := openBlobDecisionFixture(t, count, now, age, sealedSnapshot)
 	e := engine.New(state, l, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	finished := make(chan any, 1)
@@ -43,10 +57,8 @@ func checkLargeBlobDecision(t *testing.T) {
 			<-finished
 		}
 	})
-	// Metadata-only direct registration: the bytes are not part of the fold.
-	payload := make([]byte, state.Limits.MaxBlobSize)
-	id := fmt.Sprintf("sha256:%x", sha256.Sum256(payload))
-	op := &core.Op{Kind: core.OpPutBlob, Token: "fixture-token", Blob: id, Size: int64(len(payload))}
+	op := maximumBlobFixtureUpload(state)
+	id := op.Blob
 	if _, err := e.Do(ctx, op); err != nil {
 		t.Fatal("production writer refused a fitting item", err)
 	}
@@ -83,14 +95,20 @@ func checkLargeBlobDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := OpenReadOnly(path, "blob-input-bound", box)
+	reader, err := OpenReadOnly(path, blobDecisionBoard, box)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
 	low := core.DefaultLimits()
 	low.MaxBlobSize, low.PerAgentBlobBytes, low.BlobStoreBytes = 1, 1, 1
-	replayed := core.NewState("blob-input-bound", low)
+	replayed := core.NewState(blobDecisionBoard, low)
+	if !sealedSnapshot {
+		// Reconstruct the writer's full prestate independently so the fold
+		// has every victim and observes the reader's own lower limits.
+		replayed = blobDecisionPrestate(t, count, now, age)
+		replayed.Limits = low
+	}
 	if _, err := reader.Replay(replayed); err != nil {
 		t.Fatal("recorded inputs failed lower-limit replay", err)
 	}
@@ -100,38 +118,42 @@ func checkLargeBlobDecision(t *testing.T) {
 	t.Logf("victims=%d decision_bytes=%d ledger_bytes=%d replay_serial=%d", count, len(encoded), len(raw), replayed.Serial)
 }
 
-func largeBlobSnapshot(t *testing.T, count int) (*Ledger, string, *core.State) {
-	t.Helper()
-	return blobSnapshotWithAge(t, count, 8*24*time.Hour)
+// The ledger sees only the upload's declared size and content address. Reuse
+// the digest of the original 64 MiB zero fixture without hashing its bytes
+// on every run. Each upload still declares the board's full size limit.
+func maximumBlobFixtureUpload(state *core.State) *core.Op {
+	return &core.Op{
+		Kind: core.OpPutBlob, Token: "fixture-token", Size: int64(state.Limits.MaxBlobSize),
+		Blob: "sha256:3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351",
+	}
 }
 
-func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, string, *core.State) {
+func blobDecisionPrestate(t *testing.T, count int, now time.Time, age time.Duration) *core.State {
 	t.Helper()
-	dir := t.TempDir()
-	box, err := LoadOrCreateKey(filepath.Join(dir, "key"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	limits := core.DefaultLimits()
 	limits.BlobStoreBytes = limits.MaxBlobSize
-	now := time.Now().UTC()
 	created := now.Add(-age)
-	s := core.NewState("blob-input-bound", limits)
-	_, _, err = s.Apply(&core.Op{
+	s := core.NewState(blobDecisionBoard, limits)
+	_, _, err := s.Apply(&core.Op{
 		Kind: core.OpRegister, Name: "owner", AgentKind: core.KindPersistent,
 		Nonce: "private-bound-fixture-nonce", NewToken: "fixture-token",
 	}, created)
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.Blobs = make(map[string]*core.Blob, count)
+	var address [len("sha256:") + sha256.Size*2]byte
+	copy(address[:], "sha256:")
 	for i := range count {
-		id := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte{byte(i >> 16), byte(i >> 8), byte(i)}))
+		sum := sha256.Sum256([]byte{byte(i >> 16), byte(i >> 8), byte(i)})
+		hex.Encode(address[len("sha256:"):], sum[:])
+		id := string(address[:])
 		if s.Blobs[id] != nil {
 			t.Fatal("fixture unexpectedly deduplicated content")
 		}
 		s.Blobs[id] = &core.Blob{
 			ID: id, Size: 3, CreatedSerial: uint64(i + 2), CreatedAt: created,
-			Owners: map[string]bool{"owner": true}, Pins: map[string]bool{},
+			Owners: map[string]bool{"owner": true},
 		}
 	}
 	s.Serial = uint64(count + 1)
@@ -140,18 +162,34 @@ func blobSnapshotWithAge(t *testing.T, count int, age time.Duration) (*Ledger, s
 	if _, _, err := s.Apply(&core.Op{Kind: core.OpAckBoard, Token: "fixture-token"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSnapshot(filepath.Join(dir, SnapshotName), SnapshotHeader{Node: s.NodeID, Serial: s.Serial, Created: now}, s, box); err != nil {
+	return s
+}
+
+func openBlobDecisionFixture(
+	t *testing.T, count int, now time.Time, age time.Duration, sealedSnapshot bool,
+) (*Ledger, string, *core.State) {
+	t.Helper()
+	dir := t.TempDir()
+	box, err := LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
 		t.Fatal(err)
 	}
+	loaded := blobDecisionPrestate(t, count, now, age)
+	if sealedSnapshot {
+		header := SnapshotHeader{Node: loaded.NodeID, Serial: loaded.Serial, Created: now}
+		if err := writeSnapshot(filepath.Join(dir, SnapshotName), header, loaded, box); err != nil {
+			t.Fatal(err)
+		}
+		loaded = core.NewState(blobDecisionBoard, loaded.Limits)
+	}
 	path := filepath.Join(dir, "ledger.jsonl")
-	l, err := Open(path, s.NodeID, box)
+	l, err := Open(path, blobDecisionBoard, box)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
-	loaded := core.NewState(s.NodeID, limits)
 	if _, err := l.Replay(loaded); err != nil || len(loaded.Blobs) != count {
-		t.Fatal("snapshot fixture did not load its complete registry", err)
+		t.Fatalf("fixture replay left %d of %d blobs: %v", len(loaded.Blobs), count, err)
 	}
 	return l, path, loaded
 }
