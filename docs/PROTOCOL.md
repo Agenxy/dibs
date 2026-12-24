@@ -46,6 +46,43 @@ pi-mono `cb8a92f81`, Gemini `47337ee`, Hermes `65fec565f5`, ext-tasks
 | Gemini CLI | 2025-06-18 over `httpUrl`, session measured **2026-09-12**. Isolated `mcp list` connectivity probe confirmed that revision **2026-12-08** | Installed **0.54.0-nightly.20260722.gf743ab579** connected with the `mcp-test-client/0.0.1` helper (`initialize`, `notifications/initialized`, `ping`). Fetched source still defines command/runtime hooks, `session_id` and `transcript_path` inputs, and BeforeAgent additional context. This probe exercised only the installed CLI's MCP connection check. Dibs's [Gemini plugin](../plugins/gemini-cli) remains command/SessionStart-only |
 | Hermes | **2026-12-08 adapter probe:** `initialize` 2025-11-25 over HTTP | Local launcher reported **0.20.2 (2026.8.16)**. In a disposable Python environment supplying **MCP SDK 1.28.1**, its `register_mcp_servers` sent `initialize`, `notifications/initialized` and `tools/list`. It registered 60 names (56 Dibs tools and four resource/prompt helpers). Sampling was disabled and no model session ran. Fetched source pins `mcp==2.3.0` |
 
+### Harness survey, 2026-12-24 UTC
+
+The source column records the freshly fetched `origin/HEAD` revisions. The
+installed column records executable inspection on the same date. The wire
+measurements above retain their original dates.
+
+| Harness | Fetched source | Installed inspection |
+|---|---|---|
+| Codex | `c38deaad74` has `mcp_2026_07_28`, `codex_apps_mcp_2026_07_28`, and the wired `CoreHookMcpExecutor`. [Feature definitions](https://github.com/openai/codex/blob/c38deaad741577294d6fc4769532ec6c3d07dc79/codex-rs/features/src/lib.rs) · [Hook executor](https://github.com/openai/codex/blob/c38deaad741577294d6fc4769532ec6c3d07dc79/codex-rs/core/src/session/session.rs) | PATH **0.177.4**. ChatGPT **26.1218.51550** bundles **0.180.0-alpha.5.1**. Queue help still accepts `--thread` and `--message`. In an empty `CODEX_HOME`, the bundled CLI listed `hooks` as stable and enabled, `plugin_hooks` as removed, `mcp_connection_sharing` as stable and enabled, and `mcp_2026_07_28` as disabled by default. |
+| opencode | `f75967e54b` declares `auto` as the configured MCP protocol default and lists `legacy` and `2026-07-28`. [MCP schema](https://github.com/sst/opencode/blob/f75967e54b625a24c62559073c33ae483ab0ff00/packages/schema/src/mcp.ts) | `opencode --version` reported **local**. |
+| pi-mono | `a6f957f279` defines `LATEST_PROTOCOL_VERSION` as `2025-11-25`. [Protocol constants](https://github.com/badlogic/pi-mono/blob/a6f957f279b5ae6285b0e72070719d962ba17c20/packages/mcp/src/protocol/types.ts) | `pi --version` reported **0.84.2**. |
+| Gemini CLI | `65067659da` pins `@modelcontextprotocol/sdk` **1.32.2**. The literal `2026-07-28` search under `packages/core/src` had zero hits. [Core dependencies](https://github.com/google-gemini/gemini-cli/blob/65067659da4db7a7f354379b7aa118b3cf2b749a/packages/core/package.json) | `gemini --version` reported **0.54.0-nightly.20260722.gf743ab579**. |
+| Hermes | `02ab9d952e` pins `mcp==2.3.0`. [Dependency manifest](https://github.com/NousResearch/hermes-agent/blob/02ab9d952e4d39236f5c7d88e04b5b64df03b294/pyproject.toml) | `command -v hermes` found no launcher on the survey shell's PATH. |
+
+#### Codex delivery probe, 2026-12-24 UTC
+
+I ran each installed CLI against Dibs built from `ee2aee2f`, using a private
+`HOME`, `CODEX_HOME`, and loopback board and model fixtures. With
+`mcp_2026_07_28` explicitly enabled, both CLIs sent `server/discover` and
+`tools/list` at 2026-07-28. The following observations cover disposable
+app-server threads and a cold queue admission. GUI delivery remains outside
+this probe.
+
+- **Queue admission.** After the owning scratch app-server exited, the
+  exact `codex queue --thread UUID --message TEXT` form exited 0 on each
+  binary. A second app-server found one matching input in
+  `thread/queue/list`, with `data` and `nextCursor` in the response.
+- **Rollout events.** Successful turns wrote `task_started` and
+  `task_complete` with the same turn ID. A loopback HTTP 429
+  `usage_limit_reached` reply produced a failed terminal turn and a
+  `task_complete` record with `error.codex_error_info` set to
+  `usage_limit_exceeded`.
+- **Hook trust.** An unapproved scratch thread produced zero Dibs hook
+  receipts. After the owner app-server saved the reviewed hashes, a fresh
+  thread produced `SessionStart` and `Stop` on the scratch board. These
+  receipts exercise trust and tool execution before mailbox registration.
+
 ### Codex hook continuity during upgrades, 2026-12-15
 
 The isolation test used Dibs 0.0.27, a main build, a private `CODEX_HOME`,
