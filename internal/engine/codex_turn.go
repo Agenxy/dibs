@@ -179,7 +179,8 @@ func (e *Engine) decorateFailedWakeRead(out core.Result, reader *core.Agent, mes
 	if message.From != reader.ID {
 		return
 	}
-	if view := e.senderWakeView(e.state.Agents[message.To], message, now); view["turn_failed_at"] != nil {
+	view := e.senderWakeView(e.state.Agents[message.To], message, now)
+	if view["turn_failed_at"] != nil || view["usage_wake"] != nil {
 		out["queue_wake"] = view
 	}
 }
@@ -195,8 +196,8 @@ func (e *Engine) failedSenderWake(agent string, fence nativeContactFence, id uin
 
 // codexTurnCause is what the rollout said about the newest failed turn when
 // the failure belongs to the account rather than the thread. It is a derived
-// view: a restarted daemon has none until the next failure is observed, and
-// then reports the plain failure, which is what it reported before.
+// view: a restarted daemon reconstructs it from a fresh bound rollout read
+// before holding delivery. Missing evidence never becomes a hold.
 type codexTurnCause struct {
 	cause       harnessenv.CodexTurnCause
 	retryAt     time.Time
@@ -206,6 +207,9 @@ type codexTurnCause struct {
 func (e *Engine) noteCodexTurnCause(agent string, turn harnessenv.WakeTurnCompletion) {
 	if !turn.Failed() || turn.Cause == "" {
 		delete(e.codexTurnCauses, agent)
+		if turn.Outcome == core.CodexTurnSucceeded {
+			e.releaseUsageHold(agent, time.Now())
+		}
 		return
 	}
 	if e.codexTurnCauses == nil {
@@ -238,22 +242,4 @@ func (e *Engine) codexTurnCauseHint(agent string) string {
 		hint += " ChatGPT says to try again at " + wakeTime(c.retryAt) + "."
 	}
 	return hint
-}
-
-// usageLimitHold returns ChatGPT's reset time while the agent's newest
-// observed turn failed on the account's usage limit and that time is still
-// ahead. Every wake before it starts a turn that ends at once, so the mail
-// waits instead and the next event after the reset wakes the agent. A
-// successful turn, such as the person typing into the thread after buying
-// more usage, clears the cause and lifts the hold. With no stated reset time
-// nothing is held, which is the behaviour before the cause was read.
-func (e *Engine) usageLimitHold(l *core.Agent, now time.Time) time.Time {
-	c, ok := e.codexTurnCauses[l.ID]
-	if !ok || c.cause != harnessenv.CodexCauseUsageLimit || c.retryAt.IsZero() || !now.Before(c.retryAt) {
-		return time.Time{}
-	}
-	if r := e.codexTurnReport(l); r == nil || r.Failures == 0 || r.CompletedAt.Before(c.completedAt) {
-		return time.Time{}
-	}
-	return c.retryAt
 }

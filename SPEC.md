@@ -2032,6 +2032,62 @@ The tool does not send or consume mail, wake a thread, return input bodies, or
 record authenticated contact. A binding change during app observation requires
 a fresh call.
 
+For local ChatGPT agents with an observed usage-limit failure, delivery reads
+a bounded rollout tail outside the writer before holding input. A newer
+successful turn clears the hold even if the recipient already read its mail.
+Missing, unreadable or stale evidence is unknown and permits an attempt; the
+derived account cause is reconstructed from current bound evidence after a
+daemon restart, not inferred from a missing cache. Incarnation, activation,
+session, thread and route fences prevent a different binding inheriting a hold.
+
+The harness's stated reset is a hint, not an embargo: new delivery events can
+probe after 1, 2, 4, 8 and at most 15 minutes of backoff. No timer schedules
+these probes. Success resets the backoff; a future reset alone cannot prevent
+an eligible event from attempting delivery. Startup/reconnect reconsideration
+uses the same check. This does not alter model-refusal handling or bypass the
+operator's wake policy.
+
+Already-held mail is reconsidered on the seat's own observed success, even
+without more mail. An observed success or a current Stop receipt from another
+local ChatGPT-app seat may reconsider at most one due held seat, in oldest
+backoff order. Peer success must be newer than that seat's limit episode. The
+peer event is only a reason to check: the held seat still owes its own fresh
+evidence and ordinary policy/route admission. Foreign-host or other-harness
+receipts cannot fund that attempt. A newer in-progress turn follows ordinary
+live-turn delivery, rather than inheriting the previous terminal failure's hold.
+
+When a receipt attributes a newer usage-limit failure to an accepted recovery
+input, its still-unread covered mail returns to held in the same episode. The
+exact offer is released without requiring Stop, and the grown event-driven
+backoff applies. A later actual input gets a fresh receipt/turn association;
+unrelated failures or already-read mail cannot release that offer.
+The first accepted input's own usage-limit failure opens an episode by the
+same exact-turn rule, even when no hold existed before. A restarted daemon
+reconstructs the hold from the durable failure and fresh bound rollout; unknown
+evidence permits an attempt instead of stranding the unread request.
+Announced FYIs remain one-shot: a quota failure never erases their recorded
+announcement or lets that FYI start another turn. They remain in the mailbox
+for the recipient's next activation. Their sender sees `waiting_activation`,
+not a hold or a promise to retry. Requests, questions and handoffs still use
+their canonical recipient-read evidence to decide whether they need recovery.
+
+`send` remains non-blocking. Its `queue_wake` view reports `usage_wake` as
+`check_pending` with known `usage_limit_at` and `stated_reset_at`, without
+borrowing an earlier input's acceptance. A settled `held` outcome includes
+`next_attempt_after` and `requires_event:true`; `attempt_pending`, `attempted`
+and `not_attempted` distinguish an ongoing adapter, its result, and a preflight
+that submitted no input. Route acceptance never proves a turn or a mail read.
+Changed settled outcomes produce sender updates per eligible covered message.
+Only the first held update per message and limit episode is a normal
+informational wake, coalesced by recipient. Release, attempt and later backoff
+boundaries stay passive, and unchanged state does not repeat an update.
+The person, retired senders and self-senders receive no usage outcome notices.
+Held-outcome news never spends a capped sender's recovery attempt.
+Ordinary terminal checks add no sender update.
+All delivery respects `extend_turn_for`. `read_mail` and `diagnose_wake` expose the same settled
+view. Holds are logged at Info. A coordinator-initiated ChatGPT usage nudge is
+not part of this surface yet; `retry_antigravity_quota` remains Antigravity-only.
+
 `retry_antigravity_quota(token, agent)` requires a coordinator. It records
 the caller and reserves one wake for outstanding mail on the agent's verified
 local Antigravity conversation. A repeat for the same observed quota failure

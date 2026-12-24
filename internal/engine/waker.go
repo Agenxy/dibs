@@ -198,9 +198,13 @@ func (e *Engine) wakesFor(ev core.Event, l *core.Agent) bool {
 }
 
 func (e *Engine) maybeWake(ev core.Event) {
+	e.maybeWakeChecked(ev, false)
+}
+
+func (e *Engine) maybeWakeChecked(ev core.Event, usageChecked bool) bool {
 	msgType, _ := ev.Data["msg_type"].(string)
 	if ev.To == "" {
-		return
+		return false
 	}
 	// Guarded, because this runs on the event path and must not be able to take
 	// the daemon down over a wake. A zero-value Engine has no state at all,
@@ -208,23 +212,23 @@ func (e *Engine) maybeWake(ev core.Event) {
 	// panic in the writer's own goroutine. Same trap as noteNewMember, found
 	// the same way: by a test that builds the engine bare.
 	if e.state == nil {
-		return
+		return false
 	}
 	if ev.Type == "message.withdrawn" {
 		msg, _ := ev.Data["msg_serial"].(uint64)
 		if !e.withdrawalReceiptBelongs(e.state.Messages[msg]) {
-			return
+			return false
 		}
 	}
 	l, ok := e.state.Agents[ev.To]
 	if !ok {
-		return
+		return false
 	}
 	if !e.wakesFor(ev, l) {
-		return
+		return false
 	}
 	if e.handleHostedOrSocketWake(l) {
-		return
+		return false
 	}
 	// A RETIRED IDENTITY IS NOT WOKEN.
 	//
@@ -254,31 +258,40 @@ func (e *Engine) maybeWake(ev core.Event) {
 	// because reaching an agent that is not running is the entire product.
 	if l.Retired() {
 		slog.Debug("no wake: this agent has signed off", "agent", l.ID)
-		return
+		return false
 	}
-	if until := e.usageLimitHold(l, time.Now()); !until.IsZero() {
-		slog.Debug("no wake: the ChatGPT account's usage limit is reached; mail waits until its reset",
-			"agent", l.ID, "retry_at", until)
-		return
+	if !usageChecked && e.checkUsageWake(l, ev) {
+		return false
 	}
 	// Contact proves a past call, not a running turn. A session without a
 	// Stop hook may already be idle; only a running delivery command can
 	// coalesce this event and reconsider the original mail at its exit.
 	if !e.nativeAppRoute(l) && e.noteArrivalDuringWake(l.ID) {
-		return
+		return false
 	}
 	if e.deferContactForLiveTurn(l) {
-		return
+		return false
 	}
 	cmd, ok := e.wakeFor(l, msgType, ev)
 	if !ok {
 		e.handleMissingWakeRoute(l)
-		return
+		return false
 	}
+	cmd = e.checkedUsagePlan(l, cmd, usageChecked)
 	e.launchWake(l, cmd)
+	return true
 }
 
 func (e *Engine) launchWake(l *core.Agent, cmd wakePlan) {
+	// Reconnect/startup planners also reach this common launcher without a
+	// new-mail event. They owe the same fresh usage evidence as maybeWake.
+	if !cmd.terminalChecked && e.checkUsageWake(l, core.Event{
+		Type: "message.sent", To: l.ID,
+		Data: map[string]any{"msg_type": cmd.fields.MsgType},
+	}) {
+		e.releaseWake(l.ID, e.wakeStamp(l.ID))
+		return
+	}
 	cause := e.failedDeliveryKeys(l.ID)
 	agent, stamp := l.ID, e.wakeStamp(l.ID)
 	thread := cmd.thread
@@ -443,6 +456,12 @@ func (e *Engine) retryWakeDecision(agent string) {
 	// for a re-check: by now the original message may have been answered and a
 	// different one may be the reason this is still owed.
 	kind, from := e.oldestBlocking(agent)
+	if e.checkUsageWake(l, core.Event{
+		Type: "message.sent", To: agent, Agent: from,
+		Data: map[string]any{"msg_type": kind, "from": from},
+	}) {
+		return
+	}
 	cmd, ok := e.wakeFor(l, kind, core.Event{
 		Type: "wake.retry", To: agent, Agent: from,
 		Data: map[string]any{"msg_type": kind, "from": from},
@@ -1192,6 +1211,9 @@ func wakeSessionOf(l *core.Agent) string {
 // rules were each paid for by a bug, and a second delivery path that skipped
 // them would re-buy every one.
 type wakePlan struct {
+	terminalChecked    bool // off-writer evidence check also covers ordinary errors
+	usageProbe         bool // an event-driven usage-limit recovery attempt; never timer-retried
+	usageAttempted     bool // the adapter ran, not merely its receipt/freshness preflight
 	remoteContactProbe uint64
 	antigravity        uint64
 	quotaRetry         uint64                     // this plan's one reserved retry of a known quota failure

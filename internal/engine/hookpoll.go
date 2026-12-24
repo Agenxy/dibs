@@ -211,6 +211,7 @@ func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) bool {
 		e.noteSocketIdle(l, e.turnEnded[l.ID])
 		if event == "Stop" {
 			e.releaseUnreadQueuedOffer(l)
+			e.reconsiderUsagePeer(l, e.turnEnded[l.ID])
 		}
 	case "running":
 		// The stop is retracted, and liveness recorded.

@@ -19,6 +19,24 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- ChatGPT usage-limit holds clear after a later successful turn even if its
+  mail was read first. New delivery events check bounded rollout evidence off
+  the writer before holding, and unknown evidence permits an attempt. The
+  stated reset is a hint, with event-driven recovery probes after 1, 2, 4, 8,
+  then at most 15 minutes of backoff; no retry timer is armed. Sends keep their
+  non-blocking receipt, report known limit/reset evidence while checking, and
+  report the settled held or actual attempt outcome. Only the first held news
+  per message/episode wakes its eligible sender; release and attempt updates
+  stay passive. Own success and paced same-host app success/Stop events
+  reconsider already-held mail without another send. Ordinary errors and
+  running turns retain ordinary delivery without synthetic sender updates.
+  An accepted recovery input that hits the limit again releases its exact
+  unread offer and re-holds it in the same episode without needing Stop.
+  A first accepted input's quota failure opens that episode too. Announced
+  FYIs remain one-shot and visible at the next activation, with an honest
+  waiting-for-activation status rather than a promise to retry.
+  Read-mail and wake diagnostics show
+  that same state; holds are logged at Info.
 - New post/merge trims, mailbox displacement and sweep retention decisions
   record their effective limits, so changed configuration no longer changes
   those historical drops on raw replay versus snapshot replay. Legacy ops keep
