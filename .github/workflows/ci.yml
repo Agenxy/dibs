@@ -25,7 +25,10 @@ concurrency:
 # readable version; the SHA is what is enforced.
 
 jobs:
+  # The exact rehearsal mirror runs its own dispatched publication proof.
+  # Job-level exclusion keeps normal main/PR/fork triggers and check names intact.
   gate:
+    if: github.repository != 'Agenxy/dibs-release-rehearsal'
     # macOS only, deliberately, and this is narrower than it was.
     #
     # internal/liveness inspects other processes by shelling out to `ps`, and
@@ -79,6 +82,7 @@ jobs:
   # every package under -race and verifies kernel peer identity. The Windows
   # and emulated RISC-V jobs provide additional platform evidence.
   linux:
+    if: github.repository != 'Agenxy/dibs-release-rehearsal'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -108,6 +112,7 @@ jobs:
       - name: native local-route classification and isolated offline namespace
         run: mise exec -- go test -race -count=1 -timeout=2m -v ./internal/bridgeoutage -run '^TestLinux'
   linux-riscv64:
+    if: github.repository != 'Agenxy/dibs-release-rehearsal'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -140,6 +145,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   windows:
+    if: github.repository != 'Agenxy/dibs-release-rehearsal'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
