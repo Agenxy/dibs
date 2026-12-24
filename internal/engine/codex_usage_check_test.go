@@ -232,6 +232,16 @@ func TestUsageCheckUnknownOrNewerSuccessAttemptsInput(t *testing.T) {
 			r := f.senderWakeOp(t, &core.Op{Kind: core.OpSendMessage, Token: f.sender, To: "worker", MsgType: core.MsgRequest, Body: "new event"})
 			id := r["msg_serial"].(uint64)
 			awaitNative(t, f.ipc, 2)
+			if mode == "newer-success" {
+				waitWakeDone(t, f.e, "worker")
+				v, err := f.e.query(f.ctx, func() core.Result {
+					return f.e.queueWakeView(f.e.state.Agents["worker"], time.Now())
+				})
+				if err != nil || v["native_delivery"] != "accepted" || v["usage_wake"] != nil {
+					t.Fatalf("successful recovery did not restore ordinary accepted delivery: %v %v", v, err)
+				}
+				return
+			}
 			v := waitUsageReceipt(t, f, id, "attempted")
 			if v["accepted"] != true || v["native_delivery"] != "accepted" {
 				t.Fatalf("actual app result missing: %v", v)

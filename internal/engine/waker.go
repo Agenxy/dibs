@@ -277,7 +277,7 @@ func (e *Engine) maybeWakeChecked(ev core.Event, usageChecked bool) bool {
 		e.handleMissingWakeRoute(l)
 		return false
 	}
-	cmd.usageProbe = usageChecked
+	cmd = e.checkedUsagePlan(l, cmd, usageChecked)
 	e.launchWake(l, cmd)
 	return true
 }
@@ -285,7 +285,7 @@ func (e *Engine) maybeWakeChecked(ev core.Event, usageChecked bool) bool {
 func (e *Engine) launchWake(l *core.Agent, cmd wakePlan) {
 	// Reconnect/startup planners also reach this common launcher without a
 	// new-mail event. They owe the same fresh usage evidence as maybeWake.
-	if !cmd.usageProbe && e.checkUsageWake(l, core.Event{
+	if !cmd.terminalChecked && e.checkUsageWake(l, core.Event{
 		Type: "message.sent", To: l.ID,
 		Data: map[string]any{"msg_type": cmd.fields.MsgType},
 	}) {
@@ -1211,6 +1211,7 @@ func wakeSessionOf(l *core.Agent) string {
 // rules were each paid for by a bug, and a second delivery path that skipped
 // them would re-buy every one.
 type wakePlan struct {
+	terminalChecked    bool // off-writer evidence check also covers ordinary errors
 	usageProbe         bool // an event-driven usage-limit recovery attempt; never timer-retried
 	usageAttempted     bool // the adapter ran, not merely its receipt/freshness preflight
 	remoteContactProbe uint64

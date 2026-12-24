@@ -25,8 +25,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stated reset is a hint, with event-driven recovery probes after 1, 2, 4, 8,
   then at most 15 minutes of backoff; no retry timer is armed. Sends keep their
   non-blocking receipt, report known limit/reset evidence while checking, and
-  notify the sender of the coalesced held or actual attempt outcome. Read-mail
-  and wake diagnostics show that same state; holds are logged at Info.
+  report the settled held or actual attempt outcome. Only the first held news
+  per message/episode wakes its eligible sender; release and attempt updates
+  stay passive. Own success and paced same-host app success/Stop events
+  reconsider already-held mail without another send. Ordinary errors and
+  running turns retain ordinary delivery. Read-mail and wake diagnostics show
+  that same state; holds are logged at Info.
 - New post/merge trims, mailbox displacement and sweep retention decisions
   record their effective limits, so changed configuration no longer changes
   those historical drops on raw replay versus snapshot replay. Legacy ops keep

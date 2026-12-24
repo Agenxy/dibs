@@ -2047,16 +2047,28 @@ an eligible event from attempting delivery. Startup/reconnect reconsideration
 uses the same check. This does not alter model-refusal handling or bypass the
 operator's wake policy.
 
+Already-held mail is reconsidered on the seat's own observed success, even
+without more mail. An observed success or a current Stop receipt from another
+local ChatGPT-app seat may reconsider at most one due held seat, in oldest
+backoff order. Peer success must be newer than that seat's limit episode. The
+peer event is only a reason to check: the held seat still owes its own fresh
+evidence and ordinary policy/route admission. Foreign-host or other-harness
+receipts cannot fund that attempt. A newer in-progress turn follows ordinary
+live-turn delivery, rather than inheriting the previous terminal failure's hold.
+
 `send` remains non-blocking. Its `queue_wake` view reports `usage_wake` as
 `check_pending` with known `usage_limit_at` and `stated_reset_at`, without
 borrowing an earlier input's acceptance. A settled `held` outcome includes
 `next_attempt_after` and `requires_event:true`; `attempt_pending`, `attempted`
 and `not_attempted` distinguish an ongoing adapter, its result, and a preflight
 that submitted no input. Route acceptance never proves a turn or a mail read.
-Each changed settled outcome produces one sender update per covered message,
-coalesced by recipient and outcome; unchanged state does not repeat it.
-These updates are normal informational wakes, not obligations, and respect
-`extend_turn_for`. `read_mail` and `diagnose_wake` expose the same settled
+Changed settled outcomes produce sender updates per eligible covered message.
+Only the first held update per message and limit episode is a normal
+informational wake, coalesced by recipient. Release, attempt and later backoff
+boundaries stay passive, and unchanged state does not repeat an update.
+The person, retired senders and self-senders receive no usage outcome notices.
+Held-outcome news never spends a capped sender's recovery attempt.
+All delivery respects `extend_turn_for`. `read_mail` and `diagnose_wake` expose the same settled
 view. Holds are logged at Info. A coordinator-initiated ChatGPT usage nudge is
 not part of this surface yet; `retry_antigravity_quota` remains Antigravity-only.
 

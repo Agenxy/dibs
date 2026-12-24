@@ -5,10 +5,7 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -20,15 +17,19 @@ const senderUsageWake = "wake.usage_limit"
 // Derived, writer-owned and binding-scoped. Nothing here is a timer or a
 // replayable promise to deliver later: another event must request a probe.
 type codexUsageWake struct {
-	binding  codexStartupBinding
-	fence    nativeContactFence
-	checking bool
-	event    core.Event
-	attempts int
-	after    time.Time
-	view     core.Result
-	items    map[uint64]core.Result
-	notified map[uint64]string // settled signatures survive a transient check/attempt_pending view
+	binding   codexStartupBinding
+	fence     nativeContactFence
+	checking  bool
+	probe     bool // positive limit episode, not merely an unknown terminal cause
+	episode   time.Time
+	recovered bool
+	event     core.Event
+	attempts  int
+	after     time.Time
+	view      core.Result
+	items     map[uint64]core.Result
+	notified  map[uint64]string // settled signatures survive a transient check/attempt_pending view
+	settled   map[uint64]string
 }
 
 func usageProbeDelay(attempts int) time.Duration {
@@ -43,6 +44,11 @@ func (e *Engine) checkUsageWake(l *core.Agent, ev core.Event) bool {
 	}
 	c := e.codexTurnCauses[l.ID]
 	r := e.codexTurnReport(l)
+	// Delivery news cannot buy another recovery attempt on a capped sender.
+	// Real mail, terminal observations and peer Stop receipts remain events.
+	if ev.Type == senderUsageWake && e.currentUsageCause(l, c) {
+		return true
+	}
 	if !e.currentUsageCause(l, c) && (r == nil || r.Outcome != core.CodexTurnError || r.Failures == 0) {
 		return false
 	}
@@ -68,7 +74,7 @@ func (e *Engine) checkUsageWake(l *core.Agent, ev core.Event) bool {
 
 func (e *Engine) captureUsageMail(l *core.Agent, u *codexUsageWake) {
 	for _, m := range e.state.Inbox(l.ID) {
-		if m.State == core.MsgStatePending && !m.Consumed && e.mailBelongsTo(m, l) && u.items[m.Serial] == nil {
+		if e.senderWakeMail(l, m) && u.items[m.Serial] == nil {
 			u.items[m.Serial] = e.usageCheckPending(l)
 		}
 	}
@@ -119,7 +125,9 @@ func (e *Engine) releaseUsageHold(agent string, now time.Time) {
 		return
 	}
 	u.after, u.attempts = time.Time{}, 0
+	u.episode = time.Time{}
 	if u.view != nil && u.view["usage_wake"] == "held" {
+		u.recovered = true
 		v := core.Result{
 			"scope": "message", "usage_wake": "released",
 			"outcome": "usage-limit hold cleared by a successful turn; mail is eligible on a delivery event",
@@ -130,6 +138,12 @@ func (e *Engine) releaseUsageHold(agent string, now time.Time) {
 }
 
 func (e *Engine) trimUsageWakeReceipts() {
+	for binding := range e.codexUsageSignals {
+		l := e.state.Agents[binding.agent]
+		if l == nil || !e.codexStartupBindingCurrent(binding, l) {
+			delete(e.codexUsageSignals, binding)
+		}
+	}
 	for id, u := range e.codexUsageWakes {
 		if e.currentUsageWake(e.state.Agents[id]) != u {
 			delete(e.codexUsageWakes, id)
@@ -139,6 +153,7 @@ func (e *Engine) trimUsageWakeReceipts() {
 			if e.state.Messages[serial] == nil {
 				delete(u.items, serial)
 				delete(u.notified, serial)
+				delete(u.settled, serial)
 			}
 		}
 		if len(u.items) == 0 && !u.checking && u.after.IsZero() {
@@ -148,11 +163,13 @@ func (e *Engine) trimUsageWakeReceipts() {
 }
 
 func (e *Engine) usageCheckPending(l *core.Agent) core.Result {
-	v := core.Result{"scope": "message", "usage_wake": "check_pending", "outcome": "usage-limit rollout check pending"}
+	v := core.Result{"scope": "previous", "wake_check": "pending", "outcome": "terminal rollout check pending"}
 	if r := e.codexTurnReport(l); r != nil {
+		e.decorateCodexTurnFailure(v, l)
 		v["last_turn_failed_at"] = r.CompletedAt.UTC()
 	}
 	if c := e.codexTurnCauses[l.ID]; e.currentUsageCause(l, c) {
+		v["scope"], v["usage_wake"], v["outcome"] = "message", "check_pending", "usage-limit rollout check pending"
 		v["cause"], v["usage_limit_at"] = "usage_limit", c.completedAt.UTC()
 		if !c.retryAt.IsZero() {
 			v["stated_reset_at"] = c.retryAt.UTC()
@@ -167,13 +184,40 @@ func (e *Engine) settleUsageCheck(
 	latest := turn.Completed[0]
 	valid := e.refreshUsageEvidence(l, u, turn, unknown, now)
 	limited := valid && latest.Failed() && latest.Cause == harnessenv.CodexCauseUsageLimit
+	if !unknown && e.usageNewerRunningTurn(l, turn, now) {
+		e.resumeOrdinaryUsageCheck(l, u)
+		return
+	}
+	if valid && !limited {
+		e.resumeOrdinaryUsageCheck(l, u)
+		return
+	}
 	if limited && e.holdUsageWake(l, u, latest, now) {
 		return
 	}
-	if valid && !latest.Failed() {
-		u.attempts, u.after = 0, time.Time{}
-	}
 	e.attemptUsageWake(l, u, limited, valid, now)
+}
+
+func (e *Engine) usageNewerRunningTurn(l *core.Agent, turn harnessenv.WakeTurn, now time.Time) bool {
+	prior := e.codexTurnReport(l)
+	return prior != nil && turn.State == harnessenv.TurnInProgress && !turn.StartedAt.After(now) &&
+		turn.StartedAt.After(prior.CompletedAt)
+}
+
+func (e *Engine) resumeOrdinaryUsageCheck(l *core.Agent, u *codexUsageWake) {
+	e.setUsageWakeView(l, u, core.Result{
+		"scope": "message", "wake_check": "ordinary",
+		"outcome": "terminal check settled; ordinary delivery applies",
+	}, time.Now())
+	delete(e.codexUsageWakes, l.ID)
+	e.maybeWakeChecked(u.event, true) // evidence checked, but NOT a usage probe
+}
+
+func (e *Engine) checkedUsagePlan(l *core.Agent, plan wakePlan, checked bool) wakePlan {
+	plan.terminalChecked = checked
+	u := e.currentUsageWake(l)
+	plan.usageProbe = checked && u != nil && u.probe
+	return plan
 }
 
 func (e *Engine) refreshUsageEvidence(
@@ -199,7 +243,10 @@ func (e *Engine) holdUsageWake(
 	if u.after.IsZero() {
 		u.after = latest.CompletedAt.Add(usageProbeDelay(0))
 	}
-	if !now.Before(u.after) {
+	if u.episode.IsZero() {
+		u.episode = latest.CompletedAt
+	}
+	if !now.Before(u.after) && u.event.Type != senderUsageWake {
 		return false
 	}
 	v := e.usageCheckPending(l)
@@ -214,6 +261,11 @@ func (e *Engine) holdUsageWake(
 func (e *Engine) attemptUsageWake(l *core.Agent, u *codexUsageWake, limited, valid bool, now time.Time) {
 	// Missing/unreadable evidence never holds a wake. The retry clock only
 	// constrains positively observed usage-limit failures, never uncertainty.
+	u.probe = limited || (!valid && e.currentUsageCause(l, e.codexTurnCauses[l.ID]))
+	if !u.probe {
+		e.resumeOrdinaryUsageCheck(l, u)
+		return
+	}
 	if limited {
 		u.attempts++
 		u.after = now.Add(usageProbeDelay(u.attempts))
@@ -238,120 +290,4 @@ func (e *Engine) attemptUsageWake(l *core.Agent, u *codexUsageWake, limited, val
 			"usage check allowed input; ordinary delivery route did not start an attempt"
 		e.setUsageWakeView(l, u, v, now)
 	}
-}
-
-func copyUsageView(v core.Result) core.Result {
-	copy := core.Result{}
-	for key, value := range v {
-		copy[key] = value
-	}
-	return copy
-}
-
-func (e *Engine) setUsageWakeView(l *core.Agent, u *codexUsageWake, v core.Result, now time.Time) {
-	u.view = v
-	for id := range u.items {
-		m := e.state.Messages[id]
-		if m == nil {
-			delete(u.items, id)
-			continue
-		}
-		if !e.mailBelongsTo(m, l) || m.Consumed || m.State != core.MsgStatePending {
-			continue
-		}
-		u.items[id] = v
-		outcome := fmt.Sprint(v["outcome"])
-		if u.notified[id] == outcome {
-			continue
-		}
-		if u.notified == nil {
-			u.notified = map[uint64]string{}
-		}
-		u.notified[id] = outcome
-		e.replaceSenderWakeNotice(m, u.fence, outcome, senderUsageWake, time.Time{}, now)
-		e.coalesceEventWake(core.Event{
-			Type: senderUsageWake, Agent: "dibs", To: m.From, Serial: m.Serial, TS: now,
-			Data: map[string]any{"from": "dibs", "msg_type": "notice"},
-		})
-	}
-}
-
-func (e *Engine) usageWakeMessageView(l *core.Agent, m *core.Message) core.Result {
-	if l == nil || m == nil || m.To != l.ID {
-		return nil
-	}
-	if u := e.currentUsageWake(l); u != nil {
-		if v := u.items[m.Serial]; v != nil {
-			view := copyUsageView(v)
-			if m.State != core.MsgStatePending || m.Consumed {
-				view["scope"], view["message_settled"] = "previous", true
-				view["outcome"] = "Before this mail was read or settled: " + fmt.Sprint(view["outcome"])
-			}
-			return view
-		}
-	}
-	allowed := wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("message.sent", m, false))
-	if c := e.codexTurnCauses[l.ID]; e.currentUsageCause(l, c) && e.queueWakeEligible(l) &&
-		m.State == core.MsgStatePending && !m.Consumed && allowed {
-		return e.usageCheckPending(l)
-	}
-	return nil
-}
-
-// Runs off the writer after the actual adapter finishes. Exact refreshed
-// command keys prevent an older attempt from settling newly arrived mail.
-func (e *Engine) finishUsageWakeAttempt(plan wakePlan, ok bool) {
-	_, _ = e.query(e.deliveryContext(), func() core.Result {
-		l := e.state.Agents[plan.agent]
-		u := e.currentUsageWake(l)
-		if u == nil || u.fence != plan.nativeContactFence() || u.view["usage_wake"] != "attempt_pending" {
-			return nil
-		}
-		v := usageAttemptView(u.view, plan, ok)
-		// Restrict this completion to messages actually covered by the plan.
-		all := u.items
-		u.items = map[uint64]core.Result{}
-		for _, key := range plan.commandKeys {
-			who, raw, _ := strings.Cut(strings.TrimPrefix(key, "mail:"), "\x00")
-			id, _ := strconv.ParseUint(raw, 10, 64)
-			if strings.HasPrefix(key, "mail:") && who == l.ID && all[id] != nil {
-				u.items[id] = all[id]
-			}
-		}
-		e.setUsageWakeView(l, u, v, time.Now())
-		for id, item := range u.items {
-			all[id] = item
-		}
-		u.items = all
-		return nil
-	})
-}
-
-func usageAttemptView(previous core.Result, plan wakePlan, ok bool) core.Result {
-	v := copyUsageView(previous)
-	if !plan.usageAttempted {
-		v["usage_wake"], v["accepted"], v["outcome"] = "not_attempted", false,
-			"usage-limit recovery wake not attempted: receipt/freshness preflight did not offer input"
-		return v
-	}
-	accepted := ok && plan.usageAttempted && !plan.commandOutcome.Deferred &&
-		(plan.nativeOutcome == nil || !plan.nativeOutcome.Settled)
-	v["usage_wake"], v["accepted"] = "attempted", accepted
-	route, result := diagnosticWakeResult(&plan, accepted)
-	if plan.commandOutcome.Deferred {
-		result = "deferred"
-	}
-	if plan.nativeOutcome != nil && plan.nativeOutcome.Settled {
-		result = "settled"
-	}
-	v["route"], v["result"] = route, result
-	if plan.nativeOutcome != nil && plan.nativeOutcome.Disposition != "" {
-		v["native_delivery"] = plan.nativeOutcome.Disposition
-	}
-	if q := plan.queueOutcome; q != nil && q.Admission != "" {
-		v["admission"], v["pending"] = q.Admission, q.Pending
-	}
-	v["outcome"] = "usage-limit recovery wake attempted (" + route + "): " + result +
-		"; turn and read mail unconfirmed"
-	return v
 }

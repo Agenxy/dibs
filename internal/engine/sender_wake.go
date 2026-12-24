@@ -142,6 +142,7 @@ func (e *Engine) observeSenderWake(
 		now := time.Now()
 		watch.turn = turn
 		e.recordCodexTurn(l, watch, now)
+		e.usageTurnObserved(l, turn, now)
 		probe := e.updateSenderWakeWatch(l, watch, now)
 		e.considerAcceptedContact(agent, now)
 		return core.Result{"probe": probe}
