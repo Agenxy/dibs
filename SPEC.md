@@ -1952,7 +1952,7 @@ an unfinished request and maps its tracked task to `cancelled`, with a factual
 result and optional replacement reference. Task listeners publish this terminal
 snapshot and stop following it. Neither operation stops an agent process.
 
-**Tools (64).** All take `token` except `register`, `resume`,
+**Tools (65).** All take `token` except `register`, `resume`,
 `hook_poll` and `guard_path` (the last two are lifecycle-hook surfaces and have
 no token to give: see SECURITY.md).
 
@@ -2085,8 +2085,28 @@ The person, retired senders and self-senders receive no usage outcome notices.
 Held-outcome news never spends a capped sender's recovery attempt.
 Ordinary terminal checks add no sender update.
 All delivery respects `extend_turn_for`. `read_mail` and `diagnose_wake` expose the same settled
-view. Holds are logged at Info. A coordinator-initiated ChatGPT usage nudge is
-not part of this surface yet; `retry_antigravity_quota` remains Antigravity-only.
+view. Holds are logged at Info.
+
+`nudge(token, agent)` skips only the backoff for one local ChatGPT app seat
+with an observed usage-limit hold and unread wakeable mail. The person,
+admins and coordinators may call it, as may a sender with their own such mail
+waiting at that seat. Unrelated callers are refused. It refreshes the seat's
+own evidence off the writer; newer success or a running turn selects the
+ordinary delivery path. Wake policy, model refusals, unknown submissions,
+binding/host/route fences and one-shot FYIs remain unchanged. Nothing read or
+already announced is made unread to manufacture an attempt.
+
+The immediate receipt has `nudge_id` and `status:check_pending`. Concurrent
+calls share an in-flight receipt; another call for the same observed failure
+returns that receipt without buying another input. Each caller gets one
+settled outcome through the existing notice path, without an extra duplicate
+update when the caller is also the sender. `not_attempted`, `attempted` and
+`accepted` distinguish preflight, adapter execution and route acceptance,
+never a started turn or a mail read. Requests and outcomes are logged at Info
+with the actor. Reservations and outcomes are derived engine state: a daemon
+restart permits one more explicit nudge for that failure, not a new persisted
+format or rollback fence. No retry timer is added. Other harnesses refuse
+with a corrective hint; Antigravity names `retry_antigravity_quota`.
 
 `retry_antigravity_quota(token, agent)` requires a coordinator. It records
 the caller and reserves one wake for outstanding mail on the agent's verified
@@ -2776,7 +2796,7 @@ binaries (`dibd` and `dibs`) both CGO_ENABLED=0 and byte-reproducible.
 ledgered wake transitions; ephemeral + persistent agents; resume; awareness gate
 per activation; mailbox (full state machine, read_mail, op_id dedup,
 dormant-recipient semantics); claims (§9 matrix); bounded liveness with bounded
-restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (64 tools);
+restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (65 tools);
 local access secret + Origin validation; CLI (board/messages/log/verify/mcp-config);
 SSE web board; static binaries (`dibd` + `dibs`, no cgo, no runtime deps).
 

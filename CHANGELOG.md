@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `nudge(agent)` lets the person, coordinators/admins or an unread sender
+  skip one ChatGPT usage-limit backoff and receive one settled outcome. It
+  preserves delivery safeguards and one-shot FYIs, coalesces concurrent calls,
+  and permits one extra explicit attempt after a daemon restart without adding
+  a persisted format or timer. Route acceptance is not turn or read proof.
 - Before starting an upgrade that can add reader fences, `dibs upgrade`
   saves and verifies an owner-only copy of the board with its previous build.
   If the install has already replaced the previous build, it can recover the

@@ -21,7 +21,7 @@ func (p wakePlan) commandDelivery() bool {
 }
 
 func (p wakePlan) retryAllowed() bool {
-	return !p.commandOutcome.NoRetry && !p.commandOutcome.Deferred && !p.queueThreadGone() &&
+	return p.nudge == nil && !p.commandOutcome.NoRetry && !p.commandOutcome.Deferred && !p.queueThreadGone() &&
 		(p.nativeOutcome == nil || !p.nativeOutcome.NoRetry)
 }
 

@@ -171,6 +171,9 @@ func (e *Engine) runWakeAndReport(cmd wakePlan, agent string) bool {
 }
 
 func (e *Engine) runWakeAndReportPlan(cmd *wakePlan, agent string) (accepted bool) {
+	if cmd.nudge != nil {
+		defer func() { e.finishNudgeAttempt(*cmd, accepted) }()
+	}
 	if cmd.usageProbe {
 		defer func() { e.finishUsageWakeAttempt(*cmd, accepted) }()
 	}
@@ -200,7 +203,7 @@ func (e *Engine) runWakeAndReportPlan(cmd *wakePlan, agent string) (accepted boo
 			cmd.notice = fresh // never copy private mail into command argv
 		}
 	}
-	cmd.usageAttempted = cmd.usageProbe
+	cmd.usageAttempted = cmd.usageProbe || cmd.nudge != nil
 	ok := e.runWakePlan(cmd, agent)
 	// A remote handoff may have selected a fresh local route. Record the
 	// route actually executed, including its refreshed keys and socket write.

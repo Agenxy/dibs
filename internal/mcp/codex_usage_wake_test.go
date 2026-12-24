@@ -184,16 +184,22 @@ func usageSenderSocket(t *testing.T, home string) <-chan string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	wire := make(chan string, 1)
+	wire := make(chan string, 16)
 	go func() {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+			raw, _ := io.ReadAll(conn)
+			_ = conn.Close()
+			select {
+			case wire <- string(raw):
+			case <-t.Context().Done():
+				return
+			}
 		}
-		defer func() { _ = conn.Close() }()
-		_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-		raw, _ := io.ReadAll(conn)
-		wire <- string(raw)
 	}()
 	return wire
 }

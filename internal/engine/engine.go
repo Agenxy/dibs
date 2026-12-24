@@ -96,6 +96,7 @@ type Engine struct {
 	senderWakeWatches    map[string]*senderWakeWatch       // app inputs and message outcomes; writer-owned
 	codexTurnCauses      map[string]codexTurnCause         // derived account failure causes; writer-owned
 	codexUsageWakes      map[string]*codexUsageWake        // bound event-driven usage probes and sender receipts
+	codexUsageNudges     map[string]*usageNudge            // explicit one-per-failure nudges; derived, never replayed
 	codexUsageSignals    map[codexStartupBinding]time.Time // derived successful-turn event deduplication
 	senderWakeAlertAfter time.Duration
 	acceptedContacts     map[string]acceptedContact // native acceptance without later model contact; writer-owned

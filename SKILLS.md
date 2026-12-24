@@ -743,6 +743,14 @@ after an offline peer recovers.
 - **Coordinators can call `diagnose_wake(agent)`** to inspect a binding and its
   last recorded wake, plus available local app evidence. The call provides
   counts and timestamps without reading mail or sending a wake.
+- **If ChatGPT usage is available again**, `nudge(agent)` skips one held
+  seat's backoff. The person/coordinators/admins may call it, or you may when
+  your own unread wakeable mail is waiting there. It returns `check_pending`
+  and one settled outcome notice; acceptance is not a started turn or read
+  mail. Concurrent/repeated calls share one attempt per observed failure.
+  That reservation is derived: daemon restart permits another explicit nudge.
+  Ordinary delivery safeguards and one-shot FYIs are unchanged. No timer is
+  armed. For other seats, follow the refusal's `diagnose_wake` hint.
 - **If Antigravity quota returns early**, a coordinator can call
   `retry_antigravity_quota(agent)` for a seat with a reported quota hold and
   outstanding mail. It records who requested one wake into the verified
@@ -1085,7 +1093,7 @@ the recipient from starting, declining or finishing work.
 ## Protocol version: what is actually true today
 
 Dibs targets **MCP 2026-07-28** (stateless core) and also serves the legacy
-**2025-11-25** path. Both work, all 64 tools behave identically on either, and
+**2025-11-25** path. Both work, all 65 tools behave identically on either, and
 you need do nothing.
 
 **Configured Codex reaches 2026-07-28.** Re-measured 2026-10-03 on the app's
@@ -1112,7 +1120,7 @@ infrastructure advice every session is an agent people turn off.
 
 **What changes if your operator does enable it:** nothing you call. You gain a
 protocol with no `initialize` handshake, so a reconnect costs nothing, and list
-results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 64 tool
+results carry `ttlMs`/`cacheScope` so your client can stop re-fetching 65 tool
 descriptions on every cold start. Your own tool calls are unchanged.
 
 ## Reading the room before you act
