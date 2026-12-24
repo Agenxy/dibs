@@ -569,6 +569,22 @@ Gemini `47337ee`, Hermes `65fec565f5`, ext-tasks `09781e8` and ext-apps
 - **ext-apps:** Fetched package **2.1.0** declares the split client/core/server
   SDK 2.x peers. ext-tasks was inspected as extension source too.
 
+**Release survey, 2026-12-24 UTC.** The fetched source revisions were Codex
+`c38deaad74`, opencode `f75967e54b`, pi-mono `a6f957f279`, Gemini
+`65067659da`, and Hermes `02ab9d952e`. Installed versions and CLI evidence
+are recorded separately. The other harnesses retain their prior wire dates.
+[Source and installed survey](docs/PROTOCOL.md#harness-survey-2026-12-24-utc)
+
+On PATH Codex **0.177.4** and the **0.180.0-alpha.5.1** CLI bundled with
+ChatGPT **26.1218.51550**, a cold queue command admitted one matching notice in
+a private `CODEX_HOME`. Both binaries recorded `task_started` and
+`task_complete`. A synthetic provider usage limit appeared as
+`error.codex_error_info: usage_limit_exceeded` on the terminal rollout
+record. The scratch boards received no unapproved hooks and received
+`SessionStart` and `Stop` after approval. These are CLI and private app-server
+measurements. Installed GUI dispatch and live mailbox delivery remain outside
+this probe. [Probe details](docs/PROTOCOL.md#codex-delivery-probe-2026-12-24-utc)
+
 The complete compatibility table is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 These measurements qualify catalog negotiation, not wake delivery.
 
