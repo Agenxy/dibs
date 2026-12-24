@@ -24,6 +24,7 @@ func (e *Engine) prepareAppend(op *core.Op, now time.Time) error {
 		return err
 	}
 	op.Retention = core.PlanRetentionInputs(op, e.state.Limits)
+	op.Fold = core.PlanFoldInputs(op, e.state.Limits)
 	e.stampReviewRetention(op, now)
 	if err := core.AdmitRecordSize(op); err != nil {
 		return err

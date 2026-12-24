@@ -91,6 +91,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"recorded retention inputs", func(s *core.State) {
 			s.RequiredFeatures = []string{core.FeatureRetentionInputs}
 		}, []string{"ledger-requirements/v1", core.FeatureRetentionInputs}},
+		{"recorded fold inputs", func(s *core.State) {
+			s.RequiredFeatures = []string{core.FeatureFoldInputs}
+		}, []string{"ledger-requirements/v1", core.FeatureFoldInputs}},
 		{"mailbox credential rotation", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{CredentialGeneration: 1, BridgeCredentialCustody: true}
 		}, []string{core.FeatureAgentCredentialPair}},

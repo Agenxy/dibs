@@ -55,11 +55,13 @@ If interrupted after confirmation, run the printed recovery command. It uses
 the preserved CLI with `upgrade --resume-rollback` because the installed CLI
 may already have been replaced. A later upgrade refuses the quarantined
 build. Keep the newer board cold if you archive a completed quarantine.
-## Recorded retention inputs and rollback
 
-On the first engine startup with `recorded-retention-inputs/v1`, Dibs writes
-the reader requirement before serving requests, even on an empty board. An
-older daemon without this feature then refuses that ledger and its compacted
+## Recorded fold inputs and rollback
+
+On the first engine startup with `recorded-retention-inputs/v1` and
+`recorded-fold-inputs/v1`, Dibs writes the reader requirements before serving
+requests, even on an empty board. An older daemon missing either feature
+(including a retention-only build) then refuses that ledger and its compacted
 snapshot. **Replacing only the binary with an older one cannot roll that board
 back.** Do not delete the requirement or prune history to get past the refusal.
 

@@ -116,7 +116,11 @@ if (kind === "notify" || kind === "question") {
 }
 if (first) await Bun.sleep(1600)
 const line = JSON.stringify(Bun.argv.slice(3)) + "\\n"
-await Bun.write(Bun.argv[2] + "." + process.pid + "." + Bun.nanoseconds(), line)
+// Deliberately put the later question before the earlier notify in filename
+// order. PIDs can cross this digit boundary or wrap in a real gate too; a
+// recorder filename is an identity, never a cross-process clock.
+const order = first ? (kind === "notify" ? "998" : "1002") : String(process.pid)
+await Bun.write(Bun.argv[2] + "." + order + "." + process.pid + "." + Bun.nanoseconds(), line)
 if (await Bun.file(Bun.argv[2] + ".fail").exists()) process.exit(3)
 `)
 
@@ -203,28 +207,31 @@ async function call(name: string, args: Record<string, unknown>, meta?: Record<s
   return toolResult(res, name)
 }
 
-// Every wake recorded so far, newest last.
 // One file per wake, so two processes cannot collapse into one observation.
-function wakes(): string[][] {
+// Names identify arrivals; neither a PID nor a process-relative clock orders
+// different recorder processes. Snapshot identities before each measured event.
+function wakeFiles(): Set<string> {
   const dir = dirname(log)
   const base = basename(log) + "."
-  return readdirSync(dir)
-    .filter(f => f.startsWith(base) && !f.endsWith(".fail"))
-    .sort()
-    .map(f => JSON.parse(readFileSync(join(dir, f), "utf8").trim()))
+  return new Set(readdirSync(dir).filter(f => f.startsWith(base) && !f.endsWith(".fail")))
+}
+function wakes(seen: ReadonlySet<string> = new Set()): string[][] {
+  return [...wakeFiles()]
+    .filter(f => !seen.has(f))
+    .map(f => JSON.parse(readFileSync(join(dirname(log), f), "utf8").trim()))
 }
 async function settle(ms = 1500) { await Bun.sleep(ms) }
 
 // Arrival and settling are different observations. Counting after a fixed
 // sleep let a late notify be counted as the following question's wake. No
 // product latency is asserted here: a missing arrival still fails, boundedly.
-async function awaitArrival(kind: "notify" | "question") {
+async function awaitArrival(kind: "notify" | "question", seen: ReadonlySet<string> = new Set()) {
   const deadline = performance.now() + 5000
   while (performance.now() < deadline) {
-    if (wakes().some(wake => wake[4] === kind)) return
+    if (wakes(seen).some(wake => wake[4] === kind)) return
     await Bun.sleep(20)
   }
-  throw new Error(`wake ${kind} did not arrive within 5s; ${JSON.stringify(wakes())}`)
+  throw new Error(`wake ${kind} did not arrive within 5s; ${JSON.stringify(wakes(seen))}`)
 }
 
 console.log("\nwake e2e")
@@ -275,10 +282,15 @@ check("a notify wakes the agent", fyi.length === 1,
   `${fyi.length} wake(s); an agent that has stopped has no other way to hear about mail`)
 
 // ── and a question does too, carrying the THREAD ──────────────────────────
+const fyiFiles = wakeFiles()
 await call("send", { token: asker.token, to: "sleeper", type: "question", body: "are you there?", deadline_s: 600 })
-await awaitArrival("question")
+await awaitArrival("question", fyiFiles)
 await settle()
-const first = wakes().slice(fyi.length)
+const firstFiles = [...wakeFiles()].filter(f => !fyiFiles.has(f))
+check("the recorder fixture sorts the later question before the earlier notify",
+  fyiFiles.size === 1 && firstFiles.length === 1 && firstFiles[0] < [...fyiFiles][0],
+  JSON.stringify({ before: [...fyiFiles], after: firstFiles }))
+const first = wakes(fyiFiles)
 check("a question starts the operator's command", first.length === 1,
   `${first.length} wake(s); the agent is not running and nothing else can reach it`)
 if (first.length === 1) {
@@ -320,16 +332,16 @@ if (first.length === 1) {
 // and nothing fires. It happens at most once here because no new mail arrives
 // during the second command.
 await Bun.sleep(1200)
-const before = wakes().length
+const before = wakeFiles()
 await Promise.all([1, 2, 3, 4, 5, 6].map(n =>
   call("send", { token: asker.token, to: "sleeper", type: "question", body: `burst ${n}`, deadline_s: 600 })))
 // Wait for the burst's first wake, then settle for a possible re-ask. A fixed
 // sleep alone counted 0 under a loaded whole gate, the latency #570 removed
 // from the arrivals above. The bound still fails a burst that never wakes.
 const arrivalDeadline = performance.now() + 5000
-while (wakes().length === before && performance.now() < arrivalDeadline) await Bun.sleep(20)
+while (wakes(before).length === 0 && performance.now() < arrivalDeadline) await Bun.sleep(20)
 await settle()
-const burst = wakes().length - before
+const burst = wakes(before).length
 check("a burst of six is one wake, and at most one re-ask", burst >= 1 && burst <= 2,
   `${burst} wakes for a burst of six: one per message is the failure this ` +
   `catches, and more than two means the exit re-check is looping rather than ` +
@@ -627,10 +639,10 @@ await call("register", {
   harness: "Codex", nonce: "e2e-nothread-nonce-0123456789abcdef0123456789ab",
 })
 await Bun.sleep(1200)
-const beforeNoThread = wakes().length
+const beforeNoThread = wakeFiles()
 await call("send", { token: asker.token, to: "nothread", type: "question", body: "anyone?", deadline_s: 600 })
 await settle()
-check("an agent with no thread id is not woken", wakes().length === beforeNoThread,
+check("an agent with no thread id is not woken", wakes(beforeNoThread).length === 0,
   "the command would have been handed host-<ppid>, which resolves to no thread")
 
 // ── DELIVERY REACHES THE AGENT THAT OWNS THE MAILBOX ─────────────────────
@@ -792,7 +804,7 @@ check("the socket fixture's Stop resolves to its own agent",
   socketIdle.agent === "socket-sleeper",
   `the idle hook resolved to ${JSON.stringify(socketIdle)}`)
 
-const beforeSocket = wakes().length
+const beforeSocket = wakeFiles()
 await Bun.sleep(1200)
 await call("send", { token: asker.token, to: "socket-sleeper", type: "question",
   body: "can you be reached without a wake command?", deadline_s: 600 })
@@ -860,8 +872,8 @@ if (heard !== "") {
 }
 
 check("and no process was spawned for it",
-  wakes().length === beforeSocket,
-  `${wakes().length - beforeSocket} command(s) ran for an agent whose harness has ` +
+  wakes(beforeSocket).length === 0,
+  `${wakes(beforeSocket).length} command(s) ran for an agent whose harness has ` +
   `none configured: the socket route must not also spend a process`)
 
 console.log("─".repeat(60))

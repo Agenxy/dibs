@@ -17,13 +17,15 @@ type BlobAdmission struct {
 	EvaluatedAt   time.Time     `json:"evaluated_at"`
 }
 
-func (d *BlobAdmission) policy(current Limits, now time.Time) (Limits, time.Time) {
+// replay-limit-boundary: only nil historical blob carriers read today's policy.
+func (d *BlobAdmission) policy(s *State, now time.Time) (Limits, time.Time) {
 	if d == nil {
-		return current, now
+		return s.Limits, now
 	}
-	current.BlobStoreBytes, current.MaxBlobSize, current.PerAgentBlobBytes = d.StoreBytes, d.MaxBlobSize, d.PerAgentBytes
-	current.BlobTTL, current.BlobGraceWindow = d.TTL, d.Grace
-	return current, d.EvaluatedAt
+	return Limits{
+		BlobStoreBytes: d.StoreBytes, MaxBlobSize: d.MaxBlobSize, PerAgentBlobBytes: d.PerAgentBytes,
+		BlobTTL: d.TTL, BlobGraceWindow: d.Grace,
+	}, d.EvaluatedAt
 }
 
 // PlanBlobAdmission validates ingress without changing the registry, then

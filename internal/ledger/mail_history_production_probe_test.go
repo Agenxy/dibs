@@ -54,7 +54,8 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		return
 	}
 	baselineArm := arm == "baseline" || arm == "baseline-repeat-1" || arm == "baseline-repeat-2"
-	if !baselineArm && arm != "production" {
+	markedArm := arm == "production-marked"
+	if !baselineArm && arm != "production" && !markedArm {
 		t.Fatal("setup: unknown arm", arm)
 	}
 	// Arms run sequentially in separate processes; each replaces this private
@@ -66,8 +67,16 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
-	if baselineArm {
+	var allocations historyWarmAllocations
+	var checkpoints historyWarmCheckpoints
+	switch {
+	case baselineArm:
 		l.mail = nil
+	case markedArm:
+		checkpoints = newHistoryWarmCheckpoints(uint64(count))
+		l.onHistoryProgress = checkpoints.sample
+	case count > 0:
+		l.onHistoryProgress = allocations.sample
 	}
 	st := core.NewState("history-probe", core.DefaultLimits())
 	started := time.Now()
@@ -136,6 +145,24 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 		"warming_peak_marked_heap_bytes": warm.marked, "steady_marked_heap_bytes": steadyMarked,
 		"warm_seconds": warm.seconds, "warming_coordination_p99_seconds": warm.p99,
 	}
+	if markedArm {
+		if checkpoints.next != len(checkpoints.points) {
+			t.Fatalf("setup: sampled %d of %d warming heap checkpoints", checkpoints.next, len(checkpoints.points))
+		}
+		receipt["warming_checkpoint_records"] = checkpoints.points
+		receipt["warming_checkpoint_peak_live_heap_bytes"] = checkpoints.peak
+	}
+	if arm == "production" && count > 0 {
+		wantWindows := (uint64(count) + historyBootstrapChunk - 1) / historyBootstrapChunk
+		if allocations.firstBytes == 0 || allocations.lastRecord != uint64(count) || allocations.windows != wantWindows {
+			t.Fatalf("setup: sampled %d of %d records in %d of %d allocation windows",
+				allocations.lastRecord, count, allocations.windows, wantWindows)
+		}
+		receipt["warming_allocated_bytes"] = allocations.lastBytes - allocations.firstBytes
+		receipt["warming_allocated_peak_bytes_per_record"] = float64(allocations.peakBytes) / float64(allocations.peakRecords)
+		receipt["warming_allocated_peak_first_record"] = allocations.peakFirst + 1
+		receipt["warming_allocated_peak_records"] = allocations.peakRecords
+	}
 	raw, err := json.Marshal(receipt)
 	if err != nil {
 		t.Fatal(err)
@@ -146,34 +173,27 @@ func TestMailHistoryProductionProbe(t *testing.T) {
 	t.Logf("HISTORY_PRODUCTION_MEASUREMENT %s", raw)
 	if arm == "production" {
 		assertProductionHistoryBudget(t, dir, count, mem.HeapAlloc, seconds)
+		if count > 0 {
+			assertWarmAllocationBudget(t, mode, count, allocations)
+		}
 		baseline := readProductionProbeArm(t, dir, "baseline")
-		proportional := float64(count) * float64(64<<20) / 1_000_000
-		allowance := max(proportional, float64(8<<20))
-		// The runtime's goal includes collector headroom. The observed heap
-		// guard covers actual allocation, including unswept objects.
-		above := float64(warm.heap) - float64(mem.HeapAlloc)
-		goalAbove := float64(warm.goal) - float64(mem.HeapAlloc)
-		t.Logf("HISTORY_WARM_PEAK_BOUND above_steady_bytes=%.0f proportional_bytes=%.0f "+
-			"floor_bytes=%d allowance_bytes=%.0f proportional_pass=%t accepted_pass=%t goal_above_steady_bytes=%.0f metric=heap_alloc",
-			above, proportional, 8<<20, allowance, above <= proportional, above <= allowance, goalAbove)
-		// Architect58415 applies the previously stated56771 fixed working-set
-		// floor. Preserve the proportional verdict alongside the fixed-cost steady bound.
-		if count > 0 && above > allowance {
-			t.Error("warming observed heap exceeds steady heap plus max(64 MiB per million records, 8 MiB)")
-		}
-		// Marked bytes exclude collector headroom. Half the observed
-		// per-record allowance bounds the live component. The 3 MiB floor
-		// separates ordinary decoding and folding from the retained-memory
-		// control on the small fixtures.
-		markedAllowance := max(proportional/2, float64(3<<20))
-		markedAbove := float64(warm.marked) - float64(steadyMarked)
-		t.Logf("HISTORY_WARM_MARKED_BOUND above_steady_bytes=%.0f allowance_bytes=%.0f accepted_pass=%t",
-			markedAbove, markedAllowance, markedAbove <= markedAllowance)
-		if count > 0 && markedAbove > markedAllowance {
-			t.Error("warming marked heap exceeds steady live heap plus max(32 MiB per million records, 3 MiB)")
-		}
+		t.Logf("HISTORY_WARM_NATURAL_MARKED above_steady_bytes=%d",
+			int64(warm.marked)-int64(steadyMarked))
 		t.Logf("HISTORY_WARMING_CAPTURE capture_increment_bytes=%d peak_increment_bytes=%d warm_seconds=%.9f coordination_p99_seconds=%.9f",
 			int64(captureHeap)-int64(baseline.Heap), int64(warm.heap)-int64(baseline.Heap), warm.seconds, warm.p99)
+	}
+	if markedArm && count > 0 {
+		natural := readProductionProbeArm(t, dir, "production")
+		naturalAbove := int64(natural.WarmMarked) - int64(natural.SteadyMarked)
+		// Compare live state at fixed builder boundaries with the settled
+		// state. The 3 MiB floor allows for bounded fold working storage.
+		markedAllowance := max(float64(count)*float64(32<<20)/1_000_000, float64(3<<20))
+		markedAbove := float64(checkpoints.peak) - float64(steadyMarked)
+		t.Logf("HISTORY_WARM_MARKED_BOUND checkpoints=%d above_steady_bytes=%.0f natural_above_steady_bytes=%d allowance_bytes=%.0f accepted_pass=%t",
+			checkpoints.next, markedAbove, naturalAbove, markedAllowance, markedAbove <= markedAllowance)
+		if markedAbove > markedAllowance {
+			t.Error("warming marked heap exceeds steady live heap plus max(32 MiB per million records, 3 MiB)")
+		}
 	}
 	runtime.KeepAlive(st)
 	runtime.KeepAlive(l)
@@ -213,8 +233,10 @@ func assertProductionHistoryBudget(t *testing.T, dir string, records int, heap u
 }
 
 type productionProbeArm struct {
-	Heap    uint64  `json:"heap_alloc_bytes"`
-	Seconds float64 `json:"replay_seconds"`
+	Heap         uint64  `json:"heap_alloc_bytes"`
+	Seconds      float64 `json:"replay_seconds"`
+	WarmMarked   uint64  `json:"warming_peak_marked_heap_bytes"`
+	SteadyMarked uint64  `json:"steady_marked_heap_bytes"`
 }
 
 func readProductionProbeArm(t *testing.T, dir, arm string) productionProbeArm {

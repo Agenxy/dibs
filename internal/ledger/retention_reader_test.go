@@ -71,6 +71,11 @@ func TestRetentionFeatureRefusesActualPredecessor(t *testing.T) {
 
 func retentionOldReader(t *testing.T, old, dir, path string, refuse bool) {
 	t.Helper()
+	actualFeatureReader(t, old, dir, path, core.FeatureRetentionInputs, refuse)
+}
+
+func actualFeatureReader(t *testing.T, old, dir, path, feature string, refuse bool) {
+	t.Helper()
 	before := map[string][]byte{}
 	for _, name := range []string{path, filepath.Join(dir, SnapshotName)} {
 		raw, err := os.ReadFile(name)
@@ -87,8 +92,8 @@ func retentionOldReader(t *testing.T, old, dir, path string, refuse bool) {
 		"XDG_CONFIG_HOME="+filepath.Join(dir, "config"), "XDG_DATA_HOME="+filepath.Join(dir, "data"))
 	out, err := cmd.CombinedOutput()
 	if refuse {
-		if err == nil || !strings.Contains(string(out), core.FeatureRetentionInputs) || !strings.Contains(string(out), "upgrade") {
-			t.Fatalf("predecessor did not refuse specifically for recorded retention: %v %s", err, out)
+		if err == nil || !strings.Contains(string(out), feature) || !strings.Contains(string(out), "upgrade") {
+			t.Fatalf("predecessor did not refuse specifically for %s: %v %s", feature, err, out)
 		}
 	} else if err != nil {
 		t.Fatalf("predecessor positive control failed: %v %s", err, out)

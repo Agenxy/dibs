@@ -6,7 +6,11 @@ package core
 import "time"
 
 func (s *State) isLiveRegisterRetry(l *Agent, now time.Time) bool {
-	return l != nil && l.Status == StatusActive && now.Sub(l.LastCoordination) <= s.Limits.AgentTTL && l.CreatedSerial > 0
+	return liveRegisterRetry(l, now, s.Limits.AgentTTL)
+}
+
+func liveRegisterRetry(l *Agent, now time.Time, ttl time.Duration) bool {
+	return l != nil && l.Status == StatusActive && now.Sub(l.LastCoordination) <= ttl && l.CreatedSerial > 0
 }
 
 // AdmitRegisterVouch validates the voucher after ingress resolves the effective

@@ -133,6 +133,13 @@ These are invariants, not preferences. Each was learned expensively.
 
 - **`state == fold(ledger)`.** Anything that makes replay produce a different
   board than the live one is a bug, even if both look fine.
+- **Empty State slices carry no nil/empty meaning.** Gob erases that encoding
+  bit. Public views and newly minted previews must agree for live, raw-replayed
+  and snapshot-restored state; normalize projected copies, not all State on
+  every operation. The provenance guard checks nil comparisons through aliases,
+  helper arguments/returns and aggregate fields. Op, event and result slices
+  keep their separate nil conventions. Historical preview encoders remain
+  frozen; new prefixes and reader requirements identify canonical projections.
 - **The writer loop never blocks.** No process scans, no network, no file reads
   inside it.
 - **A serial is never reused and never goes backwards.**

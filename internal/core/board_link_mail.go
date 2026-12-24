@@ -330,6 +330,7 @@ func (s *State) applyLinkReceive(op *Op, now time.Time) (Result, []Event, error)
 		actor := &Agent{ID: t.From + "@" + link.Alias}
 		send := linkInboundSend(t)
 		send.Retention = op.Retention
+		send.Fold = op.Fold
 		result, evs, err := s.applySend(actor, &send, now)
 		if err != nil {
 			return nil, nil, err
@@ -366,7 +367,7 @@ func (s *State) applyLinkReceipt(op *Op, now time.Time) (Result, []Event, error)
 			case receipt.Refusal != "":
 				m.State, m.TerminalAt = MsgStateLinkRefused, now
 			case m.Expecting():
-				m.Deadline = now.Add(s.Limits.MaxDeadlineDormant)
+				m.Deadline = now.Add(op.linkedDeadline(s))
 			default:
 				m.State, m.TerminalAt = MsgStateLinkDelivered, now
 			}
