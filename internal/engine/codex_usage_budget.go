@@ -21,15 +21,20 @@ type usageAttemptBudget struct {
 }
 
 func (e *Engine) reserveUsageBudget(l *core.Agent, u *codexUsageWake, now time.Time) *usageAttemptBudget {
-	b := &usageAttemptBudget{
-		owner: u, attempts: u.attempts, after: u.after,
-		failure: e.codexTurnReport(l).CompletedAt,
-		keys:    e.freshCommandKeys(l.ID, now),
-	}
+	attempts, after := u.attempts, u.after
 	u.attempts++
 	u.after = now.Add(usageProbeDelay(u.attempts))
-	b.charged = u.after
-	return b
+	r := e.codexTurnReport(l)
+	if r == nil {
+		// Without the failure identity, no later callback can safely refund.
+		// Keep the charge rather than panic or create an unfenced budget.
+		return nil
+	}
+	return &usageAttemptBudget{
+		owner: u, attempts: attempts, after: after, charged: u.after,
+		failure: r.CompletedAt,
+		keys:    e.freshCommandKeys(l.ID, now),
+	}
 }
 
 func (e *Engine) refundUsageBudget(l *core.Agent, b *usageAttemptBudget) bool {
