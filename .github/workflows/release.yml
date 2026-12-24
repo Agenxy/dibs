@@ -52,7 +52,8 @@ env:
 jobs:
   candidate-source:
     if: inputs.mode == 'preflight' && github.ref == 'refs/heads/main'
-    runs-on: macos-latest
+    # validate reads Git/source and signed payload bytes; no candidate build or native inspection.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -80,6 +81,7 @@ jobs:
   preflight:
     needs: candidate-install
     if: inputs.mode == 'preflight' && github.ref == 'refs/heads/main'
+    # Full gate, production signing preflight and Darwin packaging require macOS.
     runs-on: macos-latest
     permissions:
       contents: read
@@ -204,7 +206,8 @@ jobs:
 
   cask:
     needs: [release, registry]
-    runs-on: macos-latest
+    # Only receipt/signature/digest verification and a tap review-branch push, never a Mac install.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
@@ -229,6 +232,10 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.7
+      # Reviewed GitHub host identity, not a blind ssh-keyscan or a host-check bypass.
+      # Source: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+      - name: install GitHub SSH host key for the strict deploy-key push
+        run: install -D -m 600 .github/github_known_hosts "$HOME/.ssh/known_hosts"
       - name: push signed cask review branch or verify already done
         env:
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
@@ -240,7 +247,8 @@ jobs:
   # the cask for a version known to have an unrelated installed-client defect.
   cask-key-diagnose:
     if: inputs.mode == 'cask-key-diagnose' && github.ref == 'refs/heads/main'
-    runs-on: macos-latest
+    # ssh-keygen parses private temporary key files; no Keychain or native signing.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
