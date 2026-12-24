@@ -145,17 +145,7 @@ func (e *Engine) releaseUsageHold(agent string, now time.Time) {
 }
 
 func (e *Engine) trimUsageWakeReceipts() {
-	for id, n := range e.codexUsageNudges {
-		if e.currentUsageNudge(e.state.Agents[id]) != n {
-			if !n.started {
-				e.settleNudge(n, core.Result{
-					"status": "not_attempted", "accepted": false,
-					"outcome": "the nudge's binding or route is no longer current",
-				}, time.Now())
-			}
-			delete(e.codexUsageNudges, id)
-		}
-	}
+	e.trimUsageNudges()
 	for binding := range e.codexUsageSignals {
 		l := e.state.Agents[binding.agent]
 		if l == nil || !e.codexStartupBindingCurrent(binding, l) {
@@ -202,6 +192,9 @@ func (e *Engine) settleUsageCheck(
 	latest := turn.Completed[0]
 	valid := e.refreshUsageEvidence(l, u, turn, unknown, now)
 	limited := valid && latest.Failed() && latest.Cause == harnessenv.CodexCauseUsageLimit
+	if e.refuseNudgeEvidence(l, u, latest, valid) {
+		return
+	}
 	if n := e.currentUsageNudge(l); limited && n != nil && !n.started && !n.settled {
 		n.failure = latest.CompletedAt // reserve the observation actually refreshed, not a stale report
 	}

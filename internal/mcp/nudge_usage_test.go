@@ -174,6 +174,18 @@ func nudgeHeldUsageCase(t *testing.T, version string) {
 		got := call("nudge", map[string]any{"token": sender["token"], "agent": "queue-worker"})
 		return got["nudge_id"] == id && got["status"] == "attempted" && got["accepted"] == true
 	})
+	lead := call("register", map[string]any{"name": "nudge-lead", "nonce": "nudge-lead"})
+	if _, err := eng.GrantRole(context.Background(), "nudge-lead", core.RoleCoordinator); err != nil {
+		t.Fatal("setup: grant coordinator:", err)
+	}
+	read := call("read_mail", map[string]any{"token": sender["token"], "msg_serial": mail["msg_serial"]})
+	diag := call("diagnose_wake", map[string]any{"token": lead["token"], "agent": "queue-worker"})
+	for name, raw := range map[string]any{"read_mail": read["nudge"], "diagnose_wake": diag["last_nudge"]} {
+		v, _ := raw.(map[string]any)
+		if v["nudge_id"] != id || v["status"] != "attempted" || v["accepted"] != true || v["scope"] != "agent" {
+			t.Errorf("%s lost current agent-scoped manual receipt: %v", name, v)
+		}
+	}
 	news := call("inbox", map[string]any{"token": sender["token"]})
 	raw, err := json.Marshal(news)
 	if err != nil || strings.Count(string(raw), "Nudge "+id+":") != 1 {
@@ -188,10 +200,6 @@ func nudgeHeldUsageCase(t *testing.T, version string) {
 		t.Fatal("a fresh observed failure did not allow a new nudge:", next)
 	}
 	nudgeAwait(t, "fresh-failure nudge input", func() bool { return len(ipc.Inputs()) == 3 })
-	lead := call("register", map[string]any{"name": "nudge-lead", "nonce": "nudge-lead"})
-	if _, err := eng.GrantRole(context.Background(), "nudge-lead", core.RoleCoordinator); err != nil {
-		t.Fatal("setup: grant coordinator:", err)
-	}
 	eng.SetWakePolicy(engine.WakeNone)
 	quiet := call("nudge", map[string]any{"token": lead["token"], "agent": "queue-worker"})
 	if quiet["code"] != "E_NO_WAKE_MAIL" || len(ipc.Inputs()) != 3 {

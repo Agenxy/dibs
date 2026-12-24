@@ -117,6 +117,7 @@ func (e *Engine) beginNudge(
 		callers: map[string]*nudgeCaller{},
 	}
 	n.view = e.usageCheckPending(seat)
+	n.view["scope"] = "agent"
 	n.view["ok"], n.view["nudge_id"], n.view["agent"], n.view["status"] = true, n.id, seat.ID, "check_pending"
 	if e.codexUsageNudges == nil {
 		e.codexUsageNudges = map[string]*usageNudge{}

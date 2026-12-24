@@ -180,6 +180,9 @@ func (e *Engine) decorateFailedWakeRead(out core.Result, reader *core.Agent, mes
 		return
 	}
 	seat := e.state.Agents[message.To]
+	if n := e.currentUsageNudge(seat); n != nil && (reader.IsCoordinator() || nudgeKnownCaller(n, reader)) {
+		out["nudge"] = e.nudgeView(seat)
+	}
 	view := e.senderWakeView(seat, message, now)
 	if view["turn_failed_at"] == nil && view["usage_wake"] == nil {
 		view = e.pendingFailureContext(seat, message)

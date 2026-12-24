@@ -272,6 +272,9 @@ func (e *Engine) refreshWakePlan(ctx context.Context, cmd wakePlan) (string, []s
 }
 
 func (e *Engine) freshPlanText(l *core.Agent, cmd wakePlan, now time.Time) string {
+	if r := e.codexTurnReport(l); cmd.nudge != nil && r != nil && r.Outcome == core.CodexTurnModelRefusal {
+		return "" // a refusal observed after the bounded check still prevents the explicit nudge
+	}
 	switch {
 	case !cmd.commandDelivery():
 		if e.socketDaemonReady(l, now) {

@@ -5,6 +5,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,14 @@ func TestUsageAnnouncedFYIWaitsForNextActivationWithoutAnotherInput(t *testing.T
 	usageReviewIdle(t, f)
 	if got := len(f.ipc.Inputs()); got != 1 {
 		t.Fatalf("announced FYI bought another input: %d", got)
+	}
+	if _, err := f.e.GrantRole(f.ctx, "sender", core.RoleCoordinator); err != nil {
+		t.Fatal("setup: grant explicit nudge authority:", err)
+	}
+	_, err = f.e.Nudge(f.ctx, f.sender, "worker")
+	var noMail *core.Error
+	if !errors.As(err, &noMail) || noMail.Code != "E_NO_WAKE_MAIL" || len(f.ipc.Inputs()) != 1 {
+		t.Fatalf("explicit nudge revived an already announced FYI: %v", err)
 	}
 	inbox, err := f.e.Inbox(f.ctx, f.worker)
 	raw, marshalErr := json.Marshal(inbox)

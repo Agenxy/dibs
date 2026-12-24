@@ -2133,6 +2133,12 @@ restart permits one more explicit nudge for that failure, not a new persisted
 format or rollback fence. No retry timer is added. Other harnesses refuse
 with a corrective hint; Antigravity names `retry_antigravity_quota`.
 
+For a requesting sender, `read_mail.nudge` carries the same manual receipt;
+coordinator diagnostics expose it as `last_nudge`. Its `scope:agent` and
+`observed_failure_at` identify the attempt's context, not proof that the
+particular message was read or that its own turn failed. Current binding and
+route fences prevent borrowing that receipt after relocation or replacement.
+
 `retry_antigravity_quota(token, agent)` requires a coordinator. It records
 the caller and reserves one wake for outstanding mail on the agent's verified
 local Antigravity conversation. A repeat for the same observed quota failure

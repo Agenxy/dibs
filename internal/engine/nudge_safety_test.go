@@ -32,11 +32,10 @@ func TestNudgePriorCallerDoesNotGainNewFailureAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The old sender's mail is really read, not removed with a test setter.
-	f.senderWakeOp(t, &core.Op{Kind: core.OpInbox, Token: f.worker})
+	if _, err := f.e.Inbox(f.ctx, f.worker); err != nil {
+		t.Fatal("setup: recipient mailbox read:", err)
+	}
 	other := f.senderWakeOp(t, &core.Op{Kind: core.OpRegister, Name: "second-sender"})["token"].(string)
-	f.senderWakeOp(t, &core.Op{
-		Kind: core.OpSendMessage, Token: other, To: "worker", MsgType: core.MsgRequest, Body: "other sender",
-	})
 	f.write(map[string]any{"type": "task_started", "turn_id": "next-failure"})
 	f.write(map[string]any{
 		"type": "task_complete", "turn_id": "next-failure", "last_agent_message": nil,
@@ -59,6 +58,12 @@ func TestNudgePriorCallerDoesNotGainNewFailureAuthority(t *testing.T) {
 		}
 		<-time.After(10 * time.Millisecond)
 	}
+	// Send only after the completed failure is visible: a check between the
+	// started/completed writes would correctly select ordinary live delivery.
+	id := f.senderWakeOp(t, &core.Op{
+		Kind: core.OpSendMessage, Token: other, To: "worker", MsgType: core.MsgRequest, Body: "other sender",
+	})["msg_serial"].(uint64)
+	waitUsageReceipt(t, f, id, "held")
 	_, err = f.e.Nudge(f.ctx, f.sender, "worker")
 	var refused *core.Error
 	if !errors.As(err, &refused) || refused.Code != "E_NUDGE_FORBIDDEN" || len(f.ipc.Inputs()) != 2 {
@@ -72,5 +77,22 @@ func TestNudgePlanCannotRegainTimerRetryAfterOutcomeReplacement(t *testing.T) {
 	plan := wakePlan{nudge: &usageNudge{}}
 	if plan.retryAllowed() {
 		t.Fatal("a nudge with a fresh command outcome regained timer retry permission")
+	}
+}
+
+func TestNudgeOutcomeCannotFundCappedCallersRecovery(t *testing.T) {
+	f, _ := usageReviewRestart(t, "usage_limit_exceeded", "idle", 2)
+	id := usageReviewSend(t, f, "worker-two")
+	waitUsageReceipt(t, f, id, "held")
+	usageReviewIdle(t, f)
+	usageReviewAge(t, f, "worker-two")
+	first, err := f.e.Nudge(f.ctx, "worker-two", "worker")
+	if err != nil || first["nudge_id"] == nil {
+		t.Fatalf("setup: capped sender nudge: %v %v", first, err)
+	}
+	waitNudgeResult(t, f)
+	usageReviewIdle(t, f)
+	if n := len(f.ipc.Inputs()); n != 1 {
+		t.Fatalf("the outcome spent the capped caller's own backoff: %d inputs, want target's one", n)
 	}
 }
