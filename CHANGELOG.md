@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.45] - 2026-12-24
+
 ### Added
 
 - Before starting an upgrade that can add reader fences, `dibs upgrade`
