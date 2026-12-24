@@ -420,7 +420,12 @@ func (e *Engine) trimSenderWakeWatches() {
 					delete(watch.items, id)
 				}
 			}
-			if len(watch.items) != 0 || e.codexTurnReport(l).Stuck() {
+			// Mail awareness settles delivery receipts, not account health.
+			// Even one failed turn may hold usage-limited input. Keep the
+			// event-driven observer until a newer success settles that report,
+			// rather than dropping it while the recipient is still working.
+			report := e.codexTurnReport(l)
+			if len(watch.items) != 0 || report != nil && report.Failures != 0 {
 				continue
 			}
 		}
