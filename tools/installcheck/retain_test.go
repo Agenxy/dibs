@@ -4,13 +4,18 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"debug/buildinfo"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
@@ -64,5 +69,120 @@ func TestInstallcheckCommandRetainsLastAdmittedWriter(t *testing.T) {
 		if err != nil || string(got) != string(want) {
 			t.Fatalf("retained %s is not the installed previous image: %v", name, err)
 		}
+	}
+	t.Run("failed-install retry keeps the admitted cache", func(t *testing.T) {
+		before := retainedImages(t, cache)
+		appendImageTrailer(t, filepath.Join(installed, "dibs"))
+		out := runRetentionCommand(t, bin, installed, root, dir)
+		if !strings.Contains(out, "is already retained") || retainedImages(t, cache) != before {
+			t.Fatalf("retry replaced the already retained admitted build: %s", out)
+		}
+	})
+	t.Run("damaged cache cannot replace missing installed software", func(t *testing.T) {
+		appendImageTrailer(t, filepath.Join(cache, "dibs"))
+		if err := os.Remove(filepath.Join(installed, "dibd")); err != nil {
+			t.Fatal(err)
+		}
+		before := retainedImages(t, cache)
+		out := runRetentionCommand(t, bin, installed, root, dir)
+		if !strings.Contains(out, "damage record") || !strings.Contains(out, "installation continues") {
+			t.Fatalf("damage must warn without blocking the install: %s", out)
+		}
+		if retainedImages(t, cache) != before {
+			t.Fatal("failed retention overwrote its existing cache")
+		}
+		stages, err := filepath.Glob(filepath.Join(filepath.Dir(cache), ".dibs-previous-*"))
+		if err != nil || len(stages) != 0 {
+			t.Fatalf("failed retention left unpublished stages: %v %v", stages, err)
+		}
+	})
+	t.Run("legacy cache does not require a damage receipt", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(cache, "retained-payload.json")); err != nil {
+			t.Fatal(err)
+		}
+		before := retainedImages(t, cache)
+		out := runRetentionCommand(t, bin, installed, root, dir)
+		if !strings.Contains(out, "is already retained") || retainedImages(t, cache) != before {
+			t.Fatalf("legacy cache was rejected or overwritten: %s", out)
+		}
+	})
+	for _, version := range []string{"", "devel", "devel+abcdef123456.dirty", "0.0.17"} {
+		t.Run("unusable admitted writer "+version, func(t *testing.T) {
+			board := filepath.Join(t.TempDir(), "board")
+			if err := os.Mkdir(board, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(board, "ledger.jsonl"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if version != "" {
+				if err := boardbackup.RecordServingBuild(board, version); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := runRetentionCommand(t, bin, installed, root, board)
+			if !strings.Contains(out, "installation continues") {
+				t.Fatalf("unusable prior identity did not warn: %s", out)
+			}
+			if _, err := os.Lstat(boardbackup.UpgradePayloadCache(board)); !os.IsNotExist(err) {
+				t.Fatalf("unusable prior identity created a cache: %v", err)
+			}
+		})
+	}
+}
+
+func runRetentionCommand(t *testing.T, bin, installed, home, dir string) string {
+	t.Helper()
+	cmd := procexec.Command(t.Context(), bin, "-retain-from", installed)
+	cmd.Env = append(os.Environ(), "HOME="+home, "DIBS_DIR="+dir)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("retention must not block install: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func retainedImages(t *testing.T, dir string) [2][32]byte {
+	t.Helper()
+	var sums [2][32]byte
+	for i, name := range []string{"dibs", "dibd"} {
+		body, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sums[i] = sha256.Sum256(body)
+	}
+	return sums
+}
+
+func appendImageTrailer(t *testing.T, path string) {
+	t.Helper()
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := build.ArtifactVersion(info)
+	if err != nil || version != "0.0.16" {
+		t.Fatalf("setup previous image has wrong build identity: %q %v", version, err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Go build identity survives a harmless trailer. This exercises damage
+	// detection, not the simpler missing-version or unreadable-image branch.
+	trailer := []byte("\nfixture copy-time damage\n")
+	if bytes.HasSuffix(body, trailer) {
+		t.Fatal("setup would not introduce fresh image damage")
+	}
+	if err := os.WriteFile(path, append(body, trailer...), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err = buildinfo.ReadFile(path)
+	if err != nil {
+		t.Fatal("setup lost Go build identity after damage:", err)
+	}
+	if after, err := build.ArtifactVersion(info); err != nil || after != version {
+		t.Fatalf("setup changed build identity instead of only damaging the copy: %q %v", after, err)
 	}
 }

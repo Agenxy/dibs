@@ -144,7 +144,11 @@ func (f *sourceRollbackFixture) service(w http.ResponseWriter, r *http.Request) 
 	case "/register":
 		if f.daemon != nil {
 			select {
-			case <-f.done:
+			case err := <-f.done:
+				if err != nil {
+					http.Error(w, "previous private daemon failed: "+err.Error(), http.StatusInternalServerError)
+					return
+				}
 			default:
 				http.Error(w, "fixture still owns a live daemon", http.StatusConflict)
 				return
@@ -235,14 +239,23 @@ func (f *sourceRollbackFixture) close(t *testing.T) {
 	f.mu.Unlock()
 	if cmd != nil {
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Error("private daemon exited:", err)
+			}
 		default:
 			_ = cmd.Process.Signal(syscall.SIGTERM)
 			select {
-			case <-done:
+			case err := <-done:
+				if err != nil {
+					t.Error("private daemon shutdown:", err)
+				}
 			case <-time.After(20 * time.Second):
+				t.Error("private daemon did not stop within its cleanup deadline")
 				_ = cmd.Process.Kill()
-				<-done
+				if err := <-done; err != nil {
+					t.Logf("forced cleanup reaped the failed daemon: %v", err)
+				}
 			}
 		}
 	}

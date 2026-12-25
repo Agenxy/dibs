@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
+	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/upgradepayload"
 )
 
 // The normal Taskfile and actual installed CLI execute retention, configure,
@@ -34,9 +37,27 @@ func TestTaskInstallStoppedBoardSupportsActualRollback(t *testing.T) {
 	f := newSourceRollbackFixture(t)
 	previous := f.prepareOldSoftware(t)
 	seedStoppedInstallBoard(t, f.board)
+	// A normal stopped installation still has its explicit owner and pin.
+	// Unregistered boards take a separate, data-only first-registration route.
+	t.Setenv("HOME", f.home)
+	pin, err := paths.ServiceConfigPath()
+	if err != nil || !strings.HasPrefix(pin, f.home+string(os.PathSeparator)) {
+		t.Fatalf("fixture service pin escaped its private home: %q %v", pin, err)
+	}
+	if err := paths.WriteServiceDirectory(f.board); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := json.Marshal(map[string]any{"version": 1, "app": filepath.Join(f.dest, "Dibs.app")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(pin), "service-owner.json"), owner, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.registered = true
 	// The clone starts at the source worktree's committed HEAD. This makes the
 	// same test usable as an actual baseline proof before the fix is committed.
-	f.run(t, "task", "install", "DEST="+f.dest)
+	installed := f.run(t, "task", "install", "DEST="+f.dest)
 	if err := f.checkPrivateIdentity(); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +67,7 @@ func TestTaskInstallStoppedBoardSupportsActualRollback(t *testing.T) {
 	}
 	cut, err := boardbackup.ReadUpgradeCut(cuts[0])
 	if err != nil || !cut.PreviousVerified || cut.Previous != "payload" || cut.PreviousVersion != "0.0.15" {
-		t.Fatalf("real task install did not retain verified previous software: %+v %v", cut, err)
+		t.Fatalf("real task install did not retain verified previous software: %+v %v\nINSTALL:\n%s", cut, err, installed)
 	}
 	for name, want := range previous {
 		body, err := os.ReadFile(filepath.Join(cuts[0], "payload", name))
@@ -55,6 +76,20 @@ func TestTaskInstallStoppedBoardSupportsActualRollback(t *testing.T) {
 		}
 	}
 	f.run(t, "/usr/bin/codesign", "--verify", "--deep", "--strict", filepath.Join(cuts[0], "payload", "Dibs.app"))
+	manifest := filepath.Join(cuts[0], "upgrade-cut.json")
+	savedReceipt, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.run(t, "task", "install", "DEST="+f.dest)
+	afterReinstall, err := os.ReadFile(manifest)
+	if err != nil || !bytes.Equal(savedReceipt, afterReinstall) {
+		t.Fatalf("same-build task reinstall replaced the immutable paired cut: %v", err)
+	}
+	reinstalledCuts, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(f.board), "cut-*"))
+	if err != nil || len(reinstalledCuts) != 1 || reinstalledCuts[0] != cuts[0] {
+		t.Fatalf("same-build task reinstall replaced or added cuts: %v %v", reinstalledCuts, err)
+	}
 	f.registerNewerAgent(t)
 	before := f.readBoard(t)
 	if len(before.Agents) != 2 || !before.has("newer-only") {
@@ -107,6 +142,12 @@ func (f *sourceRollbackFixture) prepareOldSoftware(t *testing.T) map[string][32]
 		t.Fatal("old software identity guard:", err)
 	}
 	f.run(t, "/usr/bin/codesign", "--verify", "--deep", "--strict", filepath.Join(f.dest, "Dibs.app"))
+	if !upgradepayload.Matches(f.dest, "0.0.15", true) {
+		cli, cliErr := buildinfo.ReadFile(filepath.Join(f.dest, "dibs"))
+		daemon, daemonErr := buildinfo.ReadFile(filepath.Join(f.dest, "dibd"))
+		t.Fatalf("setup: old software is not an identifiable paired build: CLI=%+v (%v), daemon=%+v (%v)",
+			cli, cliErr, daemon, daemonErr)
+	}
 	previous := make(map[string][32]byte)
 	for _, name := range []string{"dibs", "dibd"} {
 		body, err := os.ReadFile(filepath.Join(f.dest, name))
@@ -120,8 +161,9 @@ func (f *sourceRollbackFixture) prepareOldSoftware(t *testing.T) map[string][32]
 
 func seedStoppedInstallBoard(t *testing.T, dir string) {
 	t.Helper()
-	for name, value := range map[string]string{"node_id": "source-install-fixture", "local.secret": strings.Repeat("a", 64),
-		"machine": machineid.Fingerprint()} {
+	for name, value := range map[string]string{
+		"node_id": "source-install-fixture", "local.secret": strings.Repeat("a", 64), "machine": machineid.Fingerprint(),
+	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -136,7 +178,7 @@ func seedStoppedInstallBoard(t *testing.T, dir string) {
 	}
 	s := core.NewState("source-install-fixture", core.DefaultLimits())
 	for _, op := range []*core.Op{
-		{Kind: core.OpRegister, Name: "before-update", NewToken: "fixture-old-token"},
+		{Kind: core.OpRegister, Name: "before-update", NewToken: "fixture-old-token", AgentKind: core.KindPersistent, Nonce: "fixture-old-nonce"},
 		{Kind: core.OpSetDesktopApprovalSetting, Token: "fixture-old-token", SettingValue: "true", SettingKey: core.DesktopApprovalSettingKey},
 	} {
 		now := time.Now()
