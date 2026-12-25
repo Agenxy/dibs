@@ -264,6 +264,7 @@ func (p *rollbackPreview) report() {
 		say("The current board is already at the saved serial %d.", saved.Serial)
 	}
 	say("The newer board and software will be quarantined at or beside %s.", rollbackRoot(p.p.dir))
+	p.reportOtherPairedCuts()
 	say("Confirm with dibs upgrade --rollback %s --confirm-rollback=%s", rollbackCutArg(p.cutDir), p.fence())
 }
 

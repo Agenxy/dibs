@@ -6,32 +6,23 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"debug/buildinfo"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/agenxy/dibs/internal/blobstore"
 	"github.com/agenxy/dibs/internal/boardbackup"
-	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machoidentity"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/selfupdate"
 	"github.com/agenxy/dibs/internal/ui"
+	"github.com/agenxy/dibs/internal/upgradepayload"
 )
 
 type upgradeFenceCut struct {
@@ -39,6 +30,7 @@ type upgradeFenceCut struct {
 	daemonID, cliID          string
 	published                string
 	retainPayload            bool
+	offline                  bool
 }
 
 // One user can have multiple boards using the same installed payload. Fence
@@ -89,6 +81,9 @@ func (p *plan) prepareReaderCut() error {
 			"supporting upgrade checks. Nothing was stopped")
 	}
 	if len(p.upgradeCheck.Missing) == 0 {
+		if err != nil && !p.serving && !p.running.unknown && p.running.pid == 0 {
+			say("  this update adds no new reader requirement, so no board copy was needed; existing cuts were kept")
+		}
 		return nil
 	}
 	if p.planOfflineReaderCut(err) {
@@ -106,26 +101,7 @@ func (p *plan) prepareReaderCut() error {
 	if err != nil {
 		return err
 	}
-	retain := !isRetainedUpgradePayload(p.dir, previous)
-	store, err := p.planUpgradeCutStore(previous, retain)
-	if err != nil {
-		return fmt.Errorf("cannot plan the pre-upgrade copy; nothing was stopped: %w", err)
-	}
-	p.readerCut = &upgradeFenceCut{
-		store: store, previous: previous, version: running.Version,
-		retainPayload: retain,
-	}
-	if p.readerCut.daemonID, err = upgradeDigest(filepath.Join(previous, "dibd")); err != nil {
-		return err
-	}
-	if p.readerCut.cliID, err = upgradeDigest(filepath.Join(previous, "dibs")); err != nil {
-		return err
-	}
-	if err := p.verifyPreviousAt(previous, p.dir); err != nil {
-		return fmt.Errorf("the retained previous build cannot verify the board; nothing was stopped: %w", err)
-	}
-	say("  a reader fence can change; saving a private board copy in %s", ui.Path(store))
-	return nil
+	return p.preparePairedReaderCut(previous, running.Version)
 }
 
 func (p *plan) planOfflineReaderCut(queryErr error) bool {
@@ -136,10 +112,9 @@ func (p *plan) planOfflineReaderCut(queryErr error) bool {
 		say("  no daemon is serving and no prior ledger history needs a pre-upgrade copy")
 		return true
 	}
-	p.startupReaderCut = true
-	say("  no daemon is serving; startup will save a verified board copy before writing reader requirements")
-	say("  the previous build was not verified: automatic dibs upgrade --rollback is unavailable for that copy; " +
-		"going back needs your own copy of the previous build and offline board restoration")
+	if err := p.prepareStoppedPayloadCut(); err != nil {
+		p.fallbackStartupCut(err)
+	}
 	return true
 }
 
@@ -190,7 +165,7 @@ func (p *plan) planUpgradeCutStore(previous string, retain bool) (string, error)
 }
 
 func provenPayloadVersion(version string) bool {
-	return version != "" && version != "devel" && !strings.HasSuffix(version, ".dirty")
+	return upgradepayload.ProvenVersion(version)
 }
 
 func (p *plan) findPreviousPayload(running buildInfo) (string, error) {
@@ -219,9 +194,18 @@ func (p *plan) findPreviousPayload(running buildInfo) (string, error) {
 		if dir == "" || !matchesUpgradePayload(dir, running.Version, bundled) {
 			continue
 		}
-		return filepath.Abs(dir)
+		return p.checkedPreviousPayloadPath(dir)
 	}
 	return "", nil
+}
+
+func (p *plan) checkedPreviousPayloadPath(dir string) (string, error) {
+	if filepath.Clean(dir) == filepath.Clean(boardbackup.UpgradePayloadCache(p.dir)) {
+		if err := upgradepayload.CheckRecord(dir); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Abs(dir)
 }
 
 func (p *plan) acquirePreviousPayload(running buildInfo) (string, error) {
@@ -286,84 +270,19 @@ func isRetainedUpgradePayload(dataDir, dir string) bool {
 }
 
 func matchesUpgradePayload(dir, version string, bundled bool) bool {
-	daemon, err := readUpgradeBinary(filepath.Join(dir, "dibd"), version, "dibd")
-	if err != nil {
-		return false
-	}
-	cli, err := readUpgradeBinary(filepath.Join(dir, "dibs"), version, "dibs")
-	if err != nil || !slices.Equal(daemon.Settings, cli.Settings) {
-		return false
-	}
-	if runtime.GOOS == "darwin" && bundled {
-		if app, err := machoidentity.PairedApp(filepath.Join(dir, "dibd")); err != nil || app == "" {
-			return false
-		}
-	}
-	return true
-}
-
-func readUpgradeBinary(path, version, name string) (*buildinfo.BuildInfo, error) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("missing or nonregular previous %s", name)
-	}
-	record, err := buildinfo.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	got, err := build.ArtifactVersion(record)
-	if err != nil || got != version || !strings.HasSuffix(record.Path, "/cmd/"+name) {
-		return nil, fmt.Errorf("previous %s does not belong to build %s", name, version)
-	}
-	return record, nil
+	return upgradepayload.Matches(dir, version, bundled)
 }
 
 func upgradeDigest(path string) (string, error) {
-	binary, err := os.Open(path) // #nosec G304 -- verified previous payload path
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = binary.Close() }()
-	digest := sha256.New()
-	if _, err := io.Copy(digest, binary); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(digest.Sum(nil)), nil
+	return upgradepayload.Digest(path)
 }
 
 func checkUpgradeSpace(dir string, bytes uint64) error {
-	free, err := blobstore.FreeBytesAt(dir)
-	if err != nil {
-		return fmt.Errorf("could not measure space for the pre-upgrade copy: %w", err)
-	}
-	if free < bytes || free-bytes < 1<<20 {
-		return fmt.Errorf("pre-upgrade copy needs %d bytes plus staging overhead, only %d available", bytes, free)
-	}
-	return nil
+	return upgradepayload.CheckSpace(dir, bytes)
 }
 
 func upgradePayloadBytes(dir string) (uint64, error) {
-	var bytes uint64
-	for _, name := range selfupdate.Payload() {
-		path := filepath.Join(dir, name)
-		err := filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
-				return err
-			}
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
-			if size := info.Size(); info.Mode().IsRegular() && size >= 0 {
-				bytes += uint64(size)
-			}
-			return nil
-		})
-		if err != nil && (!errors.Is(err, fs.ErrNotExist) || !optionalUpgradePayload(name)) {
-			return 0, err
-		}
-	}
-	return bytes, nil
+	return upgradepayload.Bytes(dir)
 }
 
 func (p *plan) captureReaderCut() error {
@@ -393,6 +312,10 @@ func (p *plan) captureReaderCut() error {
 	}
 	save, err := boardbackup.SaveUpgradeCut(context.Background(), p.dir, cut.store, receipt, p.verifyPreviousCopy)
 	if err != nil {
+		if cut.offline {
+			p.fallbackStartupCut(err)
+			return nil
+		}
 		return fmt.Errorf("pre-upgrade board copy failed: %w", err)
 	}
 	cut.published = save
@@ -431,6 +354,11 @@ func (p *plan) verifyPreviousCopy(stage string) error {
 	previous := filepath.Join(sibling, "payload")
 	if err := copyUpgradePayload(cut.previous, previous); err != nil {
 		return err
+	}
+	if filepath.Clean(cut.previous) == filepath.Clean(boardbackup.UpgradePayloadCache(p.dir)) {
+		if err := upgradepayload.CheckCopiedRecord(cut.previous, previous); err != nil {
+			return err
+		}
 	}
 	if err := p.verifyPreviousAt(previous, stage); err != nil {
 		return err
@@ -502,99 +430,19 @@ func holdFetchedPrevious(staged, installed string, opts *upgradeOpts) error {
 }
 
 func replaceHeldPayload(source, dest string) error {
-	dir, err := os.MkdirTemp(filepath.Dir(dest), ".dibs-previous-")
-	if err != nil {
-		return err
-	}
-	clean := true
-	defer func() {
-		if clean {
-			_ = os.RemoveAll(dir)
-		}
-	}()
-	stage := filepath.Join(dir, "payload")
-	if err := copyUpgradePayload(source, stage); err != nil {
-		return err
-	}
-	old := filepath.Join(dir, "old")
-	moveErr := os.Rename(dest, old)
-	if moveErr != nil && !errors.Is(moveErr, os.ErrNotExist) {
-		return moveErr
-	}
-	if err := os.Rename(stage, dest); err != nil {
-		if moveErr == nil {
-			if restoreErr := os.Rename(old, dest); restoreErr != nil {
-				clean = false
-				return errors.Join(err, fmt.Errorf("the previous payload is still at %s: %w", old, restoreErr))
-			}
-		}
-		return err
-	}
-	return boardbackup.SyncDir(filepath.Dir(dest))
+	return upgradepayload.Replace(source, dest)
 }
 
 func copyUpgradePayload(source, dest string) error {
-	if err := os.Mkdir(dest, 0o700); err != nil {
-		return err
-	}
-	for _, name := range selfupdate.Payload() {
-		path, err := upgradePayloadEntry(source, name)
-		if err != nil {
-			return err
-		}
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) && optionalUpgradePayload(name) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dest, name)
-		if name == "Dibs.app" && info.IsDir() {
-			// #nosec G204 -- fixed system tool copying an existing validated bundle.
-			if err := exec.Command("/usr/bin/ditto", path, target).Run(); err != nil {
-				return err
-			}
-			continue
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("previous payload %s must be a regular file", name)
-		}
-		if err := copyUpgradeExecutable(path, target, info.Mode().Perm()&0o700); err != nil {
-			return err
-		}
-	}
-	return boardbackup.SyncDir(dest)
-}
-
-func upgradePayloadEntry(source, name string) (string, error) {
-	if name == "Dibs.app" && runtime.GOOS == "darwin" {
-		if app, err := machoidentity.PairedApp(filepath.Join(source, "dibd")); app != "" || err != nil {
-			return app, err
-		}
-	}
-	return filepath.Join(source, name), nil
+	return upgradepayload.Copy(source, dest)
 }
 
 func optionalUpgradePayload(name string) bool {
-	return name == "Dibs.app" || name == "dibs-presence"
+	return upgradepayload.Optional(name)
 }
 
 func copyUpgradeExecutable(source, dest string, mode os.FileMode) error {
-	in, err := os.Open(source) // #nosec G304 -- retained payload regular file
-	if err != nil {
-		return err
-	}
-	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_EXCL|os.O_CREATE, mode) // #nosec G304 -- private staging
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	if err == nil {
-		err = out.Sync()
-	}
-	return errors.Join(err, out.Close())
+	return upgradepayload.CopyExecutable(source, dest, mode)
 }
 
 func (p *plan) startBeforeReaderCut(dir string) error {

@@ -14,8 +14,9 @@ import (
 
 const servingBuildFile = "serving-build.json"
 
-// ServingBuild records the last writer admitted for this board. Absence is
-// normal for boards last opened by a build older than the boot guard.
+// ServingBuild names the last build admitted to write this board, even if it
+// failed before listening. It is not proof that the build served a request.
+// Absence is normal for boards last opened by a build older than the boot guard.
 func ServingBuild(dir string) (string, error) {
 	var version string
 	err := readSmallJSON(filepath.Join(dir, servingBuildFile), 1024, &version)
