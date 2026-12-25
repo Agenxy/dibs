@@ -82,6 +82,9 @@ func TestInstallcheckCommandRetainsLastAdmittedWriter(t *testing.T) {
 		}
 	})
 	t.Run("space demand refuses before copying", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses mode 000: this sparse control must be unreadable to bound its I/O safely")
+		}
 		board := filepath.Join(t.TempDir(), "board")
 		if err := os.Mkdir(board, 0o700); err != nil {
 			t.Fatal(err)

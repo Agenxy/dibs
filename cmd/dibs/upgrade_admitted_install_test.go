@@ -4,7 +4,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,9 +14,8 @@ import (
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
-// Linux's real Taskfile install writes a private, unloaded user unit. Archive
-// that generated fixture artifact before testing a manually managed daemon;
-// no system service is loaded, changed or asked to start. macOS uses the same
+// Linux's real Taskfile install does not run the Darwin-only service task.
+// No system service is loaded, changed or asked to start. macOS uses the same
 // runtime proof without entering the native app installer at all.
 func (f *admittedWriterFixture) taskInstall(t *testing.T) string {
 	t.Helper()
@@ -61,15 +59,10 @@ func (f *admittedWriterFixture) taskInstall(t *testing.T) string {
 		t.Fatalf("source install unexpectedly started a fixture writer: %+v", observed)
 	}
 	unit := filepath.Join(f.home, "config", "systemd", "user", "dibs.service")
-	body, err := os.ReadFile(unit)
-	if err != nil || !strings.Contains(string(body), f.bin) || !strings.Contains(string(body), f.board) {
-		t.Fatalf("source install did not produce the private generated user unit: %v", err)
+	if _, err := os.Lstat(unit); !os.IsNotExist(err) {
+		t.Fatalf("source install unexpectedly wrote a user unit: %v", err)
 	}
 	f.sourceInstalls++
-	archived := filepath.Join(f.home, fmt.Sprintf("unloaded-source-unit-%d.service", f.sourceInstalls))
-	if err := os.Rename(unit, archived); err != nil {
-		t.Fatal("archive unloaded fixture unit:", err)
-	}
 	version, err := readArtifactVersion(filepath.Join(f.bin, "dibd"))
 	if err != nil || !releasedBuild(version) || strings.HasPrefix(version, "devel") {
 		t.Fatalf("real source install lost its computed build stamp: %q %v", version, err)

@@ -116,8 +116,14 @@ func TestAdmittedWriterFailureKeepsOlderPairThroughNextUpgrade(t *testing.T) {
 		if err != nil || !bytes.Equal(before, after) {
 			t.Fatalf("same-build source reinstall changed A's immutable paired cut: %v", err)
 		}
-	}
-	if _, err := upgradepayload.RetainInstalled(f.board, f.bin); err != nil {
+		cache := boardbackup.UpgradePayloadCache(f.board)
+		if !upgradepayload.Matches(cache, bVersion, false) {
+			t.Fatal("real task reinstall did not itself retain the admitted B pair")
+		}
+		if err := upgradepayload.CheckRecord(cache); err != nil {
+			t.Fatal("real task reinstall retained a damaged B pair:", err)
+		}
+	} else if _, err := upgradepayload.RetainInstalled(f.board, f.bin); err != nil {
 		t.Fatal("failed admitted B was not retained for C:", err)
 	}
 	for _, name := range []string{"dibs", "dibd"} {
