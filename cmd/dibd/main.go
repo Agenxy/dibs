@@ -1211,6 +1211,13 @@ var errWouldGenerate = errors.New("a certificate would be generated")
 // ledger and the key because folding requires decrypting, and those files
 // already exist for any board worth checking.
 func checkReplay(dir string, cfg Config, flagAddr string) error {
+	if err := boardbackup.CheckUpgradeInventory(dir); err != nil {
+		return fmt.Errorf("cannot protect this board before upgrade: %w", err)
+	}
+	return checkReplayBoard(dir, cfg, flagAddr)
+}
+
+func checkReplayBoard(dir string, cfg Config, flagAddr string) error {
 	// EVERYTHING STARTUP WOULD REFUSE, not just the ledger.
 	//
 	// This proved replay and nothing else, while its own message claimed to
@@ -1244,9 +1251,6 @@ func checkReplay(dir string, cfg Config, flagAddr string) error {
 		if err := certificateNamesListener(pair, listenAddr); err != nil {
 			return fmt.Errorf("%s: %w", dir, err)
 		}
-	}
-	if err := boardbackup.CheckUpgradeInventory(dir); err != nil {
-		return fmt.Errorf("cannot protect this board before upgrade: %w", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ledger.jsonl")); err != nil {
 		return fmt.Errorf("no board at %s: there is nothing to check", dir)

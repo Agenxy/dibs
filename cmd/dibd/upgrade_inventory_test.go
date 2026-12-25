@@ -8,10 +8,12 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/procexec"
@@ -20,7 +22,13 @@ import (
 func TestUpgradeCheckReportsEveryUnknownFileBeforeWriting(t *testing.T) {
 	for _, machine := range []string{"0", "1"} {
 		t.Run(machine, func(t *testing.T) {
-			dir, ledgerPath, before := unfencedUpgradeBoard(t, 1)
+			dir, ledgerPath, _ := unfencedUpgradeBoard(t, 1)
+			addr, stop := qStartBoard(t, dir)
+			defer stop()
+			before, err := os.ReadFile(ledgerPath)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var names []string
 			for i := range 20 {
 				name := fmt.Sprintf("unknown-upgrade-%02d.json", i)
@@ -44,6 +52,15 @@ func TestUpgradeCheckReportsEveryUnknownFileBeforeWriting(t *testing.T) {
 			after, err := os.ReadFile(ledgerPath)
 			if err != nil || !bytes.Equal(after, before) {
 				t.Fatalf("read-only check changed the ledger: %v", err)
+			}
+			client := &http.Client{Timeout: time.Second}
+			resp, err := client.Get("http://" + addr + "/livez")
+			if err != nil {
+				t.Fatal("candidate refusal stopped the existing daemon:", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatal("existing daemon no longer serves:", resp.StatusCode)
 			}
 		})
 	}

@@ -91,11 +91,7 @@ func (p *plan) prepareReaderCut() error {
 	if len(p.upgradeCheck.Missing) == 0 {
 		return nil
 	}
-	if err != nil && !p.serving && !p.running.unknown && p.running.pid == 0 {
-		p.startupReaderCut = true
-		say("  no daemon is serving; startup will save a verified board copy before writing reader requirements")
-		say("  the previous build was not verified: automatic dibs upgrade --rollback is unavailable for that copy; " +
-			"going back needs your own copy of the previous build and offline board restoration")
+	if p.planOfflineReaderCut(err) {
 		return nil
 	}
 	if err != nil || !provenPayloadVersion(running.Version) {
@@ -132,11 +128,30 @@ func (p *plan) prepareReaderCut() error {
 	return nil
 }
 
+func (p *plan) planOfflineReaderCut(queryErr error) bool {
+	if queryErr == nil || p.serving || p.running.unknown || p.running.pid != 0 {
+		return false
+	}
+	if p.upgradeCheck.Cut.Serial == 0 {
+		say("  no daemon is serving and no prior ledger history needs a pre-upgrade copy")
+		return true
+	}
+	p.startupReaderCut = true
+	say("  no daemon is serving; startup will save a verified board copy before writing reader requirements")
+	say("  the previous build was not verified: automatic dibs upgrade --rollback is unavailable for that copy; " +
+		"going back needs your own copy of the previous build and offline board restoration")
+	return true
+}
+
 func (p *plan) reportStartupReaderCut() error {
 	if !p.startupReaderCut {
 		return nil
 	}
-	path, cut, err := boardbackup.FindUpgradeCut(boardbackup.UpgradeStore(p.dir), p.upgradeCheck.Cut.Node, "")
+	dir := p.dir
+	if p.moveDir {
+		dir = adoptedName(p.inherited)
+	}
+	path, cut, err := boardbackup.FindUpgradeCut(boardbackup.UpgradeStore(dir), p.upgradeCheck.Cut.Node, "")
 	if err != nil {
 		return fmt.Errorf("the daemon is serving, but its startup cut could not be located: %w", err)
 	}
