@@ -91,6 +91,13 @@ func (p *plan) prepareReaderCut() error {
 	if len(p.upgradeCheck.Missing) == 0 {
 		return nil
 	}
+	if err != nil && !p.serving && !p.running.unknown && p.running.pid == 0 {
+		p.startupReaderCut = true
+		say("  no daemon is serving; startup will save a verified board copy before writing reader requirements")
+		say("  the previous build was not verified: automatic dibs upgrade --rollback is unavailable for that copy; " +
+			"going back needs your own copy of the previous build and offline board restoration")
+		return nil
+	}
 	if err != nil || !provenPayloadVersion(running.Version) {
 		return errors.New("cannot identify the previous daemon for an upgrade cut; " +
 			"start the previous build and retry. Nothing was stopped")
@@ -122,6 +129,22 @@ func (p *plan) prepareReaderCut() error {
 		return fmt.Errorf("the retained previous build cannot verify the board; nothing was stopped: %w", err)
 	}
 	say("  a reader fence can change; saving a private board copy in %s", ui.Path(store))
+	return nil
+}
+
+func (p *plan) reportStartupReaderCut() error {
+	if !p.startupReaderCut {
+		return nil
+	}
+	path, cut, err := boardbackup.FindUpgradeCut(boardbackup.UpgradeStore(p.dir), p.upgradeCheck.Cut.Node, "")
+	if err != nil {
+		return fmt.Errorf("the daemon is serving, but its startup cut could not be located: %w", err)
+	}
+	if cut.Check.Build != p.checked {
+		return errors.New("the daemon is serving, but the saved cut does not name this startup build; " +
+			"inspect dibs doctor")
+	}
+	say("  verified pre-upgrade board copy: %s", path)
 	return nil
 }
 

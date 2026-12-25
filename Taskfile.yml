@@ -89,6 +89,8 @@ tasks:
       # into devel+sha and silently changed guest/update version policy. Check
       # the actual built images before signing or replacing anything.
       - go run ./tools/installstamp
+      # The existing board must be capturable before signing/removing payloads.
+      - go run ./tools/installcheck
       # rm before cp, deliberately.
       #
       # macOS caches a binary's code-signature validation against its INODE.

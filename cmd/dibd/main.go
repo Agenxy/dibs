@@ -1245,6 +1245,9 @@ func checkReplay(dir string, cfg Config, flagAddr string) error {
 			return fmt.Errorf("%s: %w", dir, err)
 		}
 	}
+	if err := boardbackup.CheckUpgradeInventory(dir); err != nil {
+		return fmt.Errorf("cannot protect this board before upgrade: %w", err)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "ledger.jsonl")); err != nil {
 		return fmt.Errorf("no board at %s: there is nothing to check", dir)
 	}

@@ -101,6 +101,7 @@ func (d *diagnosis) run(verbose bool) error {
 	}
 	dir, inherited := selected.Dir, selected.Inherited
 	d.dataDir = dir
+	d.checkUpgradeInventory(dir)
 	d.note("data directory source: " + selected.Source)
 	d.serviceDirectoryNote(selected)
 	d.auditPrivateData(dir)

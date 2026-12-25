@@ -160,11 +160,38 @@ func upgradeStateNames(root *os.Root) ([]string, error) {
 }
 
 func upgradeStateInventory(root *os.Root, retained bool) ([]string, error) {
+	names, err := inspectUpgradeNames(root, retained)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{ledgerName, "node_id", "key", "local.secret"} {
+		if !slices.Contains(names, name) {
+			return nil, fmt.Errorf("upgrade state is missing %s", name)
+		}
+	}
+	return names, nil
+}
+
+// CheckUpgradeInventory reports every unclassified root entry using the same
+// policy as capture, without requiring a board to have been initialized yet.
+// It reads names and types only and never changes a live directory.
+func CheckUpgradeInventory(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	_, err = inspectUpgradeNames(root, false)
+	return err
+}
+
+func inspectUpgradeNames(root *os.Root, retained bool) ([]string, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
 	var names []string
+	var problems []error
 	for _, entry := range entries {
 		name := entry.Name()
 		if retained && (name == upgradeManifest || name == RestoreMarker || name == "payload") {
@@ -175,21 +202,18 @@ func upgradeStateInventory(root *os.Root, retained bool) ([]string, error) {
 		case class.kind == control, class.kind == ledgerFile, class.kind == filteredNonces,
 			upgradeHostFile(name):
 			if !entry.Type().IsRegular() {
-				return nil, fmt.Errorf("upgrade state %s must be a regular file", name)
+				problems = append(problems, fmt.Errorf("upgrade state %q must be a regular file", name))
+				continue
 			}
 			names = append(names, name)
 		case known, oldLedgerArtifact(name):
 			// Runtime files and old copies are outside the active board cut.
 		default:
-			return nil, fmt.Errorf("unclassified upgrade state at %s; move it aside or use a verified offline board copy", name)
+			problems = append(problems, fmt.Errorf("unclassified upgrade state at %q; "+
+				"move it aside or use a verified offline board copy", name))
 		}
 	}
-	for _, name := range []string{ledgerName, "node_id", "key", "local.secret"} {
-		if !slices.Contains(names, name) {
-			return nil, fmt.Errorf("upgrade state is missing %s", name)
-		}
-	}
-	return names, nil
+	return names, errors.Join(problems...)
 }
 
 func upgradeHostFile(name string) bool {

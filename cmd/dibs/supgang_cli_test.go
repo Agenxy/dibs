@@ -68,7 +68,11 @@ func TestMain(m *testing.M) {
 			os.Exit(19)
 		}
 		if os.Getenv("DIBS_UPGRADE_CHECK") == "1" {
-			_, _ = os.Stdout.WriteString(`{"build":"0.0.16","cut":{"version":1,"node":"app-fixture","serial":7,"head":"fixture"},"missing_reader_features":[]}` + "\n")
+			missing := "[]"
+			if os.Getenv("DIBS_TEST_APP_SERVICE_READER_CUT") == "1" {
+				missing = `["desktop-approval-setting/v1"]`
+			}
+			_, _ = os.Stdout.WriteString(`{"build":"0.0.16","cut":{"version":1,"node":"app-fixture","serial":7,"head":"fixture"},"missing_reader_features":` + missing + "}\n")
 		} else {
 			_, _ = os.Stdout.WriteString("ok: 0.0.16 replays 0 record(s) to serial 7\n")
 		}
