@@ -30,6 +30,10 @@ func TestUpgradeCheckReportsEveryUnknownFileBeforeWriting(t *testing.T) {
 				t.Fatal(err)
 			}
 			var names []string
+			if err := os.Mkdir(filepath.Join(dir, "payload"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, "payload")
 			for i := range 20 {
 				name := fmt.Sprintf("unknown-upgrade-%02d.json", i)
 				names = append(names, name)

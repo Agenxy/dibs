@@ -418,14 +418,28 @@ func (p *plan) stoppedUpgradeCheck() (boardbackup.UpgradeCheck, error) {
 
 func (p *plan) verifyPreviousCopy(stage string) error {
 	cut := p.readerCut
-	previous := cut.previous
-	if cut.retainPayload {
-		previous = filepath.Join(stage, "payload")
-		if err := copyUpgradePayload(cut.previous, previous); err != nil {
-			return err
-		}
+	if !cut.retainPayload {
+		return p.verifyPreviousAt(cut.previous, stage)
 	}
-	return p.verifyPreviousAt(previous, stage)
+	// The old build checks a board-only directory. Its strict live inventory
+	// must not need to understand the retained-cut software layout.
+	sibling, err := os.MkdirTemp(filepath.Dir(stage), ".payload-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(sibling) }()
+	previous := filepath.Join(sibling, "payload")
+	if err := copyUpgradePayload(cut.previous, previous); err != nil {
+		return err
+	}
+	if err := p.verifyPreviousAt(previous, stage); err != nil {
+		return err
+	}
+	// Keep the very copy whose digests and old-build replay were verified.
+	if err := os.Rename(previous, filepath.Join(stage, "payload")); err != nil {
+		return err
+	}
+	return boardbackup.SyncDir(stage)
 }
 
 func (p *plan) verifyPreviousAt(previous, dir string) error {
