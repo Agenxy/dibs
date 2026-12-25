@@ -31,35 +31,68 @@ import (
 // ServiceManagement/LaunchServices boundaries are substituted. This is not
 // production-id, native service registration or TCC acceptance evidence.
 func TestTaskInstallStoppedBoardSupportsActualRollback(t *testing.T) {
+	taskInstallRollback(t, true)
+}
+
+func TestTaskInstallUnregisteredBoardSupportsActualRollback(t *testing.T) {
+	taskInstallRollback(t, false)
+}
+
+func taskInstallRollback(t *testing.T, registered bool) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("real source install and confirmed rollback in a private clone")
 	}
 	f := newSourceRollbackFixture(t)
 	previous := f.prepareOldSoftware(t)
 	seedStoppedInstallBoard(t, f.board)
-	// A normal stopped installation still has its explicit owner and pin.
-	// Unregistered boards take a separate, data-only first-registration route.
 	t.Setenv("HOME", f.home)
-	pin, err := paths.ServiceConfigPath()
-	if err != nil || !strings.HasPrefix(pin, f.home+string(os.PathSeparator)) {
-		t.Fatalf("fixture service pin escaped its private home: %q %v", pin, err)
-	}
-	if err := paths.WriteServiceDirectory(f.board); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := json.Marshal(map[string]any{"version": 1, "app": filepath.Join(f.dest, "Dibs.app")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(pin), "service-owner.json"), owner, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	f.mu.Lock()
-	f.registered = true
+	f.approvalRequired = !registered
 	f.mu.Unlock()
+	if registered {
+		// The other case deliberately has no owner, pin or native record.
+		pin, err := paths.ServiceConfigPath()
+		if err != nil || !strings.HasPrefix(pin, f.home+string(os.PathSeparator)) {
+			t.Fatalf("fixture service pin escaped its private home: %q %v", pin, err)
+		}
+		if err := paths.WriteServiceDirectory(f.board); err != nil {
+			t.Fatal(err)
+		}
+		owner, err := json.Marshal(map[string]any{"version": 1, "app": filepath.Join(f.dest, "Dibs.app")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(pin), "service-owner.json"), owner, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		f.registered = true
+		f.mu.Unlock()
+	} else {
+		pin, err := paths.ServiceConfigPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range []string{pin, filepath.Join(filepath.Dir(pin), "service-owner.json")} {
+			if _, err := os.Lstat(file); !os.IsNotExist(err) {
+				t.Fatalf("unregistered setup already has service state: %s %v", file, err)
+			}
+		}
+	}
 	// The clone starts at the source worktree's committed HEAD. This makes the
 	// same test usable as an actual baseline proof before the fix is committed.
-	installed := f.run(t, "task", "install", "DEST="+f.dest)
+	var installed string
+	if registered {
+		installed = f.run(t, "task", "install", "DEST="+f.dest)
+	} else {
+		out, err := f.command("task", "install", "DEST="+f.dest).CombinedOutput()
+		installed = string(out)
+		if err == nil || !strings.Contains(installed, "board is not running yet") ||
+			!strings.Contains(installed, "starts automatically after approval") || strings.Contains(installed, "upgraded:") {
+			t.Fatalf("pending approval did not stop install honestly: %v\n%s", err, installed)
+		}
+	}
 	if err := f.checkPrivateIdentity(); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +111,36 @@ func TestTaskInstallStoppedBoardSupportsActualRollback(t *testing.T) {
 		}
 	}
 	f.run(t, "/usr/bin/codesign", "--verify", "--deep", "--strict", filepath.Join(cuts[0], "payload", "Dibs.app"))
+	if !registered {
+		f.approveAndWait(t)
+		afterApproval, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(f.board), "cut-*"))
+		if err != nil || len(afterApproval) != 1 || afterApproval[0] != cuts[0] {
+			t.Fatalf("automatic approval startup failed to reuse the one verified pair: %v %v", afterApproval, err)
+		}
+		// #869's remove/configure repair keeps the same build. The first
+		// startup has already written every reader requirement: recovery must
+		// not depend on a new fence or replace the immutable old pair.
+		manifest := filepath.Join(cuts[0], "upgrade-cut.json")
+		before, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli := filepath.Join(f.dest, "dibs")
+		f.run(t, cli, "configure", "--service", "--remove")
+		f.run(t, cli, "configure", "--service")
+		after, err := os.ReadFile(manifest)
+		if err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("remove/configure repair changed the immutable pair: %v", err)
+		}
+		recovered := f.readBoard(t)
+		if len(recovered.Agents) != 1 || !recovered.has("before-update") {
+			t.Fatalf("same-build service repair lost its board: %+v", recovered)
+		}
+		afterRepair, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(f.board), "cut-*"))
+		if err != nil || len(afterRepair) != 1 || afterRepair[0] != cuts[0] {
+			t.Fatalf("same-build repair changed cut count: %v %v", afterRepair, err)
+		}
+	}
 	f.registerNewerAgent(t)
 	before := f.readBoard(t)
 	if len(before.Agents) != 2 || !before.has("newer-only") {

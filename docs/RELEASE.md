@@ -23,7 +23,7 @@ the build reached its listener. Retention failure warns without blocking the
 installation. The optional copy-time digest record detects damage, not changes
 by another process with the same OS user; legacy caches without it remain usable.
 
-For a stopped, registered Mac service, configure uses that retained software
+For a stopped Mac board, configure uses that retained software
 with the normal paired-cut verifier before starting a candidate that adds
 reader requirements. The old daemon must verify the exact captured board before
 the receipt can say `previous_verified`. Missing or unusable previous software
@@ -31,13 +31,32 @@ leaves the existing startup data-only fallback, not automatic software rollback.
 An update that adds no reader requirements makes no new cut and preserves the
 existing immutable cuts; a same-build reinstall does not refresh their contents.
 
-There are two limits. First app-service registration on an existing board does
-not take the paired-upgrade path, even with a retained cache: any new startup
-copy is data-only ([#935](https://github.com/Agenxy/dibs/issues/935)). Also, a direct
-daemon startup cannot recover software that was never retained with an earlier
-cut. The successful-upgrade cache may subsequently replace that software,
+This includes first app-service registration of an existing board, without a
+service record, owner receipt or directory pin, and remove/configure service
+repair. A non-empty regular ledger takes the checked upgrade route. An empty
+or missing ledger does too when it has a snapshot: replay loads that snapshot
+before any ledger lines. A missing folder, or a missing/empty ledger without a snapshot,
+keeps ordinary first-registration behavior. Unreadable or non-regular ledgers
+and other lookup errors refuse before a pin or service owner is written.
+If the candidate refuses a snapshot-only folder, configure reports that check
+failure without creating its missing ledger or registering a service.
+
+When first registration of an existing board needs background-item approval,
+its registration, directory pin and selected owner remain. The command reports
+that the board is not running yet and starts automatically after approval in
+System Settings; it does not report upgrade success. An unrecovered startup failure
+or readiness timeout instead unregisters the attempted service and restores the
+previous pin state. With no prior service, the error explicitly says that none
+is registered and names `dibs configure --service` as the retry after repair.
+A bounded CODESIGNING refresh can instead recover a serving unsupervised daemon
+and retain a failed registration; the error reports that actual recovery state.
+If the retry needs approval, it keeps the original CODESIGNING cause as well as
+the approval guidance.
+
+A direct daemon startup cannot recover software that was never retained with
+an earlier cut. The successful-upgrade cache may subsequently replace that software,
 including when no new reader requirement needed a cut. Keep an independently
-verified pair if recovery across either case is required.
+verified pair if recovery across that case is required.
 
 `dibs upgrade --dry-run` reports whether a copy is planned. If the previous
 payload cannot be identified or the copy cannot be made and verified, upgrade

@@ -50,12 +50,25 @@ func TestConfigureServingUnidentifiedBuildStillRefuses(t *testing.T) {
 }
 
 func TestConfigureOfflineReaderCutUsesRealDaemonStartup(t *testing.T) {
+	configureOfflineReaderCut(t, true)
+}
+
+func TestConfigureUnregisteredBoardWithoutSoftwareUsesDataOnlyCopy(t *testing.T) {
+	configureOfflineReaderCut(t, false)
+}
+
+func configureOfflineReaderCut(t *testing.T, registered bool) {
+	t.Helper()
 	f := newAppServiceTestFixture(t) // native registration/inspection are private fixtures
 	f.server.Close()
-	if err := paths.WriteServiceDirectory(f.dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(f.state, []byte("enabled"), 0o600); err != nil {
+	if registered {
+		if err := paths.WriteServiceDirectory(f.dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.state, []byte("enabled"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := clearServiceOwner(f.app); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("DIBS_TEST_APP_SERVICE_READER_CUT", "1")
