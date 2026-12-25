@@ -502,8 +502,7 @@ func configureAppService(installed, selected string) (bool, error) {
 	}
 	if info, err := os.Lstat(filepath.Join(p.dir, "ledger.jsonl")); err == nil && info.Size() > 0 {
 		fmt.Println("This first service registration does not verify previous software. " +
-			"Any new startup copy is data-only; automatic dibs upgrade --rollback is unavailable for that copy. " +
-			"Existing paired cuts are unchanged.")
+			"Any new startup copy is data-only; automatic dibs upgrade --rollback is unavailable for that copy.")
 	}
 	if err := p.writePin(p.dir); err != nil {
 		return true, err

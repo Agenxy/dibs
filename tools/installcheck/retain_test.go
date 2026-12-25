@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"debug/buildinfo"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/blobstore"
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/paths"
@@ -77,6 +79,53 @@ func TestInstallcheckCommandRetainsLastAdmittedWriter(t *testing.T) {
 		out := runRetentionCommand(t, bin, installed, root, dir)
 		if !strings.Contains(out, "is already retained") || retainedImages(t, cache) != before {
 			t.Fatalf("retry replaced the already retained admitted build: %s", out)
+		}
+	})
+	t.Run("space demand refuses before copying", func(t *testing.T) {
+		board := filepath.Join(t.TempDir(), "board")
+		if err := os.Mkdir(board, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(board, "ledger.jsonl"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := boardbackup.RecordServingBuild(board, "0.0.16"); err != nil {
+			t.Fatal(err)
+		}
+		free, err := blobstore.FreeBytesAt(installed)
+		if err != nil || free > math.MaxInt64/2-(1<<30) {
+			t.Fatalf("setup: cannot represent a sparse demand above measured free space: %d %v", free, err)
+		}
+		path := filepath.Join(installed, "dibs-presence")
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// ftruncate creates a hole, not allocated content. Keep it unreadable
+		// and prove that below: removing the space check must fail promptly,
+		// never hash or materialize this logical demand onto the disk.
+		err = file.Truncate(int64(free)*2 + (1 << 30))
+		closeErr := file.Close()
+		t.Cleanup(func() { _ = os.Remove(path) })
+		if err != nil || closeErr != nil {
+			t.Fatalf("setup sparse demand: %v %v", err, closeErr)
+		}
+		if probe, err := os.Open(path); !os.IsPermission(err) {
+			if probe != nil {
+				_ = probe.Close()
+			}
+			t.Fatalf("setup cannot safely bound the sparse control's read: %v", err)
+		}
+		out := runRetentionCommand(t, bin, installed, root, board)
+		if !strings.Contains(out, "pre-upgrade copy needs") || !strings.Contains(out, "installation continues") {
+			t.Fatalf("actual command skipped the space refusal: %s", out)
+		}
+		stages, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(board), ".dibs-previous-*"))
+		if err != nil || len(stages) != 0 {
+			t.Fatalf("space refusal left copy stages: %v %v", stages, err)
+		}
+		if _, err := os.Lstat(boardbackup.UpgradePayloadCache(board)); !os.IsNotExist(err) {
+			t.Fatalf("space refusal published a partial payload: %v", err)
 		}
 	})
 	t.Run("damaged cache cannot replace missing installed software", func(t *testing.T) {
