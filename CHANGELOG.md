@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.47] - 2026-12-25
+
 ### Fixed
 
 - Source installation keeps one private copy of the last admitted writer's
