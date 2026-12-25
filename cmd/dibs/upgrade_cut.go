@@ -169,8 +169,21 @@ func provenPayloadVersion(version string) bool {
 }
 
 func (p *plan) findPreviousPayload(running buildInfo) (string, error) {
-	var dirs []string
 	bundled := p.app != nil || machoidentity.Bundled(running.BinaryPath)
+	for _, dir := range p.previousPayloadCandidates(running) {
+		if dir == "" || !matchesUpgradePayload(dir, running.Version, bundled) {
+			continue
+		}
+		previous, err := p.checkedPreviousPayloadPath(dir)
+		if err != nil || previous != "" {
+			return previous, err
+		}
+	}
+	return "", nil
+}
+
+func (p *plan) previousPayloadCandidates(running buildInfo) []string {
+	var dirs []string
 	for _, root := range []string{p.dir, filepath.Join(p.dir, "rollback")} {
 		entries, err := os.ReadDir(root)
 		if err != nil {
@@ -190,19 +203,14 @@ func (p *plan) findPreviousPayload(running buildInfo) (string, error) {
 		}
 		dirs = append(dirs, dir)
 	}
-	for _, dir := range dirs {
-		if dir == "" || !matchesUpgradePayload(dir, running.Version, bundled) {
-			continue
-		}
-		return p.checkedPreviousPayloadPath(dir)
-	}
-	return "", nil
+	return dirs
 }
 
 func (p *plan) checkedPreviousPayloadPath(dir string) (string, error) {
 	if filepath.Clean(dir) == filepath.Clean(boardbackup.UpgradePayloadCache(p.dir)) {
 		if err := upgradepayload.CheckRecord(dir); err != nil {
-			return "", err
+			say("  skipping unusable retained software cache: %v", err)
+			return "", nil
 		}
 	}
 	return filepath.Abs(dir)

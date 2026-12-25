@@ -20,14 +20,15 @@ func main() {
 	installed := flag.String("retain-from", "", "retain the previous installed software before replacement")
 	flag.Parse()
 	selected, err := paths.SelectDir(false)
+	var local bool
 	if err == nil {
-		err = boardbackup.CheckLocalUpgradeInventory(selected.Dir)
+		local, err = boardbackup.LocalUpgradeInventory(selected.Dir)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "installcheck: %v; nothing was stopped or replaced\n", err)
 		os.Exit(1)
 	}
-	if *installed != "" {
+	if *installed != "" && local {
 		note, err := upgradepayload.RetainInstalled(selected.Dir, *installed)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "installcheck: previous software not retained: %v; installation continues; "+

@@ -6,6 +6,7 @@
 package upgradepayload
 
 import (
+	"context"
 	"crypto/sha256"
 	"debug/buildinfo"
 	"encoding/hex"
@@ -14,7 +15,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -24,6 +24,7 @@ import (
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/machoidentity"
+	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/selfupdate"
 )
 
@@ -182,7 +183,7 @@ func Copy(source, dest string) error {
 		target := filepath.Join(dest, name)
 		if name == "Dibs.app" && info.IsDir() {
 			// #nosec G204 -- fixed system tool copying an existing validated bundle.
-			if err := exec.Command("/usr/bin/ditto", path, target).Run(); err != nil {
+			if err := procexec.Command(context.Background(), "/usr/bin/ditto", path, target).Run(); err != nil {
 				return err
 			}
 			continue

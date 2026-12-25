@@ -16,6 +16,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/build"
+	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
@@ -184,5 +185,40 @@ func appendImageTrailer(t *testing.T, path string) {
 	}
 	if after, err := build.ArtifactVersion(info); err != nil || after != version {
 		t.Fatalf("setup changed build identity instead of only damaging the copy: %q %v", after, err)
+	}
+}
+
+func TestInstallcheckSkipsProfilesWithoutLocalLedger(t *testing.T) {
+	ctx, cancel := testexec.BuildContext(t, time.Minute)
+	defer cancel()
+	bin := filepath.Join(t.TempDir(), "installcheck")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := procexec.Command(ctx, "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("setup installcheck: %v %s", err, out)
+	}
+	for _, kind := range []string{"absent", "fresh", "joined"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			board := filepath.Join(root, "profile")
+			if kind != "absent" {
+				if err := os.Mkdir(board, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "joined" {
+				if err := os.WriteFile(filepath.Join(board, paths.JoinedHostMode), []byte("fixture"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := runRetentionCommand(t, bin, filepath.Join(root, "no-prior-install"), root, board)
+			if out != "" {
+				t.Fatalf("%s profile without a local ledger emitted a spurious warning: %s", kind, out)
+			}
+			if _, err := os.Lstat(boardbackup.UpgradeStore(board)); !os.IsNotExist(err) {
+				t.Fatalf("%s profile initialized upgrade state: %v", kind, err)
+			}
+		})
 	}
 }

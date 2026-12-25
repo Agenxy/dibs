@@ -14,9 +14,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/machoidentity"
 	"github.com/agenxy/dibs/internal/selfupdate"
 )
 
@@ -45,14 +47,15 @@ func RetainInstalled(board, installed string) (string, error) {
 		return "", fmt.Errorf("no identifiable last build admitted to write this board (%q)", version)
 	}
 	cache := boardbackup.UpgradePayloadCache(board)
+	bundled := installedHasPairedApp(installed)
 	var cacheFailure error
-	if Matches(cache, version, false) {
+	if Matches(cache, version, bundled) {
 		cacheFailure = CheckRecord(cache)
 		if cacheFailure == nil {
 			return fmt.Sprintf("previous admitted build %s is already retained", version), nil
 		}
 	}
-	if !Matches(installed, version, false) {
+	if !Matches(installed, version, bundled) {
 		missing := fmt.Errorf("no intact cache or installed pair matches last admitted build %s", version)
 		return "", errors.Join(missing, cacheFailure)
 	}
@@ -75,7 +78,7 @@ func RetainInstalled(board, installed string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if !maps.Equal(want.Files, got.Files) || !Matches(stage, version, false) {
+		if !maps.Equal(want.Files, got.Files) || !Matches(stage, version, bundled) {
 			return errors.New("installed software changed during its retained copy")
 		}
 		return writeRecord(stage, want)
@@ -84,6 +87,14 @@ func RetainInstalled(board, installed string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("retained last admitted build %s before replacing installed software", version), nil
+}
+
+func installedHasPairedApp(installed string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	app, err := machoidentity.PairedApp(filepath.Join(installed, "dibd"))
+	return err == nil && app != ""
 }
 
 // CheckRecord detects changes since retention. Legacy caches have no receipt
