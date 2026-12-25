@@ -89,11 +89,12 @@ func TestUpgradeFetchReportsInstalledNotificationPermission(t *testing.T) {
 				}
 				cmd := procexec.Command(ctx, probe, args...)
 				cmd.Env = append(os.Environ(), "DIBS_TEST_UPGRADE_RECORD=1", "DIBS_TEST_UPGRADE_COSIGN=1", "DIBS_DIR="+root, "PATH="+bin+":/usr/bin:/bin", "DIBS_NOTIFY=", "DIBS_SETTINGS_HELPER_MODE=doctor", "DIBS_SETTINGS_HELPER_MARKER="+marker, "DIBS_SETTINGS_GUARD_MODE="+mode, "DIBS_SETTINGS_GUARD_VALUE="+value)
+				cmd.Env = append(cmd.Env, upgradeFixtureProfile(root)...)
 				if current {
 					cmd.Env = append(cmd.Env, "DIBS_TEST_UPGRADE_CURRENT=1")
 				}
 				if route == "current-bare" {
-					cmd.Env = append(cmd.Env, "DIBS_TEST_UPGRADE_BARE=1", "HOME="+root, "DIBS_ADDR=127.0.0.1:49998")
+					cmd.Env = append(cmd.Env, "DIBS_TEST_UPGRADE_BARE=1", "DIBS_ADDR=127.0.0.1:49998")
 				}
 				out, err := cmd.CombinedOutput()
 				if err != nil {
