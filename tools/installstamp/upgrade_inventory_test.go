@@ -40,6 +40,9 @@ func TestTaskInstallRefusesUnknownFilesBeforeReplacingBinaries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(dir, "ledger.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"stray-first.json", "stray-last.json"} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)

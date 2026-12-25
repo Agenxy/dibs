@@ -12,8 +12,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   saved copy and explains that automatic software rollback needs a verified
   previous payload; offline recovery still needs the operator's previous build.
 - Candidate checks, doctor and source installation report all unclassified data
-  entries before stopping a daemon or replacing installed binaries. Unknown
-  state remains refused at startup rather than silently omitted from the copy.
+  entries before stopping a daemon or replacing installed binaries. Doctor and
+  installation apply this check only to local boards with a ledger, not joined
+  client profiles. Unknown state remains refused at startup and by candidate
+  checks rather than silently omitted from the copy.
 
 ## [0.0.46] - 2026-12-24
 

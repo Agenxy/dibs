@@ -6,7 +6,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
@@ -17,10 +16,7 @@ import (
 func main() {
 	selected, err := paths.SelectDir(false)
 	if err == nil {
-		err = boardbackup.CheckUpgradeInventory(selected.Dir)
-		if errors.Is(err, os.ErrNotExist) {
-			err = nil // first install; no existing board to preserve
-		}
+		err = boardbackup.CheckLocalUpgradeInventory(selected.Dir)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "installcheck: %v; nothing was stopped or replaced\n", err)

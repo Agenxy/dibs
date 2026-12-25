@@ -185,6 +185,29 @@ func CheckUpgradeInventory(dir string) error {
 	return err
 }
 
+// CheckLocalUpgradeInventory scopes doctor and install admission to directories
+// holding a local board. A joined host's profile has no ledger to copy. Only an
+// absent directory or ledger waives admission; lookup errors remain failures.
+// Startup and candidate checks use the unconditional CheckUpgradeInventory.
+func CheckLocalUpgradeInventory(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if _, err := root.Lstat(ledgerName); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("inspect local board ledger: %w", err)
+	}
+	_, err = inspectUpgradeNames(root, false)
+	return err
+}
+
 func inspectUpgradeNames(root *os.Root, retained bool) ([]string, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
