@@ -170,14 +170,15 @@ type plan struct {
 	// checked is the version the installed daemon reported for itself when
 	// the preflight asked it to rebuild the board: the replacement's own
 	// build, which is not this CLI's. See nothingToDo.
-	checked      string
-	upgradeCheck *boardbackup.UpgradeCheck
-	readerCut    *upgradeFenceCut
-	running      daemonState
-	before       fleet
-	serving      bool
-	app          *appServicePlan
-	after        fleet
+	checked          string
+	upgradeCheck     *boardbackup.UpgradeCheck
+	readerCut        *upgradeFenceCut
+	startupReaderCut bool
+	running          daemonState
+	before           fleet
+	serving          bool
+	app              *appServicePlan
+	after            fleet
 	// Set only around a native app-service registration. Observation is local
 	// to this short-lived installer, never a daemon watcher or launch receipt.
 	launchFailure func() error
@@ -353,6 +354,9 @@ func upgradeAppLocked(o upgradeOpts, app *appServicePlan) error {
 		return err
 	}
 	p.reportUpgraded()
+	if err := p.reportStartupReaderCut(); err != nil {
+		return err
+	}
 	p.pruneReaderCuts()
 	p.retainAfterUpgrade(p.checked)
 	reportUpgradeNotifications()

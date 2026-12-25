@@ -4,12 +4,20 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 )
+
+func TestOfflineReaderCutDoesNotClaimACopyOfEmptyHistory(t *testing.T) {
+	p := &plan{upgradeCheck: &boardbackup.UpgradeCheck{Cut: boardbackup.Manifest{Version: 1}}}
+	if !p.planOfflineReaderCut(errors.New("no local daemon")) || p.startupReaderCut {
+		t.Fatal("empty history must follow startup's no-copy policy")
+	}
+}
 
 func TestFenceCutFailureRestartsOnlyThePreviousDaemon(t *testing.T) {
 	dir := t.TempDir()

@@ -91,6 +91,9 @@ func (p *plan) prepareReaderCut() error {
 	if len(p.upgradeCheck.Missing) == 0 {
 		return nil
 	}
+	if p.planOfflineReaderCut(err) {
+		return nil
+	}
 	if err != nil || !provenPayloadVersion(running.Version) {
 		return errors.New("cannot identify the previous daemon for an upgrade cut; " +
 			"start the previous build and retry. Nothing was stopped")
@@ -122,6 +125,41 @@ func (p *plan) prepareReaderCut() error {
 		return fmt.Errorf("the retained previous build cannot verify the board; nothing was stopped: %w", err)
 	}
 	say("  a reader fence can change; saving a private board copy in %s", ui.Path(store))
+	return nil
+}
+
+func (p *plan) planOfflineReaderCut(queryErr error) bool {
+	if queryErr == nil || p.serving || p.running.unknown || p.running.pid != 0 {
+		return false
+	}
+	if p.upgradeCheck.Cut.Serial == 0 {
+		say("  no daemon is serving and no prior ledger history needs a pre-upgrade copy")
+		return true
+	}
+	p.startupReaderCut = true
+	say("  no daemon is serving; startup will save a verified board copy before writing reader requirements")
+	say("  the previous build was not verified: automatic dibs upgrade --rollback is unavailable for that copy; " +
+		"going back needs your own copy of the previous build and offline board restoration")
+	return true
+}
+
+func (p *plan) reportStartupReaderCut() error {
+	if !p.startupReaderCut {
+		return nil
+	}
+	dir := p.dir
+	if p.moveDir {
+		dir = adoptedName(p.inherited)
+	}
+	path, cut, err := boardbackup.FindUpgradeCut(boardbackup.UpgradeStore(dir), p.upgradeCheck.Cut.Node, "")
+	if err != nil {
+		return fmt.Errorf("the daemon is serving, but its startup cut could not be located: %w", err)
+	}
+	if cut.Check.Build != p.checked {
+		return errors.New("the daemon is serving, but the saved cut does not name this startup build; " +
+			"inspect dibs doctor")
+	}
+	say("  verified pre-upgrade board copy: %s", path)
 	return nil
 }
 
@@ -380,14 +418,28 @@ func (p *plan) stoppedUpgradeCheck() (boardbackup.UpgradeCheck, error) {
 
 func (p *plan) verifyPreviousCopy(stage string) error {
 	cut := p.readerCut
-	previous := cut.previous
-	if cut.retainPayload {
-		previous = filepath.Join(stage, "payload")
-		if err := copyUpgradePayload(cut.previous, previous); err != nil {
-			return err
-		}
+	if !cut.retainPayload {
+		return p.verifyPreviousAt(cut.previous, stage)
 	}
-	return p.verifyPreviousAt(previous, stage)
+	// The old build checks a board-only directory. Its strict live inventory
+	// must not need to understand the retained-cut software layout.
+	sibling, err := os.MkdirTemp(filepath.Dir(stage), ".payload-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(sibling) }()
+	previous := filepath.Join(sibling, "payload")
+	if err := copyUpgradePayload(cut.previous, previous); err != nil {
+		return err
+	}
+	if err := p.verifyPreviousAt(previous, stage); err != nil {
+		return err
+	}
+	// Keep the very copy whose digests and old-build replay were verified.
+	if err := os.Rename(previous, filepath.Join(stage, "payload")); err != nil {
+		return err
+	}
+	return boardbackup.SyncDir(stage)
 }
 
 func (p *plan) verifyPreviousAt(previous, dir string) error {

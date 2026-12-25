@@ -75,8 +75,8 @@ func TestUpgradeRetainsOnlySignatureVerifiedEvidenceThroughActualCLI(t *testing.
 				args = append(args, "--allow-unsigned")
 			}
 			cmd := procexec.Command(ctx, probe, args...)
-			cmd.Env = []string{"DIBS_TEST_UPGRADE_RECORD=1", "DIBS_TEST_UPGRADE_COSIGN=1", "DIBS_DIR=" + dir, "PATH=" + bin}
-			for _, key := range []string{"TMPDIR", "TEMP", "SystemRoot", "SYSTEMROOT"} {
+			cmd.Env = append(upgradeFixtureProfile(dir), "DIBS_TEST_UPGRADE_RECORD=1", "DIBS_TEST_UPGRADE_COSIGN=1", "PATH="+bin)
+			for _, key := range []string{"SystemRoot", "SYSTEMROOT"} {
 				if value, ok := os.LookupEnv(key); ok {
 					cmd.Env = append(cmd.Env, key+"="+value)
 				}
@@ -122,6 +122,17 @@ func TestUpgradeRetainsOnlySignatureVerifiedEvidenceThroughActualCLI(t *testing.
 				}
 			}
 		})
+	}
+}
+
+// Parallel upgrade scenarios must not share even the package's scratch HOME:
+// the per-user install lock, Codex settings and runtime files belong to one case.
+func upgradeFixtureProfile(root string) []string {
+	return []string{
+		"HOME=" + root, "USERPROFILE=" + root, "DIBS_DIR=" + root,
+		"CODEX_HOME=" + filepath.Join(root, ".codex"),
+		"XDG_CONFIG_HOME=" + filepath.Join(root, ".config"), "XDG_RUNTIME_DIR=" + root,
+		"TMPDIR=" + root, "TMP=" + root, "TEMP=" + root,
 	}
 }
 
@@ -207,6 +218,9 @@ func (upgradeRecordTransport) RoundTrip(req *http.Request) (*http.Response, erro
 func TestCLIUpgradeRecordProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_UPGRADE_RECORD") != "1" {
 		return
+	}
+	if got, want := paths.RunRegistryDir(), filepath.Join(os.Getenv("DIBS_DIR"), ".dibs-run"); got != want {
+		t.Fatalf("upgrade fixture registry %q is outside its private profile %q", got, want)
 	}
 	if bin := os.Getenv("DIBS_TEST_PLUGIN_EXECUTABLE"); bin != "" {
 		codexPluginExecutable = func() string { return bin }

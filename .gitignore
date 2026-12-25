@@ -69,6 +69,7 @@ __pycache__/
 /smoke
 /stampserver
 /testtimings
+/installcheck
 /installstamp
 /mcpbundle
 /ociimage

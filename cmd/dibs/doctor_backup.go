@@ -16,6 +16,13 @@ import (
 
 const overdueBackup = 36 * time.Hour
 
+func (d *diagnosis) checkUpgradeInventory(dir string) {
+	if err := boardbackup.CheckLocalUpgradeInventory(dir); err != nil {
+		d.bad("pre-upgrade board copy is blocked: "+err.Error(),
+			"move every unclassified entry aside before stopping the daemon or replacing binaries; do not delete board state")
+	}
+}
+
 func (d *diagnosis) checkBackup(dir string, now time.Time) {
 	inventory, err := boardbackup.InspectInventory(dir)
 	if err == nil && inventory.Operator != 0 {
