@@ -7,6 +7,16 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Source installation keeps one private copy of the last admitted writer's
+  installed software before replacing it. A stopped-board upgrade that adds
+  reader requirements can pair that software with its exact board cut, after
+  the old daemon verifies the captured copy, enabling confirmed rollback.
+  Copy failures warn and retain the existing data-only startup fallback.
+  No-new-reader updates still save no board cut. Rollback previews list other
+  retained paired cuts, including a build older than an admitted writer that
+  failed before listening.
+  First service registration on an existing board now names its separate
+  data-only-copy limit; that route still does not verify previous software.
 - Configuring an already-stopped board's service now uses the daemon's verified
   startup copy before writing new reader requirements. The command prints the
   saved copy and explains that automatic software rollback needs a verified

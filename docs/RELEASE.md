@@ -15,6 +15,30 @@ matching retained payload or fetches the serving daemon's exact published
 release with signature and digest verification. It keeps a copy of the build
 that comes up for the next upgrade.
 
+Before replacing source-installed files, `task install` keeps one private
+software copy matching the last build admitted to write this board. It prefers
+an intact matching cache over the installed files, so retrying a failed install
+does not overwrite the prior admitted build. That marker is not evidence that
+the build reached its listener. Retention failure warns without blocking the
+installation. The optional copy-time digest record detects damage, not changes
+by another process with the same OS user; legacy caches without it remain usable.
+
+For a stopped, registered Mac service, configure uses that retained software
+with the normal paired-cut verifier before starting a candidate that adds
+reader requirements. The old daemon must verify the exact captured board before
+the receipt can say `previous_verified`. Missing or unusable previous software
+leaves the existing startup data-only fallback, not automatic software rollback.
+An update that adds no reader requirements makes no new cut and preserves the
+existing immutable cuts; a same-build reinstall does not refresh their contents.
+
+There are two limits. First app-service registration on an existing board does
+not take the paired-upgrade path, even with a retained cache: any new startup
+copy is data-only ([#935](https://github.com/Agenxy/dibs/issues/935)). Also, a direct
+daemon startup cannot recover software that was never retained with an earlier
+cut. The successful-upgrade cache may subsequently replace that software,
+including when no new reader requirement needed a cut. Keep an independently
+verified pair if recovery across either case is required.
+
 `dibs upgrade --dry-run` reports whether a copy is planned. If the previous
 payload cannot be identified or the copy cannot be made and verified, upgrade
 refuses to start the candidate.

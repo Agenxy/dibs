@@ -90,7 +90,7 @@ tasks:
       # the actual built images before signing or replacing anything.
       - go run ./tools/installstamp
       # The existing board must be capturable before signing/removing payloads.
-      - go run ./tools/installcheck
+      - go run ./tools/installcheck -retain-from '{{.DEST}}'
       # rm before cp, deliberately.
       #
       # macOS caches a binary's code-signature validation against its INODE.
