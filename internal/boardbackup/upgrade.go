@@ -251,6 +251,7 @@ func inspectUpgradeNames(root *os.Root, retained bool) ([]string, error) {
 func upgradeHostFile(name string) bool {
 	switch name {
 	case "host-human.key", "host.credential", "service.credential", "trusted-certs.pem",
+		"human-relay.key", "human-relay.json",
 		"backup-config.json", "backup-recipient.json", "backup-signing.key", "backup-status.json":
 		return true
 	default:
