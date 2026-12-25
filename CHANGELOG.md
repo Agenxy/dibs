@@ -24,7 +24,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   installs; snapshot-only folders require the candidate check too. Unreadable
   or non-regular ledgers refuse before registration. Approval-pending first
   registrations retain their pin and owner for automatic startup after approval;
-  actual startup failures unregister and explain how to retry.
+  unrecovered startup failures unregister and explain how to retry. Errors name
+  a recovered unsupervised daemon truthfully and preserve the first CODESIGNING
+  cause if the bounded service retry needs approval.
 - Configuring an already-stopped board's service now uses the daemon's verified
   startup copy before writing new reader requirements. The command prints the
   saved copy and explains that automatic software rollback needs a verified

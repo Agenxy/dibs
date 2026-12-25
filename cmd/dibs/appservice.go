@@ -91,11 +91,22 @@ func appServiceCall(app, mode string) (appServiceStatus, error) {
 
 var errAppServiceApprovalPending = errors.New("dibs needs background-item approval")
 
-func serviceApprovalError() error {
-	return fmt.Errorf("%w: System Settings → General → "+
-		"Login Items & Extensions → Allow in the Background → Dibs; approve "+
-		"it, then run dibs configure --service again. Requested is not enabled", errAppServiceApprovalPending)
+type appServiceApprovalError struct{ firstRegistration bool }
+
+func (e *appServiceApprovalError) Error() string {
+	if e.firstRegistration {
+		return "dibs needs background-item approval: the board is not running yet. Approve Dibs in System Settings → " +
+			"General → Login Items & Extensions → Allow in the Background; " +
+			"it starts automatically after approval. Requested is not enabled"
+	}
+	return "dibs needs background-item approval: System Settings → General → " +
+		"Login Items & Extensions → Allow in the Background → Dibs; approve " +
+		"it, then run dibs configure --service again. Requested is not enabled"
 }
+
+func (*appServiceApprovalError) Unwrap() error { return errAppServiceApprovalPending }
+
+func serviceApprovalError() error { return &appServiceApprovalError{} }
 
 // The old unit is operator configuration. Carry only settings the new service
 // actually understands; name every refusal BEFORE stopping the existing job.

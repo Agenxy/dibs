@@ -44,10 +44,14 @@ failure without creating its missing ledger or registering a service.
 When first registration of an existing board needs background-item approval,
 its registration, directory pin and selected owner remain. The command reports
 that the board is not running yet and starts automatically after approval in
-System Settings; it does not report upgrade success. An actual startup failure
+System Settings; it does not report upgrade success. An unrecovered startup failure
 or readiness timeout instead unregisters the attempted service and restores the
 previous pin state. With no prior service, the error explicitly says that none
 is registered and names `dibs configure --service` as the retry after repair.
+A bounded CODESIGNING refresh can instead recover a serving unsupervised daemon
+and retain a failed registration; the error reports that actual recovery state.
+If the retry needs approval, it keeps the original CODESIGNING cause as well as
+the approval guidance.
 
 A direct daemon startup cannot recover software that was never retained with
 an earlier cut. The successful-upgrade cache may subsequently replace that software,

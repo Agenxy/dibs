@@ -66,13 +66,15 @@ func (p *plan) cutoverAppService() (failure error) {
 }
 
 func (tx *appCutover) finishFailure(failure error) error {
-	if tx.p.app.firstRegistration && errors.Is(failure, errAppServiceApprovalPending) {
-		return fmt.Errorf("%w: the board is not running yet. Approve Dibs in System Settings → "+
-			"General → Login Items & Extensions → Allow in the Background; "+
-			"it starts automatically after approval. Requested is not enabled", errAppServiceApprovalPending)
+	var approval *appServiceApprovalError
+	if tx.p.app.firstRegistration && errors.As(failure, &approval) {
+		// Change only this outcome's recipe, not its surrounding error tree:
+		// native refresh may have joined an earlier CODESIGNING refusal.
+		approval.firstRegistration = true
+		return failure
 	}
 	recoveryErr := tx.rollback(failure)
-	if recoveryErr == nil && tx.p.app.firstRegistration && !tx.stopped && !tx.legacyOut {
+	if recoveryErr == nil && tx.recovery == "" && tx.p.app.firstRegistration && !tx.stopped && !tx.legacyOut {
 		return fmt.Errorf("%w\nNo Dibs background service is registered and the board is not running. "+
 			"Run `dibs configure --service` to retry after correcting the startup failure", failure)
 	}
