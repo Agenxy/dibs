@@ -4,6 +4,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,7 +29,7 @@ func cliIPCProfile(t *testing.T) string {
 
 type localTestServer struct {
 	*httptest.Server
-	ipc       *http.Server
+	ipc       *fixtureIPC
 	once      sync.Once
 	mu        sync.Mutex
 	callbacks sync.WaitGroup
@@ -60,17 +61,31 @@ func newLocalTestServer(t *testing.T, dir string, handler http.Handler) *localTe
 	return result
 }
 
-func startFixtureIPC(t *testing.T, dir string, handler http.Handler) *http.Server {
+// fixtureIPC owns the listener as well as its server. http.Server.Close closes
+// only listeners Serve has already tracked, and Serve runs in a goroutine: a
+// fixture closed before that goroutine is scheduled would leave the endpoint
+// accepting, and the next Listen on the directory would refuse it as live.
+type fixtureIPC struct {
+	srv *http.Server
+	ln  net.Listener
+}
+
+func (f *fixtureIPC) Close() {
+	_ = f.srv.Close()
+	_ = f.ln.Close()
+}
+
+func startFixtureIPC(t *testing.T, dir string, handler http.Handler) *fixtureIPC {
 	t.Helper()
 	if localtransport.Supported() {
 		ln, err := localtransport.Listen(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		srv := &http.Server{Handler: handler, ConnContext: localtransport.ConnContext, ReadHeaderTimeout: time.Second}
-		go func() { _ = srv.Serve(ln) }()
-		t.Cleanup(func() { _ = srv.Close(); _ = ln.Close() })
-		return srv
+		ipc := &fixtureIPC{ln: ln, srv: &http.Server{Handler: handler, ConnContext: localtransport.ConnContext, ReadHeaderTimeout: time.Second}}
+		go func() { _ = ipc.srv.Serve(ln) }()
+		t.Cleanup(ipc.Close)
+		return ipc
 	}
 	return nil
 }
@@ -84,9 +99,29 @@ func (s *localTestServer) Close() {
 		s.closing = true
 		s.mu.Unlock()
 		if s.ipc != nil {
-			_ = s.ipc.Close()
+			s.ipc.Close()
 		}
 		s.Server.Close()
 		s.callbacks.Wait()
 	})
+}
+
+// The release gate for 0.0.47 failed on this ordering. Never calling Serve is
+// its deterministic form: the goroutine has simply not run yet.
+func TestFixtureIPCCloseBeforeServeReleasesEndpoint(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("no local transport on this platform")
+	}
+	dir := cliIPCProfile(t)
+	ln, err := localtransport.Listen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	(&fixtureIPC{srv: &http.Server{ReadHeaderTimeout: time.Second}, ln: ln}).Close()
+	next, err := localtransport.Listen(dir)
+	if err != nil {
+		t.Fatalf("closed fixture still holds its endpoint: %v", err)
+	}
+	_ = next.Close()
 }
