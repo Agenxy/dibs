@@ -32,6 +32,7 @@ type sourceRollbackFixture struct {
 	server                                                  *httptest.Server
 	mu                                                      sync.Mutex
 	registered                                              bool
+	approvalRequired                                        bool
 	daemon                                                  *exec.Cmd
 	done                                                    chan error
 	ctx                                                     context.Context
@@ -142,39 +143,23 @@ func (f *sourceRollbackFixture) service(w http.ResponseWriter, r *http.Request) 
 	case "/unregister":
 		f.registered = false
 	case "/register":
-		if f.daemon != nil {
-			select {
-			case err := <-f.done:
-				if err != nil {
-					http.Error(w, "previous private daemon failed: "+err.Error(), http.StatusInternalServerError)
-					return
-				}
-			default:
-				http.Error(w, "fixture still owns a live daemon", http.StatusConflict)
+		if !f.approvalRequired {
+			if err := f.startDaemonLocked(); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 		}
-		if err := f.checkPrivateIdentity(); err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		log, err := os.OpenFile(filepath.Join(f.root, "daemon.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		cmd := f.command(filepath.Join(f.dest, "dibd"), "-dir", f.board, "-addr", f.addr, "-allow-parallel")
-		cmd.Stdout, cmd.Stderr = log, log
-		err = cmd.Start()
-		_ = log.Close()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		f.daemon, f.done = cmd, make(chan error, 1)
-		done := f.done
-		go func() { done <- cmd.Wait(); close(done) }()
 		f.registered = true
+	case "/approve":
+		if !f.registered || !f.approvalRequired {
+			http.Error(w, "no pending service registration to approve", http.StatusConflict)
+			return
+		}
+		f.approvalRequired = false
+		if err := f.startDaemonLocked(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	default:
 		http.Error(w, "unknown fixture service request", http.StatusBadRequest)
 		return
@@ -182,9 +167,45 @@ func (f *sourceRollbackFixture) service(w http.ResponseWriter, r *http.Request) 
 	state := "not-registered"
 	if f.registered {
 		state = "enabled"
+		if f.approvalRequired {
+			state = "requires-approval"
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": state})
+}
+
+// The mock ServiceManagement owner invokes this after registration or approval,
+// never a second configure command. All accesses are under f.mu.
+func (f *sourceRollbackFixture) startDaemonLocked() error {
+	if f.daemon != nil {
+		select {
+		case err := <-f.done:
+			if err != nil {
+				return fmt.Errorf("previous private daemon failed: %w", err)
+			}
+		default:
+			return fmt.Errorf("fixture still owns a live daemon")
+		}
+	}
+	if err := f.checkPrivateIdentity(); err != nil {
+		return err
+	}
+	log, err := os.OpenFile(filepath.Join(f.root, "daemon.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	cmd := f.command(filepath.Join(f.dest, "dibd"), "-dir", f.board, "-addr", f.addr, "-allow-parallel")
+	cmd.Stdout, cmd.Stderr = log, log
+	err = cmd.Start()
+	_ = log.Close()
+	if err != nil {
+		return err
+	}
+	f.daemon, f.done = cmd, make(chan error, 1)
+	done := f.done
+	go func() { done <- cmd.Wait(); close(done) }()
+	return nil
 }
 
 func (f *sourceRollbackFixture) policy() string {

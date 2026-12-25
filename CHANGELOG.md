@@ -15,8 +15,16 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   No-new-reader updates still save no board cut. Rollback previews list other
   retained paired cuts, including a build older than an admitted writer that
   failed before listening.
-  First service registration on an existing board now names its separate
-  data-only-copy limit; that route still does not verify previous software.
+- First app-service registration of an existing board now uses the checked
+  upgrade path even without a service record, owner receipt or directory pin.
+  Retained prior software can produce a verified pair for confirmed rollback;
+  missing software keeps the honest data-only fallback. Same-build
+  remove/configure repair preserves existing cuts without requiring a new
+  reader fence. Missing or empty ledgers without a snapshot remain fresh
+  installs; snapshot-only folders require the candidate check too. Unreadable
+  or non-regular ledgers refuse before registration. Approval-pending first
+  registrations retain their pin and owner for automatic startup after approval;
+  actual startup failures unregister and explain how to retry.
 - Configuring an already-stopped board's service now uses the daemon's verified
   startup copy before writing new reader requirements. The command prints the
   saved copy and explains that automatic software rollback needs a verified

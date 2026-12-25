@@ -37,6 +37,7 @@ type appServicePlan struct {
 	needsRegistration bool
 	previousManual    bool
 	staleJob          bool
+	firstRegistration bool
 	hasPin, repairPin bool
 }
 
@@ -88,10 +89,12 @@ func appServiceCall(app, mode string) (appServiceStatus, error) {
 	return status, nil
 }
 
+var errAppServiceApprovalPending = errors.New("dibs needs background-item approval")
+
 func serviceApprovalError() error {
-	return errors.New("dibs needs background-item approval: System Settings → General → " +
-		"Login Items & Extensions → Allow in the Background → Dibs; approve " +
-		"it, then run dibs configure --service again. Requested is not enabled")
+	return fmt.Errorf("%w: System Settings → General → "+
+		"Login Items & Extensions → Allow in the Background → Dibs; approve "+
+		"it, then run dibs configure --service again. Requested is not enabled", errAppServiceApprovalPending)
 }
 
 // The old unit is operator configuration. Carry only settings the new service
@@ -491,6 +494,12 @@ func configureAppService(installed, selected string) (bool, error) {
 		p.previousManual = true
 		return true, upgradeApp(upgradeOpts{}, p)
 	}
+	if existing, err := p.hasExistingBoard(); err != nil {
+		return true, err
+	} else if existing {
+		p.firstRegistration = true
+		return true, upgradeApp(upgradeOpts{}, p)
+	}
 	if err := checkServicePinWritable(); err != nil {
 		return true, err
 	}
@@ -499,10 +508,6 @@ func configureAppService(installed, selected string) (bool, error) {
 		"Changing source/release signing channel can require a fresh grant.")
 	if err := os.MkdirAll(p.dir, 0o700); err != nil {
 		return true, err
-	}
-	if info, err := os.Lstat(filepath.Join(p.dir, "ledger.jsonl")); err == nil && info.Size() > 0 {
-		fmt.Println("This first service registration does not verify previous software. " +
-			"Any new startup copy is data-only; automatic dibs upgrade --rollback is unavailable for that copy.")
 	}
 	if err := p.writePin(p.dir); err != nil {
 		return true, err

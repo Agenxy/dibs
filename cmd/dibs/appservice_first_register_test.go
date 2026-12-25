@@ -46,22 +46,6 @@ func TestConfigureFirstAppRegistrationAcceptsNotFoundWithValidPayload(t *testing
 	}
 }
 
-func TestConfigureFirstRegistrationNamesDataOnlyRollbackLimit(t *testing.T) {
-	f := newAppServiceTestFixture(t)
-	// This test measures the existing-ledger diagnostic, not daemon replay.
-	// A blank ledger line is sufficient evidence that this is not a new folder.
-	if err := os.WriteFile(filepath.Join(f.dir, "ledger.jsonl"), []byte("\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, err := captureStdout(t, func() error { return serviceCommand(nil) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "data-only") || !strings.Contains(out, "automatic dibs upgrade --rollback is unavailable") {
-		t.Fatalf("first registration hid its previous-software gap: %s", out)
-	}
-}
-
 func installFirstRegistrationPlist(t *testing.T, f *appServiceTestFixture) {
 	t.Helper()
 	file := filepath.Join(f.app, appServiceRelative)

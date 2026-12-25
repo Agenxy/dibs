@@ -49,25 +49,7 @@ func TestConfigureStoppedRetainedWriterProducesPairedCut(t *testing.T) {
 	if err := copyUpgradeExecutable(filepath.Join(previous, "dibd"), appDaemon, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	candidate := filepath.Join(f.home, "candidate", "dibd")
-	if err := os.MkdirAll(filepath.Dir(candidate), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	buildCLIFixture(t, candidate, "../dibd", "-ldflags=-X github.com/agenxy/dibs/internal/build.Version=0.0.16")
-	// Unlike the generic service fixture's fixed serial/head, the actual
-	// replacement must check this real ledger before the paired copy is taken.
-	for _, target := range []string{f.root, filepath.Join(f.app, "Contents", "MacOS", "dibd")} {
-		if err := os.Remove(target); err != nil {
-			t.Fatal(err)
-		}
-		if err := copyUpgradeExecutable(candidate, target, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sign := procexec.Command(t.Context(), "/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", f.app)
-	if out, err := sign.CombinedOutput(); err != nil {
-		t.Fatalf("sign private service fixture: %v %s", err, out)
-	}
+	candidate := installRealServiceCandidate(t, f)
 	old := executeAppServiceCommand
 	t.Cleanup(func() { executeAppServiceCommand = old })
 	var daemon *exec.Cmd
@@ -97,4 +79,28 @@ func TestConfigureStoppedRetainedWriterProducesPairedCut(t *testing.T) {
 	if err != nil || !cut.PreviousVerified || cut.PreviousVersion != "0.0.15" || cut.Previous != "payload" {
 		t.Fatalf("stopped configure lost the previous software: %+v %v", cut, err)
 	}
+}
+
+func installRealServiceCandidate(t *testing.T, f *appServiceTestFixture) string {
+	t.Helper()
+	candidate := filepath.Join(f.home, "candidate", "dibd")
+	if err := os.MkdirAll(filepath.Dir(candidate), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	buildCLIFixture(t, candidate, "../dibd", "-ldflags=-X github.com/agenxy/dibs/internal/build.Version=0.0.16")
+	// The actual replacement, not the generic service fixture's fixed check,
+	// must inspect this real ledger or its absence without changing it.
+	for _, target := range []string{f.root, filepath.Join(f.app, "Contents", "MacOS", "dibd")} {
+		if err := os.Remove(target); err != nil {
+			t.Fatal(err)
+		}
+		if err := copyUpgradeExecutable(candidate, target, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sign := procexec.Command(t.Context(), "/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", f.app)
+	if out, err := sign.CombinedOutput(); err != nil {
+		t.Fatalf("sign private service fixture: %v %s", err, out)
+	}
+	return candidate
 }

@@ -59,15 +59,28 @@ func (p *plan) cutoverAppService() (failure error) {
 	tx := &appCutover{p: p, pin: pin, before: before, hadPin: err == nil}
 	defer func() {
 		if failure != nil {
-			recoveryErr := tx.rollback(failure)
-			if recoveryErr == nil && tx.recovery != "" {
-				noteStartupRecovered(failure)
-				failure = fmt.Errorf("%w\n\n%s", failure, tx.recovery)
-			}
-			failure = errors.Join(failure, recoveryErr)
+			failure = tx.finishFailure(failure)
 		}
 	}()
 	return tx.run()
+}
+
+func (tx *appCutover) finishFailure(failure error) error {
+	if tx.p.app.firstRegistration && errors.Is(failure, errAppServiceApprovalPending) {
+		return fmt.Errorf("%w: the board is not running yet. Approve Dibs in System Settings → "+
+			"General → Login Items & Extensions → Allow in the Background; "+
+			"it starts automatically after approval. Requested is not enabled", errAppServiceApprovalPending)
+	}
+	recoveryErr := tx.rollback(failure)
+	if recoveryErr == nil && tx.p.app.firstRegistration && !tx.stopped && !tx.legacyOut {
+		return fmt.Errorf("%w\nNo Dibs background service is registered and the board is not running. "+
+			"Run `dibs configure --service` to retry after correcting the startup failure", failure)
+	}
+	if recoveryErr == nil && tx.recovery != "" {
+		noteStartupRecovered(failure)
+		failure = fmt.Errorf("%w\n\n%s", failure, tx.recovery)
+	}
+	return errors.Join(failure, recoveryErr)
 }
 
 func (p *plan) classifyAppCutoverJob() error {
