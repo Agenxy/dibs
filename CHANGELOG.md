@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.48] - 2026-12-25
+
 ### Fixed
 
 - Upgrades no longer refuse a board because of Dibs' own files. 0.0.47 checks
