@@ -33,8 +33,10 @@ func stoppedUpgradeFixture(t *testing.T) (string, UpgradeCut, string) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Mkdir(filepath.Join(dir, "rollback-abc"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"rollback-abc", "bridge-principals"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -125,7 +127,7 @@ func TestUpgradeCutIsPrivateAndCompleteBeforePublication(t *testing.T) {
 	if err != nil || string(raw) != `{"unfiltered":"fixture-only"}` {
 		t.Fatal("same-host recovery data was filtered")
 	}
-	for _, name := range []string{"dibd.log", "invites.lock", "rollback-abc"} {
+	for _, name := range []string{"dibd.log", "invites.lock", "rollback-abc", "bridge-principals"} {
 		if _, err := os.Lstat(filepath.Join(path, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("excluded file %s: %v", name, err)
 		}

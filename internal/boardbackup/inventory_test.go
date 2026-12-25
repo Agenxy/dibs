@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -79,11 +80,45 @@ func TestFilterNoncesRetainsLiveMailboxAndScopedChoice(t *testing.T) {
 	}
 }
 
-// Scan the daemon's board-directory path construction and explicit DataDir
-// paths across Dibs. The runtime inventory covers derived and operator names
-// that cannot be resolved from a literal or constant at these sites.
+// otherDirectories names paths under a variable called dir that is not a board.
+// Anything else joined to such a variable must be classified, so a new board
+// file cannot reach a release that then refuses to upgrade the board.
+var otherDirectories = map[string][]string{
+	"cmd/dibs/antigravitymigration.go":   {"plugins", "mcp_config.json"},
+	"cmd/dibs/antigravitypermissions.go": {"config.json", "mcp_config.json"},
+	"cmd/dibs/codexplugin_files.go":      {"receipt.json", ".receipt-123"},
+	"cmd/dibs/monitor.go":                {"nonce", "token"},
+	"cmd/dibs/systemd_install.go":        {"dibd"},
+	"cmd/dibs/upgrade_cut.go":            {"upgrade.lock"},
+	"cmd/dibs/upgradefetch.go":           {".dibs-write-probe-123"},
+	// Client profile markers. Beside a ledger they contradict it, so the
+	// inventory keeps refusing them there.
+	"cmd/dibs/service_senders.go":                   {"service.sender"},
+	"internal/paths/service_directory.go":           {"host.auth"},
+	"internal/blobstore/blobstore.go":               {".tmp-123"},
+	"internal/boardbackup/receiver.go":              {".incoming-backup-123"},
+	"internal/boardbackup/rollback.go":              {upgradeManifest},
+	"internal/boardbackup/upgrade.go":               {upgradeManifest},
+	"internal/harnessenv/claude.go":                 {"*"},
+	"internal/harnessenv/claude_desktop_session.go": {"*"},
+	"internal/humanauth/presence.go":                {"dibs-presence"},
+	"internal/notify/linux.go":                      {"bus"},
+	"internal/notify/notify.go":                     {"Dibs.app/Contents/MacOS/dibs-notify"},
+	"internal/notify/receipt.go":                    {"receipt"},
+	"internal/paths/repoid.go":                      {".git"},
+	"internal/selfupdate/fetch.go":                  {"checksums.txt", "checksums.txt.bundle", "production-tuf-cache"},
+	"internal/selfupdate/record.go":                 {"checksums.txt", "checksums.txt.bundle", "trusted-root.json", "unused-tuf-cache"},
+	"internal/selfupdate/trustroot.go":              {"tuf-repo-cdn.sigstore.dev"},
+	"internal/testcodexipc/server.go":               {"ipc.sock"},
+	"internal/upgradepayload/payload.go":            {"payload", "old", "dibd", "dibs"},
+	"internal/upgradepayload/retained.go":           {"retained-payload.json"},
+}
+
+// Scan path construction across Dibs. The runtime inventory covers derived and
+// operator names that cannot be resolved from a literal or constant here.
 func TestBoardPathWritersHaveBackupClassification(t *testing.T) {
 	repo := filepath.Join("..", "..")
+	constants := repositoryConstants(t, repo)
 	checked := 0
 	for _, tree := range []string{"cmd", "internal"} {
 		err := filepath.WalkDir(filepath.Join(repo, tree), func(path string, entry os.DirEntry, err error) error {
@@ -96,19 +131,19 @@ func TestBoardPathWritersHaveBackupClassification(t *testing.T) {
 			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return nil
 			}
-			return checkBoardPathJoins(t, path, &checked)
+			return checkBoardPathJoins(t, path, constants, &checked)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	checkNotifierLockWriter(t, repo)
-	if checked < 20 {
+	if checked < 150 {
 		t.Fatalf("inventory guard only inspected %d board paths", checked)
 	}
 }
 
-func checkBoardPathJoins(t *testing.T, path string, checked *int) error {
+func checkBoardPathJoins(t *testing.T, path string, constants map[string]string, checked *int) error {
 	t.Helper()
 	set := token.NewFileSet()
 	file, err := parser.ParseFile(set, path, nil, 0)
@@ -121,7 +156,20 @@ func checkBoardPathJoins(t *testing.T, path string, checked *int) error {
 			return true
 		}
 		name := boardPathName(call, path)
+		if len(call.Args) >= 2 && dataDirectoryExpression(call.Args[0]) {
+			switch {
+			case selectorIs(call.Fun, "os", "CreateTemp"), selectorIs(call.Fun, "os", "MkdirTemp"):
+				if prefix := stringLiteral(call.Args[1]); prefix != "" {
+					name = strings.TrimSuffix(prefix, "*") + "123"
+				}
+			case name == "" && selectorIs(call.Fun, "filepath", "Join"):
+				name = constants[constantKey(call.Args[1], file.Name.Name)]
+			}
+		}
 		if name == "" || name == "." || name == ".." {
+			return true
+		}
+		if slices.Contains(otherDirectories[strings.TrimPrefix(filepath.ToSlash(path), "../../")], name) {
 			return true
 		}
 		*checked++
@@ -134,7 +182,7 @@ func checkBoardPathJoins(t *testing.T, path string, checked *int) error {
 }
 
 func boardPathName(call *ast.CallExpr, path string) string {
-	if len(call.Args) >= 2 && selectorIs(call.Fun, "filepath", "Join") && dataDirectoryExpression(call.Args[0], path) {
+	if len(call.Args) >= 2 && selectorIs(call.Fun, "filepath", "Join") && dataDirectoryExpression(call.Args[0]) {
 		return stringLiteral(call.Args[1])
 	}
 	switch filepath.Base(path) {
@@ -186,15 +234,17 @@ func selectorIs(expr ast.Expr, pkg, method string) bool {
 	return ok && id.Name == pkg
 }
 
-func dataDirectoryExpression(expr ast.Expr, path string) bool {
+func dataDirectoryExpression(expr ast.Expr) bool {
 	switch x := expr.(type) {
 	case *ast.CallExpr:
 		return selectorIs(x.Fun, "paths", "DataDir")
 	case *ast.StarExpr:
 		id, ok := x.X.(*ast.Ident)
-		return ok && id.Name == "dir" && filepath.Base(filepath.Dir(path)) == "dibd"
+		return ok && id.Name == "dir"
 	case *ast.Ident:
-		return x.Name == "dir" && filepath.Base(filepath.Dir(path)) == "dibd"
+		return x.Name == "dir"
+	case *ast.SelectorExpr:
+		return x.Sel.Name == "dir" || x.Sel.Name == "Dir"
 	default:
 		return false
 	}
@@ -219,4 +269,55 @@ func stringLiteral(expr ast.Expr) string {
 	}
 	name, _ := strconv.Unquote(literal.Value)
 	return name
+}
+
+// repositoryConstants resolves names declared in another file or package, which
+// a single parsed file cannot.
+func repositoryConstants(t *testing.T, repo string) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	for _, tree := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(repo, tree), func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			if err != nil {
+				return err
+			}
+			for _, decl := range file.Decls {
+				group, ok := decl.(*ast.GenDecl)
+				if !ok || group.Tok != token.CONST {
+					continue
+				}
+				for _, spec := range group.Specs {
+					value := spec.(*ast.ValueSpec)
+					for i, name := range value.Names {
+						if i < len(value.Values) {
+							if text := stringLiteral(value.Values[i]); text != "" {
+								found[file.Name.Name+"."+name.Name] = text
+							}
+						}
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return found
+}
+
+func constantKey(expr ast.Expr, pkg string) string {
+	switch x := expr.(type) {
+	case *ast.Ident:
+		return pkg + "." + x.Name
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			return id.Name + "." + x.Sel.Name
+		}
+	}
+	return ""
 }

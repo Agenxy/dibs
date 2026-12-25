@@ -5,6 +5,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Upgrades no longer refuse a board because of Dibs' own files. 0.0.47 checks
+  the board folder before replacing anything, and that check did not know
+  `bridge-principals`, which bridges have created for Claude Code sessions
+  since 0.0.42. An affected upgrade stopped with "unclassified upgrade state"
+  and left the old version running. Upgrade to this version directly; do not
+  move that folder aside. The check now also knows the board link identity,
+  the keys enrolled by joined hosts and the human relay's files.
+- Board backups include the board link identity and the keys enrolled by joined
+  hosts. A board restored without them created a new link key, which differs
+  from the key its linked boards were given.
+
 ## [0.0.47] - 2026-12-25
 
 ### Fixed
