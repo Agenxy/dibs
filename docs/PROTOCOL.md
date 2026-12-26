@@ -83,6 +83,53 @@ this probe.
   thread produced `SessionStart` and `Stop` on the scratch board. These
   receipts exercise trust and tool execution before mailbox registration.
 
+### Harness survey, 2026-12-26 UTC
+
+Source entries use the checkouts' fetched `origin/HEAD`. Installed versions
+come from the local CLI or app bundle inspection. The earlier wire and
+delivery rows keep their measurement dates.
+
+| Harness | Fetched source | Installed inspection |
+|---|---|---|
+| Codex | `2c3aa99b28` retains the separate `mcp_2026_07_28` and `codex_apps_mcp_2026_07_28` flags and the wired `CoreHookMcpExecutor`. [Features](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/features/src/lib.rs) · [Hook wiring](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/core/src/session/session.rs) | PATH **0.177.4**. ChatGPT **26.1218.51550** bundles **0.180.0-alpha.5.1**. See the scratch rollout probe below. |
+| Claude Desktop | Installed bundle inspection | Claude Desktop **19.56994.1**. Claude Code on PATH **2.1.310**. |
+| opencode | `749499592f` still defaults configured servers to `auto` and attached connections without a protocol to `legacy`. The configured negotiation probes 2026-07-28 before legacy fallback. [Client](https://github.com/sst/opencode/blob/749499592f03a9d566f94e3a5feadb7f13cef7a8/packages/core/src/mcp/client.ts) · [Schema](https://github.com/sst/opencode/blob/749499592f03a9d566f94e3a5feadb7f13cef7a8/packages/schema/src/mcp.ts) | **local**. |
+| pi-mono | `32ce1851c8` keeps `LATEST_PROTOCOL_VERSION = "2025-11-25"` for `initialize`. Its client also supports explicit 2026-07-28 discovery and tries it after a qualifying `initialize` rejection in `auto` mode. That path was already present at the December 24 revision. [Client](https://github.com/badlogic/pi-mono/blob/32ce1851c8520a089e300bfad3570d29b02f0fe4/packages/mcp/src/client.ts) | **0.84.2**. The installed CLI's MCP behavior remains unmeasured. |
+| Antigravity desktop | Installed bundle inspection | **2.43.1**. |
+| Gemini CLI | `65067659da` still pins `@modelcontextprotocol/sdk` **1.32.2**. The literal `2026-07-28` search under `packages/core/src` still has zero hits. [Core dependencies](https://github.com/google-gemini/gemini-cli/blob/65067659da4db7a7f354379b7aa118b3cf2b749a/packages/core/package.json) | **0.54.0-nightly.20260722.gf743ab579**. |
+| Hermes | `1d72dad181` still pins `mcp==2.3.0`. [Dependency manifest](https://github.com/NousResearch/hermes-agent/blob/1d72dad181d9413455b90e8fa876a21a63c9d4ae/pyproject.toml) | The survey shell found no `hermes` launcher on PATH. |
+
+Extension source checked separately. [ext-apps `28501ce9f6`](https://github.com/modelcontextprotocol/ext-apps/blob/28501ce9f6db6f3adf170915ebdbb2dac6915da3/package.json)
+declares package **2.2.0** and keeps the split client, core and server SDK
+2.x peers. ext-tasks remains at `09781e83a0`.
+
+#### Codex open-tool rollout probe, 2026-12-26 UTC
+
+The Codex [response-item schema](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/protocol/src/models.rs),
+[event schema](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/protocol/src/protocol.rs)
+and [rollout persistence policy](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/rollout/src/policy.rs)
+match the December 24 revision. The recorder change tightens Unix
+permissions on new files and directories. The existing paginated policy
+persists `event_msg/item_completed` in place of the legacy MCP completion
+event. Dibs's [open-call reader](../internal/harnessenv/wake_tool_calls.go)
+ignores `item_completed` and `thread_settings_applied`. It can close the
+call from the matching `response_item/function_call_output`.
+
+I ran a read-only stub MCP tool behind a barrier with private app-servers
+and a loopback model fixture. Both installed CLIs selected paginated history
+by default. While the tool was blocked, each rollout contained
+`task_started` and `function_call`. After it returned, each contained
+`item_completed` with a nested `McpToolCall` and a `function_call_output`
+with the original `call_id`. A second run on the bundled CLI using explicit
+legacy history wrote `mcp_tool_call_end` and the same response-item pair.
+Each run ended with `task_complete`.
+
+On the captured files, the Dibs 0.0.49 candidate reader at `6461de23`
+reported an open call while the barrier was held, cleared it after the
+reply before turn completion, and recognized the terminal event. Both the
+snapshot and append paths agreed. The runtime measurement covers the stdio
+MCP function call in a private `CODEX_HOME`.
+
 ### Codex hook continuity during upgrades, 2026-12-15
 
 The isolation test used Dibs 0.0.27, a main build, a private `CODEX_HOME`,
