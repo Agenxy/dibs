@@ -68,9 +68,9 @@ func wake835Joined(f hostHumanDaemonFixture, credential string, dropReport ...fu
 				return nil, fmt.Errorf("fixture dropped wake receipt before POST")
 			}
 			resp, err := f.join.Transport.RoundTrip(request)
-			if err == nil && isEventStream(resp) {
+			if err == nil && isEventStream(resp) && request.URL.Path == "/mcp" {
 				attach <- struct{}{}
-			} else if err == nil && request.Header.Get("Accept") == "text/event-stream" {
+			} else if err == nil && !isEventStream(resp) && request.Header.Get("Accept") == "text/event-stream" {
 				body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 				_ = resp.Body.Close()
 				resp.Body = io.NopCloser(bytes.NewReader(body))

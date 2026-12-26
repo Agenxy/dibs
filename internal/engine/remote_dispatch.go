@@ -170,10 +170,11 @@ func (e *Engine) enqueueRemoteWake(plan *wakePlan, agent string) (pendingWake, u
 		slog.Info("no wake: the host's bridge is not reading its requests", "agent", agent, "host", plan.host)
 		return pendingWake{}, 0 // keep the additional native check slot free
 	}
+	plan.request.TrackQueueOpen = b.tracksQueueOpen(plan.request)
 	req := plan.request
 	req.ID = hw.nextRequestIDLocked()
 	pending := pendingWake{
-		host: plan.host, bridge: b, ch: make(chan WakeResult, 1), plan: *plan,
+		host: plan.host, bridge: b, ch: make(chan WakeResult, 1), plan: *plan, sentAt: time.Now(),
 		native: req.AntigravityBinding != 0 || b.nativeApp && req.Surface == harnessenv.ChatGPTApp,
 	}
 	if hw.pending == nil {

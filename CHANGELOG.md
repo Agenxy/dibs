@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A joined ChatGPT host checks its own turn and open tool call before the hub
+  raises an unread-mail contact alert. If cold fallback queues input and
+  cannot open the thread, the host checks the retained input and reports a
+  contact on the correct computer. These read-only checks use the current,
+  enrolled host bridge. Queue admission and app input acceptance remain
+  separate from a mail read.
 - Dibs follows the first ChatGPT rollout when its sessions directory appears
   during watch registration or a temporary rollout is renamed during that
   registration. The watcher keeps reading turn activity used for unread-mail
