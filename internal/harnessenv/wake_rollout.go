@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -534,27 +535,70 @@ func relevantRolloutChange(event fsnotify.Event, thread string, dirs []string) b
 	})
 }
 
-func attachWakeRollout(w *fsnotify.Watcher, thread string, dirs []string) error {
+type rolloutWatchRegistration interface {
+	WatchList() []string
+	Add(string) error
+	Remove(string) error
+}
+
+func attachWakeRollout(w rolloutWatchRegistration, thread string, dirs []string) error {
+	wanted := wakeRolloutWatchTargets(thread, dirs)
+	// A directory can appear between choosing its nearest existing parent
+	// and subscribing to that parent. The new directory then creates files
+	// outside the watch. Recheck the targets while the old watches are
+	// armed. The normal creation sequence descends at most through
+	// sessions/year/month/day and then the rollout itself.
+	for range 6 {
+		if err := addRolloutWatches(w, wanted); err != nil {
+			return err
+		}
+		wanted = wakeRolloutWatchTargets(thread, dirs)
+		current := w.WatchList()
+		if !rolloutWatchesCover(current, wanted) {
+			continue
+		}
+		for _, path := range current {
+			if !wanted[path] {
+				_ = w.Remove(path)
+			}
+		}
+		return nil
+	}
+	return errors.New("rollout paths kept changing during watch registration")
+}
+
+func wakeRolloutWatchTargets(thread string, dirs []string) map[string]bool {
 	wanted := map[string]bool{}
 	for _, path := range codexTurnRollouts(codexHome(), thread) {
 		wanted[path] = true
 	}
 	if len(wanted) == 0 {
-		wanted = rolloutParentDirs(dirs)
+		return rolloutParentDirs(dirs)
 	}
-	for _, path := range w.WatchList() {
-		if wanted[path] {
-			delete(wanted, path)
-		} else {
-			_ = w.Remove(path)
-		}
-	}
+	return wanted
+}
+
+func addRolloutWatches(w rolloutWatchRegistration, wanted map[string]bool) error {
+	current := w.WatchList()
 	for path := range wanted {
-		if err := w.Add(path); err != nil && !os.IsNotExist(err) {
-			return err
+		if !slices.Contains(current, path) {
+			// kqueue can wrap an ENOENT from enumerating a directory
+			// entry that was just renamed into the real rollout.
+			if err := w.Add(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func rolloutWatchesCover(current []string, wanted map[string]bool) bool {
+	for path := range wanted {
+		if !slices.Contains(current, path) {
+			return false
+		}
+	}
+	return true
 }
 
 func rolloutParentDirs(dirs []string) map[string]bool {

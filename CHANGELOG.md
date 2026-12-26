@@ -13,6 +13,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   contact on the correct computer. These read-only checks use the current,
   enrolled host bridge. Queue admission and app input acceptance remain
   separate from a mail read.
+- Dibs follows the first ChatGPT rollout when its sessions directory appears
+  during watch registration or a temporary rollout is renamed during that
+  registration. The watcher keeps reading turn activity used for unread-mail
+  contact alerts.
 
 ## [0.0.49] - 2026-12-26
 
