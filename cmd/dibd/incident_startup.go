@@ -12,6 +12,13 @@ import (
 	"github.com/agenxy/dibs/internal/incidentfloor"
 )
 
+func prepareDaemonDirectory(opts *daemonOpts) error {
+	if err := prepareBoardDirectory(*opts.dir, *opts.check, *opts.relocate); err != nil {
+		return err
+	}
+	return preflightRelocation(*opts.dir, *opts.check, *opts.relocate, *opts.requireIncidentFloor)
+}
+
 func prepareCheckedBoardStartup(dir string, cfg Config, opts *daemonOpts) (string, func() error, core.Limits, error) {
 	var limits core.Limits
 	if err := checkBoardServingMode(dir, *opts.relocate); err != nil {

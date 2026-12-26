@@ -569,6 +569,81 @@ stopped-source receipt, not a receipt taken by starting its own copied data.
 See the protected system-service prerequisites below; signed custodian recovery
 is still required for incident restore and already numbered boards.
 
+### Convert an existing board during a planned move
+
+Do this only from a trusted stopped source. If the source may have been
+compromised, its receipt cannot establish custody. Follow the incident
+recovery procedure below. A numbered board, backup restore or rekeyed
+data-only copy requires signed custodian recovery.
+
+1. Stop and unregister the source writer and supervisor as above. Move the
+   stopped directory aside to fence the old service path. Take the receipt
+   on the original computer, using the retained directory, and carry it
+   independently of the copy. The board must record that original serving
+   computer. If it does not, start it once in ordinary mode with current
+   Dibs on the original computer, stop it, and take the receipt again.
+   Never start the copy to obtain the receipt, since that would record the
+   wrong computer.
+
+   ```sh
+   dibd -dir /absolute/stopped-source -incident-cut > /absolute/private/source-cut.json
+   ```
+
+2. Transfer the stopped directory with its private modes and its existing
+   `lock` file. Verify the file-by-file comparison in this runbook before
+   converting. The receipt covers node ID, serial, full ledger head, the
+   snapshot SHA-256 or explicit absence, and data-key and machine identities.
+   It does not check `admin.hash`, `local.secret`, TLS files, `dibs.toml`,
+   attachments or the other copied files. The transfer must preserve their
+   trusted contents. Leave the old writer fenced. If the source later gets
+   a join fence marker, retain the stopped cut from before that marker.
+3. For a move to a different computer, establish the destination host
+   identity as the account that will run Dibs. When Supgang is off, enroll
+   the destination's joined profile with a scoped host credential while
+   the old hub is reachable, then bind that verified profile before
+   stopping the source:
+
+   ```sh
+   dibs host bind --from /absolute/enrolled-destination-profile
+   ```
+
+   For a new computer with no local profile or HostID, use the verified
+   stopped copy and an unused local profile as described above:
+
+   ```sh
+   env DIBS_DIR=/absolute/unused-local-profile dibs host bind --new-board /absolute/stopped-destination
+   ```
+
+   Convert with the independently carried receipt. Use `-relocate` for a
+   direct copy to another computer. Omit it on the original computer and
+   keep a separate untouched stopped copy before changing the board.
+
+   ```sh
+   dibd -dir /absolute/stopped-destination -convert-incident-floor /absolute/private/source-cut.json -relocate
+   ```
+
+4. Start the destination with `-require-incident-floor`. Relocation finished
+   offline, so the service does not use `-relocate`. If the offline command was
+   interrupted, leave it stopped and rerun with the same receipt. Pending
+   conversion cannot be served in either startup mode. If the retry reports
+   existing outside incident authority, use
+   `dibd -check -require-incident-floor -dir /absolute/stopped-destination`
+   to verify a completed conversion before starting.
+
+Older dibd cannot open the converted board. Fence the converted writer and
+its supervisor before rolling back to a private working copy of the retained
+source. Rolling back to that source loses every write since conversion.
+For rollback on the same computer, use a different absolute board
+path. The outside incident record still belongs to the converted path, so
+legacy startup refuses the old data at that path even if you replace the
+directory contents. Keep that incident record. Point the daemon's service
+or supervisor at the rollback directory, set `DIBS_DIR` to that directory
+for local CLI and bridge profiles, and use ordinary startup with no
+`-require-incident-floor` or `-relocate`. Repoint explicit local connections
+to the rollback listener if its address changed. Verify the selected path
+with `dibs doctor` before restoring the supervisor. Never downgrade against
+the converted directory or run both writers.
+
 Protected restore and relocation stay fenced until a current signed recovery
 record from the independent backup-key custodian is verified and the restored
 board is reset to a new generation. A legacy backup with no number may be

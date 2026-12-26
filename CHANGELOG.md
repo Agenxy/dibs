@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A stopped legacy board can enter protected mode through
+  `dibd -convert-incident-floor`. It verifies a separately carried source
+  receipt and can complete a planned relocation offline before protected
+  startup.
+
 - The print-only macOS system-service plan supports `--require-incident-floor`
   for protected daemon startup, without changing ordinary XML or daily backups.
   Installed/loaded job comparisons recognize the flag. System doctor reports
