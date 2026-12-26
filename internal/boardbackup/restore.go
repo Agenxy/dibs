@@ -105,6 +105,7 @@ func restoreToNewDirectory(
 }
 
 func syncRestoreDirectories(dir string) error {
+	// #nosec G703 -- the caller created this private staged restore directory.
 	return filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return err
@@ -138,6 +139,10 @@ func CheckRestoreStart(dir string, relocate bool) error {
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("cannot validate restored board: %w", err)
+	}
+	if guard.State == rekeyDataState {
+		return errors.New("this copy contains re-encrypted board data only; " +
+			"keep it cold and finish replacing authority before promotion (docs/HUB-MOVE.md)")
 	}
 	if guard.State != "verified" || guard.Cut.Node == "" {
 		return errors.New("this backup restore is incomplete; extract into another new directory")
