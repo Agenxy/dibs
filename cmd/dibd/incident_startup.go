@@ -102,9 +102,13 @@ func reportIncidentProtection(next http.Handler, dir string, protected bool) htt
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(incidentfloor.ModeHeader, mode)
-		if custody != "" {
-			w.Header().Set(incidentfloor.CustodyHeader, custody)
+		// The auth gate also forwards public liveness and self-authenticating
+		// human routes. Expose protection and custody only on the board APIs.
+		if r.URL.Path == "/mcp" || r.URL.Path == "/api/board" {
+			w.Header().Set(incidentfloor.ModeHeader, mode)
+			if custody != "" {
+				w.Header().Set(incidentfloor.CustodyHeader, custody)
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -22,13 +22,14 @@ const (
 type systemServicePlan struct {
 	user, group, home, dir, program, logs string
 	backup                                bool
+	requireIncidentFloor                  bool
 	hour, minute                          int
 }
 
 const systemServiceHelp = `Print a macOS system LaunchDaemon plan; change nothing.
 
   dibs configure --system-service --user NAME --group NAME --home ABSOLUTE
-    --dir ABSOLUTE --program ABSOLUTE_DIBD --log-dir ABSOLUTE
+    --dir ABSOLUTE --program ABSOLUTE_DIBD --log-dir ABSOLUTE [--require-incident-floor]
   dibs backup schedule --system-service --user NAME --group NAME --home ABSOLUTE
     --dir ABSOLUTE --program ABSOLUTE_DIBS --log-dir ABSOLUTE [--hour 3 --minute 30]
 
@@ -69,6 +70,9 @@ func parseSystemServicePlan(args []string, backup bool) (systemServicePlan, bool
 	if backup {
 		fs.IntVar(&p.hour, "hour", 3, "local hour, 0..23")
 		fs.IntVar(&p.minute, "minute", 30, "local minute, 0..59")
+	} else {
+		fs.BoolVar(&p.requireIncidentFloor, "require-incident-floor", false,
+			"require protected startup; does not convert an existing board")
 	}
 	if err := fs.Parse(args); err != nil {
 		return p, false, err
@@ -156,7 +160,11 @@ func (p systemServicePlan) arguments() []string {
 	if p.backup {
 		return []string{p.program, "backup", "run", "--scheduled"}
 	}
-	return []string{p.program, "-dir", p.dir}
+	args := []string{p.program, "-dir", p.dir}
+	if p.requireIncidentFloor {
+		args = append(args, "-require-incident-floor")
+	}
+	return args
 }
 
 func (p systemServicePlan) plist() string {
