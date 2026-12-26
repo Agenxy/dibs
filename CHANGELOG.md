@@ -13,6 +13,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the authenticated daemon's mode and treats service-file disagreements as
   problems. Printed prerequisites require a new empty or already protected
   board; existing ordinary boards need verified offline conversion first.
+  The authenticated board response carries the real daemon's mode, like MCP;
+  unauthenticated requests and public liveness do not expose it.
 
 - A service can require protected startup using `dibd -require-incident-floor`.
   A protected server validates its ledger's incident generation against its

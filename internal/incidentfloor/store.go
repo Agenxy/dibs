@@ -33,7 +33,7 @@ const (
 	creating = "creating"
 	ready    = "ready"
 	pending  = "pending"
-	// ModeHeader is returned by the coordination MCP endpoint after startup.
+	// ModeHeader is returned on authenticated MCP and board responses after startup.
 	ModeHeader = "X-Dibs-Incident-Protection"
 )
 
