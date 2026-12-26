@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Agenxy
 
+//go:build darwin || linux
+
 package main
 
 import (
@@ -27,6 +29,7 @@ import (
 	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 type protectedArchiveFixture struct {
@@ -52,7 +55,10 @@ type archiveFixtureSource struct {
 
 func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) protectedArchiveFixture {
 	t.Helper()
-	dir, home := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	dir, home := filepath.Join(privateDaemonFixtureDir(t), "source"), privateDaemonFixtureDir(t)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	flag := "-incident-cut"
 	if fresh {
 		bootIncidentMachine(t, home, dir, restoreFixtureSource, "", "-require-incident-floor")
@@ -195,7 +201,7 @@ func recordArchiveFixtureFolders(
 
 func runCustodyIntakeFixture(t *testing.T, ctx context.Context, bin string, args ...string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := procexec.Command(ctx, bin, args...)
 	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
 	return cmd.CombinedOutput()
 }
@@ -310,7 +316,7 @@ func assertIncidentCommandRefused(t *testing.T, home, want string, args ...strin
 	assertIncidentCommandRefusedOn(t, home, restoreFixtureTarget, want, args...)
 }
 
-func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, args ...string) {
+func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, args ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -319,6 +325,7 @@ func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, ar
 	if err == nil || !strings.Contains(string(out), want) {
 		t.Fatalf("want refusal %q, got %v\n%s", want, err, out)
 	}
+	return out
 }
 
 func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
@@ -488,7 +495,7 @@ func authorizeRestoreThroughCLI(
 		"--reason", "previous writer exited", "--credential-review", "fixture authority reviewed", "--accept-older-cut",
 	}
 	assertCustodyAuthorizationGuards(t, ctx, f.custodian, bin, status.Checkpoint, args)
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := procexec.Command(ctx, bin, args...)
 	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
 	var description bytes.Buffer
 	cmd.Stderr = &description
@@ -525,7 +532,7 @@ func assertCustodyAuthorizationGuards(
 		if trial.flag == "--reason" {
 			rejected = append(rejected, "--credential-review", strings.Repeat(">", 1024))
 		}
-		cmd := exec.CommandContext(ctx, bin, rejected...)
+		cmd := procexec.Command(ctx, bin, rejected...)
 		cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
 		if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte(trial.want)) {
 			t.Fatalf("custody authorization must refuse %s: %v, %s", trial.flag, err, out)
@@ -598,7 +605,7 @@ func assertIncompleteRestoreCold(t *testing.T, home, final string) {
 
 func restoreFixtureCrash(t *testing.T, ctx context.Context, home, final, cold, file, phase string) {
 	t.Helper()
-	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestProtectedRestoreSurvivesEachPublicationExit$")
+	child := procexec.Command(ctx, os.Args[0], "-test.run=^TestProtectedRestoreSurvivesEachPublicationExit$")
 	child.Env = append(nativeProbeEnv(home, "", ""), "DIBS_MACHINE_ID="+restoreFixtureTarget,
 		"DIBS_TEST_RESTORE_EXIT="+phase, "DIBS_TEST_RESTORE_GRANT="+file,
 		"DIBS_TEST_RESTORE_FINAL="+final, "DIBS_TEST_RESTORE_COLD="+cold)

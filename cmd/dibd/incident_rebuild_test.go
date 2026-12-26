@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Agenxy
 
+//go:build darwin || linux
+
 package main
 
 import (
@@ -92,7 +94,8 @@ func TestProtectedSameComputerRebuildRequiresAnExplicitFreshGrant(t *testing.T) 
 		t.Fatal(err)
 	}
 	args[1] = f.source
-	assertIncidentCommandRefusedOn(t, home, restoreFixtureSource, "already has incident authority", args...)
+	out := assertIncidentCommandRefusedOn(t, home, restoreFixtureSource, "already has incident authority", args...)
+	t.Logf("retired profile refused a new restore challenge: %s", out)
 }
 
 func startRebuildFixtureWriter(t *testing.T, f protectedArchiveFixture) (string, func(), func() string) {
