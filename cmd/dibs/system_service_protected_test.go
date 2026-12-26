@@ -68,7 +68,7 @@ func checkProtectedPlanCustodyOrder(t *testing.T, instructions string) {
 	for _, step := range []string{
 		"already protected",
 		"dibd -dir <stopped-source> -incident-cut",
-		"dibd -dir <stopped-destination> -enroll-incident-custody <board-enrollment.json> -custodian-pin <verified-public-pin>",
+		"dibd -dir <stopped-destination> -enroll-incident-custody <enrollment.json> -custodian-pin <verified-public-pin>",
 		"dibd -dir <stopped-destination> -convert-incident-floor",
 		"New empty boards initialize on their first protected daemon start.",
 		"dibd -dir <new-protected-board> -incident-enrollment-cut",
