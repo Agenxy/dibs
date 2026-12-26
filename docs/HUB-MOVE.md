@@ -787,10 +787,15 @@ Per-user configure/removal and backup timer installation refuse for this board.
 If the server is not confirmed running, bootout the exact system job first,
 verify explicit absence, and only then read `<board>/dibd.log` as the service
 account. KeepAlive otherwise retries a refused start, appending to the log each
-time. `dibd.log` has no built-in size cap or rotation; the 2,048-record API log
-ring is only an in-memory tail and does not bound this file. Do not widen log
-permissions to inspect it, delete it under a running daemon, or repeatedly
-bootstrap before correcting the refusal. No log-cap mechanism is added here.
+time. Normal private `dibd.log` rotates after **20 MiB**, retaining three older
+files. Size is checked before startup appends and after managed log writes;
+this is **not a hard byte cap**. Raw writes and bursts can overshoot until the
+next check, and a rotation failure warns without stopping the server. Fallback
+and launchd logs are not rotated by this policy. The 2,048-record API log ring
+is only an in-memory tail, not a disk-log cap. Do not widen log permissions to
+inspect it, delete it under a running daemon, or repeatedly bootstrap before
+correcting the refusal. See [private service diagnostics](INSTALL.md#private-service-diagnostics)
+for the descriptor, ownership and retention boundaries.
 
 ### Observe before trusting the installation
 
