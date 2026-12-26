@@ -11,6 +11,7 @@ import (
 	"debug/gosym"
 	"debug/macho"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -28,9 +29,10 @@ func TestHumanAuthorityFixtureNotLinkedIntoReleaseBinaries(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	cmd := procexec.Command(ctx, "go", "build", "-p", "1", "-ldflags=-s -w", "-o", dir+string(filepath.Separator),
+	cmd := procexec.Command(ctx, "go", "build", "-p", "1", "-trimpath", "-ldflags=-s -w -buildid=", "-o", dir+string(filepath.Separator),
 		"./cmd/dibd", "./cmd/dibs")
 	cmd.Dir = repoRoot(t)
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0") // same static/stripped profile as production; not a stamp/install proof
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build stripped release images: %v\n%s", err, output)
 	}

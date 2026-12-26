@@ -6,6 +6,7 @@ package engine
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -38,8 +39,10 @@ func TestHumanAuthorityProtectedSavedBearerRefusesAtWriterIngress(t *testing.T) 
 				}
 				switch action {
 				case "send":
-					_, err = e.Do(t.Context(), &core.Op{Kind: core.OpSendMessage, Token: token,
-						To: target["agent_id"].(string), MsgType: core.MsgNotify, Body: "fixture"})
+					_, err = e.Do(t.Context(), &core.Op{
+						Kind: core.OpSendMessage, Token: token,
+						To: target["agent_id"].(string), MsgType: core.MsgNotify, Body: "fixture",
+					})
 				case "update":
 					_, err = e.Do(t.Context(), &core.Op{Kind: core.OpUpdate, Token: token, Name: "renamed-fixture"})
 				case "answer":
@@ -133,5 +136,37 @@ func TestHumanAuthorityOffOpAdmissionDoesNotNeedState(t *testing.T) {
 	e := &Engine{}
 	if err := e.admitHumanAuthorityOpLocked(&core.Op{Kind: "unknown-fixture-op", Token: "fixture-token"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHumanAuthorityProtectedSavedAdminBearerCannotMintHostCredential(t *testing.T) {
+	e := humanAuthorityInternalFixture(t)
+	human, token, err := e.HumanAgent(t.Context())
+	if err != nil || human == "" || token == "" {
+		t.Fatal("fixture human recipient was not created")
+	}
+	// This models an admin role already present in an older ledger. It does
+	// not prove a protected runtime grant, independent helper, or trusted seat.
+	before, err := e.query(t.Context(), func() core.Result {
+		op := &core.Op{Kind: core.OpGrantRole, To: human, Mode: core.RoleAdmin}
+		if err := e.state.Admit(op); err != nil {
+			return core.Result{"error": err}
+		}
+		if _, err := e.applyAndLedger(op, time.Now()); err != nil {
+			return core.Result{"error": err}
+		}
+		return core.Result{"serial": e.state.Serial, "admin": e.state.AgentByToken(token).IsAdmin()}
+	})
+	if err != nil || before["admin"] != true {
+		t.Fatal("fixture saved bearer does not actually have its historical admin role")
+	}
+	_, err = e.HostCredentialByAgent(t.Context(), token, "add", "fixture-other-host", "fixture")
+	var refused *core.Error
+	if !errors.As(err, &refused) || refused.Code != "E_HUMAN_AUTHORITY" || refused.Hint == "" {
+		t.Errorf("saved admin bearer bypassed the query-based host mutation: %v", err)
+	}
+	after, err := e.query(t.Context(), func() core.Result { return core.Result{"serial": e.state.Serial} })
+	if err != nil || after["serial"] != before["serial"] {
+		t.Fatal("refused saved admin bearer changed replayable state")
 	}
 }

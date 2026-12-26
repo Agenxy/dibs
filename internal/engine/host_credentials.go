@@ -156,28 +156,7 @@ func (e *Engine) hostCredential(
 			HostCredential: &core.HostCredential{HostID: host},
 		}
 	case "list":
-		return e.query(ctx, func() core.Result {
-			if !human {
-				actor := e.state.AgentByToken(token)
-				if err := e.admitHumanAuthorityActorLocked(actor, core.HumanAuthorityHostCredential); err != nil {
-					return core.Result{"error": err}
-				}
-				if _, err := e.state.HostCredentialAdmin(token); err != nil {
-					return core.Result{"error": err}
-				}
-			}
-			ids := make([]string, 0, len(e.state.HostCredentials))
-			for id := range e.state.HostCredentials {
-				ids = append(ids, id)
-			}
-			sort.Strings(ids)
-			hosts := make([]core.Result, 0, len(ids))
-			for _, id := range ids {
-				c := e.state.HostCredentials[id]
-				hosts = append(hosts, core.Result{"host_id": id, "label": c.Label, "revoked": c.Verifier == ""})
-			}
-			return core.Result{"hosts": hosts}
-		})
+		return e.listHostCredentials(ctx, token, human)
 	default:
 		return nil, &core.Error{
 			Code: "E_BAD_ARG", Msg: "unknown host credential action",
@@ -187,26 +166,35 @@ func (e *Engine) hostCredential(
 	return e.commitHostCredential(ctx, op, credential)
 }
 
+func (e *Engine) listHostCredentials(ctx context.Context, token string, human bool) (core.Result, error) {
+	return e.query(ctx, func() core.Result {
+		if !human {
+			actor := e.state.AgentByToken(token)
+			if err := e.admitHumanAuthorityActorLocked(actor, core.HumanAuthorityHostCredential); err != nil {
+				return core.Result{"error": err}
+			}
+			if _, err := e.state.HostCredentialAdmin(token); err != nil {
+				return core.Result{"error": err}
+			}
+		}
+		ids := make([]string, 0, len(e.state.HostCredentials))
+		for id := range e.state.HostCredentials {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		hosts := make([]core.Result, 0, len(ids))
+		for _, id := range ids {
+			c := e.state.HostCredentials[id]
+			hosts = append(hosts, core.Result{"host_id": id, "label": c.Label, "revoked": c.Verifier == ""})
+		}
+		return core.Result{"hosts": hosts}
+	})
+}
+
 func (e *Engine) commitHostCredential(ctx context.Context, op *core.Op, credential string) (core.Result, error) {
 	host := op.HostCredential.HostID
 	return e.query(ctx, func() core.Result {
-		if !op.HostAdmin {
-			actor, err := e.state.HostCredentialAdmin(op.Token)
-			if err != nil {
-				return core.Result{"error": err}
-			}
-			op.AgentID = actor.ID
-		}
-		if p, ok := HostPrincipalFrom(ctx); ok {
-			op.HostPrincipal = p
-		}
-		if op.Kind == core.OpHostCredentialAdd && e.canonicalHost(host) == e.HostID() {
-			return core.Result{"error": &core.Error{
-				Code: "E_HOST_ID", Msg: "the hub cannot be enrolled as a joined host",
-				Hint: "use the HostID printed by the joining machine",
-			}}
-		}
-		if err := e.state.Admit(op); err != nil {
+		if err := e.admitHostCredentialMutationLocked(ctx, op); err != nil {
 			return core.Result{"error": err}
 		}
 		active := e.state.HostCredentials[host]
@@ -225,4 +213,29 @@ func (e *Engine) commitHostCredential(ctx context.Context, op *core.Op, credenti
 		}
 		return res
 	})
+}
+
+// Keep authentication, request binding and admission together, before the
+// commit and issuance cancellation. All inputs here are already in memory.
+func (e *Engine) admitHostCredentialMutationLocked(ctx context.Context, op *core.Op) error {
+	if err := e.admitHumanAuthorityOpLocked(op); err != nil {
+		return err
+	}
+	if !op.HostAdmin {
+		actor, err := e.state.HostCredentialAdmin(op.Token)
+		if err != nil {
+			return err
+		}
+		op.AgentID = actor.ID
+	}
+	if p, ok := HostPrincipalFrom(ctx); ok {
+		op.HostPrincipal = p
+	}
+	if op.Kind == core.OpHostCredentialAdd && e.canonicalHost(op.HostCredential.HostID) == e.HostID() {
+		return &core.Error{
+			Code: "E_HOST_ID", Msg: "the hub cannot be enrolled as a joined host",
+			Hint: "use the HostID printed by the joining machine",
+		}
+	}
+	return e.state.Admit(op)
 }
