@@ -256,7 +256,7 @@ func ensureGenesisLedger(dir string, rec Record, limits core.Limits) error {
 	if err != nil {
 		return err
 	}
-	err = writeGenesis(log, rec, limits)
+	err = writeFloor(log, core.NewState(rec.Board, limits), rec.Floor)
 	if err = errors.Join(err, log.Close()); err != nil {
 		return err
 	}
@@ -266,9 +266,8 @@ func ensureGenesisLedger(dir string, rec Record, limits core.Limits) error {
 	return syncDirectory(dir)
 }
 
-func writeGenesis(log *ledger.Ledger, rec Record, limits core.Limits) error {
-	state := core.NewState(rec.Board, limits)
-	op := &core.Op{Kind: core.OpRecordIncidentFloor, IncidentFloor: rec.Floor, IncidentOffline: true}
+func writeFloor(log *ledger.Ledger, state *core.State, floor core.IncidentFloor) error {
+	op := &core.Op{Kind: core.OpRecordIncidentFloor, IncidentFloor: floor, IncidentOffline: true}
 	if err := state.Admit(op); err != nil {
 		return err
 	}
@@ -295,26 +294,31 @@ func readKeyID(dir string) (string, error) {
 }
 
 func readBoard(dir string, limits core.Limits) (*core.State, string, error) {
-	node, err := localtransport.ReadPrivateSingleFile(filepath.Join(dir, "node_id"))
-	if err != nil {
-		return nil, "", err
-	}
-	keyID, err := readKeyID(dir)
-	if err != nil {
-		return nil, "", err
-	}
-	box, err := ledger.LoadKey(filepath.Join(dir, "key"))
-	if err != nil {
-		return nil, "", err
-	}
-	l, err := ledger.OpenReadOnly(filepath.Join(dir, "ledger.jsonl"), string(node), box)
+	l, node, keyID, err := openBoard(dir)
 	if err != nil {
 		return nil, "", err
 	}
 	defer func() { _ = l.Close() }()
-	state := core.NewState(string(node), limits)
+	state := core.NewState(node, limits)
 	if _, err := l.Replay(state); err != nil {
 		return nil, "", err
 	}
 	return state, keyID, nil
+}
+
+func openBoard(dir string) (*ledger.Ledger, string, string, error) {
+	node, err := localtransport.ReadPrivateSingleFile(filepath.Join(dir, "node_id"))
+	if err != nil {
+		return nil, "", "", err
+	}
+	keyID, err := readKeyID(dir)
+	if err != nil {
+		return nil, "", "", err
+	}
+	box, err := ledger.LoadKey(filepath.Join(dir, "key"))
+	if err != nil {
+		return nil, "", "", err
+	}
+	l, err := ledger.OpenReadOnly(filepath.Join(dir, "ledger.jsonl"), string(node), box)
+	return l, string(node), keyID, err
 }

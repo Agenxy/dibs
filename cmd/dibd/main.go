@@ -118,6 +118,8 @@ type daemonOpts struct {
 	rekeyData            *string
 	rekeyIncident        *string
 	requireIncidentFloor *bool
+	incidentCut          *bool
+	convertIncidentFloor *string
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
@@ -157,6 +159,9 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	o.relocate = fs.Bool("relocate", false,
 		"this data directory was copied here from another computer, which is fenced: serve it "+
 			"here, and keep the agents of the computer it left as that computer's (docs/STANDBY.md)")
+	o.incidentCut = fs.Bool("incident-cut", false, "print a verified cut from an explicitly selected stopped legacy board")
+	o.convertIncidentFloor = fs.String("convert-incident-floor", "",
+		"convert a stopped legacy board with a receipt measured on the independently verified source")
 	o.requireIncidentFloor = fs.Bool("require-incident-floor", false,
 		"require matching outside incident authority before serving this board")
 	o.rekeyData = fs.String("rekey-data", "",
@@ -207,6 +212,9 @@ func run() error {
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		return err
 	}
+	if incidentConversionRequested(flag.CommandLine) {
+		return incidentConversionCommand(flag.CommandLine, opts)
+	}
 	if rekeyRequested(flag.CommandLine) {
 		return rekeyDataCommand(flag.CommandLine, opts)
 	}
@@ -242,7 +250,7 @@ func run() error {
 	if *opts.unfence {
 		return unfenceBoard(opts)
 	}
-	if err := prepareBoardDirectory(*dir, *check, *opts.relocate); err != nil {
+	if err := prepareDaemonDirectory(opts); err != nil {
 		return err
 	}
 	cfg, err := loadConfigWithPublicFlags(*dir, opts, flag.CommandLine)
@@ -250,9 +258,6 @@ func run() error {
 		return fmt.Errorf("reading %s/dibs.toml: %w", *dir, err)
 	}
 	if err := checkPrivateTLSKey(cfg.TLSKey); err != nil {
-		return err
-	}
-	if err := preflightRelocation(*dir, *check, *opts.relocate, *opts.requireIncidentFloor); err != nil {
 		return err
 	}
 	if !*check {
