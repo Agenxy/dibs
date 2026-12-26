@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -225,10 +226,11 @@ func (d *diagnosis) willTightenSelectedIPC(root privateAuditRoot, path string, e
 }
 
 func isPrivateServiceLog(name string) bool {
-	for _, reserved := range privatelog.ServiceLogNames() {
-		if name == reserved {
-			return true
-		}
+	if name == privatelog.RotationLockName {
+		return true // same private, one-link metadata contract, not log contents
+	}
+	if slices.Contains(privatelog.ServiceLogNames(), name) {
+		return true
 	}
 	return name == "host-bridge.log" || name == "backup.log" ||
 		(strings.HasSuffix(name, ".log") && (strings.HasPrefix(name, "dibd.fallback-") ||

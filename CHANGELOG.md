@@ -13,6 +13,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   not a hard disk ceiling. Rotation rebinds stdout, stderr and independent
   crash output, refuses unsafe archives, and warns once without stopping the
   board if rotation fails. Doctor reports current and retained log sizes.
+  A private lifetime lock keeps refused parallel startups from moving the
+  live daemon's log; a late owner reopens the current sink before rotating.
   Console/journal logging and fallback/bridge/backup logs are unchanged.
 
 ### Added

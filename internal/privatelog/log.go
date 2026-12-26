@@ -74,10 +74,14 @@ func Configure(dir, name string) {
 	}
 	crashErr := debug.SetCrashOutput(f, debug.CrashOptions{})
 	if err := redirect(f); err != nil {
+		if current != nil {
+			current.releaseOwnership()
+		}
 		_ = f.Close()
 		return // do not write a warning to an unsafe old fd
 	}
 	if serviceOutput.current != nil {
+		serviceOutput.current.releaseOwnership()
 		_ = serviceOutput.current.file.Close()
 	}
 	serviceOutput.current = current

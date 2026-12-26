@@ -276,6 +276,11 @@ a single large write or concurrent burst can overshoot. An already oversized
 file is archived at startup and ages out after three further rotations.
 Unsafe archive ownership, links, modes or ACLs refuse rotation, not serving;
 the current sink remains open and gets one warning until rotation recovers.
+The private `dibd.log.lock` gives one process rotation ownership until exit,
+without waiting in a log handler. Another startup can reach logging before
+it is refused by the board lock; nonholders only append, retry ownership
+at their next managed check, and reopen the current file when ownership
+changes rather than filling an old archive.
 Only those exact archive names are replaced; operator lookalikes are left
 alone. Fallback, host-bridge and backup logs are not rotated by this policy.
 Console/journal logging is unchanged. Linux uses this policy only with the

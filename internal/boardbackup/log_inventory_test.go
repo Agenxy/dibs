@@ -10,7 +10,7 @@ import (
 )
 
 func TestRotatedLogsAreDerivedAndLookalikesRemainUnknown(t *testing.T) {
-	for _, name := range append(privatelog.ServiceLogNames(), ".dibd-log-rotation-12345") {
+	for _, name := range append(privatelog.ServiceLogNames(), ".dibd-log-rotation-12345", privatelog.RotationLockName) {
 		class, ok := classification(name)
 		if !ok || class.kind != omitted {
 			t.Fatal("service-generated log would refuse an upgrade or enter a backup", name, class, ok)

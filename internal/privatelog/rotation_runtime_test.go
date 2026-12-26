@@ -30,7 +30,7 @@ func TestRotationRebindsRawStreamsAndIndependentCrashSink(t *testing.T) {
 				t.Fatalf("child %s: %v: %s", action, err, out)
 			}
 			files, err := os.ReadDir(dir)
-			if err != nil || len(files) != RetainedFiles+1 {
+			if err != nil || len(files) != RetainedFiles+2 {
 				t.Fatalf("retention: files=%v error=%v", files, err)
 			}
 			for i, name := range ServiceLogNames() {

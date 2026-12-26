@@ -32,6 +32,10 @@ var rotationThreshold string
 // A crash can leave one behind; upgrade inventory must recognize it too.
 const RotationTempPrefix = ".dibd-log-rotation-"
 
+// RotationLockName is never renamed or unlinked by rotation. A second startup
+// reaches logging before the board lock, so the mutex alone is insufficient.
+const RotationLockName = "dibd.log.lock"
+
 var serviceOutput = managedOutput{}
 
 type managedOutput struct {
@@ -44,6 +48,7 @@ type rotation struct {
 	path   string
 	limit  int64
 	warned bool
+	owner  *os.File
 }
 
 // Writer is the daemon's ordinary stderr writer, with a post-write rotation
@@ -62,15 +67,8 @@ func (w *managedOutput) Write(p []byte) (int, error) {
 }
 
 func (r *rotation) check() {
-	info, err := r.file.Stat()
-	if err == nil && info.Size() <= r.limit {
-		return
-	}
+	err := r.checkCurrent()
 	if err == nil {
-		err = r.rotate()
-	}
-	if err == nil {
-		r.warned = false
 		return
 	}
 	if !r.warned {
@@ -79,7 +77,7 @@ func (r *rotation) check() {
 		// itself an allowed single-write overshoot; serving keeps the old sink.
 		slog.New(slog.NewTextHandler(r.file, nil)).Warn("private service log rotation failed",
 			"err", err, "hint", "inspect the private log directory and exact dibd.log.1 through dibd.log.3 files; "+
-				"serving continues on the existing log")
+				"check dibd.log.lock too; serving continues on the existing log")
 	}
 }
 
