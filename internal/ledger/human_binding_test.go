@@ -34,7 +34,9 @@ func TestOperatorBindingRoundTripsThroughJournalAndSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	apply(t, s, l, op, t0)
-	assertOperatorBindingCut(t, s, reopen(t, path), ask)
+	t.Run("raw replay", func(t *testing.T) {
+		assertOperatorBindingCut(t, s, reopen(t, path), ask)
+	})
 	l.KeepHistory(time.Hour)
 	l.clock = func() time.Time { return t0.Add(2 * time.Hour) }
 	if _, err := l.Replay(core.NewState("test", s.Limits)); err != nil {
