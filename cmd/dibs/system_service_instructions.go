@@ -110,8 +110,12 @@ SERVER STARTUP DIAGNOSTICS (print only, not checked):
   redirected there; server.stdout.log and server.stderr.log may remain empty.
   Failures before redirection may still use those launchd files. An unusable
   normal log may cause a private fallback log under the same board directory.
-  dibd.log has no built-in size cap or rotation. KeepAlive can grow it on every
-  refused restart; the bounded API log tail is not a disk-log size bound.
+  Normal dibd.log rotates after 20 MiB, retaining three older files. Size is
+  checked before startup appends and after managed log writes. This is not a hard byte cap:
+  raw writes and bursts can overshoot until the next check. Rotation failures
+  warn without stopping the server. The bounded API tail is not a disk-log cap.
+  Fallback and launchd logs are not rotated by this policy. KeepAlive can still
+  add refusal output; stop the job before inspection and correct the refusal.
   Verify the matching CLI is installed beside dibd before using this command:
     %s
   Service-account doctor (explicit HOME and board, not root):

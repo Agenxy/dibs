@@ -265,6 +265,27 @@ Logging is not permission to take the board down. stderr and the Go runtime's
 independent [crash output](https://pkg.go.dev/runtime/debug#SetCrashOutput)
 point at the safe file, so panic traces survive too.
 
+The normal `dibd.log` rotates after **20 MiB**, keeping `dibd.log.1`,
+`dibd.log.2` and `dibd.log.3` (newest first). The current file keeps its name.
+Rotation checks size at startup before appending, and after each managed log
+write, without a timer or relay process. It rebinds stdout, stderr and the
+runtime's independent crash descriptor. A write already in progress can
+finish in the old file. This is a threshold, **not a strict byte ceiling**:
+raw descriptor output counts at the next managed line or process start, and
+a single large write or concurrent burst can overshoot. An already oversized
+file is archived at startup and ages out after three further rotations.
+Unsafe archive ownership, links, modes or ACLs refuse rotation, not serving;
+the current sink remains open and gets one warning until rotation recovers.
+The private `dibd.log.lock` gives one process rotation ownership until exit,
+without waiting in a log handler. Another startup can reach logging before
+it is refused by the board lock; nonholders only append, retry ownership
+at their next managed check, and reopen the current file when ownership
+changes rather than filling an old archive.
+Only those exact archive names are replaced; operator lookalikes are left
+alone. Fallback, host-bridge and backup logs are not rotated by this policy.
+Console/journal logging is unchanged. Linux uses this policy only with the
+existing `DIBS_SERVICE_LOG=1` opt-in or an inherited data log.
+
 `dibs doctor` reports exposed private data and unsafe old log paths without
 changing their modes or stripping ACLs. It audits the selected profile,
 default/joined profiles, service settings and the current project's Dibs
@@ -272,6 +293,9 @@ monitor state. Add custom monitor/credential paths or backup archives with
 repeatable `--private-path <absolute-private-Dibs-path>`. The metadata scan
 groups problems by cause and folder. Each finding shows up to eight names and
 the number of other affected objects.
+It also reports byte sizes for the current daemon log and its three retained
+files, without reading contents or rotating them. Unsafe or unreadable logs
+make the size report PARTIAL with an UNKNOWN total, never zero.
 Retained software rollback directories use the backup inventory: their
 top-level owner/type and private parent are checked, and their public program
 contents are summarized without consuming the private-state scan budget.

@@ -171,7 +171,7 @@ func (e *Engine) checkQueuedOpenContact(agent string, pending queuedOpenContact,
 				e.wakeContext, queue.ProbeBinary, pending.plan.thread, queue.IssuedAt, now.Add(-contactActivityGrace))
 		}
 		observedAt := time.Now()
-		turn := harnessenv.ReadWakeTurn(pending.plan.thread, observedAt)
+		turn := harnessenv.ReadWakeTurnContext(e.wakeContext, pending.plan.thread, observedAt)
 		if turn.State == harnessenv.TurnUnknown && !turn.ObservedAt.After(probed.ObservedAt) {
 			turn = probed
 		}
@@ -208,7 +208,7 @@ func (e *Engine) finishQueuedOpenObservation(
 		lastStart = laterContactTime(lastStart, turn.StartedAt)
 	}
 	e.settleQueuedOpenTurn(l, &pending, turn)
-	if recentWakeTurn(turn, now) {
+	if e.recentWakeTurn(turn, now) {
 		if !pending.busySince.Equal(turn.StartedAt) {
 			for _, m := range e.state.Inbox(l.ID) {
 				if queuedContactMail(pending.plan, l.ID, m) {

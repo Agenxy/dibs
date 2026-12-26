@@ -75,10 +75,16 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 			board := filepath.Join(workspace, "board 'quoted' & <kept>")
 			doctor := "sudo -u " + shellArg("board_svc") + " /usr/bin/env HOME=" + shellArg(filepath.Join(workspace, "home")) +
 				" DIBS_DIR=" + shellArg(board) + " " + shellArg(filepath.Join(workspace, "programs", "dibs")) + " doctor --json"
-			for _, want := range []string{"Before bootstrap", shellArg(filepath.Join(board, "dibd.log")), doctor, "no built-in size cap"} {
+			for _, want := range []string{
+				"Before bootstrap", shellArg(filepath.Join(board, "dibd.log")), doctor,
+				"20 MiB", "three older files", "not a hard byte cap", "Fallback and launchd logs are not rotated",
+			} {
 				if !strings.Contains(stderr.String(), want) {
 					t.Errorf("server procedure omitted %q", want)
 				}
+			}
+			if strings.Contains(stderr.String(), "no built-in size cap") {
+				t.Error("printed procedure still denies the daemon's rotation policy")
 			}
 			stopFirst := strings.Index(stderr.String(), "If the server is not confirmed running")
 			readAfter := strings.Index(stderr.String(), "Read startup log AFTER bootout")
