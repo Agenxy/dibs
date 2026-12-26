@@ -29,7 +29,7 @@ func RequireMode(dir string, marked bool) error {
 		return errors.New("this board requires -require-incident-floor in the daemon service settings")
 	}
 	store, err := ForProfile(dir)
-	if errors.Is(err, errNoOutsideStore) {
+	if errors.Is(err, errNoOutsideStore) || errors.Is(err, errStoreInsideBoard) {
 		return nil // ordinary legacy startup does not require an incident store
 	}
 	if err != nil {

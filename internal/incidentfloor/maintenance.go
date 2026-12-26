@@ -14,7 +14,9 @@ import (
 
 // CheckLegacyFenceRemoval permits old maintenance commands only on a
 // verifiably legacy board. It does not consider absence of the outside floor
-// to be evidence that a board is legacy. Hold the board writer lock.
+// to be evidence that a board is legacy. Startup calls this once before it
+// creates files, then calls it again under the writer lock before changing
+// the board or its host authority.
 func CheckLegacyFenceRemoval(dir string) error {
 	if err := checkOutsideForFenceRemoval(dir); err != nil {
 		return err
@@ -47,7 +49,7 @@ func CheckLegacyFenceRemoval(dir string) error {
 
 func checkOutsideForFenceRemoval(dir string) error {
 	store, err := ForProfile(dir)
-	if errors.Is(err, errNoOutsideStore) {
+	if errors.Is(err, errStoreInsideBoard) {
 		return nil // a legacy container may keep the board at HOME
 	}
 	if err != nil {

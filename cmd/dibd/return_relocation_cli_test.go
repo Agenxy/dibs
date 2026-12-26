@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -24,6 +25,7 @@ import (
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/hostidentity"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/supgang"
@@ -42,6 +44,40 @@ func TestRelocationRecoversAfterEveryFilesystemCrashPoint(t *testing.T) {
 	t.Run("bound-with-supgang-stopped", func(t *testing.T) {
 		proveRelocationCrashPoints(t, binary, helper, true)
 	})
+}
+
+func TestMarkedPlainCopyRelocationLeavesBoardAndHostUnchanged(t *testing.T) {
+	binary, helper := buildRelocationCrashFixture(t)
+	for _, snapshotOnly := range []bool{false, true} {
+		name := "journal"
+		if snapshotOnly {
+			name = "snapshot"
+		}
+		t.Run(name, func(t *testing.T) {
+			sourceHome, destinationHome := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+			dir := privateDaemonFixtureDir(t)
+			bootIncidentFixture(t, sourceHome, dir, "", "-require-incident-floor")
+			if snapshotOnly {
+				compactProtectedFixture(t, dir)
+			}
+			// Model a plain cold copy on the destination, without a restore
+			// marker or authority from the source machine.
+			if err := os.Remove(filepath.Join(dir, "lock")); err != nil {
+				t.Fatal(err)
+			}
+			boardBefore, homeBefore := fixtureBoardBytes(t, dir), fixtureBoardBytes(t, destinationHome)
+			env := relocationCLIEnv(t, dir, helper, strings.Repeat("c", 64))
+			env = append(env, "HOME="+destinationHome)
+			result := runRelocationCLI(t, binary, dir, env, "", "-relocate")
+			if result.code == 0 || !strings.Contains(result.log, "signed custodian recovery") {
+				t.Fatalf("marked copy was not refused by the incident preflight: %+v", result)
+			}
+			if !maps.Equal(boardBefore, fixtureBoardBytes(t, dir)) ||
+				!maps.Equal(homeBefore, fixtureBoardBytes(t, destinationHome)) {
+				t.Fatal("refused relocation changed board files or the destination's authority")
+			}
+		})
+	}
 }
 
 func proveRelocationCrashPoints(t *testing.T, binary, helper string, bound bool) {
@@ -75,6 +111,14 @@ func proveRelocationCrashPoints(t *testing.T, binary, helper string, bound bool)
 				}
 			}
 			if err := os.WriteFile(filepath.Join(dir, "node_id"), []byte(boardNode), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// Supply an actual stopped journal and key before asking
+			// startup to verify that this is a legacy copy.
+			if _, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "ledger.jsonl"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			env := relocationCLIEnv(t, dir, helper, a)
