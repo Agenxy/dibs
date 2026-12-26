@@ -175,10 +175,12 @@ func rollbackCutHead(l *ledger.Ledger, wanted uint64, current Manifest, recorded
 	return recorded
 }
 
+const quarantinedState = "quarantined"
+
 // QuarantineUpgradeBoard fences the newer data copy before it leaves the
 // active path. Older readers already respect the restore marker.
 func QuarantineUpgradeBoard(dir string, cut Manifest) error {
-	want := restoreGuard{State: "quarantined", Cut: receiptCut(cut)}
+	want := restoreGuard{State: quarantinedState, Cut: receiptCut(cut)}
 	var saved restoreGuard
 	err := readSmallJSON(filepath.Join(dir, RestoreMarker), 16<<10, &saved)
 	if errors.Is(err, os.ErrNotExist) {

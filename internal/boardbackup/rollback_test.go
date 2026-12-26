@@ -68,6 +68,25 @@ func TestUpgradeRollbackStagesColdCopyAndNamesTheDiscardedOperations(t *testing.
 	if err := CheckRestoreStart(dir, true); err == nil {
 		t.Fatal("quarantined board could become a second writer")
 	}
+	// Only the board put back at its selected cut can lose the marker.
+	if err := QuarantineUpgradeBoard(stage, saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := FinishRollback(dir, saved); err == nil || CheckRestoreStart(dir, true) == nil {
+		t.Fatal("rollback opened the newer quarantined board:", err)
+	}
+	if err := FinishRestore(stage); err == nil || CheckRestoreStart(stage, true) == nil {
+		t.Fatal("an ordinary restore opened a quarantined board:", err)
+	}
+	if err := FinishRollback(stage, saved); err != nil {
+		t.Fatal("the board put back at its selected cut stayed cold:", err)
+	}
+	if err := CheckRestoreStart(stage, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := FinishRollback(stage, saved); err != nil {
+		t.Fatal("a repeated resume did not accept the finished board:", err)
+	}
 }
 
 func TestUpgradeRollbackRecognizesADataOnlyStartupCut(t *testing.T) {
