@@ -101,6 +101,11 @@ func (d *diagnosis) run(verbose bool) error {
 	}
 	dir, inherited := selected.Dir, selected.Inherited
 	d.dataDir = dir
+	if !d.ipcPreflight {
+		if handled, err := d.runSystemLocal(dir); handled {
+			return err
+		}
+	}
 	d.checkUpgradeInventory(dir)
 	d.note("data directory source: " + selected.Source)
 	d.serviceDirectoryNote(selected)
@@ -138,7 +143,7 @@ func (d *diagnosis) run(verbose bool) error {
 			"run dibs mcp-config --board to enroll this host and import its own credential")
 	}
 
-	return d.runLocal(dir, verbose)
+	return d.runUserLocal(dir, verbose)
 }
 
 func (d *diagnosis) checkJoinListenerConfig(dir string) {

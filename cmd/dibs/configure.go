@@ -73,6 +73,9 @@ func serviceCommand(rest []string) error {
 		fmt.Print(serviceHelp)
 		return nil
 	}
+	if err := refuseSelectedSystemService("dibs configure --service"); err != nil {
+		return err
+	}
 	if remove {
 		return removeAppService()
 	}
@@ -80,6 +83,9 @@ func serviceCommand(rest []string) error {
 }
 
 func configure(args []string) error {
+	if len(args) > 0 && args[0] == "--system-service" {
+		return systemServiceCommand(args, false)
+	}
 	// `--service` is a different job from the wizard: it writes an init-system
 	// unit so the daemon outlives the shell. Handled here because that is where
 	// somebody setting Dibs up for real will look for it.
@@ -379,6 +385,9 @@ const configureHelp = `dibs configure [dir]: write the daemon's configuration
                       it comes back with your session: on a machine nobody
                       logs into, that is not at boot, and the command says so
                       for this machine and names the setting that changes it
+  --system-service    PRINT a macOS boot-time system LaunchDaemon plan only.
+                      Explicit account and absolute paths; no privileged work.
+                      Run dibs configure --system-service --help for the contract
 `
 
 // parseConfigureArgs reads EVERY argument before anything is decided.

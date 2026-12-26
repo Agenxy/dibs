@@ -54,7 +54,9 @@ counts unclassified top-level entries and includes a short sample of names.
    Use `--port` if the receiver uses a separate SSH port. The daily job starts
    at 03:30 local time by default. Run the installer again with `--hour` and
    `--minute` to change it. The previous generated unit is kept as `.replaced`.
-   The job uses a user LaunchAgent or a persistent
+   That last command is for a per-user installation only. For the dedicated
+   macOS system account, use the print-only plan below instead.
+   The per-user job uses a user LaunchAgent or a persistent
    systemd user timer and makes no agent wake calls. On macOS the account
    needs a logged-in user session. On Linux the timer needs an active user
    manager. [Apple launchd scheduling](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html) [systemd timer behavior](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
@@ -76,6 +78,46 @@ about 25 MB. That is roughly 25 MB sent daily and up to 800 MB for 32 copies,
 plus filtered credentials, controls and archive overhead. A working daily schedule
 puts about one day's writes at risk. Use the timestamp on the verified cut to
 measure the actual loss window.
+
+## Daily job for the macOS system service
+
+Use the **same dedicated non-admin account, group, HOME and board directory**
+as the server. Enroll and verify a manual backup under that account first.
+Neither this command nor server configure installs anything or runs sudo:
+
+```console
+dibs backup schedule --system-service --user <service-account> --group <service-group> --home <absolute-service-home> --dir <absolute-board-dir> --program <absolute-root-controlled-dibs> --log-dir <absolute-root-controlled-private-log-dir> --hour 3 --minute 30
+```
+
+Save stdout as `org.agenxy.dibs.backup.system.plist` in the review directory.
+Stderr says **nothing was checked on this computer** and prints the exact
+administrator install, load, inspect, stop and remove commands. Review it with
+the server plan using [the system-service procedure](HUB-MOVE.md#system-service-under-a-dedicated-account).
+The separate system label prevents confusion with the per-user timer or
+server. Its arguments are the absolute CLI, `backup run --scheduled`; its
+calendar is daily at 03:30 local time by default. It has no KeepAlive loop,
+shell or agent-wake call, and bootstrap does not request an immediate run.
+
+The administrator verifies root control of the CLI and **every ancestor**,
+the account's non-admin status and the loaded job. Prepare account-owned 0600
+`backup.stdout.log` and `backup.stderr.log` under a protected private log
+parent. Keep the board and home 0700, and the backup configuration, signing
+key, SSH key and dedicated known_hosts private without extra ACL grants.
+The recovery private key stays on the separate recovery computer, never in
+the service account's board or home. `doctor` reports whatever it can read
+without root; missing account, loaded-job, ACL or key evidence is not checked.
+Do not relax permissions to make another account's diagnostic pass.
+
+Boot service does not make a powered-off Mac back up. launchd coalesces a
+calendar event missed during sleep when the computer wakes; a powered-off
+computer must reach a later schedule. Qualify volume unlock, networking and
+receiver availability, and measure an actual scheduled result. See
+[Apple's scheduling guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html).
+`--scheduled` still skips an already verified UTC day; a manual run still
+takes a fresh cut. Before server update or rollback, bootout this exact backup
+job as administrator, then stop the server. Reload backup only after the board
+is verified again. Remove only the reviewed plist after successful bootout;
+retain its keys, board, logs and archives.
 
 ## Restore and promote
 

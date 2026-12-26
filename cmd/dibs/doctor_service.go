@@ -26,6 +26,9 @@ func (d *diagnosis) serviceDirectoryNote(selected paths.DirectorySelection) {
 }
 
 func checkServiceBinary(ok reportFn, warn, bad fixFn, serving bool) {
+	// System selection belongs to the early doctor route. This is the normal
+	// per-user path, including after an uncertain no-plist probe. Do not repeat
+	// that probe here and accidentally suppress the remaining ordinary checks.
 	checkAppService(ok, warn, bad, serving)
 	unit, pinned := unitDaemon()
 	if unit == "" || pinned == "" {
@@ -114,4 +117,21 @@ func homebrewDaemon(installed string) bool {
 		installed = resolved
 	}
 	return caskroomPrefix(installed) != ""
+}
+
+// checkServiceReturnsAfterAReboot reports a unit that is installed and will
+// not start until somebody logs in. Login is correct for many laptops, so the
+// per-user case warns rather than judging which machine the person owns.
+func checkServiceReturnsAfterAReboot(ok reportFn, warn fixFn) {
+	if unit, _ := unitDaemon(); unit == "" {
+		return
+	}
+	switch state, fix := bootReturnHere(); state {
+	case bootAtBoot:
+		ok("the service starts at boot, with nobody logged in")
+	case bootAtLogin:
+		warn("the service comes back at login, not at boot", fix)
+	case bootUnknown:
+		// Nothing honest to say about this machine.
+	}
 }

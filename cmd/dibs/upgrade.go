@@ -119,6 +119,10 @@ func printUpgradeHelp() error {
 
 const upgradeHelp = `dibs upgrade: move the running daemon onto the dibd you have installed.
 
+  A macOS system LaunchDaemon is admin-managed. This command refuses it BEFORE
+  changing anything, including --fetch and rollback. Read docs/HUB-MOVE.md for
+  the preflight, stopped whole-folder copy, admin swap and way back.
+
   Install the new build first (brew upgrade or task install from a checkout).
   If a pre-upgrade copy needs the previous build and no matching copy exists,
   this fetches and verifies that exact published release before stopping. Run on
@@ -291,6 +295,9 @@ func upgrade(o upgradeOpts) error {
 }
 
 func upgradeApp(o upgradeOpts, app *appServicePlan) error {
+	if err := refuseSelectedSystemService("dibs upgrade"); err != nil {
+		return err
+	}
 	if o.dryRun || o.transactionLocked {
 		return upgradeAppLocked(o, app)
 	}
