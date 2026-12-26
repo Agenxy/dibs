@@ -5,6 +5,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Private daemon logs rotate after 20 MiB, retaining three older files. Size
+  is checked before startup appends and after managed log writes; direct
+  stdout/stderr and runtime writes count at the next check. This is a threshold,
+  not a hard disk ceiling. Rotation rebinds stdout, stderr and independent
+  crash output, refuses unsafe archives, and warns once without stopping the
+  board if rotation fails. Doctor reports current and retained log sizes.
+  A private lifetime lock keeps refused parallel startups from moving the
+  live daemon's log; a late owner reopens the current sink before rotating.
+  Console/journal logging and fallback/bridge/backup logs are unchanged.
+
 ### Added
 
 - Allow a signed, explicit protected rebuild after trusted disk loss or

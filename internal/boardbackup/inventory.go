@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/agenxy/dibs/internal/privatelog"
 )
 
 type fileKind uint8
@@ -171,6 +173,9 @@ func classification(name string) (fileClass, bool) {
 	if class, ok := dataFiles[name]; ok {
 		return class, true
 	}
+	if slices.Contains(privatelog.ServiceLogNames(), name) {
+		return fileClass{omitted, "regenerable service log"}, true
+	}
 	if strings.HasPrefix(name, "rollback-") || strings.HasPrefix(name, ".rollback-") {
 		return fileClass{softwareRollback, "old binaries and release assets"}, true
 	}
@@ -187,11 +192,8 @@ func classification(name string) (fileClass, bool) {
 			return fileClass{operatorFile, "local operator file"}, true
 		}
 	}
-	if NumericTemp(name, StagePrefix) {
-		return fileClass{omitted, "private in-flight backup staging"}, true
-	}
-	if NumericTemp(name, ".nonces-") {
-		return fileClass{omitted, "abandoned credential staging"}, true
+	if reason := numericTemporaryReason(name); reason != "" {
+		return fileClass{omitted, reason}, true
 	}
 	for suffix, reason := range map[string]string{".lock": "writer lock", ".tmp": "in-flight replacement"} {
 		base, ok := strings.CutSuffix(name, suffix)
@@ -203,6 +205,19 @@ func classification(name string) (fileClass, bool) {
 		return fileClass{omitted, "credential writer lock"}, true
 	}
 	return fileClass{}, false
+}
+
+func numericTemporaryReason(name string) string {
+	for _, temporary := range []struct{ prefix, reason string }{
+		{StagePrefix, "private in-flight backup staging"},
+		{".nonces-", "abandoned credential staging"},
+		{privatelog.RotationTempPrefix, "private in-flight service log rotation"},
+	} {
+		if NumericTemp(name, temporary.prefix) {
+			return temporary.reason
+		}
+	}
+	return ""
 }
 
 // NumericTemp identifies one numeric os.CreateTemp/os.MkdirTemp filename.

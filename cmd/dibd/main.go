@@ -285,7 +285,7 @@ func run() error {
 		level = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(logs.NewHandler(
-		slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}), logRing,
+		slog.NewTextHandler(privatelog.Writer(), &slog.HandlerOptions{Level: level}), logRing,
 	)))
 
 	publicCfg, err := resolvePublic(opts)
