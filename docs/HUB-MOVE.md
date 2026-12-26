@@ -564,8 +564,10 @@ outside the board before creating its node, key and protected ledger mark.
 Retry on the same installation after interruption. Once committed, a missing
 or inconsistent record is a recovery stop, never a way to create a new
 generation. An existing board cannot opt itself into protected service just
-by adding the flag. Managed introduction for an existing board and signed
-custodian enrollment belong to the rest of the recovery procedure.
+by adding the flag. It needs verified offline conversion using an independent
+stopped-source receipt, not a receipt taken by starting its own copied data.
+See the protected system-service prerequisites below; signed custodian recovery
+is still required for incident restore and already numbered boards.
 
 Protected restore and relocation stay fenced until a current signed recovery
 record from the independent backup-key custodian is verified and the restored
@@ -629,7 +631,35 @@ dibs configure --system-service --user <service-account> --group <service-group>
 
 Save stdout as `org.agenxy.dibs.system.plist` in the review directory. Stderr
 contains the preparation checklist and exact install, inspect, stop and remove
-commands for that file. XML is the only stdout output. The review must cover:
+commands for that file. XML is the only stdout output.
+
+For protected startup, add `--require-incident-floor` to that print-only
+`dibs configure --system-service` command. Only the daemon's arguments gain
+`-require-incident-floor`; omitting the switch preserves the ordinary service
+XML byte for byte. The daily backup job must not receive this daemon-only flag.
+
+**Before bootstrap, the board must already be protected, or be a new empty
+directory eligible for protected initialization.** Adding a service flag does
+not convert an existing ordinary board. With matching converter builds, first
+take `dibd -dir <stopped-source> -incident-cut` on the independently verified,
+trusted original computer and carry that receipt separately. Complete the
+offline `dibd -dir <stopped-destination> -convert-incident-floor
+<independent-source-cut.json>` procedure, using its reviewed `-relocate` option
+only for a move to another computer. Keep an untouched stopped copy and the
+outside incident record; never start the copied ordinary board to manufacture
+its own source receipt. Verify a completed conversion with
+`dibd -check -require-incident-floor -dir <stopped-destination>` before loading
+the system job. The service itself never receives `-relocate`. A new empty
+board initializes on its first protected start; its private persistent service
+HOME and outside incident authority must survive separately from board copies.
+
+Doctor reports the mode returned by the authenticated selected board. A loaded
+job differing from the service file is a problem, as is a protected file with
+an ordinary or unverified serving daemon (or a protected daemon with an ordinary
+file). Missing mode evidence remains unknown, not proof of ordinary startup.
+These checks do not install, reload or repair the job.
+
+The service-file review must cover:
 
 - `UserName` and `GroupName` select the dedicated account, never root, an
   administrator, wheel or any sudo policy. Audit actual membership and policy,

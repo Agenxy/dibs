@@ -15,7 +15,25 @@ func (p systemServicePlan) instructions() string {
 	if p.backup {
 		stop = "Stop schedule (prevents future starts)"
 	}
-	return fmt.Sprintf(`
+	protection := ""
+	if p.requireIncidentFloor && !p.backup {
+		protection = `
+PROTECTED STARTUP PREREQUISITE (not checked):
+  Before Load, the board must be already protected, or a NEW EMPTY directory
+  eligible for protected initialization. This flag DOES NOT convert an existing
+  ordinary board. Keep the service account's persistent private HOME outside it.
+  For an existing board, first complete the trusted stopped-source receipt and
+  offline conversion procedure in docs/HUB-MOVE.md using matching converter builds:
+    dibd -dir <stopped-source> -incident-cut
+    dibd -dir <stopped-destination> -convert-incident-floor <independent-source-cut.json>
+  A move to another computer needs the conversion's reviewed -relocate option;
+  the service itself never gets -relocate. Verify completed conversion with
+  dibd -check -require-incident-floor -dir <stopped-destination> BEFORE bootstrap.
+  Do not start a copied ordinary board to manufacture its own source receipt.
+  New empty boards initialize only on their first protected daemon start.
+`
+	}
+	return protection + fmt.Sprintf(`
 PRINT ONLY. Nothing was checked on this computer. Nothing was changed.
 Save stdout as %s in your review directory, then review the XML and prerequisites.
 
