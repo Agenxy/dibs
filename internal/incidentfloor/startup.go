@@ -268,10 +268,13 @@ func ensureGenesisLedger(dir string, rec Record, limits core.Limits) error {
 
 func writeFloor(log *ledger.Ledger, state *core.State, floor core.IncidentFloor) error {
 	op := &core.Op{Kind: core.OpRecordIncidentFloor, IncidentFloor: floor, IncidentOffline: true}
+	return applyFloor(log, state, op, time.Now())
+}
+
+func applyFloor(log *ledger.Ledger, state *core.State, op *core.Op, now time.Time) error {
 	if err := state.Admit(op); err != nil {
 		return err
 	}
-	now := time.Now()
 	if _, _, err := state.Apply(op, now); err != nil {
 		return err
 	}

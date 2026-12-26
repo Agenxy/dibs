@@ -13,6 +13,9 @@ import (
 )
 
 func prepareDaemonDirectory(opts *daemonOpts) error {
+	if err := incidentfloor.CheckRestoreStartup(*opts.dir); err != nil {
+		return err
+	}
 	if err := prepareBoardDirectory(*opts.dir, *opts.check, *opts.relocate); err != nil {
 		return err
 	}

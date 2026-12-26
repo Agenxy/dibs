@@ -168,6 +168,9 @@ func TestQDaemonChild(t *testing.T) {
 	if os.Getenv("DIBS_Q_RELOCATE") == "1" {
 		os.Args = append(os.Args, "-relocate")
 	}
+	if os.Getenv("DIBS_Q_PROTECTED") == "1" {
+		os.Args = append(os.Args, "-require-incident-floor")
+	}
 	flag.CommandLine = cloudFlagSet()
 	if err := run(); err != nil {
 		t.Fatal(err)
