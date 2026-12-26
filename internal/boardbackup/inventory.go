@@ -120,6 +120,7 @@ var dataFiles = map[string]fileClass{
 var operatorPrefixes = []string{"dibs.toml.bak-", "solis-forward."}
 
 var dataPrefixes = map[string]string{
+	".incident-floor-":      "interrupted protected genesis publication",
 	".bridge-outage-":       "local notification receipt publication temporary",
 	"notification-receipt-": "private temporary reply socket directory",
 	".client-drift-":        "in-flight client drift receipt replacement",

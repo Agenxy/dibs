@@ -48,7 +48,7 @@ func scopeOf(kind string) (mailScope, bool) {
 		core.OpHiveLinkOffer, core.OpHiveLinkAccept, core.OpHiveLinkConfirm,
 		core.OpLinkInvite, core.OpLinkPrepare, core.OpLinkRedeem, core.OpLinkConfirm, core.OpLinkRefuse,
 		core.OpHostCredentialAdd, core.OpHostCredentialRevoke, core.OpHostRenamed,
-		core.OpRotateAgentCredentials,
+		core.OpRotateAgentCredentials, core.OpRecordIncidentFloor,
 		core.OpProjectCreate, core.OpProjectPublish, core.OpProjectDecline,
 		core.OpPutBlob, core.OpReadAppRestart,
 		core.OpRegister, core.OpRelease, core.OpRelocate,

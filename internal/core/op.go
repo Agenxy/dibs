@@ -19,6 +19,8 @@ import "time"
 // sourcing); all impure inputs are recorded in the op so replay applies
 // decisions rather than recomputing them (SPEC §2, §4).
 type Op struct {
+	IncidentFloor    IncidentFloor    `json:"incident_floor,omitzero"`
+	IncidentOffline  bool             `json:"-"`
 	ServiceSender    *ServiceSender   `json:"service_sender,omitempty"`
 	ServiceID        string           `json:"service_id,omitempty"`
 	ServicePrincipal ServicePrincipal `json:"-"`

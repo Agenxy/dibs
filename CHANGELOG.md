@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A service can require protected startup using `dibd -require-incident-floor`.
+  A protected server validates its ledger's incident generation against its
+  separately stored authority before listening. Ordinary public installs
+  continue to use legacy startup.
+
 - `dibd -rekey-data` re-encrypts a stopped clean server's ledger, snapshot and
   retained attachments into a verified cold copy after a client compromise.
   The source stays untouched. The copy stays fenced pending credential

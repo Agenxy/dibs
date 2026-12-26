@@ -219,6 +219,7 @@ func (d *diagnosis) runLocal(dir string, verbose bool) error {
 		return earlyDoctorResult(d.probs, d.warns)
 	}
 	ok("daemon answering on " + addr())
+	d.checkIncidentProtection(resp.Header)
 
 	var tl struct {
 		Result struct {

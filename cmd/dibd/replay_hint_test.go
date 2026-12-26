@@ -36,7 +36,7 @@ func TestReplayFailureHintNamesTheLedgerFile(t *testing.T) {
 	if err := led.Close(); err != nil {
 		t.Fatal(err)
 	}
-	err = checkReplay(dir, Config{Addr: "127.0.0.1:4777", InsecurePlaintext: true}, "")
+	err = checkReplayMode(dir, Config{Addr: "127.0.0.1:4777", InsecurePlaintext: true}, "", false)
 	if err == nil || !strings.Contains(err.Error(), "E_BAD_OP") {
 		t.Fatalf("setup: expected semantic replay failure, got %v", err)
 	}

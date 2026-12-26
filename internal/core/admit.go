@@ -36,6 +36,9 @@ func (s *State) AdmitBeforeCapacity(op *Op) error {
 }
 
 func (s *State) admit(op *Op, capacityPending bool) error {
+	if op.Kind == OpRecordIncidentFloor {
+		return s.admitIncidentFloor(op)
+	}
 	if err := Admit(op, s.Limits); err != nil {
 		return err
 	}
