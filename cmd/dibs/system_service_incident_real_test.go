@@ -48,8 +48,8 @@ func TestSystemServiceModeHeaderWithBuiltDaemon(t *testing.T) {
 					t.Fatal(err)
 				}
 				_ = resp.Body.Close()
-				if resp.Header.Get(incidentfloor.ModeHeader) != "" {
-					t.Errorf("unauthenticated %s exposed startup mode", path)
+				if resp.Header.Get(incidentfloor.ModeHeader) != "" || resp.Header.Get(incidentfloor.CustodyHeader) != "" {
+					t.Errorf("unauthenticated %s exposed startup protection or custody", path)
 				}
 				if path == "/livez" {
 					if resp.StatusCode != http.StatusOK {
@@ -72,6 +72,13 @@ func TestSystemServiceModeHeaderWithBuiltDaemon(t *testing.T) {
 			if resp.StatusCode != http.StatusOK || resp.Header.Get(incidentfloor.ModeHeader) != mode {
 				t.Errorf("built daemon board mode: status=%d header=%q want=%q",
 					resp.StatusCode, resp.Header.Get(incidentfloor.ModeHeader), mode)
+			}
+			wantCustody := ""
+			if protected {
+				wantCustody = "missing"
+			}
+			if got := resp.Header.Get(incidentfloor.CustodyHeader); got != wantCustody {
+				t.Errorf("built daemon board custody: got=%q want=%q", got, wantCustody)
 			}
 			if runtime.GOOS == "darwin" {
 				checkBuiltSystemModeDoctor(t, p, daemon, protected)

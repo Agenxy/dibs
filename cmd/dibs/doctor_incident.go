@@ -12,6 +12,16 @@ import (
 func (d *diagnosis) checkIncidentProtection(headers http.Header) {
 	if headers.Get(incidentfloor.ModeHeader) == "protected" {
 		d.ok("protected startup verified by the serving daemon")
+		switch headers.Get(incidentfloor.CustodyHeader) {
+		case "enrolled":
+			d.ok("offline recovery custodian enrolled")
+		case "missing":
+			d.warn("this protected board has no enrolled recovery custodian and cannot be restored",
+				"enroll custody for the original protected installation using docs/HUB-MOVE.md")
+		default:
+			d.warn("the serving daemon did not verify its recovery custodian",
+				"check the protected board's local authority and custody enrollment using docs/HUB-MOVE.md")
+		}
 		return
 	}
 	d.warn("this daemon does not report protected startup; old board copies are not fenced by an incident floor",

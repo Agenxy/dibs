@@ -34,6 +34,7 @@ import (
 
 type protectedArchiveFixture struct {
 	cold, archive, identity, custodian string
+	source, sourceHome                 string
 	receipt, latest                    boardbackup.Receipt
 	enrollment                         incidentfloor.SignedEnrollment
 	custodyPin                         string
@@ -54,7 +55,10 @@ type archiveFixtureSource struct {
 
 func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) protectedArchiveFixture {
 	t.Helper()
-	dir, home := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	dir, home := filepath.Join(privateDaemonFixtureDir(t), "source"), privateDaemonFixtureDir(t)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	flag := "-incident-cut"
 	if fresh {
 		bootIncidentMachine(t, home, dir, restoreFixtureSource, "", "-require-incident-floor")
@@ -155,7 +159,7 @@ func makeProtectedArchiveFromSource(t *testing.T, ctx context.Context, source ar
 		t.Fatal(err)
 	}
 	return protectedArchiveFixture{
-		cold: cold, archive: archive, identity: identity,
+		cold: cold, archive: archive, identity: identity, source: dir, sourceHome: home,
 		custodian: custodian, receipt: receipt, latest: latest, enrollment: enrollment, custodyPin: custody.Pin,
 	}
 }
@@ -277,6 +281,19 @@ func (f protectedArchiveFixture) authorize(t *testing.T, ctx context.Context, re
 		t.Fatalf("custodian did not require an explicit older choice: %v", err)
 	}
 	approval.AcceptOlder = true
+	if request.Mode == incidentfloor.SameComputerRebuild {
+		approval.Fence = incidentfloor.FenceAttestation{
+			Mode: "named-attestation", Person: "fixture owner",
+			Reason: "previous service and supervisor stopped and original disk isolated",
+		}
+		if _, _, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval); err == nil ||
+			!strings.Contains(err.Error(), "retired installation") {
+			t.Fatalf("same-computer grant omitted the retirement attestation: %v", err)
+		}
+		approval.Retirement = &incidentfloor.Retirement{
+			Installation: "fixture original disk", Disposition: "stopped-inaccessible",
+		}
+	}
 	signed, checkpoint, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval)
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +314,7 @@ func assertIncidentCommandRefused(t *testing.T, home, want string, args ...strin
 	assertIncidentCommandRefusedOn(t, home, restoreFixtureTarget, want, args...)
 }
 
-func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, args ...string) {
+func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, args ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -306,6 +323,7 @@ func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, ar
 	if err == nil || !strings.Contains(string(out), want) {
 		t.Fatalf("want refusal %q, got %v\n%s", want, err, out)
 	}
+	return out
 }
 
 func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
@@ -329,7 +347,7 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 	assertIncidentCommandRefused(t, home, "provide the independently verified Ed25519 public pin", "-dir", first,
 		"-prepare-incident-restore", f.cold, "-custody-enrollment", cert, "-custodian-pin", "no-pin")
 
-	assertIncidentCommandRefusedOn(t, home, restoreFixtureSource, "same-machine disk loss or reinstall is not supported",
+	assertIncidentCommandRefusedOn(t, home, restoreFixtureSource, "ordinary replacement requires a different computer",
 		"-dir", first, "-prepare-incident-restore", f.cold, "-custody-enrollment", cert, "-custodian-pin", f.custodyPin)
 	t.Setenv("HOME", home)
 	t.Setenv(machineid.EnvOverride, restoreFixtureTarget)

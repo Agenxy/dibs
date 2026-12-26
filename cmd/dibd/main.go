@@ -123,6 +123,7 @@ type daemonOpts struct {
 	enrollIncCustody      *string
 	incidentEnrollmentCut *bool
 	prepareIncRestore     *string
+	sameComputerRebuild   *bool
 	restoreIncFloor       *string
 	restoreSource         *string
 	custodyEnrollment     *string
@@ -649,7 +650,7 @@ func run() error {
 	registerNativeHumanAPI(mux, eng, human)
 	clients := &localtransport.Clients{}
 	registerClientTransports(mux, clients)
-	privateMux := reportIncidentProtection(mux, *opts.requireIncidentFloor)
+	privateMux := reportIncidentProtection(mux, *dir, *opts.requireIncidentFloor)
 	privateHandler := clients.Handler(fileRoutes(files, gate.wrap(privateMux)))
 	srv := &http.Server{
 		Addr: listenAddr, Handler: privateHandler,

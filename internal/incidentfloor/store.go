@@ -36,6 +36,8 @@ const (
 	pending    = "pending"
 	// ModeHeader is returned on authenticated MCP and board responses after startup.
 	ModeHeader = "X-Dibs-Incident-Protection"
+	// CustodyHeader reports offline recovery enrollment on authenticated MCP and board responses.
+	CustodyHeader = "X-Dibs-Incident-Custody"
 )
 
 // Record is the local authority for one profile, separate from all board

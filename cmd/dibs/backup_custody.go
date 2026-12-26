@@ -194,6 +194,7 @@ type grantFlags struct {
 	archive, identity, receipt, review *string
 	incident, checkpoint               *string
 	acceptOlder                        *bool
+	retired, retirement                *string
 	fence, previous                    *fenceFlags
 }
 
@@ -206,6 +207,8 @@ func addGrantFlags(fs *flag.FlagSet) grantFlags {
 		checkpoint:  fs.String("checkpoint", "", "independently retained current custody checkpoint SHA-256"),
 		review:      fs.String("credential-review", "", "operator decision reconciling authority and revocations"),
 		acceptOlder: fs.Bool("accept-older-cut", false, "acknowledge the selected older backup and loss after its serial"),
+		retired:     fs.String("retired-installation", "", "old disk or installation identified by the named operator"),
+		retirement:  fs.String("retirement", "", "permanently-fenced or stopped-inaccessible for same-computer rebuild"),
 		fence:       addFenceFlags(fs, ""),
 		previous:    addFenceFlags(fs, "previous-"),
 	}
@@ -250,10 +253,14 @@ func authorizeCustodyGrant(
 	if err != nil {
 		return err
 	}
+	var retirement *incidentfloor.Retirement
+	if *flags.retired != "" || *flags.retirement != "" {
+		retirement = &incidentfloor.Retirement{Installation: *flags.retired, Disposition: *flags.retirement}
+	}
 	signed, checkpoint, err := boardbackup.AuthorizeIncidentRestore(ctx, dir, boardbackup.CustodyAuthorization{
 		Archive: *flags.archive, Identity: *flags.identity, Receipt: receipt, Request: request, Incident: *flags.incident,
 		Checkpoint: *flags.checkpoint, Fence: flags.fence.value(), Previous: flags.previous.value(),
-		CredentialReview: *flags.review, AcceptOlder: *flags.acceptOlder,
+		CredentialReview: *flags.review, AcceptOlder: *flags.acceptOlder, Retirement: retirement,
 	})
 	printCustodyCheckpoint(checkpoint)
 	if err != nil {

@@ -50,16 +50,18 @@ type Archive struct {
 // RestoreRequest matches one clean destination's private outside challenge
 // against the independently restored, still-cold backup image.
 type RestoreRequest struct {
-	Version      int                `json:"version"`
-	Archive      Archive            `json:"archive"`
-	Image        string             `json:"image_sha256"`
-	KeyID        string             `json:"board_key_id"`
-	SourceFloor  core.IncidentFloor `json:"source_floor"`
-	Installation string             `json:"installation"`
-	Host         string             `json:"host_id"`
-	ReuseHost    bool               `json:"reuse_local_host"`
-	Challenge    string             `json:"challenge"`
-	Machine      string             `json:"machine"`
+	Version       int                `json:"version"`
+	Archive       Archive            `json:"archive"`
+	Image         string             `json:"image_sha256"`
+	KeyID         string             `json:"board_key_id"`
+	SourceFloor   core.IncidentFloor `json:"source_floor"`
+	Mode          string             `json:"mode,omitempty"`
+	FormerMachine string             `json:"former_machine,omitempty"`
+	Installation  string             `json:"installation"`
+	Host          string             `json:"host_id"`
+	ReuseHost     bool               `json:"reuse_local_host"`
+	Challenge     string             `json:"challenge"`
+	Machine       string             `json:"machine"`
 }
 
 // FenceAttestation records either a checked fence or the named operator
@@ -72,6 +74,17 @@ type FenceAttestation struct {
 
 // TransferLimit bounds each offline JSON artifact, including its final newline.
 const TransferLimit = 8 << 10
+
+// SameComputerRebuild is the explicit restore mode after trusted disk loss
+// or reinstall on the same computer.
+const SameComputerRebuild = "same-computer-rebuild"
+
+// Retirement records the named operator's decision about the old disk or
+// installation and its writer and supervisor. Fence supplies the name and reason.
+type Retirement struct {
+	Installation string `json:"installation"`
+	Disposition  string `json:"disposition"`
+}
 
 // OrdinaryLoss is the only incident class this offline grant version admits.
 const OrdinaryLoss = "ordinary-loss"
@@ -86,6 +99,7 @@ type RestoreGrant struct {
 	PriorNumber      uint64             `json:"prior_number"`
 	Floor            core.IncidentFloor `json:"floor"`
 	PreviousFence    *FenceAttestation  `json:"previous_destination_fence,omitempty"`
+	Retirement       *Retirement        `json:"retirement,omitempty"`
 	Fence            FenceAttestation   `json:"fence"`
 	CredentialReview string             `json:"credential_review"`
 	Issued           time.Time          `json:"issued"`
@@ -154,7 +168,21 @@ func (r RestoreRequest) Validate() error {
 		(!r.ReuseHost && !hexDigest(r.Host, 32)) {
 		return errors.New("restore request must state the selected destination host ID")
 	}
+	if err := r.validateMode(); err != nil {
+		return err
+	}
 	return r.Archive.Validate()
+}
+
+func (r RestoreRequest) validateMode() error {
+	switch {
+	case r.Mode == "" && r.FormerMachine == "":
+		return nil
+	case r.Mode == SameComputerRebuild && r.FormerMachine == r.Machine:
+		return nil // Machine was already checked as a nonempty fingerprint.
+	default:
+		return errors.New("same-computer rebuild requires the signed former and replacement machine fingerprints to match")
+	}
 }
 
 // Validate requires a named operator and a reason for the former writer fence.
@@ -182,7 +210,26 @@ func (g RestoreGrant) Validate() error {
 	if g.Newest.Board != g.Request.Archive.Board || g.AcceptOlder != (g.Newest != g.Request.Archive) {
 		return errors.New("the grant must record an explicit choice of an older archive")
 	}
+	if err := g.checkRetirement(); err != nil {
+		return err
+	}
 	return g.checkFencing()
+}
+
+func (g RestoreGrant) checkRetirement() error {
+	if g.Request.Mode != SameComputerRebuild {
+		if g.Retirement != nil {
+			return errors.New("retirement attestation is only for a same-computer rebuild")
+		}
+		return nil
+	}
+	r := g.Retirement
+	if r == nil || !validAttestation(r.Installation, 256) || g.Fence.Mode != "named-attestation" ||
+		(r.Disposition != "permanently-fenced" && r.Disposition != "stopped-inaccessible") {
+		return errors.New("same-computer rebuild requires a named attestation for the retired installation, " +
+			"its writer and supervisor, with permanently-fenced or stopped-inaccessible disposition")
+	}
+	return nil
 }
 
 func (g RestoreGrant) checkFencing() error {
