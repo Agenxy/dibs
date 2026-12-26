@@ -93,7 +93,12 @@ func reportIncidentProtection(next http.Handler, protected bool) http.Handler {
 		mode = "protected"
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(incidentfloor.ModeHeader, mode)
+		// This wrapper is inside the auth gate, which also forwards public
+		// liveness and self-authenticating human routes. Those must not reveal
+		// startup mode merely because they can reach the inner mux.
+		if r.URL.Path == "/mcp" || r.URL.Path == "/api/board" {
+			w.Header().Set(incidentfloor.ModeHeader, mode)
+		}
 		next.ServeHTTP(w, r)
 	})
 }

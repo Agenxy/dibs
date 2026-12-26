@@ -564,7 +564,10 @@ outside the board before creating its node, key and protected ledger mark.
 Retry on the same installation after interruption. Once committed, a missing
 or inconsistent record is a recovery stop, never a way to create a new
 generation. An existing board cannot opt itself into protected service just
-by adding the flag.
+by adding the flag. It needs verified offline conversion using an independent
+stopped-source receipt, not a receipt taken by starting its own copied data.
+See the protected system-service prerequisites below; signed custodian recovery
+is still required for incident restore and already numbered boards.
 
 ### Enroll offline recovery before planned conversion
 
@@ -866,7 +869,41 @@ dibs configure --system-service --user <service-account> --group <service-group>
 
 Save stdout as `org.agenxy.dibs.system.plist` in the review directory. Stderr
 contains the preparation checklist and exact install, inspect, stop and remove
-commands for that file. XML is the only stdout output. The review must cover:
+commands for that file. XML is the only stdout output.
+
+For protected startup, add `--require-incident-floor` to that print-only
+`dibs configure --system-service` command. Only the daemon's arguments gain
+`-require-incident-floor`; omitting the switch preserves the ordinary service
+XML byte for byte. The daily backup job must not receive this daemon-only flag.
+
+**Before bootstrap, the board must already be protected, or be a new empty
+directory eligible for protected initialization.** Adding a service flag does
+not convert an existing ordinary board. With matching converter builds, first
+take `dibd -dir <stopped-source> -incident-cut` on the independently verified,
+trusted original computer and carry that receipt separately. Complete the
+offline `dibd -dir <stopped-destination> -convert-incident-floor
+<independent-source-cut.json>` procedure, using its reviewed `-relocate` option
+only for a move to another computer. Keep an untouched stopped copy and the
+outside incident record; never start the copied ordinary board to manufacture
+its own source receipt. Verify a completed conversion with
+`dibd -check -require-incident-floor -dir <stopped-destination>` before loading
+the system job. The service itself never receives `-relocate`. A new empty
+board initializes on its first protected start; its private persistent service
+HOME and outside incident authority must survive separately from board copies.
+
+Before bootstrap, identify the normal refusal log, `<board>/dibd.log`. On macOS,
+service stdout/stderr and crash output are redirected there after private-profile
+preparation, so `server.stdout.log` and `server.stderr.log` can remain empty even
+when startup is refused. Earlier failures may still reach those launchd files;
+an unusable normal log can produce a private fallback log in the board folder.
+
+Doctor reports the mode returned by the authenticated selected board. A loaded
+job differing from the service file is a problem, as is a protected file with
+an ordinary or unverified serving daemon (or a protected daemon with an ordinary
+file). Missing mode evidence remains unknown, not proof of ordinary startup.
+These checks do not install, reload or repair the job.
+
+The service-file review must cover:
 
 - `UserName` and `GroupName` select the dedicated account, never root, an
   administrator, wheel or any sudo policy. Audit actual membership and policy,
@@ -875,13 +912,18 @@ commands for that file. XML is the only stdout output. The review must cover:
   are root-controlled, not writable by the service account through permissions,
   ACLs or aliases. Keep the program out of any account-writable checkout.
 - The board, keys, backup configuration and logs remain private. Secret/log files
-  are account-owned regular 0600 files. Use a root-controlled log directory
-  traversable by the service group, not writable by that group, with no public
-  access or symlink entries. Prepare the two named log files before loading.
+  are account-owned regular 0600 files. The log directory must have owner `root`,
+  group equal to the dedicated service group, and mode `0750`, without extra
+  ACL access or symlinks. Mode `0710` does not satisfy doctor's exact check.
+  Prepare the two named launchd log files before loading.
 - The plist is root:wheel 0644 under `/Library/LaunchDaemons`, without extra ACL
   grants. The separate label is `org.agenxy.dibs.system`, not the GUI service's
   `org.agenxy.dibs.daemon`. Verify both target file and label are absent before
   the initial install. Do not overwrite an existing job as an initial install.
+  After install, run `/usr/bin/shasum -a 256 <reviewed-plist> <installed-plist>`
+  and require identical digests; that command's exit zero alone only proves the
+  files were readable. Also require exit zero from
+  `/usr/bin/cmp -s <reviewed-plist> <installed-plist>` before loading.
 - `ProgramArguments` uses the absolute daemon and explicit board directory.
   HOME, DIBS_DIR and PATH are explicit, Umask is 077, and RunAtLoad plus KeepAlive
   keep this one daemon supervised. There is no shell, login requirement or
@@ -893,6 +935,11 @@ tree. Stop and inspect symlinks and any unexpected existing destination.
 An initial bootstrap is not authorization to reuse an old writer's directory.
 For a moved board, retain every identity/fencing gate earlier in this runbook.
 
+Inspect both `/bin/launchctl print system/org.agenxy.dibs.system` and
+`/bin/launchctl print-disabled system`. An old disabled override can prevent
+loading even when the reviewed plist is correct. If this label is disabled,
+do not repeatedly bootstrap it; an administrator must review the exact override.
+
 `dibs stop` refuses before signalling a system-managed board. Use the exact
 printed `launchctl bootout system/org.agenxy.dibs.system` as administrator;
 SIGTERM alone is insufficient because KeepAlive would restart it. Removal
@@ -900,9 +947,24 @@ means successful bootout, verify the job is absent, then remove only the exact
 reviewed plist. It never means deleting the board, programs, keys or logs.
 Per-user configure/removal and backup timer installation refuse for this board.
 
+If the server is not confirmed running, bootout the exact system job first,
+verify explicit absence, and only then read `<board>/dibd.log` as the service
+account. KeepAlive otherwise retries a refused start, appending to the log each
+time. `dibd.log` has no built-in size cap or rotation; the 2,048-record API log
+ring is only an in-memory tail and does not bound this file. Do not widen log
+permissions to inspect it, delete it under a running daemon, or repeatedly
+bootstrap before correcting the refusal. No log-cap mechanism is added here.
+
 ### Observe before trusting the installation
 
-Run `dibs doctor --json` with the board explicitly selected, without root.
+Install and verify the matching `dibs` binary beside the chosen `dibd` as `dibs`;
+the renderer's exact doctor command uses that reviewed sibling. Run doctor as
+the service account with explicit HOME and board, not as root:
+
+```console
+sudo -u <service-account> /usr/bin/env HOME=<absolute-service-home> DIBS_DIR=<absolute-board-dir> <absolute-root-controlled-matching-dibs> doctor --json
+```
+
 It reports system mode and reads the exact loaded system job. It checks the
 running PID's actual uid/gid and directory-service group membership, compares
 the loaded fields it can observe with the file, checks program ancestors,
@@ -913,6 +975,16 @@ The administrator must audit sudo policy and live supplementary groups too.
 Do not widen access so an unrelated account's doctor can read private files.
 Use the service account for readable board checks, and an administrator for
 the remaining installation audit.
+
+Native CLI and doctor do not trust a process merely because it holds port 4777.
+Local mode uses the selected board's `dibd.sock`, checking the private directory,
+socket and kernel peer UID before HTTP credentials leave the process; a missing
+or unsafe socket does not fall back to TCP. Explicit HTTPS mode verifies the
+peer certificate against the selected profile's trust before sending HTTP
+credentials and refuses plaintext fallback. This is a transport guarantee, not
+the later node-ID comparison. It does not attest executable identity or isolate
+root or another process under the same UID, and it does not cover arbitrary raw
+HTTP clients outside Dibs' guarded transport.
 
 This is server-focused diagnosis, not a report on the operator's harnesses in
 another UID. A configured file is not a loaded job, a loaded job is not a

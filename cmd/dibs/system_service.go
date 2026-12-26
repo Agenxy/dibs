@@ -247,6 +247,9 @@ func systemServiceFromFields(f map[string]any, backup bool) (systemServicePlan, 
 	if len(args) > 0 {
 		p.program, _ = args[0].(string)
 	}
+	// Recognize only the canonical daemon-only suffix that the renderer emits.
+	// Full argument equality below still rejects duplicates and unknown flags.
+	p.requireIncidentFloor = !backup && len(args) == 4 && args[3] == "-require-incident-floor"
 	stdout, _ := f["StandardOutPath"].(string)
 	stderr, _ := f["StandardErrorPath"].(string)
 	p.logs = filepath.Dir(stdout)
