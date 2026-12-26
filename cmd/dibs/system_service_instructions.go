@@ -28,7 +28,7 @@ PROTECTED STARTUP PREREQUISITE (not checked):
   Use that cut and the intended server's backup signer to enroll offline custody.
   As the service account, install the signed enrollment on the stopped
   destination BEFORE converting it:
-    dibd -dir <stopped-destination> -enroll-incident-custody <board-enrollment.json> -custodian-pin <verified-public-pin>
+    dibd -dir <stopped-destination> -enroll-incident-custody <enrollment.json> -custodian-pin <verified-public-pin>
     dibd -dir <stopped-destination> -convert-incident-floor <independent-source-cut.json>
   A move to another computer needs the conversion's reviewed -relocate option;
   the service itself never gets -relocate. Verify completed conversion with
