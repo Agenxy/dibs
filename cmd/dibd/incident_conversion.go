@@ -107,7 +107,7 @@ func convertStoppedProfile(dir, receipt string, limits core.Limits, relocate boo
 	request := incidentfloor.Conversion{Cut: cut}
 	var move func(incidentfloor.Conversion) error
 	if relocate {
-		host, _, err := freshRelocationHost(dir, cut.Board)
+		host, err := conversionDestinationHost(dir, cut.Board)
 		if err != nil {
 			return err
 		}
@@ -152,13 +152,23 @@ func readSourceCut(dir, path string) (incidentfloor.Cut, error) {
 	return incidentfloor.DecodeCut(raw)
 }
 
+func conversionDestinationHost(dir, board string) (string, error) {
+	host, _, err := freshRelocationHost(dir, board)
+	if err != nil {
+		return "", fmt.Errorf("%w. With Supgang stopped, bind under the destination Dibs service account: "+
+			"dibs host bind --from <enrolled-destination-profile> while the old hub is reachable, "+
+			"or dibs host bind --new-board <verified-stopped-copy> from an unused local profile", err)
+	}
+	return host, nil
+}
+
 func finishProtectedMove(dir string, record incidentfloor.Conversion) error {
 	pending, err := readPendingRelocation(dir)
 	if err != nil {
 		return err
 	}
 	here, recorded := machineid.Fingerprint(), readTrimmed(filepath.Join(dir, machineFile))
-	host, _, err := freshRelocationHost(dir, record.Cut.Board)
+	host, err := conversionDestinationHost(dir, record.Cut.Board)
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/procexec"
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 func TestOfflineIncidentConversionRelocatesAndStartsProtectedTwice(t *testing.T) {
@@ -50,6 +52,9 @@ func TestOfflineIncidentConversionRelocatesAndStartsProtectedTwice(t *testing.T)
 	if err := os.WriteFile(receipt, line, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("missing-binding", func(t *testing.T) {
+		assertConversionHostHint(t, targetHome, target, receipt)
+	})
 	t.Setenv("HOME", targetHome)
 	t.Setenv(machineid.EnvOverride, "incident-daemon-test")
 	if err := hostidentity.Bind(cut.Board, "protected-fixture-destination", []string{target}); err != nil {
@@ -72,6 +77,72 @@ func TestOfflineIncidentConversionRelocatesAndStartsProtectedTwice(t *testing.T)
 	}
 	if !maps.Equal(before, fixtureBoardBytes(t, source)) {
 		t.Fatal("destination conversion or start changed the stopped source")
+	}
+}
+
+func assertConversionHostHint(t *testing.T, home, dir, receipt string) {
+	t.Helper()
+	bin := t.TempDir()
+	helper := filepath.Join(bin, "supgang")
+	if err := os.WriteFile(helper, testexec.NativeFixtureImage(t), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prepare := exec.Command(helper, "--dibs-test-prepare")
+	prepare.Env = nativeProbeEnv(home, "", "")
+	testexec.PrepareExecutable(t, prepare)
+	t.Setenv("PATH", bin)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := offlineIncidentFixtureCommand(ctx, home, "incident-daemon-test",
+		"-dir", dir, "-convert-incident-floor", receipt, "-relocate")
+	host := strings.Repeat("d", 64)
+	cmd.Env = append(cmd.Env, `DIBS_TEST_RELOCATION_SUPGANG_RESPONSE={"schema":"supgang.status/v4","status":"ok",`+
+		`"node_id":"`+host+`","service":"stopped"}`)
+	before := fixtureBoardBytes(t, dir)
+	out, err := cmd.CombinedOutput()
+	if err == nil || !bytes.Contains(out, []byte("dibs host bind --from <enrolled-destination-profile>")) ||
+		!bytes.Contains(out, []byte("dibs host bind --new-board <verified-stopped-copy>")) {
+		t.Fatalf("conversion did not name the binding commands with Supgang stopped: %v, %s", err, out)
+	}
+	if !maps.Equal(before, fixtureBoardBytes(t, dir)) {
+		t.Fatal("refused conversion changed the cold board")
+	}
+}
+
+func TestOfflineIncidentConversionRollbackRequiresDifferentPath(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("protected authority requires private Unix directory enforcement")
+	}
+	const machine = "incident-daemon-test"
+	home, dir := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	retained, rollback := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	writeLimitBootLedger(t, dir, false)
+	bootIncidentFixture(t, home, dir, "")
+	copyConversionFixture(t, dir, retained)
+	before := fixtureBoardBytes(t, retained)
+	receipt := filepath.Join(t.TempDir(), "source-cut.json")
+	raw := runOfflineIncidentFixture(t, home, machine, "-dir", dir, "-incident-cut")
+	line, _, _ := bytes.Cut(raw, []byte{'\n'})
+	if err := os.WriteFile(receipt, line, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runOfflineIncidentFixture(t, home, machine, "-dir", dir, "-convert-incident-floor", receipt)
+	bootIncidentFixture(t, home, dir, "", "-require-incident-floor")
+
+	// Fence the converted writer before trying either rollback path.
+	keptConverted := filepath.Join(privateDaemonFixtureDir(t), "converted")
+	if err := os.Rename(dir, keptConverted); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	copyConversionFixture(t, retained, dir)
+	bootIncidentFixture(t, home, dir, "this profile requires -require-incident-floor")
+	copyConversionFixture(t, retained, rollback)
+	bootIncidentFixture(t, home, rollback, "")
+	if !maps.Equal(before, fixtureBoardBytes(t, retained)) {
+		t.Fatal("rollback changed the retained stopped source")
 	}
 }
 
@@ -118,13 +189,18 @@ func runOfflineIncidentFixture(t *testing.T, home, machine string, args ...strin
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := procexec.Command(ctx, os.Args[0], "-test.run=^TestProtectedStartupUsesDaemonEntryPoint$")
-	cmd.Env = append(nativeProbeEnv(home, "", ""), "DIBS_NOTIFY=off", "GORACE=atexit_sleep_ms=0",
-		"DIBS_MACHINE_ID="+machine, "DIBS_TEST_INCIDENT_DAEMON=1",
-		"DIBS_TEST_INCIDENT_ARGS="+strings.Join(append([]string{"dibd"}, args...), "\n"))
+	cmd := offlineIncidentFixtureCommand(ctx, home, machine, args...)
 	raw, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("offline incident command: %v (%s)", err, raw)
 	}
 	return raw
+}
+
+func offlineIncidentFixtureCommand(ctx context.Context, home, machine string, args ...string) *exec.Cmd {
+	cmd := procexec.Command(ctx, os.Args[0], "-test.run=^TestProtectedStartupUsesDaemonEntryPoint$")
+	cmd.Env = append(nativeProbeEnv(home, "", ""), "DIBS_NOTIFY=off", "GORACE=atexit_sleep_ms=0",
+		"DIBS_MACHINE_ID="+machine, "DIBS_TEST_INCIDENT_DAEMON=1",
+		"DIBS_TEST_INCIDENT_ARGS="+strings.Join(append([]string{"dibd"}, args...), "\n"))
+	return cmd
 }

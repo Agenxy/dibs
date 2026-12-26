@@ -250,7 +250,7 @@ func run() error {
 	if *opts.unfence {
 		return unfenceBoard(opts)
 	}
-	if err := prepareBoardDirectory(*dir, *check, *opts.relocate); err != nil {
+	if err := prepareDaemonDirectory(opts); err != nil {
 		return err
 	}
 	cfg, err := loadConfigWithPublicFlags(*dir, opts, flag.CommandLine)
@@ -258,9 +258,6 @@ func run() error {
 		return fmt.Errorf("reading %s/dibs.toml: %w", *dir, err)
 	}
 	if err := checkPrivateTLSKey(cfg.TLSKey); err != nil {
-		return err
-	}
-	if err := preflightRelocation(*dir, *check, *opts.relocate, *opts.requireIncidentFloor); err != nil {
 		return err
 	}
 	if !*check {
