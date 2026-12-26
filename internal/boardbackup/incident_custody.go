@@ -450,7 +450,7 @@ func reserveCheckedGrant(
 		return err
 	}
 	if !reuse {
-		if err := persistAbandonment(dir, state, board, grant, key, abandonedCheckpoint); err != nil {
+		if err := persistAbandonment(state, board, grant, key, abandonedCheckpoint); err != nil {
 			return err
 		}
 		board.Grants = append(board.Grants, grant)

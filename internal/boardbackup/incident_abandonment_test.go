@@ -65,7 +65,7 @@ func TestCustodyAbandonmentPersistsBeforeHigherReservation(t *testing.T) {
 	// Stop the grant transaction at the first durable write. No higher
 	// reservation or response has occurred yet.
 	var checkpoint string
-	if err := persistAbandonment(dir, &before, board, candidate, key, &checkpoint); err != nil {
+	if err := persistAbandonment(&before, board, candidate, key, &checkpoint); err != nil {
 		t.Fatal(err)
 	}
 	after, err := loadCustodian(dir)

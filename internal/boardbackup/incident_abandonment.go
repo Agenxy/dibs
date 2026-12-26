@@ -93,7 +93,7 @@ func (b *custodyBoard) nextGrantAbandonment(
 // second commit is interrupted, the old grant is already ineligible, and an
 // exact retry can continue with the independently retained new checkpoint.
 func persistAbandonment(
-	dir string, state *custodyState, b *custodyBoard, grant incidentfloor.RestoreGrant,
+	state *custodyState, b *custodyBoard, grant incidentfloor.RestoreGrant,
 	key ed25519.PrivateKey, checkpoint *string,
 ) error {
 	if grant.Abandoned == nil || b.abandoned(grant.PriorNumber) != nil {
@@ -104,7 +104,8 @@ func persistAbandonment(
 		return err
 	}
 	b.Abandonments = append(b.Abandonments, signed)
-	if err := state.save(dir); err != nil {
+	// withCustodian matched this recorded canonical profile to its lock.
+	if err := state.save(state.Profile); err != nil {
 		return err
 	}
 	*checkpoint, err = state.checkpoint()
