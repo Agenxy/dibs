@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A service can require protected startup using `dibd -require-incident-floor`.
+  A protected server validates its ledger's incident generation against its
+  separately stored authority before listening. Ordinary public installs
+  continue to use legacy startup.
 - Print-only macOS system LaunchDaemon plans for a dedicated non-admin board
   account and its daily backup. The plans use explicit account, home, board,
   program and private log paths, with XML on stdout and administrator commands

@@ -26,6 +26,13 @@ const (
 
 var snapshotFeatures = []snapshotFeature{
 	{
+		name: core.FeatureIncidentFloor,
+		fields: []string{
+			"core.State.IncidentFloor", "core.IncidentFloor.Number", "core.IncidentFloor.Binding",
+		},
+		present: func(st *core.State) bool { return st.IncidentFloor != nil },
+	},
+	{
 		name: core.FeatureAgentCredentialPair,
 		fields: []string{
 			"core.Agent.BridgeCredentialCustody", "core.Agent.CredentialGeneration",
@@ -459,7 +466,11 @@ func requiredSnapshotFeatures(st *core.State) []string {
 func (l *Ledger) MissingReaderFeatures(st *core.State) []string {
 	writable := core.WritableReaderRequirements()
 	for _, feature := range snapshotFeatures {
-		writable = append(writable, feature.name)
+		// Incident protection already has its own ledger op and is never
+		// introduced by upgrading an ordinary legacy board.
+		if feature.name != core.FeatureIncidentFloor {
+			writable = append(writable, feature.name)
+		}
 	}
 	slices.Sort(writable)
 	return slices.DeleteFunc(slices.Compact(writable), func(feature string) bool {

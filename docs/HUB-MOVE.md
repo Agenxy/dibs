@@ -545,6 +545,35 @@ merge two writable copies. Writes after the selected cut are outside recovery.
 Ordinary relocation preserves secrets. Assume an attacker who copied the old
 data and key already read earlier messages. Re-encryption cannot recall them.
 
+There are two startup modes. A normal service runs in **legacy mode**, which
+allows ordinary starts and upgrades and does not fence old copies after an
+incident. Legacy mode never qualifies a recovered server.
+
+For a new protected server on macOS or Linux, configure the reviewed system
+service to pass `-require-incident-floor` to `dibd` and use an empty board
+directory. Keep the serving account's private home on persistent storage
+outside the board. Containers also need a stable, locally configured
+`DIBS_MACHINE_ID`. The machine ID is corroborating evidence. The verified
+outside record under `~/.dibs-run/incident-floors/` establishes the service's
+authority and is excluded from board backups. Never copy it along with a
+board. A protected profile refuses startup without the flag, and a marked
+board needs a matching outside record and data key before it can listen.
+
+On a fresh empty board, the daemon durably records a pending initialization
+outside the board before creating its node, key and protected ledger mark.
+Retry on the same installation after interruption. Once committed, a missing
+or inconsistent record is a recovery stop, never a way to create a new
+generation. An existing board cannot opt itself into protected service just
+by adding the flag. Managed introduction for an existing board and signed
+custodian enrollment belong to the rest of the recovery procedure.
+
+Protected restore and relocation stay fenced until a current signed recovery
+record from the independent backup-key custodian is verified and the restored
+board is reset to a new generation. A legacy backup with no number may be
+extracted and inspected while cold. A local statement that it was never
+reset cannot authorize startup on a replacement computer. Legacy unfencing
+and upgrade rollback cannot clear a protected recovery fence.
+
 **Compromised client, clean server.** Use this path only if the clean server
 has been the sole writer since the move. Isolate the suspect client. Stop the
 server and its supervisor on the clean machine. Select its actual board directory

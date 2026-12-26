@@ -100,7 +100,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Joined Codex terminal observations add only CodexTurnReport.HostID.
 	// Credential rotation adds only mailbox custody, generation, commit serial
 	// and a retirement class. Removing exactly those restores b0ce4f7b1150b382.
-	const want = "sha256:9ce55600576057b6"
+	// Protected startup adds only State.IncidentFloor and its Number/Binding fields.
+	// Removing those three names restores 9ce55600576057b6.
+	const want = "sha256:e1a205c4585a05a8"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -113,6 +115,7 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 			"An ADDED field is safe: update the fingerprint.\n%s",
 			got, want, strings.Join(sorted, "\n"))
 	}
+	removeIncidentSnapshotFields(names)
 	removeAgentCredentialSnapshotFields(names)
 	if got := fingerprint(names); got != "sha256:b0ce4f7b1150b382" {
 		t.Fatalf("existing snapshot fields changed with credential rotation: %s", got)
@@ -126,6 +129,7 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	names := map[string]bool{}
 	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
+	removeIncidentSnapshotFields(names)
 	removeAgentCredentialSnapshotFields(names)
 	delete(names, "core.CodexTurnReport.HostID") // added after the service fields
 	for _, name := range []string{
@@ -142,6 +146,12 @@ func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	if got := fingerprint(names); got != "sha256:e7d01893e10ca61d" {
 		t.Fatalf("non-service snapshot fields changed: %s", got)
 	}
+}
+
+func removeIncidentSnapshotFields(names map[string]bool) {
+	delete(names, "core.State.IncidentFloor")
+	delete(names, "core.IncidentFloor.Number")
+	delete(names, "core.IncidentFloor.Binding")
 }
 
 func removeAgentCredentialSnapshotFields(names map[string]bool) {
