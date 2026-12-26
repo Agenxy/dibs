@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -131,7 +132,11 @@ func makeProtectedArchiveFromSource(t *testing.T, ctx context.Context, source ar
 	backupFixtureTool(t, ctx, client, "http://"+addr, "register", map[string]any{
 		"name": "newer-backup", "nonce": "fixture-newer-backup-mailbox",
 	})
-	newerArchive := filepath.Join(t.TempDir(), "newer.age")
+	newerFolder := filepath.Join(filepath.Dir(archive), "next-backup")
+	if err := os.Mkdir(newerFolder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	newerArchive := filepath.Join(newerFolder, "newer.age")
 	latest, err := boardbackup.Export(ctx, dir, newerArchive, recovery)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +167,8 @@ func recordArchiveFixtureFolders(
 		}
 		return
 	}
-	args := []string{"backup", "custody", "intake", "--dir", custodian}
+	folder := filepath.Dir(archives[0].Path)
+	args := []string{"backup", "custody", "intake", "--dir", custodian, "--folder", folder}
 	for _, archive := range archives {
 		raw, err := json.Marshal(archive.Receipt)
 		if err != nil {
@@ -171,13 +177,69 @@ func recordArchiveFixtureFolders(
 		if err := os.WriteFile(archive.Path+".receipt.json", raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		args = append(args, "--folder", filepath.Dir(archive.Path))
 	}
-	cmd := exec.CommandContext(ctx, qBuildCLI(t), args...)
+	bin := qBuildCLI(t)
+	assertIntakeFixtureRefusals(t, ctx, bin, custodian, folder, args)
+	out, err := runCustodyIntakeFixture(t, ctx, bin, args...)
+	newest := archives[len(archives)-1]
+	summary := fmt.Sprintf("Newest archive read for board %s was serial %d at %s from %q.", newest.Receipt.Cut.Node,
+		newest.Receipt.Cut.Serial, newest.Receipt.Cut.At.UTC().Format(time.RFC3339Nano), newest.Path)
+	if err != nil || !bytes.Contains(out, []byte("Verified 2 archives")) || !bytes.Contains(out, []byte(summary)) ||
+		!bytes.Contains(out, []byte("Custody checkpoint SHA-256")) {
+		t.Fatalf("offline folder intake did not report the verified nested archive and checkpoint: %v, %s", err, out)
+	}
+}
+
+func runCustodyIntakeFixture(t *testing.T, ctx context.Context, bin string, args ...string) ([]byte, error) {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
-	out, err := cmd.CombinedOutput()
-	if err != nil || !bytes.Contains(out, []byte("Custody checkpoint SHA-256")) {
-		t.Fatalf("offline folder intake did not record a checkpoint: %v, %s", err, out)
+	return cmd.CombinedOutput()
+}
+
+func assertIntakeFixtureRefusals(t *testing.T, ctx context.Context, bin, custodian, folder string, args []string) {
+	t.Helper()
+	before, err := boardbackup.IncidentCustodyStatus(custodian)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := filepath.Join(folder, "extra")
+	if err := os.Mkdir(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("unreadable-folder", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can read permission-zero directories")
+		}
+		if err := os.Chmod(inner, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.Chmod(inner, 0o700) }()
+		out, err := runCustodyIntakeFixture(t, ctx, bin, args...)
+		if err == nil || !bytes.Contains(out, []byte(inner)) {
+			t.Fatalf("unreadable subfolder was skipped or omitted from the error: %v, %s", err, out)
+		}
+		assertIntakeCheckpoint(t, custodian, before.Checkpoint)
+	})
+	t.Run("symbolic-link", func(t *testing.T) {
+		link := filepath.Join(inner, "backup-location")
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.Remove(link) }()
+		out, err := runCustodyIntakeFixture(t, ctx, bin, args...)
+		if err == nil || !bytes.Contains(out, []byte(link)) || !bytes.Contains(out, []byte("symbolic link")) {
+			t.Fatalf("symbolic link was skipped or omitted from the error: %v, %s", err, out)
+		}
+		assertIntakeCheckpoint(t, custodian, before.Checkpoint)
+	})
+}
+
+func assertIntakeCheckpoint(t *testing.T, custodian, want string) {
+	t.Helper()
+	after, err := boardbackup.IncidentCustodyStatus(custodian)
+	if err != nil || after.Checkpoint != want {
+		t.Fatalf("refused intake changed the checkpoint: %v", err)
 	}
 }
 

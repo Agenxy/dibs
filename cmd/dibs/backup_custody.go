@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/incidentfloor"
@@ -130,11 +131,17 @@ func recordCustodyIntake(dir, archive, receiptFile string, folders []string) err
 		}
 		received = append(received, batch...)
 	}
-	checkpoint, err := boardbackup.RecordIncidentArchives(dir, received)
+	intake, err := boardbackup.RecordIncidentArchives(dir, received)
 	if err != nil {
 		return err
 	}
-	printCustodyCheckpoint(checkpoint)
+	fmt.Fprintf(os.Stderr, "Verified %d archives in this intake.\n", intake.Count)
+	for _, item := range intake.Newest {
+		cut := item.Receipt.Cut
+		fmt.Fprintf(os.Stderr, "Newest archive read for board %s was serial %d at %s from %q.\n",
+			cut.Node, cut.Serial, cut.At.UTC().Format(time.RFC3339Nano), item.Path)
+	}
+	printCustodyCheckpoint(intake.Checkpoint)
 	return nil
 }
 

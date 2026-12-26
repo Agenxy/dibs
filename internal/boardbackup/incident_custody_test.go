@@ -191,3 +191,22 @@ func writeCustodyIntakeFixture(t *testing.T, dir, name string, key ed25519.Priva
 		t.Fatal(err)
 	}
 }
+
+func TestCustodyFolderIntakeRefusesUnpairedFilesAtAnyDepth(t *testing.T) {
+	for _, orphan := range []string{"unpaired.age", "unpaired.age.receipt.json"} {
+		t.Run(orphan, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "nested")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, orphan)
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadCustodyArchiveFolder(root); err == nil || !strings.Contains(err.Error(), path) {
+				t.Fatalf("orphan was skipped or omitted from the error: %v", err)
+			}
+		})
+	}
+}

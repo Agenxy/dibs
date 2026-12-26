@@ -14,9 +14,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,36 +159,68 @@ type CustodyArchive struct {
 	Receipt Receipt
 }
 
-// ReadCustodyArchiveFolder loads pairs from one backup location without
-// silently skipping unpaired archives or receipts.
+// ReadCustodyArchiveFolder finds pairs at every depth. An unreadable entry,
+// symbolic link, or incomplete pair makes the selected location unverifiable.
 func ReadCustodyArchiveFolder(folder string) ([]CustodyArchive, error) {
-	entries, err := os.ReadDir(folder)
+	info, err := os.Lstat(folder)
 	if err != nil {
 		return nil, err
 	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("select a real backup folder at %q", folder)
+	}
+	entries, err := custodyArchivePaths(folder)
+	if err != nil {
+		return nil, err
+	}
+	return loadCustodyArchivePairs(entries)
+}
+
+func custodyArchivePaths(folder string) ([]string, error) {
+	var entries []string
+	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("inspect backup location %q: %w", path, err)
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("backup location contains a symbolic link at %q", path)
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(path, ".age") || strings.HasSuffix(path, ".age.receipt.json") {
+			if !entry.Type().IsRegular() {
+				return fmt.Errorf("backup entry is not a regular file at %q", path)
+			}
+			entries = append(entries, path)
+		}
+		return nil
+	})
+	return entries, err
+}
+
+func loadCustodyArchivePairs(entries []string) ([]CustodyArchive, error) {
 	present := make(map[string]bool, len(entries))
-	for _, entry := range entries {
-		present[entry.Name()] = entry.Type().IsRegular()
+	for _, path := range entries {
+		present[path] = true
 	}
 	var archives []CustodyArchive
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasSuffix(name, ".age.receipt.json") && !present[strings.TrimSuffix(name, ".receipt.json")] {
-			return nil, fmt.Errorf("bring the encrypted archive matching %s", name)
-		}
-		if !strings.HasSuffix(name, ".age") {
+	for _, path := range entries {
+		if strings.HasSuffix(path, ".age.receipt.json") {
+			if !present[strings.TrimSuffix(path, ".receipt.json")] {
+				return nil, fmt.Errorf("bring the encrypted archive matching %q", path)
+			}
 			continue
 		}
-		receiptName := name + ".receipt.json"
-		if !present[name] || !present[receiptName] {
-			return nil, fmt.Errorf("bring regular files for %s and its signed receipt", name)
+		receiptPath := path + ".receipt.json"
+		if !present[receiptPath] {
+			return nil, fmt.Errorf("bring the signed receipt matching %q", path)
 		}
-		receipt, err := ReadReceipt(filepath.Join(folder, receiptName))
-		archive := filepath.Join(folder, name)
+		receipt, err := ReadReceipt(receiptPath)
 		if err != nil {
-			return nil, fmt.Errorf("intake %q: %w", archive, err)
+			return nil, fmt.Errorf("intake %q: %w", path, err)
 		}
-		archives = append(archives, CustodyArchive{Path: archive, Receipt: receipt})
+		archives = append(archives, CustodyArchive{Path: path, Receipt: receipt})
 	}
 	if len(archives) == 0 {
 		return nil, errors.New("backup folder has no archive and signed receipt pairs")
@@ -193,20 +228,47 @@ func ReadCustodyArchiveFolder(folder string) ([]CustodyArchive, error) {
 	return archives, nil
 }
 
+// CustodyIntake describes the verified files read in this batch, distinct
+// from the full persisted intake history used by restore previews.
+type CustodyIntake struct {
+	Checkpoint string
+	Count      int
+	Newest     []CustodyArchive
+}
+
 // RecordIncidentArchives verifies the whole supplied batch before committing
 // its intake checkpoint. A receipt alone does not prove its archive arrived.
-func RecordIncidentArchives(dir string, archives []CustodyArchive) (string, error) {
+func RecordIncidentArchives(dir string, archives []CustodyArchive) (CustodyIntake, error) {
 	if len(archives) == 0 {
-		return "", errors.New("supply at least one encrypted archive and signed receipt")
+		return CustodyIntake{}, errors.New("supply at least one encrypted archive and signed receipt")
 	}
-	return withCustodian(dir, func(state *custodyState) error {
+	newest := make(map[string]CustodyArchive)
+	checkpoint, err := withCustodian(dir, func(state *custodyState) error {
 		for _, input := range archives {
 			if err := state.recordArchive(input); err != nil {
 				return fmt.Errorf("intake %q: %w", input.Path, err)
 			}
+			board := input.Receipt.Cut.Node
+			prior := newest[board]
+			if isNewerArchive(ArchiveIdentity(input.Receipt), ArchiveIdentity(prior.Receipt)) {
+				newest[board] = input
+			}
 		}
 		return nil
 	}, nil)
+	if err != nil {
+		return CustodyIntake{}, err
+	}
+	result := CustodyIntake{Checkpoint: checkpoint, Count: len(archives)}
+	for _, board := range slices.Sorted(maps.Keys(newest)) {
+		result.Newest = append(result.Newest, newest[board])
+	}
+	return result, nil
+}
+
+func isNewerArchive(candidate, previous incidentfloor.Archive) bool {
+	return previous.Digest == "" || candidate.Serial > previous.Serial ||
+		(candidate.Serial == previous.Serial && candidate.At.After(previous.At))
 }
 
 func (s *custodyState) recordArchive(input CustodyArchive) error {
@@ -290,8 +352,7 @@ func (b *custodyBoard) choice(request incidentfloor.RestoreRequest) (RestoreChoi
 	var newest incidentfloor.Archive
 	for _, archive := range b.Archives {
 		known = known || archive == request.Archive
-		if newest.Digest == "" || archive.Serial > newest.Serial ||
-			(archive.Serial == newest.Serial && archive.At.After(newest.At)) {
+		if isNewerArchive(archive, newest) {
 			newest = archive
 		}
 	}
