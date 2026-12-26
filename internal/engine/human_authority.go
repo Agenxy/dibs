@@ -18,9 +18,6 @@ func NewWithHumanAuthorityForTest(
 ) *Engine {
 	e := New(st, led, prober, history...)
 	e.humanAuthorityPolicy = policy
-	if policy.Protected {
-		e.humanAuthorityNonce = humanNonce()
-	}
 	return e
 }
 
@@ -37,10 +34,10 @@ func (e *Engine) AdmitLegacyHumanAuthority(action core.HumanAuthorityAction) err
 
 // The reserved nonce index identifies ownership even when the run's human
 // credential cache is empty. Neither names, roles, nor a caller's flags prove
-// independent authority. This is map-only writer work; the nonce was resolved
-// before Run. Normal New has no protected nonce and leaves existing auth alone.
+// independent authority. This is writer-side resolution over the binding or the
+// legacy account key captured before Run. Normal New leaves admission disabled.
 func (e *Engine) admitHumanAuthorityActorLocked(actor *core.Agent, action core.HumanAuthorityAction) error {
-	if actor == nil || e.humanAuthorityNonce == "" || actor.ID != e.state.Nonces[e.humanAuthorityNonce] {
+	if actor == nil || !e.humanAuthorityPolicy.Protected || actor.ID != e.humanRowLocked() {
 		return nil
 	}
 	return e.AdmitLegacyHumanAuthority(action)
@@ -63,7 +60,7 @@ func (e *Engine) admitHumanAuthorityOpLocked(op *core.Op) error {
 			return e.AdmitLegacyHumanAuthority(core.HumanAuthorityAdministration)
 		}
 	}
-	if e.humanAuthorityNonce == "" {
+	if !e.humanAuthorityPolicy.Protected {
 		return nil // New is OFF: do not add even a state lookup to existing ingress.
 	}
 	action := core.HumanAuthorityUnclassified

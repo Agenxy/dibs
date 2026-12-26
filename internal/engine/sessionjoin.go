@@ -254,6 +254,9 @@ func (e *Engine) mayClaimSession(sid, token, nonce, host string) (ok bool, taken
 	if nonce != "" && e.state.Nonces[nonce] == holder.ID {
 		return true, ""
 	}
+	if e.state.ReservedIdentityRow(holder.ID) {
+		return false, ""
+	}
 	// A HOLDER THAT HAS STOPPED ANSWERING IS NOT THE LIVE THREAD.
 	//
 	// THE SAME RULE AS refuseStealingAnotherThreadsSession, which grew it first

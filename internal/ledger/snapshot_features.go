@@ -267,6 +267,13 @@ var snapshotFeatures = []snapshotFeature{
 		present: (*core.State).HasFullBoardData,
 	},
 	{
+		name: core.FeatureBoardHumanBind,
+		fields: []string{
+			"core.State.HumanBinding", "core.HumanBinding.Row", "core.HumanBinding.Created", "core.HumanBinding.Nonce",
+		},
+		present: func(st *core.State) bool { return st.HumanBinding != nil },
+	},
+	{
 		name:    "ledger-requirements/v1",
 		fields:  []string{"core.State.RequiredFeatures"},
 		present: func(st *core.State) bool { return len(st.RequiredFeatures) > 0 },
@@ -468,7 +475,7 @@ func (l *Ledger) MissingReaderFeatures(st *core.State) []string {
 	for _, feature := range snapshotFeatures {
 		// Incident protection already has its own ledger op and is never
 		// introduced by upgrading an ordinary legacy board.
-		if feature.name != core.FeatureIncidentFloor {
+		if feature.name != core.FeatureIncidentFloor && feature.name != core.FeatureBoardHumanBind {
 			writable = append(writable, feature.name)
 		}
 	}

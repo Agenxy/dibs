@@ -165,6 +165,10 @@ func (e *Engine) resolveRecoveredMail(op *core.Op, resolved map[string]string) (
 // existing human mailbox. Leave the original address intact so the authenticated
 // send still goes through prepareHumanRecipient, including reattachment on demand.
 func (e *Engine) admitAddressedOp(op *core.Op) error {
+	if op.Kind == core.OpSendMessage && (op.To == core.HumanActor || op.Grant != "" || op.Merge != nil) &&
+		e.humanRowLocked() == "" && e.humanBindingHealthLocked().BlocksActions {
+		return humanBindingRequired()
+	}
 	if op.Kind == core.OpSendMessage && op.To == core.HumanActor && len(op.Supersedes) > 0 {
 		candidate := *op
 		candidate.To = e.humanRowLocked()

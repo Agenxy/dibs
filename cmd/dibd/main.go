@@ -131,6 +131,9 @@ type daemonOpts struct {
 	successorReady        *bool
 	enrollSuccessor       *string
 	backupSignerCert      *string
+	previewHumanBinding   *string
+	bindHuman             *string
+	humanBindingCut       *string
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
@@ -174,6 +177,7 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	o.convertIncidentFloor = fs.String("convert-incident-floor", "",
 		"convert a stopped legacy board with a receipt measured on the independently verified source")
 	registerIncidentRestoreFlags(fs, o)
+	registerHumanBindingFlags(fs, o)
 	o.requireIncidentFloor = fs.Bool("require-incident-floor", false,
 		"require matching outside incident authority before serving this board")
 	o.rekeyData = fs.String("rekey-data", "",
@@ -554,6 +558,9 @@ func run() error {
 		stop()
 		<-eng.Done() // includes the standing-advice save after its ledgered send
 	}()
+	if health, err := eng.HumanBindingHealth(ctx); err == nil && health.BlocksActions {
+		slog.Warn("operator mailbox requires a binding", "hint", engine.HumanBindingHint)
+	}
 	// Watches this machine for subagents that have stopped working and tells
 	// the agent that spawned them. Its own goroutine: it forks ps, and the
 	// writer loop must never wait on a process scan. It reports and never acts.
