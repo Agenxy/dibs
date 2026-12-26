@@ -11,7 +11,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestStartupOfAnotherProcessDoesNotStrandTheServingLog(t *testing.T) {
@@ -35,7 +35,7 @@ func TestStartupOfAnotherProcessDoesNotStrandTheServingLog(t *testing.T) {
 	}
 	defer func() { _ = events.Close() }()
 	defer func() { _ = childEvents.Close() }()
-	primary := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStartupOfAnotherProcessDoesNotStrandTheServingLog$")
+	primary := procexec.Command(ctx, os.Args[0], "-test.run=^TestStartupOfAnotherProcessDoesNotStrandTheServingLog$")
 	primary.Env = append(os.Environ(), "DIBS_ROTATION_PROCESS_ROLE=primary", "DIBS_LOG_ROTATION_DIR="+dir)
 	primary.ExtraFiles = []*os.File{childEvents}
 	input, err := primary.StdinPipe()
@@ -67,7 +67,7 @@ func TestStartupOfAnotherProcessDoesNotStrandTheServingLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondary := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStartupOfAnotherProcessDoesNotStrandTheServingLog$")
+	secondary := procexec.Command(ctx, os.Args[0], "-test.run=^TestStartupOfAnotherProcessDoesNotStrandTheServingLog$")
 	secondary.Env = append(os.Environ(), "DIBS_ROTATION_PROCESS_ROLE=secondary", "DIBS_LOG_ROTATION_DIR="+dir)
 	if out, err := secondary.CombinedOutput(); err != nil {
 		t.Fatalf("second startup failed: %v %s", err, out)
@@ -117,7 +117,7 @@ func TestRotationLockContentionDoesNotWaitAndLateOwnerReopensCurrent(t *testing.
 	}
 	defer func() { _ = events.Close() }()
 	defer func() { _ = childEvents.Close() }()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRotationLockContentionDoesNotWaitAndLateOwnerReopensCurrent$")
+	cmd := procexec.Command(ctx, os.Args[0], "-test.run=^TestRotationLockContentionDoesNotWaitAndLateOwnerReopensCurrent$")
 	cmd.Env = append(os.Environ(), "DIBS_ROTATION_PROCESS_ROLE=late", "DIBS_LOG_ROTATION_DIR="+dir)
 	cmd.ExtraFiles = []*os.File{childEvents}
 	input, err := cmd.StdinPipe()

@@ -8,11 +8,12 @@ package privatelog
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestRotationRebindsRawStreamsAndIndependentCrashSink(t *testing.T) {
@@ -23,7 +24,7 @@ func TestRotationRebindsRawStreamsAndIndependentCrashSink(t *testing.T) {
 	for _, action := range []string{"streams", "crash", "burst"} {
 		t.Run(action, func(t *testing.T) {
 			dir := privateLogDirectory(t)
-			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRotationRebindsRawStreamsAndIndependentCrashSink$")
+			cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestRotationRebindsRawStreamsAndIndependentCrashSink$")
 			cmd.Env = append(os.Environ(), "DIBS_ROTATION_RUNTIME_CHILD="+action, "DIBS_LOG_ROTATION_DIR="+dir, "GOTRACEBACK=single")
 			out, err := cmd.CombinedOutput()
 			if (err != nil) != (action == "crash") {

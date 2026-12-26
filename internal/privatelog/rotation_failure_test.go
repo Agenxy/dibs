@@ -7,10 +7,11 @@ package privatelog
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestUnsafeArchiveKeepsServingAndWarnsOnceWithoutTouchingIt(t *testing.T) {
@@ -54,7 +55,7 @@ func TestUnsafeArchiveKeepsServingAndWarnsOnceWithoutTouchingIt(t *testing.T) {
 			if err := os.WriteFile(path, []byte(strings.Repeat("x", 256)), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestUnsafeArchiveKeepsServingAndWarnsOnceWithoutTouchingIt$")
+			cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestUnsafeArchiveKeepsServingAndWarnsOnceWithoutTouchingIt$")
 			cmd.Env = append(os.Environ(), "DIBS_ROTATION_FAILURE_CHILD=1", "DIBS_LOG_ROTATION_DIR="+dir)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("rotation failure stopped serving: %v: %s", err, out)

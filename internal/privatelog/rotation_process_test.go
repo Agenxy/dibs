@@ -7,10 +7,11 @@ package privatelog
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestConfigureRotatesOversizedLogBeforeAppending(t *testing.T) {
@@ -34,7 +35,7 @@ func TestConfigureRotatesOversizedLogBeforeAppending(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestConfigureRotatesOversizedLogBeforeAppending$")
+	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestConfigureRotatesOversizedLogBeforeAppending$")
 	cmd.Env = append(os.Environ(), "DIBS_LOG_ROTATION_CHILD=startup", "DIBS_LOG_ROTATION_DIR="+dir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("child failed: %v: %s", err, out)

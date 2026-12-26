@@ -7,9 +7,10 @@ package privatelog
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestOversizedStartupLogAgesOutWithoutDeletingLookalikes(t *testing.T) {
@@ -31,7 +32,7 @@ func TestOversizedStartupLogAgesOutWithoutDeletingLookalikes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRotationRebindsRawStreamsAndIndependentCrashSink$")
+	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestRotationRebindsRawStreamsAndIndependentCrashSink$")
 	cmd.Env = append(os.Environ(), "DIBS_ROTATION_RUNTIME_CHILD=streams", "DIBS_LOG_ROTATION_DIR="+dir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("rotation child: %v: %s", err, out)
