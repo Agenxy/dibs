@@ -7,6 +7,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A ChatGPT turn waiting for a long tool call no longer triggers an unread-mail
+  contact alert merely because its rollout is quiet for two minutes. Bounded
+  open-call metadata and fresh evidence that the app's main process predates
+  the call keep the sender's queued-behind-running-turn receipt. App restart,
+  Quit, failed or aborted turns, completed calls and unavailable process
+  evidence retain the existing alert behaviour. No tool contents are retained.
+  After 30 minutes, the sender's running-turn receipt includes the open call's
+  start time and notes that it may be waiting for approval, without paging the
+  owner or scheduling another wake.
+- ChatGPT turn evidence read right after it was written is no longer refused.
+  macOS can date a write a fraction of a microsecond ahead of the clock read
+  afterwards, so the newest evidence looked like it came from the future.
 - Private daemon logs rotate after 20 MiB, retaining three older files. Size
   is checked before startup appends and after managed log writes; direct
   stdout/stderr and runtime writes count at the next check. This is a threshold,

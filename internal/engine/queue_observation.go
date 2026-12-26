@@ -179,7 +179,7 @@ func (e *Engine) decorateRetainedQueueView(
 		}
 		return
 	}
-	if recentWakeTurn(turn, now) && turn.StartedAt.After(observation.IssuedAt) {
+	if e.recentWakeTurn(turn, now) && turn.StartedAt.After(observation.IssuedAt) {
 		view["pending"] = "behind_running_turn"
 	}
 }

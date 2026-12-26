@@ -101,7 +101,11 @@ func RecentCodexRolloutActivity(thread string, now time.Time, within time.Durati
 	}
 	for _, path := range codexTurnRollouts(codexHome(), thread) {
 		info, err := os.Stat(path)
-		if err != nil || info.ModTime().After(now) || now.Sub(info.ModTime()) > within {
+		if err != nil {
+			continue
+		}
+		observed, ok := rolloutObservedAt(info.ModTime(), now)
+		if !ok || now.Sub(observed) > within {
 			continue
 		}
 		tail := codexTurnTail(path, thread)
@@ -110,7 +114,7 @@ func RecentCodexRolloutActivity(thread string, now time.Time, within time.Durati
 			if state == TurnUnknown {
 				state = TurnInProgress
 			}
-			return TurnActivity{State: state, ObservedAt: info.ModTime()}
+			return TurnActivity{State: state, ObservedAt: observed}
 		}
 	}
 	return TurnActivity{}

@@ -44,7 +44,8 @@ func TestRetainedQueueWakeNoteNamesTheObservedTurn(t *testing.T) {
 		{"unknown", harnessenv.WakeTurn{}, "A later turn start is unconfirmed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			note := retainedQueueWakeNote(issued, tc.turn, now)
+			note := retainedQueueWakeNote(issued, tc.turn, now,
+				tc.turn.ActiveSince(now, now.Add(-contactActivityGrace), harnessenv.WakeAppLifetime{}))
 			if !strings.Contains(note, "issued at "+wakeTime(issued)) ||
 				!strings.Contains(note, tc.want) || !strings.Contains(note, "This message's wake and read status are unconfirmed") ||
 				strings.Contains(note, "stale") || strings.Contains(note, "Wake age") {

@@ -67,6 +67,9 @@ func (e *Engine) watchAppRestarts(ctx context.Context) {
 	defer tick.Stop()
 	var watch appEpochWatch
 	for {
+		// Reuse this existing process-observation cadence, not a new timer.
+		// The writer consumes metadata only, never a process-table read.
+		e.observeWakeAppLifetime()
 		select {
 		case <-ctx.Done():
 			return

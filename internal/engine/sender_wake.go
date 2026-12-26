@@ -119,6 +119,7 @@ func (e *Engine) startSenderWakeWatch(agent string, watch *senderWakeWatch) {
 				// Keep the last receipt projection. A later accepted input
 				// can re-establish the observation route.
 				watch.cancel = nil
+				watch.turn.OpenToolCallAt = time.Time{}
 			}
 			return nil
 		})
@@ -153,7 +154,7 @@ func (e *Engine) observeSenderWake(
 		return
 	}
 	state := wakeexec.ObserveSenderQueueWake(ctx, probe.binary, watch.fence.thread, probe.queued)
-	latest := harnessenv.ReadWakeTurn(watch.fence.thread, time.Now())
+	latest := harnessenv.ReadWakeTurnContext(ctx, watch.fence.thread, time.Now())
 	e.reportSenderQueueWake(ctx, agent, watch, turn, latest, probe, state)
 }
 
@@ -246,7 +247,7 @@ func (e *Engine) alertSenderWakeDelay(m *core.Message, watch *senderWakeWatch, r
 }
 
 func (e *Engine) projectSenderWake(watch *senderWakeWatch, m *core.Message, r *senderWakeReceipt, now time.Time) {
-	r.updateTurn(watch.turn, m.SentAt, now)
+	r.updateTurn(watch.turn, m.SentAt, e.recentWakeTurn(watch.turn, now))
 	if r.failure.Outcome == core.CodexTurnModelRefusal {
 		// Keep the receipt available in read_mail. The ledgered refusal alert
 		// covers the sender once per streak, even when several messages woke it.
@@ -278,7 +279,7 @@ func (e *Engine) projectSenderWake(watch *senderWakeWatch, m *core.Message, r *s
 	}
 }
 
-func (r *senderWakeReceipt) updateTurn(turn harnessenv.WakeTurn, sent, now time.Time) {
+func (r *senderWakeReceipt) updateTurn(turn harnessenv.WakeTurn, sent time.Time, active bool) {
 	if r.started.IsZero() && r.turnID != "" && turn.ID == r.turnID &&
 		!turn.StartedAt.Before(r.offered) && !turn.StartedAt.Before(sent) {
 		r.started, r.delayed = turn.StartedAt, false
@@ -288,7 +289,7 @@ func (r *senderWakeReceipt) updateTurn(turn harnessenv.WakeTurn, sent, now time.
 		r.queueUpdateSettled = true
 	}
 	r.behind = time.Time{}
-	if recentWakeTurn(turn, now) && r.started.IsZero() {
+	if active && r.started.IsZero() {
 		r.behind = turn.StartedAt
 	}
 }
@@ -448,22 +449,23 @@ func (e *Engine) trimSenderWakeWatches() {
 	}
 }
 
-func recentWakeTurn(turn harnessenv.WakeTurn, now time.Time) bool {
-	return turn.State == harnessenv.TurnInProgress && !turn.StartedAt.IsZero() &&
-		!turn.ObservedAt.After(now) && now.Sub(turn.ObservedAt) < contactActivityGrace
-}
-
 func (e *Engine) runningSenderWakeTurn(l *core.Agent, now time.Time) harnessenv.WakeTurn {
 	if l != nil {
-		if w := e.senderWakeWatches[l.ID]; w != nil && e.acceptedContactMatches(w.fence, l) && recentWakeTurn(w.turn, now) {
-			return w.turn
+		if w := e.senderWakeWatches[l.ID]; w != nil && e.acceptedContactMatches(w.fence, l) {
+			turn := w.turn
+			if w.cancel == nil {
+				turn.OpenToolCallAt = time.Time{} // a lost observer cannot extend stale evidence indefinitely
+			}
+			if e.recentWakeTurn(turn, now) {
+				return turn
+			}
 		}
 	}
 	return harnessenv.WakeTurn{}
 }
 
 func (e *Engine) deferAppContactForTurn(l *core.Agent, m *core.Message, turn harnessenv.WakeTurn, now time.Time) bool {
-	if !recentWakeTurn(turn, now) {
+	if !e.recentWakeTurn(turn, now) {
 		return false
 	}
 	text := "queued behind a running turn since " + wakeTime(turn.StartedAt)
@@ -494,7 +496,7 @@ func (e *Engine) noteQueuedSenderWake(plan wakePlan, o wakeexec.QueueObservation
 	}
 	var turn harnessenv.WakeTurn
 	if o.Admission == "retained" && o.Pending == "pending" && !o.IssuedAt.IsZero() {
-		turn = harnessenv.ReadWakeTurn(plan.thread, time.Now())
+		turn = harnessenv.ReadWakeTurnContext(e.wakeContext, plan.thread, time.Now())
 	}
 	_, _ = e.query(e.wakeContext, func() core.Result {
 		e.noteSenderWake(plan, senderWakeReceipt{
@@ -571,9 +573,12 @@ func (e *Engine) senderWakeView(l *core.Agent, m *core.Message, now time.Time) c
 	if watch != nil && e.acceptedContactMatches(watch.fence, l) {
 		if receipt := watch.items[m.Serial]; receipt != nil {
 			view := receipt.view(e.senderWakeDelay(), now)
-			if poll := watch.pollAfterQueue(receipt, now); view != nil && !poll.IsZero() && e.senderWakeMail(l, m) {
+			poll := watch.pollAfterQueue(receipt, now, e.recentWakeTurn(watch.turn, now))
+			if view != nil && !poll.IsZero() && e.senderWakeMail(l, m) {
 				view["outcome"] = senderMailboxPollAdvice(poll)
 				view["last_mailbox_poll_at"] = poll.UTC()
+			} else if view != nil && !receipt.behind.IsZero() && !receipt.delayed {
+				view["outcome"] = fmt.Sprint(view["outcome"]) + e.senderToolWaitNote(l.ID, receipt.behind, now)
 			}
 			return view
 		}
@@ -589,10 +594,10 @@ func (e *Engine) noteSenderMailboxPoll(l *core.Agent, now time.Time) {
 	}
 }
 
-func (w *senderWakeWatch) pollAfterQueue(r *senderWakeReceipt, now time.Time) time.Time {
+func (w *senderWakeWatch) pollAfterQueue(r *senderWakeReceipt, now time.Time, active bool) time.Time {
 	poll := w.lastMailboxPoll
 	if r == nil || r.queued.IsZero() || now.Sub(r.queued) < time.Hour || r.behind.IsZero() ||
-		!recentWakeTurn(w.turn, now) || !r.behind.Equal(w.turn.StartedAt) || poll.Before(w.turn.StartedAt) ||
+		!active || !r.behind.Equal(w.turn.StartedAt) || poll.Before(w.turn.StartedAt) ||
 		poll.After(now) || now.Sub(poll) >= contactActivityGrace {
 		return time.Time{}
 	}
@@ -605,7 +610,7 @@ func (e *Engine) senderNoticeMailboxPoll(n notice, now time.Time) time.Time {
 		!e.acceptedContactMatches(w.fence, e.state.Agents[n.WakeRecipient]) {
 		return time.Time{}
 	}
-	return w.pollAfterQueue(w.items[n.Msg], now)
+	return w.pollAfterQueue(w.items[n.Msg], now, e.recentWakeTurn(w.turn, now))
 }
 
 func senderMailboxPollAdvice(poll time.Time) string {
