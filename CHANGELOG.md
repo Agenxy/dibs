@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.49] - 2026-12-26
+
 ### Fixed
 
 - A ChatGPT turn waiting for a long tool call no longer triggers an unread-mail
