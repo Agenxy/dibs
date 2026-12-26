@@ -298,6 +298,9 @@ type Engine struct {
 	// human is the operator's own agent, so a person can join agents and speak in
 	// them through the same tools an agent uses. See human.go.
 	human humanState
+	// humanAuthorityPolicy is immutable after construction. New leaves it off;
+	// only the guarded fixture constructor may supply a protected policy.
+	humanAuthorityPolicy core.HumanAuthorityPolicy
 	// privileged is the set of names the operator's [roles] table declares:
 	// rows bearing one are recovered by nonce only. See
 	// refuseRecoveringAPrivilegedRowWithoutItsNonce.
