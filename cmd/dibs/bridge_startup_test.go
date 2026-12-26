@@ -348,7 +348,7 @@ func startupEngine(t *testing.T, dir string, host ...string) *engine.Engine {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go eng.Run(ctx)
-	t.Cleanup(func() { cancel(); _ = led.Close() })
+	t.Cleanup(func() { cancel(); <-eng.Done(); _ = led.Close() })
 	return eng
 }
 

@@ -39,7 +39,7 @@ func newSmallRingServer(t *testing.T) *httptest.Server {
 	ctx, cancel := context.WithCancel(context.Background())
 	go eng.Run(ctx)
 	srv := httptest.NewServer(New(eng))
-	t.Cleanup(func() { srv.Close(); cancel(); _ = led.Close() })
+	t.Cleanup(func() { srv.Close(); cancel(); <-eng.Done(); _ = led.Close() })
 	return srv
 }
 
