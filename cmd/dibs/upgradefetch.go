@@ -97,6 +97,9 @@ func currentStanding() (selfupdate.Release, selfupdate.Standing, error) {
 // upgrade, which is the step that proves the new binary can rebuild this
 // board BEFORE stopping anything.
 func fetchUpgrade(o upgradeOpts) error {
+	if err := refuseSelectedSystemService("dibs upgrade --fetch"); err != nil {
+		return err
+	}
 	unlock, err := lockUpgradeTransaction()
 	if err != nil {
 		return err

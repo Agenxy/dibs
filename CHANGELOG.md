@@ -16,7 +16,20 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   A protected server validates its ledger's incident generation against its
   separately stored authority before listening. Ordinary public installs
   continue to use legacy startup.
-
+- Print-only macOS system LaunchDaemon plans for a dedicated non-admin board
+  account and its daily backup. The plans use explicit account, home, board,
+  program and private log paths, with XML on stdout and administrator commands
+  on stderr. They perform no privileged installation or account creation.
+- System-service recognition prevents ordinary stop, upgrade/rollback and
+  per-user setup from changing its supervisor. Server-focused doctor reports
+  observed job/account/protection evidence and names everything not checked.
+  A missing or blank readable board identity is a problem, not a skipped
+  ledger check. A plist naming another board is not enough to allow service
+  changes: the exact loaded job must agree or be explicitly absent.
+  The move and backup runbooks describe administrator preflight, whole stopped
+  SHA256-compared copies and rollback including the serving-build marker.
+  Real boot, account isolation and joined-computer wake remain qualification
+  steps before any real fleet move, not claims made by the renderer.
 - `dibd -rekey-data` re-encrypts a stopped clean server's ledger, snapshot and
   retained attachments into a verified cold copy after a client compromise.
   The source stays untouched. The copy stays fenced pending credential

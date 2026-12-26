@@ -5,18 +5,23 @@ placeholders privately, name the person doing each step, and rehearse before
 the maintenance window. No real hostnames, account names, credentials or
 addresses belong in this public file.
 
-Baseline: source `08aa1cc2` (0.0.40). The selected arrangement is a hub in the
-destination's **logged-in owner account**, using the existing Dibs.app service.
-Every CI job must first move to a different, limited account. An administrator
+On macOS, a hub can use the **logged-in board account** and the Dibs.app service
+described in the per-user procedure below. A dedicated non-admin boot service
+has a separate procedure in
+[System service under a dedicated account](#system-service-under-a-dedicated-account).
+Choose the mode explicitly. Never combine its system supervisor with the
+per-user commands below. Source support is not a qualified installation or
+permission to move a real board. First qualify the chosen mode on a disposable
+board using the exact verified build intended for the move.
+Run CI jobs under a different, limited account. An administrator
 on the computer, or anything running as the board's own account, can read the
 board. A separate limited CI account does **not** isolate it from a job with
 admin/root rights. Audit all runners, scheduled jobs and their cached sudo
 authority, not just the default CI runner.
 
-The isolation probe, expanded private-data audit and nonfatal private service
-logging are **candidate additions after that baseline**. Qualify the exact
-candidate that contains them; an installed 0.0.40 alone does not provide these
-new gates. The commands below do not authorize installing an unreviewed build.
+Use a verified build that includes the isolation probe, private-data audit and
+private service logging described below. Verify its supported commands before
+the maintenance window. These instructions do not authorize an unreviewed build.
 
 Use a build that includes machine-local host binding for these move and return
 steps. Qualify the candidate against the procedure below before the cutover.
@@ -28,7 +33,7 @@ Record, outside Dibs, the owner and alternate who can reach the destination,
 the fallback contact channel, and where this runbook and recovery material
 can be read without the hub. A Dibs message is not an outage alert channel
 when Dibs is down. The person who can unlock/reach the Mac and manage its
-logged-in service is responsible for restart; agents do not promote a backup
+chosen service is responsible for restart; agents do not promote a backup
 on connection loss.
 
 Prepare an inventory with these values (keep secrets out of the inventory):
@@ -76,7 +81,7 @@ its computer. Exclude it from board copies and backups. A computer with
 no stable OS fingerprint needs a stable, computer-specific
 `DIBS_MACHINE_ID` in both the binding command and the daemon environment.
 
-The macOS service is a LaunchAgent, not a boot daemon. It starts at the
+The **per-user** macOS service is a LaunchAgent, not a boot daemon. It starts at the
 owner's next GUI login, not merely because the computer booted. Keep that
 session available; after reboot the named operator must restore it. FileVault
 may require an unlock first. On Apple silicon with macOS 26 or later, Apple
@@ -87,7 +92,7 @@ Do not disable FileVault or enable automatic login to make this test green.
 
 ### Upgrades and signing
 
-The owner uses the normal verified distribution and `dibs upgrade` workflow;
+For the per-user service, the owner uses the normal verified distribution and `dibs upgrade` workflow;
 retain its replay preflight and exact installed-image checks. A package-manager
 or root-owned application replacement may still need administrator approval.
 An upgrade is a maintenance window, not permission to change the data path or
@@ -510,9 +515,8 @@ of archive storage. The candidate restore command is:
 dibs backup restore --archive BOARD.age --receipt BOARD.age.receipt.json --identity RECOVERY_DIRECTORY/backup-recovery.agekey --out NEW_BOARD_DIRECTORY
 ```
 
-This is the source contract at backup candidate `c3a3f094`, not a shipped
-command at this baseline; its whole gate, hosted Linux proof and merge are
-pending. Read `docs/BACKUP.md` in that candidate before using its commands.
+Use a verified release that includes this restore command. Read
+`docs/BACKUP.md` for its enrollment, recovery-key and verification requirements.
 Copy the verified cold output privately to the destination, then apply the
 supervisor/writer/data fence and promotion procedure above. A promoted hub
 needs a fresh signing key and enrollment and its **own archive directory** on
@@ -671,24 +675,173 @@ any listener. If no cut or roster can be trusted, keep recovery offline until a
 trusted operator can establish both. The automated cold-copy path refuses this
 incident type.
 
-## Separate service account: investigated, not selected
+## System service under a dedicated account
 
 macOS supports a root-installed system LaunchDaemon with `UserName` and
 `GroupName`, a private owner directory, and a root-controlled executable and
 plist. It can run without GUI login after the boot volume is unlocked. See
 [Apple's launchd guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html).
-That needs initial admin setup and an explicit privileged update/restart
-path; signing does not substitute for that ownership boundary.
+That requires initial administrator setup and an explicit administrator
+update/restart procedure. Signing does not substitute for the ownership boundary.
+Neither mode protects the board from an administrator or from its own account.
 
-Dibs currently emits `Contents/Library/LaunchAgents`, calls
-`SMAppService.agent`, and diagnoses/restarts `gui/<uid>` jobs. It has no
-system-service configure/doctor/upgrade workflow. Its machine-based wake
-router treats the same host as local, so a hub in another UID would also
-need measured cross-account app delivery; inventing another machine identity
-does not fix that. No dedicated-account or cross-account wake implementation
-is part of this plan. Neither architecture protects from an administrator.
+### Print, review, then install by an administrator
 
-Source anchors at the baseline: `tools/appbundle/service.go:19-48`,
-`internal/notify/app/notify_darwin.swift:69`, `cmd/dibs/configure.go:29-47`,
-`cmd/dibs/bootreturn.go:71-85`, `cmd/dibs/upgrade.go:1059-1071`,
-`internal/engine/hostwake.go:437-462`, `cmd/dibs/hostbridge.go:350-375`.
+An administrator chooses and audits a dedicated non-admin account and group.
+No Dibs command creates that account, invokes sudo, installs a system job or
+changes root-owned files. The renderer may describe an account that does not yet
+exist. It **has checked nothing on the computer**, and says so on stderr.
+
+```console
+dibs configure --system-service --user <service-account> --group <service-group> --home <absolute-service-home> --dir <absolute-board-dir> --program <absolute-root-controlled-dibd> --log-dir <absolute-root-controlled-private-log-dir>
+```
+
+Save stdout as `org.agenxy.dibs.system.plist` in the review directory. Stderr
+contains the preparation checklist and exact install, inspect, stop and remove
+commands for that file. XML is the only stdout output. The review must cover:
+
+- `UserName` and `GroupName` select the dedicated account, never root, an
+  administrator, wheel or any sudo policy. Audit actual membership and policy,
+  not merely the spelling of its name. Its home and board are account-owned 0700.
+- The verified matching `dibs` and `dibd` programs and **every ancestor folder**
+  are root-controlled, not writable by the service account through permissions,
+  ACLs or aliases. Keep the program out of any account-writable checkout.
+- The board, keys, backup configuration and logs remain private. Secret/log files
+  are account-owned regular 0600 files. Use a root-controlled log directory
+  traversable by the service group, not writable by that group, with no public
+  access or symlink entries. Prepare the two named log files before loading.
+- The plist is root:wheel 0644 under `/Library/LaunchDaemons`, without extra ACL
+  grants. The separate label is `org.agenxy.dibs.system`, not the GUI service's
+  `org.agenxy.dibs.daemon`. Verify both target file and label are absent before
+  the initial install. Do not overwrite an existing job as an initial install.
+- `ProgramArguments` uses the absolute daemon and explicit board directory.
+  HOME, DIBS_DIR and PATH are explicit, Umask is 077, and RunAtLoad plus KeepAlive
+  keep this one daemon supervised. There is no shell, login requirement or
+  window opening. Volume unlock and networking still need real testing.
+
+The administrator, not an agent, prepares the account and folders. Do not
+recursively change ownership of a home, checkout, root directory or unknown
+tree. Stop and inspect symlinks and any unexpected existing destination.
+An initial bootstrap is not authorization to reuse an old writer's directory.
+For a moved board, retain every identity/fencing gate earlier in this runbook.
+
+`dibs stop` refuses before signalling a system-managed board. Use the exact
+printed `launchctl bootout system/org.agenxy.dibs.system` as administrator;
+SIGTERM alone is insufficient because KeepAlive would restart it. Removal
+means successful bootout, verify the job is absent, then remove only the exact
+reviewed plist. It never means deleting the board, programs, keys or logs.
+Per-user configure/removal and backup timer installation refuse for this board.
+
+### Observe before trusting the installation
+
+Run `dibs doctor --json` with the board explicitly selected, without root.
+It reports system mode and reads the exact loaded system job. It checks the
+running PID's actual uid/gid and directory-service group membership, compares
+the loaded fields it can observe with the file, checks program ancestors,
+and checks board, backup keys and log privacy. Root/admin/wheel, mismatches,
+unsafe ownership or a second per-user pin naming the same board are faults.
+Extra ACLs and inaccessible evidence are **not checked**, never inferred safe.
+The administrator must audit sudo policy and live supplementary groups too.
+Do not widen access so an unrelated account's doctor can read private files.
+Use the service account for readable board checks, and an administrator for
+the remaining installation audit.
+
+This is server-focused diagnosis, not a report on the operator's harnesses in
+another UID. A configured file is not a loaded job, a loaded job is not a
+serving board, and a running process is not restart or wake acceptance.
+Record the board's authenticated serial/head and identities separately.
+The system route does not call SMAppService or recommend configuring a
+per-user replacement when its evidence is unavailable.
+
+### Administrator update, with refusal before stop
+
+Ordinary `dibs upgrade`, fetch, rollback and resume-rollback refuse this mode
+before transaction locks, downloads, replacement, plugin changes or stopping.
+`upgrade --check` remains a read-only release query. There is no privileged
+updater or new capture command. Use a maintenance window with this sequence:
+
+1. Verify the candidate release's authenticity, digests and matching CLI/daemon
+   pair. Keep the old pair in a separate root-controlled version directory.
+   As the service account, run the **candidate** read-only replay preflight on
+   the current board before stopping anything:
+
+   ```console
+   <candidate-dibd> -dir <absolute-board-dir> -check
+   ```
+
+
+   Any refusal, unreadable entry or unknown file ends the update attempt.
+   Resolve it with the old service still available. Do not weaken the gate or
+   delete an unfamiliar entry to make the preflight pass.
+2. Fence the daily backup job first, then bootout the exact server job as
+   administrator. Inspect both labels afterward. Prove no writer PID remains
+   and no daemon holds this board's lock. A user's empty `.dibs-run` registry
+   cannot prove another UID's daemon stopped. If uncertain, stop here.
+3. Copy the **whole stopped folder**, including all operator files, credentials,
+   metadata and `serving-build.json`, to a new private cold sibling. Use the
+   stopped-copy and manifest method earlier in this runbook, preserving the
+   account/permissions and comparing every regular file by SHA256 plus names,
+   types and symlink targets. Compare source and copy before proceeding. Keep
+   the manifest outside the board. A filtered encrypted backup is valuable but
+   is not a byte-identical whole-folder replacement for this step.
+4. Repeat candidate `-check` on the stopped original. Keep its result, the old
+   programs' hashes, the checked copy's manifest, board node/host IDs and
+   serial/head. Do not reuse an old copy from a different stopped head.
+5. As administrator, replace the exact root-owned program pair with the
+   verified candidate, preserve ownership/modes, and compare installed bytes
+   with candidate digests. Do not leave a writable staging ancestor or change
+   the selected board, HOME or account. Revalidate the reviewed plist.
+6. Bootstrap the exact system server job. Direct daemon startup retains its
+   existing pre-upgrade reader-fence protection: where new reader features
+   are needed it saves and verifies its pre-upgrade cut before those writes.
+   If that fails, startup refuses. The administrator's whole stopped copy
+   remains required even when no reader-feature change triggers that cut.
+7. Verify the loaded job, actual non-admin process account, installed image,
+   authenticated board state, host identity, HTTPS and joined-computer mail.
+   Check the saved pre-upgrade cut if one was required. Only then reload the
+   daily backup job and verify its next result. An unhealthy launch is not a
+   completed upgrade and must not silently become a foreground daemon.
+
+### Way back, including the serving-build marker
+
+Do not start the old program on a folder a newer build has modified. Fence
+backup and server again, prove no writer holds the board, and retain the
+**entire newer stopped folder** in a new private cold location. Its writes
+are not merged automatically into the older board.
+
+The administrator restores the old verified program pair and the **entire
+pre-update stopped folder** at the original selected path, preserving private
+ownership. Compare it with the original SHA256 manifest **before boot**.
+`serving-build.json` must come from that same copy. Restoring ledger/snapshot
+bytes but leaving the newer marker is not the saved board and may make an old
+build refuse. Do not hand-edit the marker or substitute a marker from elsewhere.
+Run old `-check` on the restored copy with its original mode flags; any refusal
+stops the rollback. Then
+bootstrap the original reviewed job and recheck board identity, serial/head,
+account, TLS and real joined delivery. Keep the cold newer folder for explicit
+operator recovery of later writes. Choosing the old copy loses those writes
+from the active board; say which interval and serials were excluded before
+making that choice. Never serve both copies or splice their ledgers.
+
+A disposable two-version rehearsal must verify full-copy equality, restoration
+of the marker, old state after restart, and retention of the newer cold state.
+Two version stamps on current source do not qualify an actual historical
+reader or every future format. Each real candidate must pass its own preflight.
+
+### Disposable-board acceptance before the real move
+
+An administrator must arrange an isolated disposable-board rehearsal and retain
+the exact generated files for independent review before installing them.
+The administrator controls account creation, root-owned files and service
+operations; generating a plan neither runs nor authorizes those steps.
+
+Use the real computer identity and real joined host bridge with a made-up
+board. Measure boot after volume unlock with no GUI login, the actual daemon
+account, protected program ancestors, private logs/keys, daily backup, refusal
+before stop, and the full update/return procedure. Send real joined mail and
+observe the intended app thread's wake and reply. Also test unavailable evidence
+and duplicate supervisors. The existing machine-based wake router treats another
+UID on the same computer as local. System-service setup provides **no cross-account wake route**;
+inventing a second machine identity does not fix it. If real joined-computer wake
+does not work, the dedicated-account move is not accepted. Do not bypass that
+failure with a headless agent, fake identity or a second supervisor.
