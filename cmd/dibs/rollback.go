@@ -66,6 +66,9 @@ func upgradeRollbackCmd(args []string) error {
 }
 
 func upgradeRollback(o upgradeOpts) error {
+	if err := refuseSelectedSystemService("dibs upgrade --rollback"); err != nil {
+		return err
+	}
 	dir, err := rollbackBoardDir()
 	if err != nil {
 		return err
