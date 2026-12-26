@@ -41,12 +41,13 @@ type relayHarness struct {
 	key    string
 	secret string
 	host   string // optional joined-host credential; legacy fixtures remain unsigned HTTP
+	dir    string // isolated authority store, for OFF-contract no-write comparisons
 }
 
-func newRelayHarness(t *testing.T) *relayHarness {
+func newRelayHarness(t *testing.T, notifiers ...engine.HumanNotifier) *relayHarness {
 	t.Helper()
 	useFastRequestPasswordHash(t)
-	eng, _ := testEngine(t)
+	eng, _ := testEngine(t, notifiers...)
 	dir := t.TempDir()
 	hash, err := requestPasswordHash("correct horse")
 	if err != nil {
@@ -68,7 +69,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	der, _ := x509.MarshalPKIXPublicKey(&priv.PublicKey)
 	return &relayHarness{
 		t: t, eng: eng, url: srv.URL, client: srv.Client(), priv: priv,
-		pub: base64.StdEncoding.EncodeToString(der), secret: secret,
+		pub: base64.StdEncoding.EncodeToString(der), secret: secret, dir: dir,
 	}
 }
 

@@ -298,6 +298,11 @@ type Engine struct {
 	// human is the operator's own agent, so a person can join agents and speak in
 	// them through the same tools an agent uses. See human.go.
 	human humanState
+	// humanAuthorityPolicy is immutable after construction. New leaves it off;
+	// only the guarded fixture constructor may supply a protected policy.
+	humanAuthorityPolicy core.HumanAuthorityPolicy
+	// Resolve OS identity before Run, never during protected writer admission.
+	humanAuthorityNonce string
 	// privileged is the set of names the operator's [roles] table declares:
 	// rows bearing one are recovered by nonce only. See
 	// refuseRecoveringAPrivilegedRowWithoutItsNonce.
@@ -439,25 +444,7 @@ func (e *Engine) execWithReceipt(
 ) (core.Result, error) {
 	admitted := beginSendStage(op, "admit")
 	defer admitted()
-	if core.ReaderRequirement(op.Kind) {
-		return nil, &core.Error{
-			Code: "E_NOT_PERMITTED", Msg: "reader requirements are written only by the daemon",
-			Hint: "submit the intended feature operation; its writer records the requirement",
-		}
-	}
-	if op.Kind == core.OpRefreshSessionProcess {
-		return nil, &core.Error{
-			Code: "E_NOT_PERMITTED", Msg: "the daemon verifies its own session process evidence",
-			Hint: "call through your own local harness bridge with your agent token",
-		}
-	}
-	if op.Kind == core.OpStalledWorkNotified || op.Kind == core.OpStalledWorkObserved {
-		return nil, &core.Error{
-			Code: "E_NOT_PERMITTED", Msg: "the daemon reports its own stalled-work observations",
-			Hint: "use check_in to see the board's current work",
-		}
-	}
-	if err := daemonContactIngressError(op.Kind); err != nil {
+	if err := e.admitWriterOpLocked(op); err != nil {
 		return nil, err
 	}
 	op.RequiredFeatures, op.CodexTurnReport = nil, nil // writer-owned evidence

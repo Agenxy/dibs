@@ -56,7 +56,9 @@ func joinedHumanHarnessOnEngine(t *testing.T, e *engine.Engine) *relayHarness {
 	registerHumanAPI(mux, e, g, dir)
 	srv := httptest.NewTLSServer(g.wrap(mux))
 	t.Cleanup(srv.Close)
-	return joinedHumanClient(t, e, srv.URL, srv.Client())
+	h := joinedHumanClient(t, e, srv.URL, srv.Client())
+	h.dir = dir
+	return h
 }
 
 func joinedHumanClient(t *testing.T, e *engine.Engine, url string, client *http.Client) *relayHarness {

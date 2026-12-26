@@ -120,6 +120,9 @@ func (e *Engine) NativeHumanMessage(ctx context.Context, node string, serial uin
 func (e *Engine) AnswerNativeHuman(
 	ctx context.Context, node string, serial uint64, disposition, body, commentID string,
 ) error {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityNativeAnswer); err != nil {
+		return err
+	}
 	plan, err := e.planDesktopApproval(ctx, node, serial, disposition, body, commentID)
 	if err != nil {
 		return err

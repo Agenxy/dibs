@@ -38,7 +38,7 @@ type boardMediaFixture struct {
 
 // Real storage, writer, board mux and auth gate. A session is obtained through
 // the password bootstrap and redemption HTTP routes, never a planted cookie.
-func newBoardMediaFixture(t *testing.T) *boardMediaFixture {
+func newBoardMediaFixture(t *testing.T, notifiers ...engine.HumanNotifier) *boardMediaFixture {
 	t.Helper()
 	dir := t.TempDir()
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
@@ -56,6 +56,9 @@ func newBoardMediaFixture(t *testing.T) *boardMediaFixture {
 	limits := core.DefaultLimits()
 	limits.MaxBlobSize, limits.BlobStoreBytes = 64, 128
 	eng := engine.New(core.NewState("board-media", limits), led, nil)
+	if len(notifiers) > 0 {
+		eng.SetHumanNotifier(notifiers[0])
+	}
 	eng.SetBlobs(store)
 	ctx, cancel := context.WithCancel(t.Context())
 	go eng.Run(ctx)

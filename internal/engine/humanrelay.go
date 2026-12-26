@@ -240,6 +240,9 @@ var ErrNotTheHumans = errors.New("no message to the human has that serial")
 // AnswerAsHuman records a relay's answer, synchronously, so the relay learns
 // whether it landed.
 func (e *Engine) AnswerAsHuman(ctx context.Context, serial uint64, disposition, body string) error {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityAnswer); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	_, token, err := e.HumanAgent(ctx)

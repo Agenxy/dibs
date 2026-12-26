@@ -41,6 +41,12 @@ import (
 // password proves possession of a secret an agent could in principle have been
 // given, while a fingerprint proves somebody is sitting there.
 func (s *Server) humanUnlock(ctx context.Context, a *toolArgs) (core.Result, error) {
+	// Existing presence is legacy authority, not an independently enrolled
+	// helper/seat. Admit before presence can read helper paths or mint a bearer.
+	// Production policy remains OFF, preserving every check and result below.
+	if err := s.eng.AdmitLegacyHumanAuthority(core.HumanAuthorityOldBearerBootstrap); err != nil {
+		return nil, err
+	}
 	// THE SHEET'S SENTENCE IS THE DAEMON'S, and it names who is asking.
 	//
 	// It used to be the CALLER's: `note` was placed verbatim into the biometric
