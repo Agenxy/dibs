@@ -36,6 +36,8 @@ const (
 	pending    = "pending"
 	// ModeHeader is returned by the coordination MCP endpoint after startup.
 	ModeHeader = "X-Dibs-Incident-Protection"
+	// CustodyHeader reports whether the protected authority holds a custodian pin.
+	CustodyHeader = "X-Dibs-Incident-Custody"
 )
 
 // Record is the local authority for one profile, separate from all board

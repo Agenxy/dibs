@@ -123,6 +123,7 @@ type daemonOpts struct {
 	enrollIncCustody      *string
 	incidentEnrollmentCut *bool
 	prepareIncRestore     *string
+	sameComputerRebuild   *bool
 	restoreIncFloor       *string
 	restoreSource         *string
 	custodyEnrollment     *string
@@ -613,7 +614,7 @@ func run() error {
 		RecoveryNonce: box.GuestRecoveryNonce,
 	}
 	mcpSrv.SetInvites(inviteService)
-	mux.Handle("/mcp", reportIncidentProtection(mcpSrv, *opts.requireIncidentFloor))
+	mux.Handle("/mcp", reportIncidentProtection(mcpSrv, *dir, *opts.requireIncidentFloor))
 	ws, err := web.New(eng)
 	if err != nil {
 		return err

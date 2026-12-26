@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Allow a signed, explicit protected rebuild after trusted disk loss or
+  reinstall on the same computer. The grant names the retired installation,
+  fresh destination and host identity. Doctor reports missing recovery
+  custody on protected boards.
+
 - Add file-only protected restore after ordinary hub loss. The offline
   custodian verifies received archives and signs one exact destination
   challenge and generation. The replacement verifies the cold image and

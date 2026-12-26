@@ -35,6 +35,8 @@ func registerIncidentRestoreFlags(fs *flag.FlagSet, opts *daemonOpts) {
 		"pin signed custody enrollment for a stopped legacy board")
 	opts.prepareIncRestore = fs.String("prepare-incident-restore", "",
 		"print a destination request for a verified cold backup")
+	opts.sameComputerRebuild = fs.Bool("same-computer-rebuild", false,
+		"prepare an explicit restore after trusted disk loss or reinstall on the same computer")
 	opts.restoreIncFloor = fs.String("restore-incident-floor", "",
 		"publish a replacement from an offline signed restore grant")
 	opts.restoreSource = fs.String("restore-source", "", "absolute verified cold backup directory")
@@ -59,7 +61,8 @@ func incidentRestoreRequested(fs *flag.FlagSet) bool {
 	requested := false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "incident-enrollment-cut", "enroll-incident-custody", "prepare-incident-restore", "restore-incident-floor",
+		case "incident-enrollment-cut", "enroll-incident-custody", "prepare-incident-restore",
+			"same-computer-rebuild", "restore-incident-floor",
 			"restore-source", "custody-enrollment", "custodian-pin":
 			requested = true
 		}
@@ -79,13 +82,22 @@ func incidentRestoreCommand(fs *flag.FlagSet, opts *daemonOpts) error {
 		return printProtectedEnrollmentCut(dir)
 	case restoreFlags(seen, "enroll-incident-custody", "custodian-pin"):
 		return enrollIncidentCustody(dir, *opts.enrollIncCustody, *opts.custodianPin)
-	case restoreFlags(seen, "prepare-incident-restore", "custody-enrollment", "custodian-pin"):
-		return prepareIncidentRestore(dir, *opts.prepareIncRestore, *opts.custodyEnrollment, *opts.custodianPin)
+	case restorePreparationFlags(seen, *opts.sameComputerRebuild):
+		return prepareIncidentRestore(dir, *opts.prepareIncRestore, *opts.custodyEnrollment,
+			*opts.custodianPin, *opts.sameComputerRebuild)
 	case restoreFlags(seen, "restore-incident-floor", "restore-source"):
 		return runIncidentRestore(dir, *opts.restoreSource, *opts.restoreIncFloor)
 	default:
 		return errors.New(restoreUsage)
 	}
+}
+
+func restorePreparationFlags(seen map[string]bool, rebuild bool) bool {
+	keys := []string{"prepare-incident-restore", "custody-enrollment", "custodian-pin"}
+	if rebuild {
+		keys = append(keys, "same-computer-rebuild")
+	}
+	return restoreFlags(seen, keys...)
 }
 
 func restoreFlags(seen map[string]bool, names ...string) bool {
@@ -139,7 +151,7 @@ func readIncidentCustody(dir, file, pin string) (incidentfloor.Custodian, error)
 	return custodian, custodian.Verify()
 }
 
-func prepareIncidentRestore(final, cold, file, pin string) error {
+func prepareIncidentRestore(final, cold, file, pin string, rebuild bool) error {
 	if err := separateRestorePaths(final, cold); err != nil {
 		return err
 	}
@@ -151,8 +163,14 @@ func prepareIncidentRestore(final, cold, file, pin string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkRestoreIsReplacement(cold); err != nil {
+	sourceMachine, err := checkRestoreComputer(cold, rebuild)
+	if err != nil {
 		return err
+	}
+	if rebuild {
+		if err := checkNoRebuildWriter(final, archive.Board); err != nil {
+			return err
+		}
 	}
 	limits, err := conversionLimits(cold)
 	if err != nil {
@@ -171,14 +189,18 @@ func prepareIncidentRestore(final, cold, file, pin string) error {
 		return err
 	}
 	if host != "" {
-		if err := checkRestoreHost(cold, archive.Board, host); err != nil {
+		if err := checkRestoreHost(cold, archive.Board, host, rebuild); err != nil {
 			return err
 		}
 	}
-	req, err := incidentfloor.PrepareRestore(final, custodian, incidentfloor.RestoreRequest{
+	image := incidentfloor.RestoreRequest{
 		Version: 1, Archive: archive, Image: digest, KeyID: key, SourceFloor: floor,
 		Host: host, ReuseHost: host != "",
-	})
+	}
+	if rebuild {
+		image.Mode, image.FormerMachine = incidentfloor.SameComputerRebuild, sourceMachine
+	}
+	req, err := incidentfloor.PrepareRestore(final, custodian, image)
 	if err != nil {
 		return err
 	}
@@ -255,8 +277,14 @@ func restoreWithHostAuthority(
 	tx *incidentfloor.RestoreTransaction, point func(string),
 ) error {
 	request := grant.Request
-	if err := checkRestoreHost(cold, request.Archive.Board, request.Host); err != nil {
+	if err := checkRestoreHost(cold, request.Archive.Board, request.Host,
+		request.Mode == incidentfloor.SameComputerRebuild && request.ReuseHost); err != nil {
 		return err
+	}
+	if request.Mode == incidentfloor.SameComputerRebuild {
+		if err := checkNoRebuildWriter(final, request.Archive.Board); err != nil {
+			return err
+		}
 	}
 	binding, unlock, err := hostidentity.LockBinding(request.Archive.Board, []string{cold, final})
 	if err != nil {
@@ -277,7 +305,7 @@ func restoreWithHostAuthority(
 	return publishProtectedBoard(final, cold, limits, grant, tx, binding, point)
 }
 
-func checkRestoreHost(cold, board, host string) error {
+func checkRestoreHost(cold, board, host string, sameComputer bool) error {
 	prior, err := relocationDepartedHosts(cold)
 	if err != nil {
 		return err
@@ -286,31 +314,39 @@ func checkRestoreHost(cold, board, host string) error {
 	if err != nil {
 		return err
 	}
-	if slices.Contains(hosts, host) {
+	if slices.Contains(hosts, host) && !sameComputer {
 		return errors.New("destination host authority names the former writer; verify its original local binding")
 	}
 	return nil
 }
 
-func checkRestoreIsReplacement(cold string) error {
+func checkRestoreComputer(cold string, rebuild bool) (string, error) {
 	source, err := localtransport.ReadPrivateSingleFile(filepath.Join(cold, machineFile))
 	if err != nil {
-		return err
+		return "", err
 	}
 	recorded, here := strings.TrimSpace(string(source)), machineid.Fingerprint()
-	if here == "" || recorded == "" {
-		return errors.New("ordinary protected restore requires known source and replacement computer identities")
+	if here == "" || !isRelocationFingerprint(recorded) {
+		return "", errors.New("restore requires known source and replacement computer identities")
 	}
-	if recorded == here {
-		return errors.New("same-machine disk loss or reinstall is not supported by this restore command; " +
-			"keep the restored image cold and use a different verified replacement computer")
+	if rebuild && recorded != here {
+		return "", errors.New("same-computer rebuild requires the original machine fingerprint")
 	}
-	return nil
+	if !rebuild && recorded == here {
+		return "", errors.New("ordinary replacement requires a different computer; " +
+			"for verified disk loss or reinstall on the original computer, prepare with -same-computer-rebuild")
+	}
+	return recorded, nil
 }
 
 func checkRestoreInput(cold string, limits core.Limits, request incidentfloor.RestoreRequest) error {
-	if err := checkRestoreIsReplacement(cold); err != nil {
+	rebuild := request.Mode == incidentfloor.SameComputerRebuild
+	source, err := checkRestoreComputer(cold, rebuild)
+	if err != nil {
 		return err
+	}
+	if rebuild && source != request.FormerMachine {
+		return errors.New("cold restore does not record the signed former computer")
 	}
 	digest, err := boardbackup.RestoreImageDigest(cold)
 	if err != nil {
@@ -361,6 +397,11 @@ func publishProtectedBoard(
 		return err
 	}
 	point("staged")
+	if grant.Request.Mode == incidentfloor.SameComputerRebuild {
+		if err := checkNoRebuildWriter(final, grant.Request.Archive.Board); err != nil {
+			return err
+		}
+	}
 	if err := boardbackup.PublishProtectedRestore(stage, final); err != nil {
 		return err
 	}
@@ -409,11 +450,7 @@ func buildRestoredBoard(
 	if err := binding.Bind(request.Host); err != nil {
 		return err
 	}
-	place, err := prepareRelocation(stage, true, request.Archive.Board)
-	if err != nil {
-		return err
-	}
-	if err := place(); err != nil {
+	if err := placeRestoredBoard(stage, request); err != nil {
 		return err
 	}
 	// The stage already bears the protected ledger mark. It remains
@@ -425,6 +462,38 @@ func buildRestoredBoard(
 		return err
 	}
 	point("placement")
+	return nil
+}
+
+func placeRestoredBoard(stage string, request incidentfloor.RestoreRequest) error {
+	if request.Mode == incidentfloor.SameComputerRebuild {
+		intent, err := relocationIntent(stage, request.Archive.Board, request.FormerMachine, request.Machine, nil)
+		if err != nil {
+			return err
+		}
+		intent.TargetHost = request.Host
+		_, err = applyRelocation(stage, request.Archive.Board, "host_id", intent)
+		return err
+	}
+	place, err := prepareRelocation(stage, true, request.Archive.Board)
+	if err != nil {
+		return err
+	}
+	return place()
+}
+
+func checkNoRebuildWriter(final, board string) error {
+	live, err := paths.LiveDaemons()
+	if err != nil {
+		return fmt.Errorf("cannot verify the local writer state for same-computer rebuild: %w", err)
+	}
+	final = paths.Canonical(final)
+	for _, daemon := range live {
+		id := hostidentity.ProfileBoard(daemon.Dir)
+		if daemon.Unknown || id == "" || id == board || paths.Canonical(daemon.Dir) == final {
+			return errors.New("a local writer may still serve this board; fence its service and supervisor before a rebuild")
+		}
+	}
 	return nil
 }
 

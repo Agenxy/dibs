@@ -609,7 +609,8 @@ backup signer for this computer. Install the resulting signed enrollment
 with `-enroll-incident-custody` while the board is still stopped. Then
 start it protected and verify a backup before relying on the service.
 Enrollment changes the outside authority and preserves the existing
-board, key and first incident number.
+board, key and first incident number. `dibs doctor` warns if the
+protected daemon reports no recovery custodian.
 
 ### Convert an existing board during a planned move
 
@@ -694,9 +695,8 @@ path for ordinary, non-compromised hub loss only. A stolen or possibly
 compromised computer requires the incident procedure below. An archive
 receipt authenticates the archive. The independently pinned custodian
 authorizes its promotion to one replacement on a different computer.
-Recovery after disk loss or reinstall on the same computer requires a
-separate rebuild procedure. Keep that restored copy cold and select a
-different verified replacement for this command.
+For trusted disk loss or reinstall on the original computer, use the
+explicit rebuild procedure below.
 
 1. The active custodian checks and records the encrypted bytes and signed
    receipts. To keep its key offline during routine backups, collect the
@@ -782,6 +782,45 @@ different verified replacement for this command.
    with the signer enrolled during planned conversion. Authorizing a
    successor signer for a later protected restore requires a separately
    reviewed custody enrollment without resetting the issuance floor.
+
+### Rebuild after trusted disk loss on the same computer
+
+Use this mode only when the original disk or installation is permanently
+fenced, or its writer and supervisor have been verified stopped and the
+retired installation is inaccessible. A named operator records the disk
+or installation and the evidence. Suspected compromise or an unresolved
+writer belongs in the incident procedure. Dibs checks its local registry
+for a conflicting writer. The operator attests retirement of the former
+installation and its supervisor, including anything outside this account.
+
+Use the same verified backup, independent custodian pin, credential review
+and current custody checkpoint as the ordinary replacement procedure.
+Keeping the same machine fingerprint is expected. Select a **new** absolute
+board path with no inherited outside authority. Leave the old path and
+its authority in place, fenced. The rebuild request receives its own
+installation ID and challenge and carries the former machine fingerprint.
+It seals any independently verified host binding from the new service
+account, or a newly generated signed host ID if none survives.
+
+```console
+dibd -dir /absolute/rebuilt-board -prepare-incident-restore /absolute/verified-cold-copy -same-computer-rebuild -custody-enrollment BOARD-ENROLLMENT.json -custodian-pin VERIFIED_PUBLIC_PIN > REQUEST.json
+```
+
+On the offline custodian, compare with the newest verified archive and
+authorize as above using this request. Add the named retirement attestation
+to the authorization command. For example, replace the fence flags
+with the following arguments, using the actual evidence:
+
+```console
+--fence named-attestation --operator "Board operator" --retirement stopped-inaccessible --retired-installation "Retired server disk or installation identifier" --reason "Former board writer and supervisor verified stopped; retired disk removed and inaccessible"
+```
+
+The custodian signs the exact rebuild request and retirement attestation
+with a higher incident generation. Carry that grant to the same fresh
+destination and invoke `-restore-incident-floor` as in the ordinary
+replacement procedure. Both modes keep the new board cold until the
+signed publication completes. Only then check it and repoint the reviewed
+service. The retired installation must remain fenced.
 
 #### Custodian failover and lost signing key
 

@@ -310,6 +310,7 @@ type CustodyAuthorization struct {
 	Request           incidentfloor.RestoreRequest
 	AcceptOlder       bool
 	Fence, Previous   incidentfloor.FenceAttestation
+	Retirement        *incidentfloor.Retirement
 	CredentialReview  string
 }
 
@@ -382,7 +383,8 @@ func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGra
 	n := len(b.Grants)
 	if n > 0 && b.Grants[n-1].Request == a.Request {
 		last := b.Grants[n-1]
-		if last.Fence != a.Fence || last.CredentialReview != a.CredentialReview {
+		if last.Fence != a.Fence || last.CredentialReview != a.CredentialReview ||
+			!sameRetirement(last.Retirement, a.Retirement) {
 			return incidentfloor.RestoreGrant{}, false, errors.New("retry the exact reserved grant and its attestations")
 		}
 		return last, true, nil
@@ -400,13 +402,22 @@ func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGra
 	}
 	g := incidentfloor.RestoreGrant{
 		Version: 1, Incident: a.Incident, Request: a.Request, Newest: choice.Newest,
-		AcceptOlder: choice.Older, PriorNumber: prior, Fence: a.Fence, CredentialReview: a.CredentialReview,
-		Floor: core.IncidentFloor{Number: prior + 1, Binding: hex.EncodeToString(binding[:])}, Issued: time.Now().UTC(),
+		AcceptOlder: choice.Older, PriorNumber: prior, Fence: a.Fence, Retirement: a.Retirement,
+		CredentialReview: a.CredentialReview,
+		Floor:            core.IncidentFloor{Number: prior + 1, Binding: hex.EncodeToString(binding[:])},
+		Issued:           time.Now().UTC(),
 	}
 	if n > 0 {
 		g.PreviousFence = &a.Previous
 	}
 	return g, false, g.Validate()
+}
+
+func sameRetirement(a, b *incidentfloor.Retirement) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (b *custodyBoard) checkNextChallenge(a CustodyAuthorization) error {
@@ -444,8 +455,12 @@ func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollm
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(string(machine)) != e.BackupHub {
+	archivedMachine := strings.TrimSpace(string(machine))
+	if archivedMachine != e.BackupHub {
 		return errors.New("verified archive does not record the enrolled backup computer")
+	}
+	if a.Request.Mode == incidentfloor.SameComputerRebuild && a.Request.FormerMachine != archivedMachine {
+		return errors.New("verified archive does not record the same computer named in the rebuild request")
 	}
 	hash, err := RestoreImageDigest(stage)
 	if err != nil {

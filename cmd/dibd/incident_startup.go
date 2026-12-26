@@ -87,13 +87,23 @@ func verifyIncidentPreflight(dir string, state *core.State, required bool) error
 	return incidentfloor.RequireMode(dir, false)
 }
 
-func reportIncidentProtection(next http.Handler, protected bool) http.Handler {
-	mode := "legacy"
+func reportIncidentProtection(next http.Handler, dir string, protected bool) http.Handler {
+	mode, custody := "legacy", ""
 	if protected {
-		mode = "protected"
+		mode, custody = "protected", "unknown"
+		enrolled, err := incidentfloor.CustodianEnrolled(dir)
+		if err == nil {
+			custody = "missing"
+			if enrolled {
+				custody = "enrolled"
+			}
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(incidentfloor.ModeHeader, mode)
+		if custody != "" {
+			w.Header().Set(incidentfloor.CustodyHeader, custody)
+		}
 		next.ServeHTTP(w, r)
 	})
 }

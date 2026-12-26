@@ -93,6 +93,23 @@ func validateRecoveryPhase(rec Record) error {
 	return errors.New("invalid outside protected restore phase")
 }
 
+// CustodianEnrolled verifies the local authority and reports its custody
+// enrollment without returning the pin, key, or private record.
+func CustodianEnrolled(dir string) (bool, error) {
+	s, err := ForProfile(dir)
+	if err != nil {
+		return false, err
+	}
+	rec, err := s.Load()
+	if err != nil {
+		return false, err
+	}
+	if rec.Phase != ready {
+		return false, errors.New("outside incident authority is not ready")
+	}
+	return rec.Custody != nil, nil
+}
+
 func (s Store) custodyStore() Store {
 	s.path += ".custody"
 	return s
