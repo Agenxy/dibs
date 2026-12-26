@@ -88,13 +88,22 @@ Each cell names a planned regression case `Tnn-column`: exercise the real surfac
 plus its shared admission path. Refusal cases must fail if that rule is removed;
 allowed cases must fail if the required capability is denied. Conditional A_E/A_C
 cases test permission present/absent. R also asserts no answer, minted authority
-or state change; A verifies the intended result. No tests are implemented yet.
+or state change; A verifies the intended result. Runtime controls are not yet implemented.
+
+**Stage-one coverage split:** Part A supplies only the pure principal/decision
+model and its core matrix. It has no runtime caller, activation setting, recorded
+field or effect on existing answers. Parts B/C must supply OFF-mode real-entry
+compatibility (including exact errors) and existing-surface refusal/mutation
+controls. Every allowed helper/seat cell here is a **synthetic decision case**,
+not enrollment or native proof; real positives await delivery change 2 (seat)
+or the later Option A helper. The deferred rows below must not be counted as
+real-surface passes. No protection is claimed by any of Part A alone.
 
 | Operation / current entry point | C | H | T | L | U |
 |---|---|---|---|---|---|
 | Old automatic host enrollment [humanapi:174–194][enroll] | R·01 | R·01 | R·01 | R·01 | R·01 |
 | Old admin-password relay enrollment [humanapi:149–171][manual-enroll] | R·02 | R·02 | R·02 | R·02 | R·02 |
-| New independently approved seat enrollment/replacement, policy/delegation changes | R·03 | A_E·03 | A_E·03 | R·03 | R·03 |
+| New independently approved seat enrollment/replacement, policy/delegation changes. **Deferred real surface: delivery change 2, independent enrollment.** | R·03 | A_E·03 | A_E·03 | R·03 | R·03 |
 | Relay challenge/session/renewal [humanapi:218–300][sessions] | R·04 | A·04 | A·04 | R·04 | R·04 |
 | Relay answer/comment and privileged approval [humanapi:384–432][answer] | R·05 | A·05 | A·05 | R·05 | R·05 |
 | Native message/media/upload/read scope [native_human:27–35][attest] | R·06 | A·06 | R·06 | R·06 | R·06 |
@@ -105,9 +114,9 @@ or state change; A verifies the intended result. No tests are implemented yet.
 | Host credential issue/rotate/revoke [host_credentials:114–215][issue-host] | A_C·11 | A_E·11 | A_E·11 | R·11 | R·11 |
 | Agent invitation issue/use [invites/service:65–110][invites]; human-issued invitations [inviteapi:13–37][human-invites] | A_C·12 | A_E·12 | A_E·12 | R·12 | R·12 |
 | Agent credential/mailbox recovery, alias/merge/resume [recovery:171–203][recovery] | A_C·13 | A_E·13 | A_E·13 | R·13 | R·13 |
-| New human-key/session revocation and lost-seat replacement | R·14 | A_E·14 | A_E·14 | R·14 | R·14 |
-| Restore/import without independent custody [incident_restore:31–50][restore] | R·15 | R·15 | R·15 | R·15 | R·15 |
-| Restart/downgrade/rollback cannot lower policy [startup][startup], [rollback:180–192][rollback] | R·16 | R·16 | R·16 | R·16 | R·16 |
+| New human-key/session revocation and lost-seat replacement. **Deferred real surface: delivery change 2, independent lost-seat recovery.** | R·14 | A_E·14 | A_E·14 | R·14 | R·14 |
+| Restore/import without independent custody [incident_restore:31–50][restore]. **Deferred T15-K real surface: delivery change 3, offline human-policy custody.** | R·15 | R·15 | R·15 | R·15 | R·15 |
+| Restart/downgrade/rollback cannot lower policy [startup][startup], [rollback:180–192][rollback]. **Deferred real surface: delivery change 3, actual old-reader/backup floor.** | R·16 | R·16 | R·16 | R·16 | R·16 |
 | Other human administration: permissions, desktop approvals, links and credential exports [main.go:637][links], [desktop_approval:16–29][desktop-approval] | R·17 | A_E·17 | A_E·17 | R·17 | R·17 |
 
 Rows 06–08 are local native operations: T uses the equivalent signed network
@@ -134,7 +143,7 @@ where its existing reader/startup safety allows it.
 
 ## Two realistic options
 
-### A. Human-only system helper — recommended for local one-click UX
+### A. Human-only system helper: recommended for local one-click UX
 
 ```mermaid
 flowchart LR
@@ -149,7 +158,7 @@ The helper owns human credentials/sessions in private service storage. Keep
 wake execution and user configuration in the ordinary bridge. Administrator-owned
 origin, trust roots and peer policy cannot come from it. Verify the notifier **in
 process**, using the kernel audit token, pinned signing requirement and approved
-installation location—not UID, bundle ID or caller-supplied paths. Reject obsolete
+installation location, not UID, bundle ID or caller-supplied paths. Reject obsolete
 clients, debugging/injection entitlements and untrusted plugins.
 
 Expose bounded canonical-notice presentation and exact decisions, not key export,
@@ -173,7 +182,7 @@ or root compromise. Undo revokes helper authority/sessions, stops the exact serv
 and removes its artifacts; retain history and another answer route. Never restore
 shared-UID authority as uninstall fallback.
 
-### B. Answer on a separate trusted seat — simplest immediate boundary
+### B. Answer on a separate trusted seat: simplest immediate boundary
 
 Use a phone without agents, with its own non-exportable signing key (for example
 [Secure Enclave signing][phone-key]), app-only device-bound storage, no cloud/keychain
@@ -264,11 +273,18 @@ Split the first step into separately reviewable changes, **none alone advertised
 as stopping impersonation**:
 
 1. Shared admission/principal model and the full all-surface matrix fixtures;
-   normalize browser/admin/native/MCP routes and remove human-bearer export.
+   separately review A (pure model, no runtime effect), B (existing entry plumbing
+   and OFF-mode compatibility), C (existing-surface refusals and negative controls).
 2. Independent console/seat enrollment, phone exact-decision proof, explicit
    delegation, lost-seat recovery and the real one-tap positive control.
 3. Atomic cutover/revocation, durable policy/custody floor, restart/restore/old-reader
    controls, then opt-in migration and honest doctor/UI state.
+
+**Open activation item:** retain the current panel's human bearer while OFF in
+stage one: [board_app.html:1594–1607][panel-store] stores `human_unlock`'s returned
+token and [1638–1644][panel-act] uses it for ordinary tool calls. Removing it now
+breaks that workflow. Its removal/replacement must precede any protected-mode
+activation; no panel bearer is independent trusted-seat proof.
 
 These may merge disabled or with UNKNOWN status; only the complete package and
 acceptance evidence qualify protection. Waking and ordinary coordination remain
@@ -324,3 +340,5 @@ production cutover is authorized by this document.
 [phone-key]: https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey
 [links]: https://github.com/Agenxy/dibs/blob/f1f16230cee8bfe96e756df8e8ba253b7a0c9fc4/cmd/dibd/main.go#L637
 [desktop-approval]: https://github.com/Agenxy/dibs/blob/f1f16230cee8bfe96e756df8e8ba253b7a0c9fc4/cmd/dibd/desktop_approval.go#L16-L29
+[panel-store]: https://github.com/Agenxy/dibs/blob/f1f16230cee8bfe96e756df8e8ba253b7a0c9fc4/internal/mcp/board_app.html#L1594-L1607
+[panel-act]: https://github.com/Agenxy/dibs/blob/f1f16230cee8bfe96e756df8e8ba253b7a0c9fc4/internal/mcp/board_app.html#L1638-L1644
