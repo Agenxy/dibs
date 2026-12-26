@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,13 @@ import (
 )
 
 func backupSchedule(ctx context.Context, args []string) error {
+	if slices.Contains(args, "--system-service") {
+		return systemServiceCommand(args, true)
+	}
+	return installUserBackupSchedule(ctx, args)
+}
+
+func installUserBackupSchedule(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("dibs backup schedule", flag.ContinueOnError)
 	install := fs.Bool("install", false, "install and enable the daily job for this user")
 	hour := fs.Int("hour", 3, "local hour")
@@ -38,8 +46,8 @@ func backupSchedule(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := boardbackup.ReadConfig(dir); err != nil {
-		return fmt.Errorf("configure the backup before scheduling it: %w", err)
+	if err := checkUserBackupSchedule(dir); err != nil {
+		return err
 	}
 	bin := self()
 	for _, path := range []string{bin, dir} {
@@ -57,6 +65,16 @@ func backupSchedule(ctx context.Context, args []string) error {
 	default:
 		return errors.New("daily backup scheduling requires launchd on macOS or systemd on Linux")
 	}
+}
+
+func checkUserBackupSchedule(dir string) error {
+	if err := refuseSystemServiceChange(dir, "dibs backup schedule --install"); err != nil {
+		return err
+	}
+	if _, err := boardbackup.ReadConfig(dir); err != nil {
+		return fmt.Errorf("configure the backup before scheduling it: %w", err)
+	}
+	return nil
 }
 
 func installBackupLaunchAgent(ctx context.Context, bin, dir string, hour, minute int) error {
