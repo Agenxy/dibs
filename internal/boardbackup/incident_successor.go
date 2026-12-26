@@ -4,12 +4,12 @@
 package boardbackup
 
 import (
-	"cmp"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 
 	"github.com/agenxy/dibs/internal/incidentfloor"
 )
@@ -30,7 +30,7 @@ func EnrollIncidentSuccessor(
 		}
 		key := ed25519.NewKeyFromSeed(state.Seed)
 		defer clear(key)
-		signed, err = board.enrollSuccessor(enrollment, key)
+		signed, err = board.enrollSuccessor(enrollment, checkpoint, key)
 		return err
 	}, nil)
 	if err != nil {
@@ -40,10 +40,14 @@ func EnrollIncidentSuccessor(
 }
 
 func (b *custodyBoard) enrollSuccessor(
-	enrollment incidentfloor.SuccessorEnrollment, key ed25519.PrivateKey,
+	enrollment incidentfloor.SuccessorEnrollment, checkpoint string, key ed25519.PrivateKey,
 ) (incidentfloor.SignedSuccessor, error) {
 	if len(b.Grants) == 0 {
 		return incidentfloor.SignedSuccessor{}, errors.New("reserve an ordinary restore grant before enrolling the signer")
+	}
+	if b.abandoned(enrollment.Ready.Receipt.Floor.Number) != nil {
+		return incidentfloor.SignedSuccessor{}, errors.New(
+			"this generation was abandoned; enroll the current replacement instead")
 	}
 	grant, err := incidentfloor.SignRestore(b.Grants[len(b.Grants)-1], key)
 	if err != nil {
@@ -52,34 +56,79 @@ func (b *custodyBoard) enrollSuccessor(
 	if err := enrollment.Ready.VerifyGrant(grant); err != nil {
 		return incidentfloor.SignedSuccessor{}, err
 	}
-	signed, err := incidentfloor.SignSuccessor(enrollment, key)
-	if err != nil {
-		return incidentfloor.SignedSuccessor{}, err
-	}
 	r := enrollment.Ready.Receipt
 	if prior := b.successor(r.Floor.Number); prior != nil {
-		if slices.Equal(prior.Signature, signed.Signature) {
-			return *prior, nil
-		}
-		return incidentfloor.SignedSuccessor{}, errors.New("this generation already has an enrollment; " +
-			"retry the exact ready receipt and operator attestation")
+		return b.enrollSuccessorAgain(enrollment, *prior, checkpoint, key)
+	}
+	if enrollment.AcceptUncertainLineage || enrollment.PreviousReady != "" || enrollment.PreviousCheckpoint != "" {
+		return incidentfloor.SignedSuccessor{}, errors.New("enroll the successor signer before attempting renewal")
 	}
 	if b.hasSigner(r.Signer) {
 		return incidentfloor.SignedSuccessor{}, errors.New("backup signer was already enrolled for this board; " +
 			"prepare the replacement with a fresh signer")
 	}
-	b.Successors = append(b.Successors, signed)
-	return signed, nil
+	return b.appendSuccessor(enrollment, key)
+}
+
+func (b *custodyBoard) enrollSuccessorAgain(
+	enrollment incidentfloor.SuccessorEnrollment, prior incidentfloor.SignedSuccessor,
+	checkpoint string, key ed25519.PrivateKey,
+) (incidentfloor.SignedSuccessor, error) {
+	previous := prior.Enrollment
+	if enrollment.Ready.Fingerprint() == previous.Ready.Fingerprint() {
+		enrollment.PreviousReady = previous.PreviousReady
+		enrollment.PreviousCheckpoint = previous.PreviousCheckpoint
+		retry, err := incidentfloor.SignSuccessor(enrollment, key)
+		if err == nil && slices.Equal(prior.Signature, retry.Signature) {
+			return prior, nil
+		}
+		return incidentfloor.SignedSuccessor{}, errors.New("this generation already has an enrollment; " +
+			"retry the exact receipt, operator and renewal acknowledgement")
+	}
+	if !enrollment.AcceptUncertainLineage {
+		return incidentfloor.SignedSuccessor{}, errors.New("this generation already has an enrollment; " +
+			"use --renew-accept-uncertain-lineage with a fresh receipt and compared fingerprint")
+	}
+	enrollment.PreviousReady = previous.Ready.Fingerprint()
+	enrollment.PreviousCheckpoint = checkpoint
+	if err := enrollment.VerifyRenewal(previous); err != nil {
+		return incidentfloor.SignedSuccessor{}, err
+	}
+	if err := b.checkRenewalArchives(enrollment.Ready.Receipt); err != nil {
+		return incidentfloor.SignedSuccessor{}, err
+	}
+	return b.appendSuccessor(enrollment, key)
+}
+
+func (b *custodyBoard) checkRenewalArchives(ready incidentfloor.ReadyReceipt) error {
+	for _, archive := range b.Archives {
+		if archive.Generation == ready.Floor.Number &&
+			(archive.Serial > ready.Cut.Serial || (archive.Serial == ready.Cut.Serial && archive.Head != ready.Cut.Head)) {
+			return errors.New("renewal conflicts with a recorded archive at or beyond this cut; " +
+				"reconcile the board and custody history")
+		}
+	}
+	return nil
+}
+
+func (b *custodyBoard) appendSuccessor(
+	e incidentfloor.SuccessorEnrollment, key ed25519.PrivateKey,
+) (incidentfloor.SignedSuccessor, error) {
+	signed, err := incidentfloor.SignSuccessor(e, key)
+	if err == nil {
+		b.Successors = append(b.Successors, signed)
+	}
+	return signed, err
 }
 
 func (b *custodyBoard) successor(generation uint64) *incidentfloor.SignedSuccessor {
-	i, found := slices.BinarySearchFunc(b.Successors, generation, func(s incidentfloor.SignedSuccessor, n uint64) int {
-		return cmp.Compare(s.Enrollment.Ready.Receipt.Floor.Number, n)
+	end := sort.Search(len(b.Successors), func(i int) bool {
+		return b.Successors[i].Enrollment.Ready.Receipt.Floor.Number > generation
 	})
-	if !found {
+	if end == 0 || b.Successors[end-1].Enrollment.Ready.Receipt.Floor.Number != generation {
 		return nil
 	}
-	return &b.Successors[i]
+	return &b.Successors[end-1]
 }
 
 func (b *custodyBoard) hasSigner(pin string) bool {
@@ -121,26 +170,40 @@ func (b *custodyBoard) checkSuccessorHistory(seed []byte) error {
 	defer clear(key)
 	pin := base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
 	seen := map[string]bool{b.Enrollment.BackupSigner: true}
-	var previous uint64
-	for _, enrollment := range b.Successors {
-		r := enrollment.Enrollment.Ready.Receipt
+	var previous incidentfloor.SuccessorEnrollment
+	for _, signed := range b.Successors {
+		enrollment := signed.Enrollment
+		r := enrollment.Ready.Receipt
 		generation := r.Floor.Number
-		if generation <= previous || generation > uint64(len(b.Grants)) || seen[r.Signer] {
-			return errors.New("custody history has a conflicting successor generation or signing key")
+		if generation == 0 || generation < previous.Ready.Receipt.Floor.Number || generation > uint64(len(b.Grants)) {
+			return errors.New("custody history has an invalid successor generation")
 		}
-		if err := enrollment.Verify(pin); err != nil {
+		if err := signed.Verify(pin); err != nil {
 			return err
 		}
-		signed, err := incidentfloor.SignRestore(b.Grants[generation-1], key)
-		if err != nil {
+		if err := b.checkSuccessorSequence(enrollment, previous, seen[r.Signer], key); err != nil {
 			return err
 		}
-		if err := enrollment.Enrollment.Ready.VerifyGrant(signed); err != nil {
-			return err
-		}
-		previous, seen[r.Signer] = generation, true
+		previous, seen[r.Signer] = enrollment, true
 	}
 	return nil
+}
+
+func (b *custodyBoard) checkSuccessorSequence(
+	current, previous incidentfloor.SuccessorEnrollment, seen bool, key ed25519.PrivateKey,
+) error {
+	generation := current.Ready.Receipt.Floor.Number
+	if generation == previous.Ready.Receipt.Floor.Number {
+		return current.VerifyRenewal(previous)
+	}
+	if seen || current.AcceptUncertainLineage {
+		return errors.New("custody history assigns a used key or renewal to a new generation")
+	}
+	grant, err := incidentfloor.SignRestore(b.Grants[generation-1], key)
+	if err != nil {
+		return err
+	}
+	return current.Ready.VerifyGrant(grant)
 }
 
 func (b *custodyBoard) olderLineageNote(selected incidentfloor.Archive) string {

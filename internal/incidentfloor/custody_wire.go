@@ -101,6 +101,7 @@ type RestoreGrant struct {
 	PriorNumber      uint64             `json:"prior_number"`
 	Floor            core.IncidentFloor `json:"floor"`
 	PreviousFence    *FenceAttestation  `json:"previous_destination_fence,omitempty"`
+	Abandoned        *Abandonment       `json:"abandoned_generation,omitempty"`
 	Retirement       *Retirement        `json:"retirement,omitempty"`
 	Fence            FenceAttestation   `json:"fence"`
 	CredentialReview string             `json:"credential_review"`
@@ -259,6 +260,12 @@ func (g RestoreGrant) checkRetirement() error {
 }
 
 func (g RestoreGrant) checkFencing() error {
+	if g.Abandoned != nil {
+		if err := g.Abandoned.validateForHigherGrant(g); err != nil {
+			return err
+		}
+		return g.Fence.Validate()
+	}
 	if g.PriorNumber != 0 && g.PreviousFence == nil {
 		return errors.New("record the prior destination fence before issuing a new generation")
 	}

@@ -18,6 +18,8 @@ func custodyEnrollSuccessor(args []string) error {
 	checkpoint := flags.fs.String("checkpoint", "", "latest independently retained custody checkpoint SHA-256")
 	operator := flags.fs.String("operator", "", "name of the operator who compared the fingerprint on the replacement")
 	fingerprint := flags.fs.String("fingerprint", "", "exact ready SHA-256 independently checked on the replacement")
+	renew := flags.fs.Bool("renew-accept-uncertain-lineage", false,
+		"renew after ordinary loss only; a higher serial cannot prove ancestry and writes may be lost")
 	if err := flags.parse(args); err != nil {
 		return err
 	}
@@ -30,7 +32,7 @@ func custodyEnrollSuccessor(args []string) error {
 		return err
 	}
 	signed, durable, err := boardbackup.EnrollIncidentSuccessor(*flags.dir, *checkpoint, incidentfloor.SuccessorEnrollment{
-		Version: 1, Ready: ready, Operator: *operator, Fingerprint: *fingerprint,
+		Version: 1, Ready: ready, Operator: *operator, Fingerprint: *fingerprint, AcceptUncertainLineage: *renew,
 	})
 	printCustodyCheckpoint(durable)
 	if err != nil {

@@ -764,9 +764,18 @@ explicit rebuild procedure below.
    previously issued grant, complete that restore and enroll its signer
    before reserving another grant. Fence that destination and supply
    `--previous-fence`, `--previous-operator` and `--previous-reason`.
-   If the latest grant cannot be completed or its signer cannot be
-   enrolled, stop and use the owner recovery procedure. Preserve the
-   current custody checkpoint after each reservation. The enrollment,
+   If the latest replacement is lost before its signer can be enrolled,
+   use `--abandon-generation N` with those previous fence flags and
+   `--accept-older-cut`. Name the replacement and supervisor fence and
+   explain the evidence for it. Suspected compromise or an unknown fence
+   stops ordinary recovery. The custodian durably signs the abandonment
+   before reserving a higher grant from an earlier enrolled archive.
+   Anything written in the abandoned generation is lost. Custody refuses
+   grant retries and signer enrollment for it. An offline signed file
+   already carried to the old machine cannot revoke itself. Keep the
+   abandoned installation fenced.
+
+   Preserve the current custody checkpoint after each reservation. The enrollment,
    intake and authorization commands print the new checkpoint on standard
    error. For authorization, supply the current checkpoint verified against
    the independent custody copy. If it differs from local state, reconcile
@@ -788,8 +797,7 @@ explicit rebuild procedure below.
    dibd -dir /absolute/new-board -incident-successor-ready > READY.json
    ```
 
-6. Keep the replacement stopped while enrolling its successor signer.
-   Compare the ready receipt SHA-256 printed on the replacement itself
+6. Compare the ready receipt SHA-256 printed on the stopped replacement itself
    with the receipt presented to the custodian. Carry the receipt and the
    separately observed fingerprint to the offline custodian. The named
    operator records the comparison. The custodian verifies the signed
@@ -803,8 +811,20 @@ explicit rebuild procedure below.
    ```
 
    Run the first command at the custodian and the remaining commands on
-   the replacement. A retry uses the exact ready receipt, operator and
-   fingerprint and the latest custody checkpoint. Retain the signed
+   the replacement. Installation requires the exact stopped ledger serial and head.
+   Compaction alone can change the snapshot at that same cut. If the
+   ledger advanced after exporting the ready receipt, keep it stopped and
+   export a fresh receipt. Compare the new fingerprint at the replacement.
+   Run the same custody enrollment command with the new receipt, new
+   fingerprint, current checkpoint and `--renew-accept-uncertain-lineage`.
+   This records that higher serials cannot establish ancestry after
+   compaction and writes may already have been lost. Suspected compromise
+   belongs in the incident procedure. Custody appends the renewal for
+   the same signer and generation and records the previous checkpoint. A recorded archive at a higher serial,
+   or at the same serial with a different head, prevents renewal until
+   the operator reconciles the board and custody history. Install the
+   new certificate. A retry uses the exact receipt, operator, fingerprint
+   and renewal acknowledgement with the latest custody checkpoint. Retain the signed
    certificate with that generation's backup enrollment. Configure the
    normal backup recipient to use the replacement's installed signer, set
    up the separate receiver directory, and verify an actual backup before

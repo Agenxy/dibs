@@ -45,10 +45,11 @@ type custodyState struct {
 }
 
 type custodyBoard struct {
-	Enrollment incidentfloor.Enrollment        `json:"enrollment"`
-	Archives   []incidentfloor.Archive         `json:"received_archives"`
-	Grants     []incidentfloor.RestoreGrant    `json:"issued_grants"`
-	Successors []incidentfloor.SignedSuccessor `json:"successor_enrollments,omitempty"`
+	Enrollment   incidentfloor.Enrollment          `json:"enrollment"`
+	Archives     []incidentfloor.Archive           `json:"received_archives"`
+	Grants       []incidentfloor.RestoreGrant      `json:"issued_grants"`
+	Successors   []incidentfloor.SignedSuccessor   `json:"successor_enrollments,omitempty"`
+	Abandonments []incidentfloor.SignedAbandonment `json:"abandonments,omitempty"`
 }
 
 // CustodyStatus exposes the public pin and checkpoint without private state.
@@ -391,6 +392,7 @@ type CustodyAuthorization struct {
 	Receipt           Receipt
 	Request           incidentfloor.RestoreRequest
 	AcceptOlder       bool
+	AbandonGeneration uint64
 	Fence, Previous   incidentfloor.FenceAttestation
 	Retirement        *incidentfloor.Retirement
 	CredentialReview  string
@@ -406,9 +408,10 @@ func AuthorizeIncidentRestore(
 			"use incident recovery for suspected compromise")
 	}
 	var unsigned incidentfloor.RestoreGrant
+	var abandonedCheckpoint string
 	var signed incidentfloor.SignedRestore
 	checkpoint, err := withCustodian(dir, func(state *custodyState) error {
-		return reserveCheckedGrant(ctx, dir, state, a, &unsigned)
+		return reserveCheckedGrant(ctx, dir, state, a, &unsigned, &abandonedCheckpoint)
 	}, func(state *custodyState) error {
 		// The issuance state has been fsynced before any signature is made.
 		key := ed25519.NewKeyFromSeed(state.Seed)
@@ -417,11 +420,15 @@ func AuthorizeIncidentRestore(
 		signed, err = incidentfloor.SignRestore(unsigned, key)
 		return err
 	})
+	if checkpoint == "" {
+		checkpoint = abandonedCheckpoint
+	}
 	return signed, checkpoint, err
 }
 
 func reserveCheckedGrant(
-	ctx context.Context, dir string, state *custodyState, a CustodyAuthorization, out *incidentfloor.RestoreGrant,
+	ctx context.Context, dir string, state *custodyState, a CustodyAuthorization,
+	out *incidentfloor.RestoreGrant, abandonedCheckpoint *string,
 ) error {
 	if err := state.requireCheckpoint(a.Checkpoint); err != nil {
 		return err
@@ -430,7 +437,9 @@ func reserveCheckedGrant(
 	if err != nil {
 		return err
 	}
-	grant, reuse, err := board.reserve(a)
+	key := ed25519.NewKeyFromSeed(state.Seed)
+	defer clear(key)
+	grant, reuse, err := board.reserve(a, key)
 	if err != nil {
 		return err
 	}
@@ -441,25 +450,26 @@ func reserveCheckedGrant(
 		return err
 	}
 	if !reuse {
+		if err := persistAbandonment(dir, state, board, grant, key, abandonedCheckpoint); err != nil {
+			return err
+		}
 		board.Grants = append(board.Grants, grant)
 	}
 	*out = grant
 	return nil
 }
 
-func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGrant, bool, error) {
+func (b *custodyBoard) reserve(
+	a CustodyAuthorization, key ed25519.PrivateKey,
+) (incidentfloor.RestoreGrant, bool, error) {
 	choice, err := b.choice(a.Request)
 	if err != nil {
 		return incidentfloor.RestoreGrant{}, false, err
 	}
 	n := len(b.Grants)
 	if n > 0 && b.Grants[n-1].Request == a.Request {
-		last := b.Grants[n-1]
-		if last.Fence != a.Fence || last.CredentialReview != a.CredentialReview ||
-			!sameRetirement(last.Retirement, a.Retirement) {
-			return incidentfloor.RestoreGrant{}, false, errors.New("retry the exact reserved grant and its attestations")
-		}
-		return last, true, nil
+		grant, err := b.retryGrant(a)
+		return grant, true, err
 	}
 	if choice.Older && !a.AcceptOlder {
 		return incidentfloor.RestoreGrant{}, false, fmt.Errorf(
@@ -468,6 +478,10 @@ func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGra
 			choice.Selected.Generation, choice.Selected.Serial, choice.Newest.Generation, choice.Newest.Serial)
 	}
 	if err := b.checkNextChallenge(a); err != nil {
+		return incidentfloor.RestoreGrant{}, false, err
+	}
+	abandoned, err := b.nextGrantAbandonment(a, key)
+	if err != nil {
 		return incidentfloor.RestoreGrant{}, false, err
 	}
 	prior := b.highWater()
@@ -485,7 +499,8 @@ func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGra
 		Floor:            core.IncidentFloor{Number: prior + 1, Binding: hex.EncodeToString(binding[:])},
 		Issued:           time.Now().UTC(),
 	}
-	if n > 0 {
+	g.Abandoned = abandoned
+	if n > 0 && abandoned == nil {
 		g.PreviousFence = &a.Previous
 	}
 	return g, false, g.Validate()
@@ -502,18 +517,15 @@ func (b *custodyBoard) checkNextChallenge(a CustodyAuthorization) error {
 	if a.Request.SuccessorSigner == "" || b.hasSigner(a.Request.SuccessorSigner) {
 		return errors.New("prepare a replacement request with a new generation-specific backup signer")
 	}
-	if len(b.Grants) > 0 {
-		if b.successor(b.highWater()) == nil {
-			return errors.New("latest reserved grant has no enrolled successor signer; " +
-				"finish that replacement and enroll its signer, or use the owner recovery procedure")
-		}
-		if err := a.Previous.Validate(); err != nil {
-			return errors.New("fence the earlier authorized destination before reserving another grant")
-		}
-	}
 	for _, grant := range b.Grants {
 		if grant.Request.Challenge == a.Request.Challenge {
+			if b.abandoned(grant.Floor.Number) != nil {
+				return errors.New("this restore grant was abandoned; prepare a new destination request")
+			}
 			return errors.New("challenge was already used; have the replacement generate a fresh one")
+		}
+		if grant.Request.SuccessorSigner == a.Request.SuccessorSigner {
+			return errors.New("prepare a replacement with a signer unused by any earlier grant")
 		}
 	}
 	return nil
@@ -688,6 +700,9 @@ func (s *custodyState) checkHistory() error {
 			known[archive] = true
 		}
 		if err := checkCustodyGrants(id, board.Grants, known); err != nil {
+			return err
+		}
+		if err := board.checkAbandonmentHistory(s.Seed); err != nil {
 			return err
 		}
 		if err := board.checkSuccessorHistory(s.Seed); err != nil {

@@ -37,10 +37,13 @@ type SignedReady struct {
 // SuccessorEnrollment records an operator's fingerprint comparison. It does
 // not claim that the software witnessed the operator at the replacement.
 type SuccessorEnrollment struct {
-	Version     int         `json:"version"`
-	Ready       SignedReady `json:"ready"`
-	Operator    string      `json:"operator"`
-	Fingerprint string      `json:"observed_ready_sha256"`
+	Version                int         `json:"version"`
+	Ready                  SignedReady `json:"ready"`
+	Operator               string      `json:"operator"`
+	Fingerprint            string      `json:"observed_ready_sha256"`
+	PreviousReady          string      `json:"previous_ready_sha256,omitempty"`
+	PreviousCheckpoint     string      `json:"previous_checkpoint_sha256,omitempty"`
+	AcceptUncertainLineage bool        `json:"accept_uncertain_lineage,omitempty"`
 }
 
 // SignedSuccessor certifies a successor signer under the offline custodian pin.
@@ -104,7 +107,32 @@ func (e SuccessorEnrollment) validate() error {
 	if e.Version != 1 || !validAttestation(e.Operator, 256) || e.Fingerprint != e.Ready.Fingerprint() {
 		return errors.New("record the named operator and exact ready fingerprint compared at the replacement")
 	}
+	if e.AcceptUncertainLineage {
+		if !hexDigest(e.PreviousReady, 64) || !hexDigest(e.PreviousCheckpoint, 64) {
+			return errors.New("renewal must record the prior ready receipt and custody checkpoint")
+		}
+	} else if e.PreviousReady != "" || e.PreviousCheckpoint != "" {
+		return errors.New("renewal must explicitly accept uncertain ancestry and possible lost writes")
+	}
 	return e.Ready.verify()
+}
+
+// VerifyRenewal checks that this certificate extends the enrollment history
+// without changing the identity assigned to the generation. It does not
+// assert ledger ancestry across compaction.
+func (e SuccessorEnrollment) VerifyRenewal(previous SuccessorEnrollment) error {
+	if !e.AcceptUncertainLineage || e.PreviousReady != previous.Ready.Fingerprint() ||
+		!e.Ready.Receipt.follows(previous.Ready.Receipt) {
+		return errors.New("renewal must advance the exact enrolled replacement to a higher serial")
+	}
+	return nil
+}
+
+func (r ReadyReceipt) follows(previous ReadyReceipt) bool {
+	return r.Cut.Serial > previous.Cut.Serial && r.GrantDigest == previous.GrantDigest &&
+		r.Floor == previous.Floor && r.Installation == previous.Installation && r.Host == previous.Host &&
+		r.Cut.Board == previous.Cut.Board && r.Cut.Machine == previous.Cut.Machine &&
+		r.Cut.KeyID == previous.Cut.KeyID && r.Signer == previous.Signer
 }
 
 // SignSuccessor authenticates the replacement receipt and operator comparison.

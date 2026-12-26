@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Agenxy
 
+//go:build darwin || linux
+
 package main
 
 import (
@@ -9,16 +11,18 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/incidentfloor"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func (f protectedArchiveFixture) readyReceipt(t *testing.T, home, dir, machine string) incidentfloor.SignedReady {
@@ -195,7 +199,7 @@ func assertMissingSuccessor(
 	approval := successorFixtureApproval(t, f, f, waiting)
 	approval.AcceptOlder = true
 	if _, _, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval); err == nil ||
-		!strings.Contains(err.Error(), "has no enrolled successor signer") {
+		!strings.Contains(err.Error(), "--abandon-generation 1") {
 		t.Fatalf("an unused grant did not prevent the next issuance: %v", err)
 	}
 	waiting.Archive = boardbackup.ArchiveIdentity(f.latest)
@@ -233,20 +237,7 @@ func enrollSuccessorThroughCLI(
 	}
 	assertIntakeCheckpoint(t, f.custodian, status.Checkpoint)
 	bin := qBuildCLI(t)
-	cmd := exec.CommandContext(ctx, bin, "backup", "custody", "enroll-successor", "--dir", f.custodian,
-		"--checkpoint", status.Checkpoint, "--ready", writeIncidentArtifact(t, ready), "--operator", enrollment.Operator,
-		"--fingerprint", enrollment.Fingerprint)
-	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	raw, err := cmd.Output()
-	if err != nil || !strings.Contains(stderr.String(), "Custody checkpoint SHA-256") {
-		t.Fatalf("offline successor enrollment failed: %v, %s", err, &stderr)
-	}
-	cert, err := incidentfloor.DecodeSignedSuccessor(raw)
-	if err != nil || cert.Verify(f.custodyPin) != nil {
-		t.Fatalf("offline command returned an invalid successor certificate: %v", err)
-	}
+	cert := runSuccessorEnrollmentCLI(t, ctx, bin, f, status.Checkpoint, enrollment)
 	after := fixtureCustodyStatus(t, f.custodian)
 	retry, cp, err := boardbackup.EnrollIncidentSuccessor(f.custodian, after.Checkpoint, enrollment)
 	if err != nil || cp != after.Checkpoint || !bytes.Equal(retry.Signature, cert.Signature) {
@@ -258,11 +249,162 @@ func enrollSuccessorThroughCLI(
 		t.Fatalf("same generation accepted a second enrollment: %v", err)
 	}
 	assertIntakeCheckpoint(t, f.custodian, after.Checkpoint)
+	recordArchiveBeforeRenewal(t, ctx, f, target, ready)
+	later := advanceAndCompactSuccessorFixture(t, ctx, target, ready.Receipt.Cut.Serial)
 	file := writeIncidentArtifact(t, cert)
+	assertIncidentCommandRefusedOn(t, target.home, target.machine, "export a new ready receipt",
+		"-dir", target.dir, "-enroll-successor-custody", file)
+	renewed := renewSuccessorFixture(t, ctx, bin, f, fixtureCustodyStatus(t, f.custodian).Checkpoint, ready, later)
 	for range 2 {
-		runOfflineIncidentFixture(t, target.home, target.machine, "-dir", target.dir, "-enroll-successor-custody", file)
+		runOfflineIncidentFixture(t, target.home, target.machine, "-dir", target.dir,
+			"-enroll-successor-custody", writeIncidentArtifact(t, renewed))
+	}
+	return renewed
+}
+
+func recordArchiveBeforeRenewal(
+	t *testing.T, ctx context.Context, f protectedArchiveFixture, target successorTarget, ready incidentfloor.SignedReady,
+) {
+	t.Helper()
+	before := exportSuccessorFixture(t, ctx, target, ready.Receipt.Signer)
+	t.Setenv(machineid.EnvOverride, restoreFixtureCustody)
+	intake, err := boardbackup.RecordIncidentArchives(f.custodian, []boardbackup.CustodyArchive{
+		{Path: before.archive, Receipt: before.receipt},
+	})
+	if err != nil || len(intake.Newest) != 1 || intake.Newest[0].Generation != ready.Receipt.Floor.Number {
+		t.Fatalf("the enrolled signer did not accept an archive before renewal: %v", err)
+	}
+}
+
+func runSuccessorEnrollmentCLI(
+	t *testing.T, ctx context.Context, bin string, f protectedArchiveFixture, checkpoint string,
+	e incidentfloor.SuccessorEnrollment,
+) incidentfloor.SignedSuccessor {
+	t.Helper()
+	args := []string{
+		"backup", "custody", "enroll-successor", "--dir", f.custodian,
+		"--checkpoint", checkpoint, "--ready", writeIncidentArtifact(t, e.Ready),
+		"--operator", e.Operator, "--fingerprint", e.Fingerprint,
+	}
+	if e.AcceptUncertainLineage {
+		args = append(args, "--renew-accept-uncertain-lineage")
+	}
+	cmd := procexec.Command(ctx, bin, args...)
+	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	raw, err := cmd.Output()
+	if err != nil || !strings.Contains(stderr.String(), "Custody checkpoint SHA-256") {
+		t.Fatalf("offline successor enrollment failed: %v, %s", err, &stderr)
+	}
+	cert, err := incidentfloor.DecodeSignedSuccessor(raw)
+	if err != nil || cert.Verify(f.custodyPin) != nil {
+		t.Fatalf("offline command returned an invalid successor certificate: %v", err)
 	}
 	return cert
+}
+
+func renewSuccessorFixture(
+	t *testing.T, ctx context.Context, bin string, f protectedArchiveFixture, checkpoint string,
+	original, later incidentfloor.SignedReady,
+) incidentfloor.SignedSuccessor {
+	t.Helper()
+	enrollment := fixtureSuccessorEnrollment(later)
+	if _, _, err := boardbackup.EnrollIncidentSuccessor(f.custodian, checkpoint, enrollment); err == nil ||
+		!strings.Contains(err.Error(), "--renew-accept-uncertain-lineage") {
+		t.Fatalf("renewal proceeded without explicit acceptance of uncertain ancestry: %v", err)
+	}
+	enrollment.AcceptUncertainLineage = true
+	renewed := runSuccessorEnrollmentCLI(t, ctx, bin, f, checkpoint, enrollment)
+	after := fixtureCustodyStatus(t, f.custodian)
+	retry, cp, err := boardbackup.EnrollIncidentSuccessor(f.custodian, after.Checkpoint, enrollment)
+	if err != nil || cp != after.Checkpoint || checkpoint == after.Checkpoint ||
+		!bytes.Equal(retry.Signature, renewed.Signature) || renewed.Enrollment.PreviousReady != original.Fingerprint() ||
+		renewed.Enrollment.PreviousCheckpoint != checkpoint {
+		t.Fatalf("renewal did not durably extend its earlier certificate or retry exactly: %v", err)
+	}
+	return renewed
+}
+
+func advanceAndCompactSuccessorFixture(
+	t *testing.T, ctx context.Context, target successorTarget, previous uint64,
+) incidentfloor.SignedReady {
+	t.Helper()
+	addr, stop, _ := qStartBoardCaptured(t, target.dir, "HOME="+target.home, "DIBS_MACHINE_ID="+target.machine,
+		"DIBS_Q_PROTECTED=1", "PATH=/usr/bin:/bin")
+	client := &http.Client{Transport: localtransport.RoundTripper(target.dir, localtransport.Local, nil)}
+	backupFixtureTool(t, ctx, client, "http://"+addr, "register", map[string]any{
+		"name": "after-ready", "nonce": "fixture-advance-after-ready",
+	})
+	stop()
+	compactSuccessorFixture(t, target.dir, previous+1)
+	raw := runOfflineIncidentFixture(t, target.home, target.machine, "-dir", target.dir, "-incident-successor-ready")
+	line, _, _ := bytes.Cut(raw, []byte{'\n'})
+	later, err := incidentfloor.DecodeSignedReady(line)
+	if err != nil || later.Receipt.Cut.Serial <= previous {
+		t.Fatalf("fixture did not advance the board beyond the certified cut: %v", err)
+	}
+	return later
+}
+
+func compactSuccessorFixture(t *testing.T, dir string, minimum uint64) {
+	t.Helper()
+	unlock, err := boardbackup.LockStoppedBoard(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	node, err := os.ReadFile(filepath.Join(dir, "node_id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := ledger.LoadKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimSpace(string(node))
+	journal, err := ledger.Open(filepath.Join(dir, "ledger.jsonl"), id, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = journal.Close() }()
+	journal.KeepHistory(time.Nanosecond)
+	if _, err := journal.Replay(core.NewState(id, core.DefaultLimits())); err != nil {
+		t.Fatal(err)
+	}
+	if anchor, ok := journal.Anchor(); !ok || anchor.Serial < minimum {
+		t.Fatal("actual ledger compaction did not reach the expected ready prefix")
+	}
+}
+
+func TestProtectedSuccessorInstallsAtSameLedgerCutAfterCompaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	f := makeProtectedArchiveFixture(t, ctx, false)
+	target := successorTarget{
+		dir:  filepath.Join(privateDaemonFixtureDir(t), "replacement"),
+		home: privateDaemonFixtureDir(t), machine: restoreFixtureTarget,
+	}
+	request := f.prepareSuccessorFixture(t, target, f.cold, "")
+	completeFixtureSuccessor(t, target, f.cold, f.authorize(t, ctx, request))
+	ready := f.readyReceipt(t, target.home, target.dir, target.machine)
+	checkpoint := fixtureCustodyStatus(t, f.custodian).Checkpoint
+	signed, _, err := boardbackup.EnrollIncidentSuccessor(f.custodian, checkpoint, fixtureSuccessorEnrollment(ready))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Fold the exact existing ledger prefix into a different snapshot with
+	// no operation between the receipt and installation.
+	compactSuccessorFixture(t, target.dir, ready.Receipt.Cut.Serial)
+	compacted := f.readyReceipt(t, target.home, target.dir, target.machine)
+	before, after := ready.Receipt.Cut, compacted.Receipt.Cut
+	if before.Serial != after.Serial || before.Head != after.Head || before.Snapshot == after.Snapshot {
+		t.Fatalf("fixture did not change only the snapshot at the certified cut: before=%+v after=%+v", before, after)
+	}
+	runOfflineIncidentFixture(t, target.home, target.machine, "-dir", target.dir,
+		"-enroll-successor-custody", writeIncidentArtifact(t, signed))
+	assertSuccessorCustodyHeader(t, target, "enrolled")
 }
 
 func assertSuccessorCustodyHeader(t *testing.T, target successorTarget, want string) {

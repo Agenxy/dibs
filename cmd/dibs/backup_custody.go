@@ -198,6 +198,7 @@ type grantFlags struct {
 	archive, identity, receipt, review *string
 	incident, checkpoint               *string
 	acceptOlder                        *bool
+	abandonGeneration                  *uint64
 	retired, retirement                *string
 	fence, previous                    *fenceFlags
 }
@@ -211,10 +212,12 @@ func addGrantFlags(fs *flag.FlagSet) grantFlags {
 		checkpoint:  fs.String("checkpoint", "", "independently retained current custody checkpoint SHA-256"),
 		review:      fs.String("credential-review", "", "operator decision reconciling authority and revocations"),
 		acceptOlder: fs.Bool("accept-older-cut", false, "acknowledge the selected older backup and loss after its serial"),
-		retired:     fs.String("retired-installation", "", "old disk or installation identified by the named operator"),
-		retirement:  fs.String("retirement", "", "permanently-fenced or stopped-inaccessible for same-computer rebuild"),
-		fence:       addFenceFlags(fs, ""),
-		previous:    addFenceFlags(fs, "previous-"),
+		abandonGeneration: fs.Uint64("abandon-generation", 0,
+			"abandon the latest unenrolled generation after fencing its replacement and supervisor"),
+		retired:    fs.String("retired-installation", "", "old disk or installation identified by the named operator"),
+		retirement: fs.String("retirement", "", "permanently-fenced or stopped-inaccessible for same-computer rebuild"),
+		fence:      addFenceFlags(fs, ""),
+		previous:   addFenceFlags(fs, "previous-"),
 	}
 }
 
@@ -262,8 +265,13 @@ func authorizeCustodyGrant(
 		Archive: *flags.archive, Identity: *flags.identity, Receipt: receipt, Request: request, Incident: *flags.incident,
 		Checkpoint: *flags.checkpoint, Fence: flags.fence.value(), Previous: flags.previous.value(),
 		CredentialReview: *flags.review, AcceptOlder: *flags.acceptOlder, Retirement: retirement,
+		AbandonGeneration: *flags.abandonGeneration,
 	})
 	printCustodyCheckpoint(checkpoint)
+	if checkpoint != "" && *flags.abandonGeneration != 0 {
+		fmt.Fprintf(os.Stderr, "Abandoned generation %d. Anything written in that generation is lost.\n",
+			*flags.abandonGeneration)
+	}
 	if err != nil {
 		return err
 	}

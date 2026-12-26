@@ -30,6 +30,10 @@ var (
 )
 
 const (
+	// A local record can hold several individually bounded transfer artifacts
+	// and an escaped local profile path. Keep their aggregate bounded separately.
+	authorityLimit = 64 << 10
+
 	creating   = "creating"
 	converting = "converting"
 	ready      = "ready"
@@ -110,7 +114,7 @@ func (s Store) Load() (Record, error) {
 		return Record{}, err
 	}
 	var env envelope
-	if err := decode(raw, &env); err != nil {
+	if err := decodeBounded(raw, &env, authorityLimit); err != nil {
 		return Record{}, err
 	}
 	key, err := localtransport.ReadPrivateSingleFile(filepath.Join(s.dir, "auth.key"))
@@ -123,7 +127,7 @@ func (s Store) Load() (Record, error) {
 		return Record{}, errors.New("outside incident record authentication failed")
 	}
 	var rec Record
-	if err := decode(env.Record, &rec); err != nil {
+	if err := decodeBounded(env.Record, &rec, authorityLimit); err != nil {
 		return Record{}, err
 	}
 	return rec, s.validate(rec)
@@ -171,7 +175,11 @@ func validateConversionRecord(rec Record) error {
 }
 
 func decode(raw []byte, dest any) error {
-	if len(raw) > 8<<10 {
+	return decodeBounded(raw, dest, TransferLimit)
+}
+
+func decodeBounded(raw []byte, dest any, limit int) error {
+	if len(raw) > limit {
 		return errors.New("outside incident record is oversized")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -235,7 +243,7 @@ func (s Store) write(rec Record, replace bool) error {
 	if err != nil {
 		return err
 	}
-	if len(sealed) > TransferLimit {
+	if len(sealed) > authorityLimit {
 		return errors.New("outside incident record is oversized")
 	}
 	return publishFile(s.dir, filepath.Base(s.path), sealed, replace)

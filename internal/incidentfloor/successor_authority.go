@@ -168,8 +168,8 @@ func observeSuccessor(s Store, rec Record, limits core.Limits) (ReadyReceipt, []
 	return receipt, seed, nil
 }
 
-// InstallSuccessor enrolls the current stopped replacement. Keeping it stopped
-// after exporting the ready receipt makes the observed cut reproducible.
+// InstallSuccessor enrolls the exact stopped replacement. If it advances
+// before installation, the custodian must certify a fresh observed cut.
 func InstallSuccessor(dir string, limits core.Limits, signed SignedSuccessor) error {
 	s, err := ForProfile(dir)
 	if err != nil {
@@ -198,14 +198,24 @@ func InstallSuccessor(dir string, limits core.Limits, signed SignedSuccessor) er
 		return err
 	}
 	current := rec.Recovery.Successor
-	if current != nil {
-		if artifactDigest(current) == artifactDigest(signed) {
-			return nil
-		}
-		return errors.New("this generation already has a successor signer enrollment")
+	if current != nil && artifactDigest(current) == artifactDigest(signed) {
+		return nil
 	}
-	if receipt != signed.Enrollment.Ready.Receipt {
-		return errors.New("successor certificate does not match this replacement's stopped cut")
+	certified := signed.Enrollment.Ready.Receipt
+	// The independently replayed serial and head fix the exact ledger cut.
+	// Compaction of that same history may replace its derived snapshot.
+	receipt.Cut.Snapshot = certified.Cut.Snapshot
+	if receipt != certified {
+		return errors.New("successor certificate does not match the stopped cut; keep the replacement stopped, " +
+			"export a new ready receipt with -incident-successor-ready and renew it with the offline custodian")
+	}
+	if current != nil {
+		// The issuer may have certified intervening receipts. The signed
+		// latest certificate must keep the same identity and advance the cut.
+		if !signed.Enrollment.AcceptUncertainLineage ||
+			!signed.Enrollment.Ready.Receipt.follows(current.Enrollment.Ready.Receipt) {
+			return errors.New("this generation already has a successor signer enrollment; use a newer signed renewal")
+		}
 	}
 	rec.Recovery.Successor = &signed
 	return s.write(rec, true)
