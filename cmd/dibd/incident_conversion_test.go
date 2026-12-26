@@ -6,6 +6,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -62,6 +65,7 @@ func TestOfflineIncidentConversionRelocatesAndStartsProtectedTwice(t *testing.T)
 		t.Fatal(err)
 	}
 
+	enrollFixtureCustody(t, targetHome, target, "incident-daemon-test", cut)
 	runOfflineIncidentFixture(t, targetHome, "incident-daemon-test",
 		"-dir", target, "-convert-incident-floor", receipt, "-relocate")
 	if got := strings.TrimSpace(string(readConversionFixture(t, filepath.Join(target, "machine")))); got != machineid.Fingerprint() {
@@ -211,6 +215,11 @@ func TestOfflineIncidentConversionRollbackRequiresDifferentPath(t *testing.T) {
 	if err := os.WriteFile(receipt, line, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	cut, err := incidentfloor.DecodeCut(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrollFixtureCustody(t, home, dir, machine, cut)
 	runOfflineIncidentFixture(t, home, machine, "-dir", dir, "-convert-incident-floor", receipt)
 	bootIncidentFixture(t, home, dir, "", "-require-incident-floor")
 
@@ -229,6 +238,37 @@ func TestOfflineIncidentConversionRollbackRequiresDifferentPath(t *testing.T) {
 	if !maps.Equal(before, fixtureBoardBytes(t, retained)) {
 		t.Fatal("rollback changed the retained stopped source")
 	}
+}
+
+func enrollFixtureCustody(t *testing.T, home, dir, machine string, cut incidentfloor.Cut) {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := base64.StdEncoding.EncodeToString(pub)
+	t.Setenv(machineid.EnvOverride, machine)
+	cert, err := incidentfloor.SignEnrollment(incidentfloor.Enrollment{
+		Version: 1, Source: cut, BackupSigner: pin, BackupHub: machineid.Fingerprint(),
+	}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := writeIncidentArtifact(t, cert)
+	runOfflineIncidentFixture(t, home, machine, "-dir", dir, "-enroll-incident-custody", path, "-custodian-pin", pin)
+}
+
+func writeIncidentArtifact(t *testing.T, artifact any) string {
+	t.Helper()
+	raw, err := json.Marshal(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "artifact.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // CopyFS uses 0666 permissions for regular files. Preserve the stopped

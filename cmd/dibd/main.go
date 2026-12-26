@@ -101,25 +101,33 @@ func daemonMain() {
 // same declarations run() parses. A second copy for documentation is a second
 // copy that loses.
 type daemonOpts struct {
-	dir                  *string
-	allowParallel        *bool
-	addr                 *string
-	check                *bool
-	appService           *bool
-	publicHost           *string
-	publicIP             *string
-	ackGuest             *bool
-	publicURL            *string
-	publicForward        *string
-	publicAddr           *string
-	acceptACME           *bool
-	relocate             *bool
-	unfence              *bool
-	rekeyData            *string
-	rekeyIncident        *string
-	requireIncidentFloor *bool
-	incidentCut          *bool
-	convertIncidentFloor *string
+	dir                   *string
+	allowParallel         *bool
+	addr                  *string
+	check                 *bool
+	appService            *bool
+	publicHost            *string
+	publicIP              *string
+	ackGuest              *bool
+	publicURL             *string
+	publicForward         *string
+	publicAddr            *string
+	acceptACME            *bool
+	relocate              *bool
+	unfence               *bool
+	rekeyData             *string
+	rekeyIncident         *string
+	requireIncidentFloor  *bool
+	incidentCut           *bool
+	convertIncidentFloor  *string
+	enrollIncCustody      *string
+	incidentEnrollmentCut *bool
+	prepareIncRestore     *string
+	sameComputerRebuild   *bool
+	restoreIncFloor       *string
+	restoreSource         *string
+	custodyEnrollment     *string
+	custodianPin          *string
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
@@ -162,6 +170,7 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	o.incidentCut = fs.Bool("incident-cut", false, "print a verified cut from an explicitly selected stopped legacy board")
 	o.convertIncidentFloor = fs.String("convert-incident-floor", "",
 		"convert a stopped legacy board with a receipt measured on the independently verified source")
+	registerIncidentRestoreFlags(fs, o)
 	o.requireIncidentFloor = fs.Bool("require-incident-floor", false,
 		"require matching outside incident authority before serving this board")
 	o.rekeyData = fs.String("rekey-data", "",
@@ -212,11 +221,8 @@ func run() error {
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		return err
 	}
-	if incidentConversionRequested(flag.CommandLine) {
-		return incidentConversionCommand(flag.CommandLine, opts)
-	}
-	if rekeyRequested(flag.CommandLine) {
-		return rekeyDataCommand(flag.CommandLine, opts)
+	if handled, err := runOfflineDaemonCommand(flag.CommandLine, opts); handled {
+		return err
 	}
 	if *opts.appService {
 		if runtime.GOOS != "darwin" {
@@ -644,7 +650,7 @@ func run() error {
 	registerNativeHumanAPI(mux, eng, human)
 	clients := &localtransport.Clients{}
 	registerClientTransports(mux, clients)
-	privateMux := reportIncidentProtection(mux, *opts.requireIncidentFloor)
+	privateMux := reportIncidentProtection(mux, *dir, *opts.requireIncidentFloor)
 	privateHandler := clients.Handler(fileRoutes(files, gate.wrap(privateMux)))
 	srv := &http.Server{
 		Addr: listenAddr, Handler: privateHandler,

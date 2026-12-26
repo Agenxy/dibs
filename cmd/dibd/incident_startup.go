@@ -13,6 +13,9 @@ import (
 )
 
 func prepareDaemonDirectory(opts *daemonOpts) error {
+	if err := incidentfloor.CheckRestoreStartup(*opts.dir); err != nil {
+		return err
+	}
 	if err := prepareBoardDirectory(*opts.dir, *opts.check, *opts.relocate); err != nil {
 		return err
 	}
@@ -84,17 +87,28 @@ func verifyIncidentPreflight(dir string, state *core.State, required bool) error
 	return incidentfloor.RequireMode(dir, false)
 }
 
-func reportIncidentProtection(next http.Handler, protected bool) http.Handler {
-	mode := "legacy"
+// Enrollment requires a stopped board, so capture its status once while
+// constructing the serving handler. Requests only read the captured values.
+func reportIncidentProtection(next http.Handler, dir string, protected bool) http.Handler {
+	mode, custody := "legacy", ""
 	if protected {
-		mode = "protected"
+		mode, custody = "protected", "unknown"
+		enrolled, err := incidentfloor.CustodianEnrolled(dir)
+		if err == nil {
+			custody = "missing"
+			if enrolled {
+				custody = "enrolled"
+			}
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// This wrapper is inside the auth gate, which also forwards public
-		// liveness and self-authenticating human routes. Those must not reveal
-		// startup mode merely because they can reach the inner mux.
+		// The auth gate also forwards public liveness and self-authenticating
+		// human routes. Expose protection and custody only on the board APIs.
 		if r.URL.Path == "/mcp" || r.URL.Path == "/api/board" {
 			w.Header().Set(incidentfloor.ModeHeader, mode)
+			if custody != "" {
+				w.Header().Set(incidentfloor.CustodyHeader, custody)
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

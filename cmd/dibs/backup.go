@@ -22,7 +22,7 @@ import (
 )
 
 const backupUsage = "usage: dibs backup machine-id | signing-key | keygen | export | restore | " +
-	"configure | run | list | receive | schedule"
+	"configure | run | list | receive | schedule | custody"
 
 func backupCmd(args []string) error {
 	if len(args) == 0 || helpOnly(args) {
@@ -42,6 +42,8 @@ func backupCmd(args []string) error {
 		return backupExport(ctx, args[1:])
 	case "restore":
 		return backupRestore(ctx, args[1:])
+	case "custody":
+		return backupCustody(ctx, args[1:])
 	case "configure":
 		return backupConfigure(args[1:])
 	case "run":
@@ -146,8 +148,9 @@ func backupRestore(ctx context.Context, args []string) error {
 	}
 	fmt.Printf("Verified board %s at serial %d (%s) in %s.\n",
 		cut.Node, cut.Serial, cut.At.UTC().Format(time.RFC3339), *out)
-	fmt.Println("Keep this copy cold. First fence the old writer, then follow docs/STANDBY.md " +
-		"and start the destination with dibd -relocate.")
+	fmt.Println("Keep this copy cold. Fence the old writer before promotion. For a legacy board, follow " +
+		"docs/STANDBY.md and use dibd -relocate. For a protected board, obtain a signed custodian grant " +
+		"using the ordinary restore procedure in docs/HUB-MOVE.md.")
 	return nil
 }
 

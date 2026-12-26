@@ -51,6 +51,7 @@ func relocationRecoveryError(dir string, cause error) error {
 
 func readPendingRelocation(dir string) (*pendingRelocation, error) {
 	path := filepath.Join(dir, relocationPendingFile)
+	// #nosec G703 -- fixed identity file in the selected private board.
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -233,6 +234,7 @@ func isRelocationFingerprint(value string) bool {
 // treating it as empty would turn a repeated relocation into a first move.
 func relocationIdentityFile(dir, name string) (string, error) {
 	path := filepath.Join(dir, name)
+	// #nosec G703 -- fixed identity file in the selected private board.
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -321,7 +323,7 @@ func writeRelocationFile(dir, name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
+	defer func() { _ = os.Remove(f.Name()) }() // #nosec G703 -- temporary file created above
 	_, err = f.Write(data)
 	if err == nil {
 		relocationCheckpoint(name + ":temp-written")
@@ -333,6 +335,7 @@ func writeRelocationFile(dir, name string, data []byte) error {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
+	// #nosec G703 -- fixed relocation filename in the checked board directory.
 	if err := os.Rename(f.Name(), filepath.Join(dir, name)); err != nil {
 		return err
 	}
@@ -345,6 +348,7 @@ func writeRelocationFile(dir, name string, data []byte) error {
 }
 
 func removeRelocationFile(dir, name string) error {
+	// #nosec G703 -- fixed transaction or restore marker in the checked board.
 	if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -360,7 +364,7 @@ func syncRelocationDirectory(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil // Windows does not support directory-handle fsync.
 	}
-	// #nosec G304 -- the validated, operator-selected board directory.
+	// #nosec G304 G703 -- the validated, operator-selected board directory.
 	directory, err := os.Open(dir)
 	if err != nil {
 		return err

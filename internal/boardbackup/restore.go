@@ -25,8 +25,9 @@ import (
 const RestoreMarker = "backup-restore.json"
 
 type restoreGuard struct {
-	State string     `json:"state"`
-	Cut   ReceiptCut `json:"cut"`
+	State   string     `json:"state"`
+	Cut     ReceiptCut `json:"cut"`
+	Receipt *Receipt   `json:"receipt,omitempty"`
 }
 
 // Restore decrypts and strictly verifies a selected archive in a new,
@@ -92,7 +93,7 @@ func restoreToNewDirectory(
 		cut.Serial != receipt.Cut.Serial || cut.Head != receipt.Cut.Head || !cut.At.Equal(receipt.Cut.At) {
 		return Manifest{}, errors.New("backup ciphertext or replay cut does not match its signed receipt")
 	}
-	data, err := json.Marshal(restoreGuard{State: "verified", Cut: receiptCut(cut)})
+	data, err := json.Marshal(restoreGuard{State: "verified", Cut: receiptCut(cut), Receipt: &receipt})
 	if err != nil {
 		return Manifest{}, err
 	}

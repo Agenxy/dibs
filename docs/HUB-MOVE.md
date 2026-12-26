@@ -569,6 +569,52 @@ stopped-source receipt, not a receipt taken by starting its own copied data.
 See the protected system-service prerequisites below; signed custodian recovery
 is still required for incident restore and already numbered boards.
 
+### Enroll offline recovery before planned conversion
+
+Set up the normal backup recipient and receipt signer for the intended
+serving computer first. When converting during a move, this is the
+destination. The stopped cut still comes from the original source. Keep the
+recovery age identity and a separate restore-signing custodian out of the
+hub and archive storage accounts. Run the custodian commands as the
+operator of the offline custody computer. The custody directory is
+private, dedicated to this issuer, and separate from all board directories.
+
+```console
+dibs backup custody init --dir /absolute/offline-custodian
+dibs backup custody enroll --dir /absolute/offline-custodian --source-cut SOURCE-CUT.json --backup-enrollment backup-recipient.json > BOARD-ENROLLMENT.json
+```
+
+Keep the public pin printed by `init` through an independently verified
+channel. Carry the signed enrollment and source receipt separately from
+the copied board. With the stopped board on its intended serving computer,
+run the following as the account that will run Dibs:
+
+```console
+dibd -dir /absolute/stopped-destination -enroll-incident-custody BOARD-ENROLLMENT.json -custodian-pin VERIFIED_PUBLIC_PIN
+```
+
+The planned conversion requires this pin and the exact enrolled source
+cut before writing the first incident number. Keep a private custody
+checkpoint and a verified backup before moving real data.
+
+### Enroll a board initialized in protected mode
+
+Before accepting real data, stop the new generation-zero board and obtain
+its cut from the computer where it was initialized. This command verifies
+the existing protected authority and recorded serving computer.
+
+```console
+dibd -dir /absolute/new-protected-board -incident-enrollment-cut > SOURCE-CUT.json
+```
+
+Use this cut with the custodian's `enroll` command above and the verified
+backup signer for this computer. Install the resulting signed enrollment
+with `-enroll-incident-custody` while the board is still stopped. Then
+start it protected and verify a backup before relying on the service.
+Enrollment changes the outside authority and preserves the existing
+board, key and first incident number. `dibs doctor` warns if the
+protected daemon reports no recovery custodian.
+
 ### Convert an existing board during a planned move
 
 Do this only from a trusted stopped source. If the source may have been
@@ -614,6 +660,7 @@ data-only copy requires signed custodian recovery.
    env DIBS_DIR=/absolute/unused-local-profile dibs host bind --new-board /absolute/stopped-destination
    ```
 
+   Install the signed custody enrollment for the exact receipt as above.
    Convert with the independently carried receipt. Use `-relocate` for a
    direct copy to another computer. Omit it on the original computer and
    keep a separate untouched stopped copy before changing the board.
@@ -644,12 +691,171 @@ to the rollback listener if its address changed. Verify the selected path
 with `dibs doctor` before restoring the supervisor. Never downgrade against
 the converted directory or run both writers.
 
-Protected restore and relocation stay fenced until a current signed recovery
-record from the independent backup-key custodian is verified and the restored
-board is reset to a new generation. A legacy backup with no number may be
-extracted and inspected while cold. A local statement that it was never
-reset cannot authorize startup on a replacement computer. Legacy unfencing
-and upgrade rollback cannot clear a protected recovery fence.
+### Restore a protected board after ordinary hub loss
+
+The custody and replacement computers exchange files offline. Use this
+path for ordinary, non-compromised hub loss only. A stolen or possibly
+compromised computer requires the incident procedure below. An archive
+receipt authenticates the archive. The independently pinned custodian
+authorizes its promotion to one replacement on a different computer.
+For trusted disk loss or reinstall on the original computer, use the
+explicit rebuild procedure below.
+
+1. The active custodian checks and records the encrypted bytes and signed
+   receipts. To keep its key offline during routine backups, collect the
+   archive and receipt pairs from every backup location and run intake just
+   before restoring. Supply every location so a newer available backup
+   cannot be missed. Keep older backups made before enrollment under a
+   different signer in a separate folder. Only supply locations containing
+   archives for the enrolled signer. Intake includes all subfolders and
+   refuses unreadable folders, symbolic links and incomplete pairs. Compare
+   the printed newest serial, timestamp and path for each board with the
+   backup schedule before choosing a restore cut. Keep an independent copy
+   of the latest custody checkpoint and its private state.
+
+   ```console
+   dibs backup custody intake --dir /absolute/offline-custodian --folder /absolute/backup-location-one --folder /absolute/backup-location-two
+   dibs backup custody status --dir /absolute/offline-custodian
+   ```
+
+2. Stop and fence the original writer and supervisor if reachable. Record
+   the evidence. If the original server is dead and direct verification is
+   impossible, use an attestation from the named board operator explaining
+   why it cannot write. Suspected compromise or an unresolved running
+   writer stops this procedure. Review retained credentials and reconcile
+   revocations and authority changes since the selected backup before
+   reopening access.
+
+3. Extract the selected archive on the recovery computer with the normal
+   `dibs backup restore` command. Carry the verified, private cold copy to
+   a clean replacement. Run as the account that will serve Dibs, using
+   its independently verified original custodian pin and signed
+   enrollment. Select a new absolute board path on the replacement.
+   Prepare reads any verified host binding for this board from the
+   service account's local authority. A previously unbound replacement
+   receives a new proposed host ID. The request carries that exact ID
+   separately from the installation challenge and machine identity.
+   The board stays cold until the signed grant is verified.
+
+   ```console
+   dibd -dir /absolute/new-board -prepare-incident-restore /absolute/verified-cold-copy -custody-enrollment BOARD-ENROLLMENT.json -custodian-pin VERIFIED_PUBLIC_PIN > REQUEST.json
+   ```
+
+4. Carry the request back to the custodian. Compare the selected serial,
+   ledger head and archive digest with the newest verified archive in the
+   intake history. Use `--accept-older-cut` only when intentionally using
+   an earlier backup. The signed grant records the choice. All writes
+   after the selected serial are lost.
+
+   ```console
+   dibs backup custody preview --dir /absolute/offline-custodian --request REQUEST.json
+   dibs backup custody authorize --dir /absolute/offline-custodian --checkpoint VERIFIED_CURRENT_SHA256 --incident ordinary-loss --request REQUEST.json --archive BOARD.age --receipt BOARD.age.receipt.json --identity RECOVERY_DIRECTORY/backup-recovery.agekey --fence checked --operator "Board operator" --reason "Former writer and supervisor verified stopped" --credential-review "Revocations and access reviewed" > GRANT.json
+   ```
+
+   Use `--fence named-attestation` with the operator's actual reason when
+   the failed machine cannot be checked. If this board already has a
+   different outstanding or previously issued grant, fence that
+   destination and supply `--previous-fence`, `--previous-operator` and
+   `--previous-reason` before issuing a higher generation. Preserve the
+   current custody checkpoint after each reservation. The enrollment,
+   intake and authorization commands print the new checkpoint on standard
+   error. For authorization, supply the current checkpoint verified against
+   the independent custody copy. If it differs from local state, reconcile
+   the issuer and issuance history before proceeding. A checkpoint read
+   only from a restored issuer folder cannot establish freshness.
+
+5. Carry the signed grant to the replacement. Use the same cold image
+   and final path. The daemon verifies the private challenge, pin and
+   exact image, then checks the signed host ID while holding the local
+   host-authority lock. It reuses the verified local binding or publishes
+   the new signed ID after reservation. If the binding changed, keep the
+   board cold and resolve the conflict before retrying the exact grant.
+   Retry with the same grant and untouched cold copy if interrupted.
+   A pending publication stays cold in both startup modes.
+
+   ```console
+   dibd -dir /absolute/new-board -restore-incident-floor GRANT.json -restore-source /absolute/verified-cold-copy
+   dibd -dir /absolute/new-board -check -require-incident-floor
+   dibd -dir /absolute/new-board -require-incident-floor
+   ```
+
+   The old cold copy, uncommitted stages and the retained original must
+   stay offline. After verification, point the reviewed service and local
+   profiles at the new board. Configure the separate receiver directory,
+   new backup signer and enrollment before resuming scheduled backups.
+   Retain the old pinned backup enrollment to verify previously recorded
+   archives. This ordinary-restore protocol authenticates those archives
+   with the signer enrolled during planned conversion. Authorizing a
+   successor signer for a later protected restore requires a separately
+   reviewed custody enrollment without resetting the issuance floor.
+
+### Rebuild after trusted disk loss on the same computer
+
+Use this mode only when the original disk or installation is permanently
+fenced, or its writer and supervisor have been verified stopped and the
+retired installation is inaccessible. A named operator records the disk
+or installation and the evidence. Suspected compromise or an unresolved
+writer belongs in the incident procedure. Dibs checks its local registry
+for a conflicting writer. The operator attests retirement of the former
+installation and its supervisor, including anything outside this account.
+
+Use the same verified backup, independent custodian pin, credential review
+and current custody checkpoint as the ordinary replacement procedure.
+The machine fingerprint must stay the same. By default macOS uses the
+hardware UUID, which survives a reinstall. Linux uses the installed
+machine ID, normally `/etc/machine-id`. If the reinstall creates a different
+machine ID, use the ordinary replacement procedure and name the retired
+installation in the fence reason. Select a **new** absolute board path
+with no inherited outside authority. Leave the old path and
+its authority in place, fenced. The rebuild request receives its own
+installation ID and challenge and carries the former machine fingerprint.
+It seals any independently verified host binding from the new service
+account, or a newly generated signed host ID if none survives.
+
+```console
+dibd -dir /absolute/rebuilt-board -prepare-incident-restore /absolute/verified-cold-copy -same-computer-rebuild -custody-enrollment BOARD-ENROLLMENT.json -custodian-pin VERIFIED_PUBLIC_PIN > REQUEST.json
+```
+
+On the offline custodian, compare with the newest verified archive and
+authorize as above using this request. Add the named retirement attestation
+to the authorization command. For example, replace the fence flags
+with the following arguments, using the actual evidence:
+
+```console
+--fence named-attestation --operator "Board operator" --retirement stopped-inaccessible --retired-installation "Retired server disk or installation identifier" --reason "Former board writer and supervisor verified stopped; retired disk removed and inaccessible"
+```
+
+The custodian signs the exact rebuild request and retirement attestation
+with a higher incident generation. Carry that grant to the same fresh
+destination and invoke `-restore-incident-floor` as in the ordinary
+replacement procedure. Both modes keep the new board cold until the
+signed publication completes. Only then check it and repoint the reviewed
+service. The retired installation must remain fenced.
+
+#### Custodian failover and lost signing key
+
+There is one active issuer. Keep the other copy cold. Before a takeover,
+stop and fence the former issuer. Verify that the spare's checkpoint
+matches the last independently retained current checkpoint and reconcile
+any issued grants and receipt intake since it was copied. If the old
+issuer's last state is unknown or the spare may be behind, leave the
+spare read-only. A signature and an old checkpoint cannot establish
+current issuance authority.
+
+```console
+dibs backup custody status --dir /absolute/spare-custodian
+dibs backup custody take-over --dir /absolute/spare-custodian --checkpoint VERIFIED_LATEST_SHA256 --fence checked --operator "Custody operator" --reason "Former issuer fenced and latest state verified"
+```
+
+If every copy of the signing key is lost, the software stops. The
+authorized board owner and recovery custodian must jointly verify the
+current board and latest issuance floor from independent records, exclude
+every former issuer and destination, and review the current backup pin and
+credential inventory. Only then can they establish a new custodian key
+and independently replace the server pin in a reviewed manual recovery.
+Do not initialize an empty custody list to recover a numbered board. If
+the current floor or exclusive custody cannot be established, keep the
+board cold.
 
 **Compromised client, clean server.** Use this path only if the clean server
 has been the sole writer since the move. Isolate the suspect client. Stop the
@@ -717,16 +923,26 @@ XML byte for byte. The daily backup job must not receive this daemon-only flag.
 directory eligible for protected initialization.** Adding a service flag does
 not convert an existing ordinary board. With matching converter builds, first
 take `dibd -dir <stopped-source> -incident-cut` on the independently verified,
-trusted original computer and carry that receipt separately. Complete the
-offline `dibd -dir <stopped-destination> -convert-incident-floor
-<independent-source-cut.json>` procedure, using its reviewed `-relocate` option
+trusted original computer and carry that receipt separately. Follow
+[Enroll offline recovery before planned conversion](#enroll-offline-recovery-before-planned-conversion)
+using that cut and the intended server's backup signer. As the service
+account, install the signed custody enrollment with
+`dibd -dir <stopped-destination> -enroll-incident-custody <board-enrollment.json>
+-custodian-pin <verified-public-pin>` before running
+`dibd -dir <stopped-destination> -convert-incident-floor
+<independent-source-cut.json>`. Use the reviewed `-relocate` option
 only for a move to another computer. Keep an untouched stopped copy and the
 outside incident record; never start the copied ordinary board to manufacture
 its own source receipt. Verify a completed conversion with
 `dibd -check -require-incident-floor -dir <stopped-destination>` before loading
 the system job. The service itself never receives `-relocate`. A new empty
-board initializes on its first protected start; its private persistent service
-HOME and outside incident authority must survive separately from board copies.
+board initializes on its first protected start. Before accepting real data,
+stop the job and follow [Enroll a board initialized in protected mode](#enroll-a-board-initialized-in-protected-mode)
+as the service account. Take the generation-zero cut with
+`dibd -dir <new-protected-board> -incident-enrollment-cut`, obtain the signed
+custody enrollment offline, and install it on the stopped board. Restart
+protected and verify a backup. The private persistent service HOME and outside
+incident authority must survive separately from board copies.
 
 Before bootstrap, identify the normal refusal log, `<board>/dibd.log`. On macOS,
 service stdout/stderr and crash output are redirected there after private-profile

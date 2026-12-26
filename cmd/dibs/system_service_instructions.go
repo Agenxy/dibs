@@ -22,15 +22,24 @@ PROTECTED STARTUP PREREQUISITE (not checked):
   Before Load, the board must be already protected, or a NEW EMPTY directory
   eligible for protected initialization. This flag DOES NOT convert an existing
   ordinary board. Keep the service account's persistent private HOME outside it.
-  For an existing board, first complete the trusted stopped-source receipt and
-  offline conversion procedure in docs/HUB-MOVE.md using matching converter builds:
+  For an existing board, follow the offline procedure in docs/HUB-MOVE.md using
+  matching converter builds. Take the receipt on the trusted original computer:
     dibd -dir <stopped-source> -incident-cut
+  Use that cut and the intended server's backup signer to enroll offline custody.
+  As the service account, install the signed enrollment on the stopped
+  destination BEFORE converting it:
+    dibd -dir <stopped-destination> -enroll-incident-custody <enrollment.json> -custodian-pin <verified-public-pin>
     dibd -dir <stopped-destination> -convert-incident-floor <independent-source-cut.json>
   A move to another computer needs the conversion's reviewed -relocate option;
   the service itself never gets -relocate. Verify completed conversion with
   dibd -check -require-incident-floor -dir <stopped-destination> BEFORE bootstrap.
   Do not start a copied ordinary board to manufacture its own source receipt.
-  New empty boards initialize only on their first protected daemon start.
+  New empty boards initialize on their first protected daemon start. Stop the
+  job after initialization and before accepting real data. As the service account,
+  obtain its generation-zero stopped cut:
+    dibd -dir <new-protected-board> -incident-enrollment-cut
+  Use that cut to enroll offline custody and install the signed enrollment on
+  the stopped board. Restart protected and verify a backup before relying on it.
 `
 	}
 	return protection + p.startupInstructions() + fmt.Sprintf(`

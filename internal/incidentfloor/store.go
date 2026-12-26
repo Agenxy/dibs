@@ -36,6 +36,8 @@ const (
 	pending    = "pending"
 	// ModeHeader is returned on authenticated MCP and board responses after startup.
 	ModeHeader = "X-Dibs-Incident-Protection"
+	// CustodyHeader reports offline recovery enrollment on authenticated MCP and board responses.
+	CustodyHeader = "X-Dibs-Incident-Custody"
 )
 
 // Record is the local authority for one profile, separate from all board
@@ -49,6 +51,8 @@ type Record struct {
 	Floor      core.IncidentFloor `json:"floor"`
 	KeyID      string             `json:"board_key_id,omitempty"`
 	Conversion *Conversion        `json:"conversion,omitempty"`
+	Custody    *Custodian         `json:"custody,omitempty"`
+	Recovery   *Recovery          `json:"recovery,omitempty"`
 }
 
 type envelope struct {
@@ -126,10 +130,11 @@ func (s Store) Load() (Record, error) {
 }
 
 func (s Store) validate(rec Record) error {
-	machine := machineid.Fingerprint()
-	if rec.Version != 1 || rec.Profile != s.profile || machine == "" || rec.Machine != machine ||
-		rec.Board == "" || len(rec.Floor.Binding) != 32 {
-		return errors.New("outside incident record belongs to a different or unverified installation")
+	if err := s.validateProfile(rec); err != nil {
+		return err
+	}
+	if rec.Recovery != nil || rec.Custody != nil {
+		return validateCustodyRecord(rec)
 	}
 	switch rec.Phase {
 	case creating:
@@ -144,6 +149,15 @@ func (s Store) validate(rec Record) error {
 	}
 	if rec.Conversion != nil {
 		return errors.New("outside incident record has unexpected conversion state")
+	}
+	return nil
+}
+
+func (s Store) validateProfile(rec Record) error {
+	machine := machineid.Fingerprint()
+	if rec.Version != 1 || rec.Profile != s.profile || machine == "" || rec.Machine != machine ||
+		rec.Board == "" || len(rec.Floor.Binding) != 32 {
+		return errors.New("outside incident record belongs to a different or unverified installation")
 	}
 	return nil
 }

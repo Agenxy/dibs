@@ -19,6 +19,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Allow a signed, explicit protected rebuild after trusted disk loss or
+  reinstall on the same computer. The grant names the retired installation,
+  fresh destination and host identity. Doctor reports missing recovery
+  custody on protected boards.
+
+- Add file-only protected restore after ordinary hub loss. The offline
+  custodian verifies received archives and signs one exact destination
+  challenge and generation. The replacement verifies the cold image and
+  durably publishes it while fenced. Planned conversion now requires an
+  independently pinned custody enrollment. A board initialized in
+  protected mode can also enroll a custodian while stopped.
+
 - A stopped legacy board can enter protected mode through
   `dibd -convert-incident-floor`. It verifies a separately carried source
   receipt and can complete a planned relocation offline before protected
