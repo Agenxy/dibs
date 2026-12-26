@@ -558,6 +558,10 @@ func (e *Engine) refuseApprovingOwnAdoption(actor *core.Agent, op *core.Op) erro
 // own agent. One place, because every path that answers on their behalf has to
 // mint the same identity and go through the same op.
 func (e *Engine) respondAsHuman(serial uint64, disposition, body string) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityAnswer); err != nil {
+		slog.Warn("could not answer for the human; the message stays open", "msg", serial, "err", err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, token, err := e.HumanAgent(ctx)
