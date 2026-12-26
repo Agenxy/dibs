@@ -58,8 +58,11 @@ func TestHumanAuthorityMatrix(t *testing.T) {
 		name string
 		kind HumanAuthorityKind
 	}{
-		{"C", HumanAuthorityCoordination}, {"H", HumanAuthorityHelper},
-		{"T", HumanAuthoritySeat}, {"L", HumanAuthorityLegacy}, {"U", HumanAuthorityUnknown},
+		{"C", HumanAuthorityCoordination},
+		{"H", HumanAuthorityHelper},
+		{"T", HumanAuthoritySeat},
+		{"L", HumanAuthorityLegacy},
+		{"U", HumanAuthorityUnknown},
 	}
 	if len(humanAuthorityMatrix) != 17 {
 		t.Fatal("reviewed matrix must retain all seventeen operation groups")
