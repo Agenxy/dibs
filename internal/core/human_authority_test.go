@@ -203,6 +203,7 @@ func TestHumanAuthorityScopedPermissions(t *testing.T) {
 			request.Action = action
 			facts.BoundAction = action
 			facts.ProofVerified, facts.Fresh, facts.ExistingPermission = false, false, true
+			facts.CustodyVerified, facts.CustodyFloorGeneration, facts.RequestedPolicyGeneration = false, 0, 0
 			if err := AdmitHumanAuthority(policy, principal, request, facts); err != nil {
 				t.Fatalf("existing coordination scope must remain possible: %v", err)
 			}
@@ -248,5 +249,55 @@ func TestHumanAuthorityZeroPolicyAddsNoRule(t *testing.T) {
 	if err := AdmitHumanAuthority(HumanAuthorityPolicy{}, HumanAuthorityPrincipal{},
 		HumanAuthorityRequest{}, HumanAuthorityFacts{}); err != nil {
 		t.Fatalf("zero-value OFF policy must add no admission rule: %v", err)
+	}
+}
+
+func TestHumanAuthorityDelegationCannotLowerPolicy(t *testing.T) {
+	for _, kind := range []HumanAuthorityKind{HumanAuthorityHelper, HumanAuthoritySeat} {
+		for _, action := range []HumanAuthorityAction{
+			HumanAuthoritySeatEnrollment, HumanAuthorityNativeDevices, HumanAuthorityHostCredential,
+			HumanAuthorityInvitation, HumanAuthorityAgentRecovery, HumanAuthoritySeatRevocation, HumanAuthorityAdministration,
+		} {
+			if kind == HumanAuthoritySeat && action == HumanAuthorityNativeDevices {
+				continue // Native devices require a verified local helper, not a remote seat.
+			}
+			t.Run(fmt.Sprintf("kind%d-action%d", kind, action), func(t *testing.T) {
+				for _, tc := range []struct {
+					name     string
+					request  uint64
+					floor    uint64
+					verified bool
+					allow    bool
+				}{
+					{"zero-request", 0, 3, true, false},
+					{"below-current", 2, 3, true, false},
+					{"below-external-floor", 4, 5, true, false},
+					{"missing-floor", 3, 0, true, false},
+					{"unverified-floor", 3, 3, false, false},
+					{"current", 3, 3, true, true},
+					{"advanced-floor", 5, 5, true, true},
+					{"advanced-request", 6, 5, true, true},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						policy, principal, request, facts := authorityInputs()
+						principal.Kind, request.Action, facts.BoundAction = kind, action, action
+						facts.RequestedPolicyGeneration = tc.request
+						facts.CustodyFloorGeneration, facts.CustodyVerified = tc.floor, tc.verified
+						err := AdmitHumanAuthority(policy, principal, request, facts)
+						if tc.allow {
+							if err != nil {
+								t.Fatalf("current/advanced delegated action refused: %v", err)
+							}
+						} else {
+							requireHumanAuthorityRefusal(t, err)
+						}
+						policy.Protected = false
+						if err := AdmitHumanAuthority(policy, principal, request, facts); err != nil {
+							t.Fatalf("dormant policy changed OFF decision: %v", err)
+						}
+					})
+				}
+			})
+		}
 	}
 }

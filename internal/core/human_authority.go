@@ -78,6 +78,7 @@ type HumanAuthorityRequest struct {
 // signatures. The engine verifies crypto/kernel evidence off-writer and rechecks
 // current generation, freshness and scope at admission. No field is a substitute
 // for that verification. NativePeerVerified means kernel AND pinned-code proof.
+// CustodyVerified authenticates the external floor, not the caller's kind.
 type HumanAuthorityFacts struct {
 	SourceVerified            bool
 	CurrentGeneration         uint64
@@ -124,7 +125,8 @@ func AdmitHumanAuthority(
 	if principal.Kind != HumanAuthorityHelper && principal.Kind != HumanAuthoritySeat {
 		return humanAuthorityRefusal()
 	}
-	if humanAuthoritySeatAction(principal, request.Action, facts.NativePeerVerified) {
+	if humanAuthoritySeatAction(principal, request.Action, facts.NativePeerVerified,
+		humanAuthorityFloorCurrent(policy, facts)) {
 		return nil
 	}
 	return humanAuthorityRefusal()
@@ -150,17 +152,19 @@ func humanAuthorityCoordinationAction(a HumanAuthorityAction) bool {
 	return a == HumanAuthorityHostCredential || a == HumanAuthorityInvitation || a == HumanAuthorityAgentRecovery
 }
 
-func humanAuthoritySeatAction(p HumanAuthorityPrincipal, a HumanAuthorityAction, nativePeer bool) bool {
+func humanAuthoritySeatAction(p HumanAuthorityPrincipal, a HumanAuthorityAction, nativePeer, floorCurrent bool) bool {
 	switch a {
 	case HumanAuthoritySession, HumanAuthorityAnswer, HumanAuthorityHumanWrite:
 		return true
 	case HumanAuthorityNativeRead, HumanAuthorityNativeAnswer:
 		return p.Kind == HumanAuthorityHelper && nativePeer
 	case HumanAuthorityNativeDevices:
-		return p.Kind == HumanAuthorityHelper && nativePeer && p.MayEnroll
+		return p.Kind == HumanAuthorityHelper && nativePeer && p.MayEnroll && floorCurrent
 	case HumanAuthoritySeatEnrollment, HumanAuthorityHostCredential, HumanAuthorityInvitation,
 		HumanAuthorityAgentRecovery, HumanAuthoritySeatRevocation, HumanAuthorityAdministration:
-		return p.MayEnroll
+		// E authority is not permission to lower policy. The same external
+		// floor applies to delegated seats/helpers and to offline custodians.
+		return p.MayEnroll && floorCurrent
 	default:
 		// Includes every retired bootstrap and any unclassified future action.
 		return false
@@ -171,12 +175,16 @@ func humanAuthorityCustodyAllowed(
 	policy HumanAuthorityPolicy, principal HumanAuthorityPrincipal,
 	action HumanAuthorityAction, facts HumanAuthorityFacts,
 ) bool {
-	if !principal.MayEnroll || !facts.CustodyVerified || facts.CustodyFloorGeneration == 0 ||
-		facts.RequestedPolicyGeneration < max(policy.Generation, facts.CustodyFloorGeneration) {
+	if !principal.MayEnroll || !humanAuthorityFloorCurrent(policy, facts) {
 		return false
 	}
 	return action == HumanAuthoritySeatEnrollment || action == HumanAuthoritySeatRevocation ||
 		action == HumanAuthorityRestore || action == HumanAuthorityRollback
+}
+
+func humanAuthorityFloorCurrent(policy HumanAuthorityPolicy, facts HumanAuthorityFacts) bool {
+	return facts.CustodyVerified && facts.CustodyFloorGeneration != 0 &&
+		facts.RequestedPolicyGeneration >= max(policy.Generation, facts.CustodyFloorGeneration)
 }
 
 func humanAuthorityRefusal() error {

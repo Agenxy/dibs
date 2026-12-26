@@ -41,7 +41,8 @@ func TestHumanAuthorityModelHasNoProductionWiring(t *testing.T) {
 				if id.Name == "State" || id.Name == "Op" {
 					t.Errorf("%s: Part A must not change State/Op or replay", fset.Position(id.Pos()))
 				}
-			} else if strings.HasPrefix(id.Name, "HumanAuthority") || id.Name == "AdmitHumanAuthority" {
+			} else if strings.HasPrefix(id.Name, "HumanAuthority") ||
+				strings.HasPrefix(id.Name, "humanAuthority") || id.Name == "AdmitHumanAuthority" {
 				t.Errorf("%s: Part A model must have no production caller, activation or persisted field",
 					fset.Position(id.Pos()))
 			}
