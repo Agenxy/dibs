@@ -18,6 +18,9 @@ func NewWithHumanAuthorityForTest(
 ) *Engine {
 	e := New(st, led, prober, history...)
 	e.humanAuthorityPolicy = policy
+	if policy.Protected {
+		e.humanAuthorityNonce = humanNonce()
+	}
 	return e
 }
 
@@ -30,4 +33,50 @@ func (e *Engine) AdmitLegacyHumanAuthority(action core.HumanAuthorityAction) err
 	return core.AdmitHumanAuthority(e.humanAuthorityPolicy,
 		core.HumanAuthorityPrincipal{Kind: core.HumanAuthorityLegacy},
 		core.HumanAuthorityRequest{Action: action}, core.HumanAuthorityFacts{})
+}
+
+// The reserved nonce index identifies ownership even when the run's human
+// credential cache is empty. Neither names, roles, nor a caller's flags prove
+// independent authority. This is map-only writer work; the nonce was resolved
+// before Run. Normal New has no protected nonce and leaves existing auth alone.
+func (e *Engine) admitHumanAuthorityActorLocked(actor *core.Agent, action core.HumanAuthorityAction) error {
+	if actor == nil || e.humanAuthorityNonce == "" || actor.ID != e.state.Nonces[e.humanAuthorityNonce] {
+		return nil
+	}
+	return e.AdmitLegacyHumanAuthority(action)
+}
+
+// Normalize legacy human operations before address resolution, lazy identity
+// creation or any other writer preparation. This does NOT introduce a trusted
+// principal into Op, and replay never calls it. Unknown bearer operations stay
+// unclassified, not silently ordinary human writes for some future seat.
+func (e *Engine) admitHumanAuthorityOpLocked(op *core.Op) error {
+	if op.HostAdmin {
+		return e.AdmitLegacyHumanAuthority(core.HumanAuthorityHostCredential)
+	}
+	if op.ServiceAdmin || op.RoleByHuman {
+		return e.AdmitLegacyHumanAuthority(core.HumanAuthorityAdministration)
+	}
+	switch op.Kind {
+	case core.OpGrantRole, core.OpGrantPermission, core.OpRevokePermission, core.OpRelocateByHuman:
+		if op.Token == "" {
+			return e.AdmitLegacyHumanAuthority(core.HumanAuthorityAdministration)
+		}
+	}
+	if e.humanAuthorityNonce == "" {
+		return nil // New is OFF: do not add even a state lookup to existing ingress.
+	}
+	action := core.HumanAuthorityUnclassified
+	switch op.Kind {
+	case core.OpRespond:
+		action = core.HumanAuthorityAnswer
+	case core.OpSendMessage, core.OpUpdate:
+		action = core.HumanAuthorityHumanWrite
+	case core.OpHostCredentialAdd, core.OpHostCredentialRevoke:
+		action = core.HumanAuthorityHostCredential
+	case core.OpGrantRole, core.OpGrantPermission, core.OpRevokePermission,
+		core.OpRelocateByHuman, core.OpServiceAdd, core.OpServiceRevoke:
+		action = core.HumanAuthorityAdministration
+	}
+	return e.admitHumanAuthorityActorLocked(e.state.AgentByToken(op.Token), action)
 }

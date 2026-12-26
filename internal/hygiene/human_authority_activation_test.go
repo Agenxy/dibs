@@ -18,7 +18,7 @@ import (
 func TestHumanAuthorityHasNoProductionActivation(t *testing.T) {
 	root := repoRoot(t)
 	fset := token.NewFileSet()
-	var constructors, policies int
+	var constructors, fields int
 	walk(t, root, func(rel, abs string) {
 		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			return
@@ -59,8 +59,8 @@ func TestHumanAuthorityHasNoProductionActivation(t *testing.T) {
 					}
 					for _, target := range targets {
 						ast.Inspect(target, func(n ast.Node) bool {
-							if id, ok := n.(*ast.Ident); ok && id.Name == "humanAuthorityPolicy" {
-								t.Errorf("%s: policy cannot change or escape after construction", fset.Position(id.Pos()))
+							if id, ok := n.(*ast.Ident); ok && (id.Name == "humanAuthorityPolicy" || id.Name == "humanAuthorityNonce") {
+								t.Errorf("%s: policy inputs cannot change or escape after construction", fset.Position(id.Pos()))
 							}
 							return true
 						})
@@ -74,11 +74,12 @@ func TestHumanAuthorityHasNoProductionActivation(t *testing.T) {
 					(!constructor || id != fn.Name) {
 					t.Errorf("%s: product reference to test-only policy constructor", fset.Position(id.Pos()))
 				}
-				if id.Name == "humanAuthorityPolicy" {
+				if id.Name == "humanAuthorityPolicy" || id.Name == "humanAuthorityNonce" {
 					if _, ok := decl.(*ast.GenDecl); ok && rel == "internal/engine/engine.go" {
-						policies++
-					} else if !constructor && (fn == nil || fn.Name.Name != "AdmitLegacyHumanAuthority" ||
-						rel != "internal/engine/human_authority.go") {
+						fields++
+					} else if !constructor && (fn == nil || rel != "internal/engine/human_authority.go" ||
+						(fn.Name.Name != "AdmitLegacyHumanAuthority" && fn.Name.Name != "admitHumanAuthorityActorLocked" &&
+							fn.Name.Name != "admitHumanAuthorityOpLocked")) {
 						t.Errorf("%s: policy may only be constructed once and read by admission", fset.Position(id.Pos()))
 					}
 				}
@@ -89,7 +90,7 @@ func TestHumanAuthorityHasNoProductionActivation(t *testing.T) {
 			})
 		}
 	})
-	if constructors != 1 || policies != 1 {
-		t.Fatalf("guard inspected %d constructors and %d policy fields, want one each", constructors, policies)
+	if constructors != 1 || fields != 2 {
+		t.Fatalf("guard inspected %d constructors and %d policy input fields, want one and two", constructors, fields)
 	}
 }

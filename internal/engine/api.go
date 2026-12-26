@@ -161,6 +161,9 @@ func (e *Engine) authObserve(token string, now time.Time) (*core.Agent, core.Res
 	if l == nil {
 		return nil, core.Result{"error": core.ErrBadToken}
 	}
+	if err := e.admitHumanAuthorityActorLocked(l, core.HumanAuthorityHumanWrite); err != nil {
+		return nil, core.Result{"error": err}
+	}
 	if !e.allow(l.ID, now) {
 		return nil, core.Result{"error": core.ErrRateLimited}
 	}

@@ -301,6 +301,8 @@ type Engine struct {
 	// humanAuthorityPolicy is immutable after construction. New leaves it off;
 	// only the guarded fixture constructor may supply a protected policy.
 	humanAuthorityPolicy core.HumanAuthorityPolicy
+	// Resolve OS identity before Run, never during protected writer admission.
+	humanAuthorityNonce string
 	// privileged is the set of names the operator's [roles] table declares:
 	// rows bearing one are recovered by nonce only. See
 	// refuseRecoveringAPrivilegedRowWithoutItsNonce.
@@ -442,6 +444,9 @@ func (e *Engine) execWithReceipt(
 ) (core.Result, error) {
 	admitted := beginSendStage(op, "admit")
 	defer admitted()
+	if err := e.admitHumanAuthorityOpLocked(op); err != nil {
+		return nil, err
+	}
 	if core.ReaderRequirement(op.Kind) {
 		return nil, &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "reader requirements are written only by the daemon",

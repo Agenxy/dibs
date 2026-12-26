@@ -131,6 +131,11 @@ func (e *Engine) HostCredentialByAgent(ctx context.Context, token, action, host,
 func (e *Engine) hostCredential(
 	ctx context.Context, action, host, label, token string, human bool,
 ) (core.Result, error) {
+	if human {
+		if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityHostCredential); err != nil {
+			return nil, err
+		}
+	}
 	var credential string
 	var op *core.Op
 	switch action {
@@ -153,6 +158,10 @@ func (e *Engine) hostCredential(
 	case "list":
 		return e.query(ctx, func() core.Result {
 			if !human {
+				actor := e.state.AgentByToken(token)
+				if err := e.admitHumanAuthorityActorLocked(actor, core.HumanAuthorityHostCredential); err != nil {
+					return core.Result{"error": err}
+				}
 				if _, err := e.state.HostCredentialAdmin(token); err != nil {
 					return core.Result{"error": err}
 				}

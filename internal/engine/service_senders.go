@@ -99,6 +99,11 @@ func (e *Engine) ServiceSendersByAgent(
 func (e *Engine) serviceSenders(
 	ctx context.Context, token, action, id, name string, recipients []string, mayAlertHuman, human bool,
 ) (core.Result, error) {
+	if human {
+		if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityAdministration); err != nil {
+			return nil, err
+		}
+	}
 	if _, ok := HostPrincipalFrom(ctx); ok {
 		return nil, core.HostScopeError()
 	}
@@ -142,6 +147,9 @@ func newServiceIssuance(name string, recipients []string, mayAlertHuman bool) (*
 }
 
 func (e *Engine) manageServiceSendersLocked(op *core.Op, action, credential string) (core.Result, error) {
+	if err := e.admitHumanAuthorityOpLocked(op); err != nil {
+		return nil, err
+	}
 	op.AgentID = core.HumanActor
 	if !op.ServiceAdmin {
 		actor := e.state.AgentByToken(op.Token)
