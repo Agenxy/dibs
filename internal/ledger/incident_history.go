@@ -13,7 +13,8 @@ import (
 
 // HasIncidentHistory examines the authenticated snapshot and verifies the
 // ledger chain without applying operations under a different daemon's limits.
-// Callers hold the stopped board's writer lock and refuse on read errors.
+// Like read-only replay, it ignores an uncommitted final line without changing
+// the file. Callers repeat startup preflight under the board writer lock.
 func HasIncidentHistory(path string, key *Box) (bool, error) {
 	header, snap, present, err := readSnapshot(snapshotPath(path), key)
 	if err != nil {
@@ -23,10 +24,7 @@ func HasIncidentHistory(path string, key *Box) (bool, error) {
 		return true, nil
 	}
 	marked := false
-	_, _, _, err = verifyLedgerRecords(path, func(raw []byte) error {
-		if raw[len(raw)-1] != '\n' {
-			return errors.New("stopped ledger has a partial final record")
-		}
+	_, _, _, err = verifyLedgerRecords(path, true, func(raw []byte) error {
 		var rec struct {
 			Op *struct {
 				Kind string `json:"kind"`

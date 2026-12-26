@@ -24,7 +24,10 @@ import (
 	"github.com/agenxy/dibs/internal/paths"
 )
 
-var errNoOutsideStore = errors.New("no private home for authority outside this profile")
+var (
+	errNoOutsideStore   = errors.New("no private home for authority outside this profile")
+	errStoreInsideBoard = errors.New("the incident authority store would be inside the board")
+)
 
 const (
 	creating = "creating"
@@ -68,8 +71,11 @@ func ForProfile(profile string) (Store, error) {
 	dir := filepath.Join(parent, "incident-floors")
 	profile = paths.Canonical(profile)
 	rel, err := filepath.Rel(profile, paths.Canonical(dir))
-	if err != nil || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))) {
-		return Store{}, fmt.Errorf("choose an incident authority directory outside the board: %w", errNoOutsideStore)
+	if err != nil {
+		return Store{}, fmt.Errorf("compare the incident authority and board paths: %w: %w", errNoOutsideStore, err)
+	}
+	if rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return Store{}, fmt.Errorf("choose an incident authority directory outside the board: %w", errStoreInsideBoard)
 	}
 	sum := sha256.Sum256([]byte(profile))
 	path := filepath.Join(dir, hex.EncodeToString(sum[:])+".json")

@@ -160,6 +160,53 @@ func prepareBoardHomeRestore(t *testing.T, dir string) string {
 	return marker
 }
 
+func TestLegacyMaintenanceHandlesAnUncommittedJournalTail(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("real relocation fixture requires Unix host authority")
+	}
+	home, dir := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	writeLimitBootLedger(t, dir, false)
+	bootIncidentFixture(t, home, dir, "")
+	journal := filepath.Join(dir, "ledger.jsonl")
+	legacy, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixtureFence(t, dir)
+	for _, tc := range []struct {
+		tail  string
+		allow bool
+	}{{"{\npartial", false}, {"partial", true}} {
+		if err := os.WriteFile(journal, append(legacy, tc.tail...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before := fixtureBoardBytes(t, dir)
+		out, err := runFixtureUnfence(t, home, dir)
+		if tc.allow {
+			if err != nil || !strings.Contains(out, "Cleared the hub fence") {
+				t.Fatalf("uncommitted tail prevented legacy unfence: %v, %q", err, out)
+			}
+			if fixtureBoardBytes(t, dir)[journal] != before[journal] {
+				t.Fatal("unfence repaired the journal instead of inspecting it")
+			}
+		} else if err == nil || !strings.Contains(out, "bad JSON") || !maps.Equal(before, fixtureBoardBytes(t, dir)) {
+			t.Fatalf("unfence did not leave the damaged journal and fence alone: %v, %q", err, out)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv(machineid.EnvOverride, "incident-daemon-test")
+	if err := hostidentity.Bind("limit-boot", strings.Repeat("b", 64), []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, machineFile), []byte(strings.Repeat("a", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bootIncidentFixture(t, home, dir, "", "-relocate")
+	if _, _, err := ledger.Verify(journal); err != nil {
+		t.Fatalf("relocation did not recover the uncommitted journal tail: %v", err)
+	}
+}
+
 func TestUnfenceRefusesUnreadableIncidentEvidence(t *testing.T) {
 	if !localtransport.Supported() {
 		t.Skip("fixture uses Unix directory enforcement")

@@ -459,10 +459,10 @@ func VerifiedSerial(path string) (uint64, error) {
 }
 
 func verifyLedger(path string) (int, string, uint64, error) {
-	return verifyLedgerRecords(path, nil)
+	return verifyLedgerRecords(path, false, nil)
 }
 
-func verifyLedgerRecords(path string, visit func([]byte) error) (int, string, uint64, error) {
+func verifyLedgerRecords(path string, ignoreTornTail bool, visit func([]byte) error) (int, string, uint64, error) {
 	// #nosec G304 -- operator-supplied ledger path; `dibs verify` exists precisely
 	// to be pointed at a file.
 	f, err := os.Open(path)
@@ -485,7 +485,8 @@ func verifyLedgerRecords(path string, visit func([]byte) error) (int, string, ui
 		if err != nil && err != io.EOF {
 			return n, prev, serial, err
 		}
-		if len(raw) == 0 {
+		// Ordinary replay never applies a record without its final newline.
+		if len(raw) == 0 || (ignoreTornTail && errors.Is(err, io.EOF)) {
 			break
 		}
 		line := raw

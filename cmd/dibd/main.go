@@ -252,6 +252,9 @@ func run() error {
 	if err := checkPrivateTLSKey(cfg.TLSKey); err != nil {
 		return err
 	}
+	if err := preflightRelocation(*dir, *check, *opts.relocate, *opts.requireIncidentFloor); err != nil {
+		return err
+	}
 	if !*check {
 		if err := prepareServingFiles(*dir, *opts.appService); err != nil {
 			return err
