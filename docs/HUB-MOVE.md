@@ -574,9 +574,13 @@ recovery procedure below. A numbered board, backup restore or rekeyed
 data-only copy requires signed custodian recovery.
 
 1. Stop and unregister the source writer and supervisor as above. Move the
-   stopped directory aside to fence the old service path. Use that retained
-   directory to write a receipt outside the board. Carry the receipt
-   independently of the copied directory.
+   stopped directory aside to fence the old service path. Take the receipt
+   on the original computer, using the retained directory, and carry it
+   independently of the copy. The board must record that original serving
+   computer. If it does not, start it once in ordinary mode with current
+   Dibs on the original computer, stop it, and take the receipt again.
+   Never start the copy to obtain the receipt, since that would record the
+   wrong computer.
 
    ```sh
    dibd -dir /absolute/stopped-source -incident-cut > /absolute/private/source-cut.json
