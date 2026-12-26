@@ -89,10 +89,12 @@ type WakeResult struct {
 	NativeDelivery    string                       `json:"native_delivery,omitempty"`
 	CodexAppEpoch     string                       `json:"codex_app_epoch,omitempty"`
 	NoRetry           bool                         `json:"no_retry,omitempty"`
-	ID                uint64                       `json:"id"`
-	Host              string                       `json:"host"`
-	OK                bool                         `json:"ok"`
-	Detail            string                       `json:"detail,omitempty"`
+	// FailedQueueOpen dates the exact queued input whose app open failed.
+	FailedQueueOpen time.Time `json:"failed_queue_open,omitzero"`
+	ID              uint64    `json:"id"`
+	Host            string    `json:"host"`
+	OK              bool      `json:"ok"`
+	Detail          string    `json:"detail,omitempty"`
 }
 
 // HostBridgeInfo describes one attached bridge, for doctor.
@@ -114,6 +116,7 @@ type hostBridge struct {
 	codexObservation  bool
 	codexStartup      bool
 	codexEpoch        bool
+	codexContact      bool
 	claudeObservation bool
 	claudeProbe       claudeHostProbe
 	antigravityActive *joinedAntigravityCheck
@@ -155,6 +158,7 @@ type hostWakes struct {
 type pendingWake struct {
 	codexCheck   string
 	codexStartup bool
+	codexContact bool
 	codexEpoch   bool
 	bridge       *hostBridge
 	native       bool
@@ -196,7 +200,7 @@ func (e *Engine) AttachHostBridgeWith(
 // AttachHostBridgeCapabilities records additive opening and native-input support.
 // The optional flags are native input, native-only refusal, background-only
 // cold delivery, Antigravity input, Claude observation, exact Codex turn
-// observation, Codex startup observation and Codex process observation. An absent flag grants nothing.
+// observation, Codex startup, process and contact observation. An absent flag grants nothing.
 func (e *Engine) AttachHostBridgeCapabilities(
 	host string, harnesses []string, cooldowns map[string]time.Duration, awayOpen int,
 	nativeApp ...bool,
@@ -256,13 +260,14 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 		harnesses: map[string]bool{}, cooldowns: map[string]time.Duration{},
 		since: time.Now(), ch: make(chan WakeRequest, wakeRequestBuffer), awayOpen: awayOpen,
 	}
-	var caps [8]bool
+	var caps [9]bool
 	copy(caps[:], nativeApp)
 	b.nativeApp, b.nativeOnly = caps[0], caps[0] && caps[1]
 	b.backgroundOnly, b.antigravity = caps[2], caps[3]
 	b.claudeObservation, b.codexObservation = caps[4], caps[5]
 	b.codexStartup = b.codexObservation && caps[6]
 	b.codexEpoch = b.codexObservation && caps[7]
+	b.codexContact = b.codexObservation && caps[8]
 	extra := 0
 	if b.antigravity {
 		extra++
@@ -277,6 +282,9 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 		extra++
 	}
 	if b.codexEpoch {
+		extra++
+	}
+	if b.codexContact {
 		extra++
 	}
 	if extra != 0 {
@@ -423,6 +431,11 @@ func (e *Engine) reportHostWakeResult(res WakeResult, joined bool) bool {
 	if !joined || !current {
 		res.CodexAppEpoch = "" // trust process stamps only on the current joined bridge
 	}
+	if !joined || !current || p.bridge == nil || !p.bridge.codexContact || p.plan.request.NoNavigation ||
+		p.plan.request.Surface != harnessenv.ChatGPTApp || !res.OK || nativeDeliveryAccepted(res.NativeDelivery) ||
+		res.FailedQueueOpen.After(time.Now()) {
+		res.FailedQueueOpen = time.Time{}
+	}
 	select {
 	case p.ch <- res:
 		return true
@@ -559,6 +572,9 @@ func (e *Engine) requestRemoteWakePlan(plan *wakePlan, agent string, within time
 	ok := e.awaitRemoteWake(plan, pending, id, agent, within)
 	if ok {
 		e.noteJoinedCodexAcceptance(*plan, started)
+		if plan.queueOutcome != nil {
+			e.contactAfterQueuedOpen(*plan, agent, true)
+		}
 	}
 	return ok
 }
@@ -574,6 +590,9 @@ func (e *Engine) awaitRemoteWake(
 	select {
 	case res := <-pending.ch:
 		plan.noteRemoteNativeOutcome(res)
+		if !res.FailedQueueOpen.IsZero() {
+			plan.queueOutcome = &wakeexec.QueueObservation{IssuedAt: res.FailedQueueOpen}
+		}
 		if res.NativeDelivery == wakeexec.QueueDeferred {
 			plan.commandOutcome.Deferred = true
 			return false

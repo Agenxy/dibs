@@ -26,6 +26,7 @@ type nativeTurnWatch struct {
 	contact         uint64             // replayable diagnosed episode; transient binding stays in fence
 	alerted         bool               // an ordinary FYI can establish a hold without an alert
 	contactDeferred core.ContactReason // a fresh running turn postponed a human alert
+	contactCheckAt  time.Time
 }
 
 func (e *Engine) noteNativeTurn(p wakePlan, id string, offeredAt, now time.Time) {
@@ -151,8 +152,8 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 			delete(e.nativeTurnWatches, agent)
 			continue
 		}
-		if w.contactDeferred != "" && !e.recentWakeTurn(e.runningSenderWakeTurn(l, now), now) {
-			e.considerHeldTurnContact(l, &w, w.contactDeferred, now)
+		if w.contactDeferred != "" {
+			e.recheckHeldTurnContact(l, &w, now)
 			e.nativeTurnWatches[agent] = w
 		}
 		if w.checkDue(now) {
@@ -215,6 +216,23 @@ func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool
 }
 
 func (e *Engine) considerHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
+	if w.host != "" && e.joinedContactBridge(w.host) != nil {
+		w.contactDeferred = reason
+		e.checkJoinedHeldContact(l.ID, w, now)
+		return
+	}
+	e.evaluateHeldTurnContact(l, w, reason, now)
+}
+
+func (e *Engine) recheckHeldTurnContact(l *core.Agent, w *nativeTurnWatch, now time.Time) {
+	if w.host != "" {
+		e.considerHeldTurnContact(l, w, w.contactDeferred, now)
+	} else if !e.recentWakeTurn(e.runningSenderWakeTurn(l, now), now) {
+		e.evaluateHeldTurnContact(l, w, w.contactDeferred, now)
+	}
+}
+
+func (e *Engine) evaluateHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
 	active := e.runningSenderWakeTurn(l, now)
 	// The diagnosed receipts have known outcomes. A watcher can still hold
 	// the start of one of them if its finish row arrived just after a read.
@@ -228,6 +246,10 @@ func (e *Engine) considerHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reas
 		}
 		return
 	}
+	e.finishHeldTurnContact(l, w, reason, now)
+}
+
+func (e *Engine) finishHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
 	w.contactDeferred = ""
 	w.alerted = e.escalateNativeTurnMail(l, reason, now)
 	w.contact = e.nativeEpisode(l)

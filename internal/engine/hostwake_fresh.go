@@ -45,8 +45,8 @@ func (e *Engine) HostWakeOwed(ctx context.Context, id uint64, host string) (bool
 		if !found || current.ch != p.ch {
 			return core.Result{"owed": false}
 		}
-		if p.plan.request.AntigravityBinding != 0 &&
-			(bridge != p.bridge || !e.remotePlanCurrent(e.state.Agents[p.plan.agent], p.plan)) {
+		bindingFenced := p.plan.request.AntigravityBinding != 0 || p.bridge != nil && p.bridge.codexContact
+		if bindingFenced && (bridge != p.bridge || !e.remotePlanCurrent(e.state.Agents[p.plan.agent], p.plan)) {
 			return core.Result{"owed": false}
 		}
 		return core.Result{"owed": e.originalNativeWakeOwed(p.plan, p.plan.agent)}

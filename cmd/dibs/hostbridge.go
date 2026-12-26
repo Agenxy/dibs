@@ -158,6 +158,7 @@ type wakeBridge struct {
 	claudeObservation  bool
 	observeClaude      func(string) engine.ClaudeHostObservation
 	observeCodexEpoch  func() (string, bool)
+	codexAppLifetime   func() harnessenv.WakeAppLifetime
 	antigravity        bool
 	verifyAntigravity  func(context.Context, string, string) error
 	prepareAntigravity func(context.Context, string, string) (func(context.Context, string) error, error)
@@ -213,6 +214,7 @@ func newWakeBridge(origin, secret, host string, routes map[string]boardconfig.Wa
 	return &wakeBridge{
 		humanUI:            defaultBridgeHumanUI(),
 		observeClaude:      observeHostClaude,
+		codexAppLifetime:   harnessenv.ObserveWakeAppLifetime,
 		verifyAntigravity:  antigravity.VerifyConversation,
 		prepareAntigravity: antigravity.Prepare,
 		origin:             origin,
@@ -221,7 +223,6 @@ func newWakeBridge(origin, secret, host string, routes map[string]boardconfig.Wa
 		routes:             routes,
 		client:             daemonClient(30 * time.Second),
 		streams:            daemonClient(0),
-		run:                wakeexec.RunCommandsWithOutcome,
 		show:               harnessenv.RealShower,
 		slots:              make(chan struct{}, maxConcurrentWakes),
 		reports:            make(chan engine.WakeResult, reportQueue),
@@ -337,6 +338,7 @@ func (b *wakeBridge) listenBody() []byte {
 				mcp.CodexObservationMetaKey:        true,
 				mcp.CodexStartupObservationMetaKey: true,
 				mcp.CodexAppEpochMetaKey:           b.observeCodexEpoch != nil,
+				mcp.CodexContactMetaKey:            true,
 			},
 		},
 	})
@@ -526,14 +528,25 @@ func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 			appEpoch = epoch
 		}
 	}
+	var queue wakeexec.QueueObservation
 	var outcome wakeexec.NativeOutcome
-	res.OK, res.Detail, outcome = b.executeWake(ctx, wr)
+	res.OK, res.Detail, outcome = b.executeWakeObserved(ctx, wr, func(o wakeexec.QueueObservation) {
+		queue = o
+	})
 	res.NativeDelivery, res.NoRetry = outcome.Disposition, outcome.NoRetry
 	if outcome.OK {
 		res.CodexAppEpoch = appEpoch
 	}
 	if outcome.OK && outcome.TurnID != "" && !outcome.TurnOfferedAt.IsZero() {
 		res.CodexTurn = &harnessenv.CodexTurnReceipt{ID: outcome.TurnID, OfferedAt: outcome.TurnOfferedAt}
+	}
+	openPending := res.OK && !outcome.OK
+	if openPending && !wr.NoNavigation && wr.Surface == harnessenv.ChatGPTApp && !queue.IssuedAt.IsZero() &&
+		(queue.Admission == "accepted" || queue.Admission == "retained") {
+		openPending = false
+		if b.openQueuedChatGPT(ctx, wr) {
+			res.FailedQueueOpen = queue.IssuedAt
+		}
 	}
 	// The agent is free BEFORE the hub hears the outcome: a retry the hub
 	// sends on reading the report must not find the agent still engaged.
@@ -546,7 +559,7 @@ func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 	if err := b.report(ctx, res); err != nil {
 		slog.Warn("the hub did not take the report", "request", wr.ID, "err", err)
 	}
-	if res.OK && !outcome.OK {
+	if openPending {
 		b.showQueuedThread(wr)
 	}
 }
@@ -563,6 +576,12 @@ func (b *wakeBridge) executeOutcome(wr engine.WakeRequest) (bool, string, wakeex
 }
 
 func (b *wakeBridge) executeWake(ctx context.Context, wr engine.WakeRequest) (bool, string, wakeexec.NativeOutcome) {
+	return b.executeWakeObserved(ctx, wr, nil)
+}
+
+func (b *wakeBridge) executeWakeObserved(
+	ctx context.Context, wr engine.WakeRequest, observe func(wakeexec.QueueObservation),
+) (bool, string, wakeexec.NativeOutcome) {
 	if wr.ReadOnly() {
 		return false, "a host observation is read-only", wakeexec.NativeOutcome{NoRetry: true}
 	}
@@ -609,7 +628,14 @@ func (b *wakeBridge) executeWake(ctx context.Context, wr engine.WakeRequest) (bo
 	if len(x.Fallback) > 0 {
 		fallback = f.Apply(x.Fallback)
 	}
-	command := b.run(f.Apply(x.Argv), fallback, wr.Agent, wr.CWD, wakeexec.Timeout, wakeexec.Grace)
+	argv := f.Apply(x.Argv)
+	var command wakeexec.CommandOutcome
+	if b.run != nil {
+		command = b.run(argv, fallback, wr.Agent, wr.CWD, wakeexec.Timeout, wakeexec.Grace)
+	} else {
+		command = wakeexec.RunCommandsObservedContext(
+			ctx, argv, fallback, wr.Agent, wr.CWD, wakeexec.Timeout, wakeexec.Grace, observe)
+	}
 	return commandWakeOutcome(command, outcome)
 }
 
@@ -681,6 +707,48 @@ func nativeRequestSurface(wr engine.WakeRequest) string {
 
 // App visibility is independent of the command outcome already reported to the hub.
 func (b *wakeBridge) showQueuedThread(wr engine.WakeRequest) {
+	b.showQueuedThreadObserved(wr, b.show, nil)
+}
+
+// A queue receipt and a failed open are independent facts about the same
+// attempt. Keep the report slot until the bounded app-open attempt resolves.
+func (b *wakeBridge) openQueuedChatGPT(ctx context.Context, wr engine.WakeRequest) bool {
+	type openResult struct{ deferred, failed bool }
+	results := make(chan openResult, 2)
+	shower := b.show
+	allow := shower.AllowOpen
+	shower.AllowOpen = func(thread string) bool {
+		if thread != wr.Thread || allow != nil && !allow(thread) {
+			return false
+		}
+		owed, _ := b.wakeOwed(ctx, wr)
+		return owed
+	}
+	b.showQueuedThreadObserved(wr, shower, func(deferred bool, err error) {
+		results <- openResult{deferred, err != nil && !errors.Is(err, harnessenv.ErrAppOpenPairBusy)}
+	})
+	select {
+	case r := <-results:
+		if !r.deferred {
+			return r.failed
+		}
+	default:
+		return false // another attempt already holds the per-thread open
+	}
+	timer := time.NewTimer(12 * time.Second)
+	defer timer.Stop()
+	select {
+	case r := <-results:
+		return r.failed
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return false
+}
+
+func (b *wakeBridge) showQueuedThreadObserved(
+	wr engine.WakeRequest, shower harnessenv.Shower, observe func(bool, error),
+) {
 	if wr.NoNavigation {
 		return
 	}
@@ -688,7 +756,10 @@ func (b *wakeBridge) showQueuedThread(wr engine.WakeRequest) {
 	// taken here because the app is on this machine: open the thread in
 	// the app the agent runs in when the app is not holding it.
 	app := harnessenv.AppFor(wr.Surface, wr.Harness, wr.Thread)
-	b.show.ShowWhenIdle(harnessenv.OpenArgv(app, wr.Thread), wr.Thread, func(opened, deferred bool, err error) {
+	shower.ShowWhenIdle(harnessenv.OpenArgv(app, wr.Thread), wr.Thread, func(opened, deferred bool, err error) {
+		if observe != nil {
+			observe(deferred, err)
+		}
 		switch {
 		case err != nil:
 			slog.Warn("could not open the agent's thread in its app; the message waits there",

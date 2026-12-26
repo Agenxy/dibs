@@ -47,7 +47,7 @@ type queuedOpenContact struct {
 }
 
 func sameQueuedOpen(a, b wakePlan) bool {
-	return a.createdSerial == b.createdSerial && a.session == b.session && a.thread == b.thread &&
+	return a.host == b.host && a.createdSerial == b.createdSerial && a.session == b.session && a.thread == b.thread &&
 		a.queueEpoch == b.queueEpoch && a.commandEpoch == b.commandEpoch &&
 		sameQueuedOpenReceipt(a.queueOutcome, b.queueOutcome)
 }
@@ -113,8 +113,14 @@ func (e *Engine) contactAfterQueuedOpen(plan wakePlan, agent string, failed bool
 
 func (e *Engine) queuedOpenCurrent(plan wakePlan, l *core.Agent) bool {
 	if l == nil || l.Retired() || l.Status == core.StatusArchived || l.CreatedSerial != plan.createdSerial ||
-		!l.SessionIsCurrent(plan.session) || threadIDOf(l) != plan.thread || !e.ownsHost(l) ||
+		!l.SessionIsCurrent(plan.session) || threadIDOf(l) != plan.thread ||
 		e.commandEpoch[l.ID] != plan.commandEpoch {
+		return false
+	}
+	if plan.host != "" {
+		return !archivedApp(l) && e.acceptedContactBinding(plan.nativeContactFence(), l, plan.host)
+	}
+	if !e.ownsHost(l) {
 		return false
 	}
 	e.wakers.mu.Lock()
@@ -162,6 +168,10 @@ func (e *Engine) checkQueuedOpenContact(agent string, pending queuedOpenContact,
 	finish := e.startWakeWorker(agent, "queued-contact")
 	go func() {
 		defer finish()
+		if pending.plan.host != "" {
+			e.checkJoinedQueuedOpen(pending.plan, now)
+			return
+		}
 		e.markWakeStage(agent, "contact queue / turn observation")
 		evidence := wakeexec.QueueContactReady
 		var probed harnessenv.WakeTurn
@@ -363,7 +373,7 @@ func (e *Engine) notifyAppOpenSender(l *core.Agent, m *core.Message, reason stri
 	}
 	n, _ := e.contactNotice(c)
 	hint := n.Contact.OpenHint
-	if surfaceOf(l) == harnessenv.ChatGPTApp && threadIDOf(l) != "" && !e.bindingNeedsRecovery(l) {
+	if e.ownsHost(l) && surfaceOf(l) == harnessenv.ChatGPTApp && threadIDOf(l) != "" && !e.bindingNeedsRecovery(l) {
 		hint = "open codex://threads/" + threadIDOf(l)
 	}
 	text := fmt.Sprintf("Message %d to %s: delivery unconfirmed; %s and no started turn or read mail is confirmed. "+
