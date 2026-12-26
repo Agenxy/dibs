@@ -344,6 +344,19 @@ the exact app acceptance receipt. If the hub needs to distinguish failed
 turns, the joined machine classifies the matching rollout records and sends
 only their outcomes. The hub keeps contact and retry decisions.
 
+Before raising a ChatGPT contact alert, the hub can ask a bridge that advertises
+`com.dibs/codex_contact_observation` whether the bound thread has a live turn.
+A long-open tool call needs fresh process evidence from the app's own computer.
+A bridge that advertises `com.dibs/codex_queue_open_receipt` reports queue
+admission before attempting the app open. The hub leases a separate result slot
+for one minute from acknowledgment. The hub schedules a read-only queue
+check at acknowledgment, even if the bridge later disconnects or the app-open
+report is lost. A failed open brings that check forward. The current bridge
+checks the exact retained input and whether the thread is still busy. Both checks
+use hub time for their own lifetimes. App timestamps are compared on the app
+host's clock. The hub checks unread mail, binding and the current bridge before
+acting. Older bridges receive no unnegotiated observation or queue-open frames.
+
 ## 6. Transport, trust and the wide area
 
 **What is already true.** The primary board defaults to plaintext on loopback.

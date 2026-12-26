@@ -36,9 +36,10 @@ func (p wakePlan) nativeContactFence() nativeContactFence {
 }
 
 type acceptedContact struct {
-	host  string
-	fence nativeContactFence
-	items map[uint64]time.Time
+	host       string
+	fence      nativeContactFence
+	items      map[uint64]time.Time
+	checkAfter time.Time
 }
 
 func unreadContactAsk(m *core.Message) bool {
@@ -105,6 +106,12 @@ func (e *Engine) captureAcceptedMail(items map[uint64]time.Time, keys []string, 
 }
 
 func (e *Engine) considerAcceptedContact(agent string, now time.Time) {
+	e.considerAcceptedContactWithObservation(agent, now, nil)
+}
+
+func (e *Engine) considerAcceptedContactWithObservation(
+	agent string, now time.Time, observed *CodexContactObservation,
+) {
 	c, ok := e.acceptedContacts[agent]
 	if !ok {
 		return
@@ -121,28 +128,56 @@ func (e *Engine) considerAcceptedContact(agent string, now time.Time) {
 	slices.Sort(ids) // stable contact oldest/high-water order, independent of maps
 	for _, id := range ids {
 		m := e.state.Messages[id]
-		if !unreadContactAsk(m) || !e.mailBelongsTo(m, l) || m.ContactEscalatedAt != 0 ||
-			e.failedSenderWake(agent, c.fence, id) {
+		if !e.awaitsAcceptedContact(m, l, c.fence) {
 			delete(c.items, id)
 			continue
 		}
-		if now.Sub(c.items[id]) < acceptedContactAfter ||
-			e.deferAppContactForTurn(l, m, e.runningSenderWakeTurn(l, now), now) {
+		if now.Sub(c.items[id]) < acceptedContactAfter {
 			continue
 		}
-		op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: id}
-		if err := e.state.Admit(op); err != nil {
+		if observed == nil && c.host != "" && e.checkJoinedAcceptedContact(agent, c, now) {
+			return
+		}
+		if e.deferAcceptedContactForTurn(c.host, l, m, observed, now) {
 			continue
 		}
-		if _, err := e.applyAndLedger(op, now); err != nil {
-			slog.Error("could not record delivery-unconfirmed contact", "agent", agent, "msg", id, "err", err)
-			continue
+		if e.recordAcceptedContactAlert(agent, id, now) {
+			delete(c.items, id)
 		}
-		delete(c.items, id)
 	}
 	if len(c.items) == 0 {
 		delete(e.acceptedContacts, agent)
 	}
+}
+
+func (e *Engine) awaitsAcceptedContact(m *core.Message, l *core.Agent, fence nativeContactFence) bool {
+	return unreadContactAsk(m) && e.mailBelongsTo(m, l) && m.ContactEscalatedAt == 0 &&
+		!e.failedSenderWake(l.ID, fence, m.Serial)
+}
+
+func (e *Engine) deferAcceptedContactForTurn(
+	host string, l *core.Agent, m *core.Message, observed *CodexContactObservation, now time.Time,
+) bool {
+	if host == "" {
+		return e.deferAppContactForTurn(l, m, e.runningSenderWakeTurn(l, now), now)
+	}
+	if observed == nil || !observed.running(now) {
+		return false
+	}
+	e.noteAppContactTurn(l, m, harnessenv.WakeTurn{StartedAt: observed.StartedAt}, now)
+	return true
+}
+
+func (e *Engine) recordAcceptedContactAlert(agent string, id uint64, now time.Time) bool {
+	op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: id}
+	if e.state.Admit(op) != nil {
+		return false
+	}
+	if _, err := e.applyAndLedger(op, now); err != nil {
+		slog.Error("could not record delivery-unconfirmed contact", "agent", agent, "msg", id, "err", err)
+		return false
+	}
+	return true
 }
 
 func (e *Engine) reconsiderAcceptedContacts(now time.Time) {

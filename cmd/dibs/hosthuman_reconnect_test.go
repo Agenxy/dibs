@@ -236,14 +236,23 @@ type hostHumanDaemonFixture struct {
 	restart                  func(testing.TB) (int, int)
 }
 
-func hostHumanRecoveryDaemon(t *testing.T) hostHumanDaemonFixture {
+const seededJoinFixtureVersion = "0.0.0-join-fixture"
+
+func hostHumanRecoveryDaemon(t *testing.T, seeds ...func(string)) hostHumanDaemonFixture {
 	t.Helper()
 	dir := cliIPCProfile(t)
+	for _, seed := range seeds {
+		seed(dir)
+	}
 	binary := filepath.Join(t.TempDir(), "dibd")
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	buildCLIFixture(t, binary, "../dibd")
+	var flags []string
+	if len(seeds) != 0 {
+		flags = append(flags, "-ldflags=-X github.com/agenxy/dibs/internal/build.Version="+seededJoinFixtureVersion)
+	}
+	buildCLIFixture(t, binary, "../dibd", flags...)
 	const secret, password = "host-recovery-fixture-local-secret", "host-recovery-fixture-password"
 	hash, err := adminpw.Hash(password)
 	if err != nil {

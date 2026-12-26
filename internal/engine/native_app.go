@@ -141,7 +141,7 @@ func (e *Engine) noteNativeAcceptance(
 			return nil // the hold was set while this earlier submission was in flight
 		}
 		now := time.Now()
-		e.noteNativeTurn(plan, out.TurnID, offeredAt, now)
+		e.noteNativeTurn(plan, out.TurnID, offeredAt, offeredAt, now)
 		e.noteAcceptedContact(plan, started, now)
 		return nil
 	})

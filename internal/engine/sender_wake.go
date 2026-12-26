@@ -468,22 +468,26 @@ func (e *Engine) deferAppContactForTurn(l *core.Agent, m *core.Message, turn har
 	if !e.recentWakeTurn(turn, now) {
 		return false
 	}
+	e.noteAppContactTurn(l, m, turn, now)
+	return true
+}
+
+func (e *Engine) noteAppContactTurn(l *core.Agent, m *core.Message, turn harnessenv.WakeTurn, now time.Time) {
 	text := "queued behind a running turn since " + wakeTime(turn.StartedAt)
 	if w := e.senderWakeWatches[l.ID]; w != nil {
 		if r := w.items[m.Serial]; r != nil {
 			if r.contactBusyAt.Equal(turn.StartedAt) {
-				return true
+				return
 			}
 			r.contactBusyAt = turn.StartedAt
 			w.turn = turn
 			e.projectSenderWake(w, m, r, now)
-			return true
+			return
 		}
 	}
 	e.replaceSenderWakeNotice(m, nativeContactFence{
 		created: l.CreatedSerial, session: wakeSessionOf(l), thread: threadIDOf(l),
 	}, text, senderWakeQueued, turn.StartedAt, now)
-	return true
 }
 
 func (e *Engine) noteQueuedSenderWake(plan wakePlan, o wakeexec.QueueObservation) {

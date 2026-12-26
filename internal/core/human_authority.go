@@ -8,6 +8,7 @@ package core
 // not JSON credentials, and not a new enrollment protocol.
 type HumanAuthorityKind uint8
 
+// Human authority kinds are closed; unknown or legacy input cannot become a seat.
 const (
 	HumanAuthorityUnknown HumanAuthorityKind = iota
 	HumanAuthorityCoordination
@@ -22,6 +23,7 @@ const (
 // callers must not select their own action or pass verified facts in JSON.
 type HumanAuthorityAction uint8
 
+// Human authority actions follow the reviewed matrix; zero is never classified.
 const (
 	HumanAuthorityUnclassified HumanAuthorityAction = iota
 	HumanAuthorityOldHostEnrollment
