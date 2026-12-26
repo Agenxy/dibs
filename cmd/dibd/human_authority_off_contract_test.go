@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,6 +80,34 @@ func TestHumanAuthorityOffNativeHTTPRefusalContract(t *testing.T) {
 				t.Fatal("unattested HTTP refusal changed authority store files")
 			}
 		})
+	}
+}
+
+func TestHumanAuthorityOffBoardActionContract(t *testing.T) {
+	isolateAuthorityContractHome(t)
+	// This fixture obtains its cookie/page key through actual password
+	// bootstrap and redemption, then uses the real web mux and writer.
+	f := newBoardMediaFixture(t, noHubHumanScreen{t: t})
+	const locked = "unauthorized: coordination needs the local secret (X-Dibs-Local); the board needs a " +
+		"session from `dibs web`, which unlocks with Touch ID where there is a sensor " +
+		"and an admin password where there is not\n"
+	serial, _ := f.mail([]byte("fixture question"), "text/plain")
+	body, err := json.Marshal(map[string]any{"serial": serial, "body": "fixture answer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, authority := range []string{"secret", "cookie"} {
+		w := f.call(http.MethodPost, "/api/act/respond", body, authority, nil)
+		if w.Code != http.StatusUnauthorized || w.Body.String() != locked {
+			t.Fatalf("OFF board refusal changed for %s: HTTP%d %q", authority, w.Code, w.Body.String())
+		}
+		if stateOf(t, f.eng, serial) != "open" {
+			t.Fatal("board refusal answered the fixture question")
+		}
+	}
+	w := f.call(http.MethodPost, "/api/act/respond", body, "page", nil)
+	if w.Code != http.StatusOK || f.json(w)["error"] != nil || stateOf(t, f.eng, serial) != "closed" {
+		t.Fatalf("OFF authenticated board answer changed: HTTP%d", w.Code)
 	}
 }
 
