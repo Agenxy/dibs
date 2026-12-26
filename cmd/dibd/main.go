@@ -128,6 +128,9 @@ type daemonOpts struct {
 	restoreSource         *string
 	custodyEnrollment     *string
 	custodianPin          *string
+	successorReady        *bool
+	enrollSuccessor       *string
+	backupSignerCert      *string
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {

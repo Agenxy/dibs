@@ -235,6 +235,9 @@ func (s Store) write(rec Record, replace bool) error {
 	if err != nil {
 		return err
 	}
+	if len(sealed) > TransferLimit {
+		return errors.New("outside incident record is oversized")
+	}
 	return publishFile(s.dir, filepath.Base(s.path), sealed, replace)
 }
 

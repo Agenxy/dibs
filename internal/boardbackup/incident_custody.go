@@ -45,9 +45,10 @@ type custodyState struct {
 }
 
 type custodyBoard struct {
-	Enrollment incidentfloor.Enrollment     `json:"enrollment"`
-	Archives   []incidentfloor.Archive      `json:"received_archives"`
-	Grants     []incidentfloor.RestoreGrant `json:"issued_grants"`
+	Enrollment incidentfloor.Enrollment        `json:"enrollment"`
+	Archives   []incidentfloor.Archive         `json:"received_archives"`
+	Grants     []incidentfloor.RestoreGrant    `json:"issued_grants"`
+	Successors []incidentfloor.SignedSuccessor `json:"successor_enrollments,omitempty"`
 }
 
 // CustodyStatus exposes the public pin and checkpoint without private state.
@@ -155,8 +156,9 @@ func EnrollIncidentBoard(
 
 // CustodyArchive names the received archive and its matching signed receipt.
 type CustodyArchive struct {
-	Path    string
-	Receipt Receipt
+	Path       string
+	Receipt    Receipt
+	Generation uint64
 }
 
 // ReadCustodyArchiveFolder finds pairs at every depth. An unreadable entry,
@@ -245,12 +247,16 @@ func RecordIncidentArchives(dir string, archives []CustodyArchive) (CustodyIntak
 	newest := make(map[string]CustodyArchive)
 	checkpoint, err := withCustodian(dir, func(state *custodyState) error {
 		for _, input := range archives {
-			if err := state.recordArchive(input); err != nil {
+			archive, err := state.recordArchive(input)
+			if err != nil {
 				return fmt.Errorf("intake %q: %w", input.Path, err)
 			}
 			board := input.Receipt.Cut.Node
 			prior := newest[board]
-			if isNewerArchive(ArchiveIdentity(input.Receipt), ArchiveIdentity(prior.Receipt)) {
+			priorArchive := ArchiveIdentity(prior.Receipt)
+			priorArchive.Generation = prior.Generation
+			if isNewerArchive(archive, priorArchive) {
+				input.Generation = archive.Generation
 				newest[board] = input
 			}
 		}
@@ -267,36 +273,42 @@ func RecordIncidentArchives(dir string, archives []CustodyArchive) (CustodyIntak
 }
 
 func isNewerArchive(candidate, previous incidentfloor.Archive) bool {
-	return previous.Digest == "" || candidate.Serial > previous.Serial ||
+	if previous.Digest == "" || candidate.Generation != previous.Generation {
+		return previous.Digest == "" || candidate.Generation > previous.Generation
+	}
+	return candidate.Serial > previous.Serial ||
 		(candidate.Serial == previous.Serial && candidate.At.After(previous.At))
 }
 
-func (s *custodyState) recordArchive(input CustodyArchive) error {
+func (s *custodyState) recordArchive(input CustodyArchive) (incidentfloor.Archive, error) {
 	receipt := input.Receipt
 	board, err := s.board(receipt.Cut.Node)
 	if err != nil {
-		return err
+		return incidentfloor.Archive{}, err
 	}
-	if err := VerifyReceipt(receipt, board.Enrollment.BackupSigner); err != nil {
-		return err
+	generation, err := board.receiptGeneration(receipt)
+	if err != nil {
+		return incidentfloor.Archive{}, err
 	}
 	if err := verifyReceivedArchive(input.Path, receipt); err != nil {
-		return err
+		return incidentfloor.Archive{}, err
 	}
 	archive := ArchiveIdentity(receipt)
+	archive.Generation = generation
 	if err := archive.Validate(); err != nil {
-		return err
+		return incidentfloor.Archive{}, err
 	}
 	for _, known := range board.Archives {
 		if known == archive {
-			return nil
+			return archive, nil
 		}
-		if known.Serial == archive.Serial && known.Head != archive.Head {
-			return errors.New("the custodian has a conflicting ledger head at that serial; resolve the fork offline")
+		if known.Generation == generation && known.Serial == archive.Serial && known.Head != archive.Head {
+			return incidentfloor.Archive{}, errors.New(
+				"conflicting ledger head at that generation and serial; resolve the fork offline")
 		}
 	}
 	board.Archives = append(board.Archives, archive)
-	return nil
+	return archive, nil
 }
 
 func verifyReceivedArchive(path string, receipt Receipt) error {
@@ -325,9 +337,12 @@ func verifyReceivedArchive(path string, receipt Receipt) error {
 
 // RestoreChoice compares the selected backup with the newest verified receipt.
 type RestoreChoice struct {
-	Selected incidentfloor.Archive `json:"selected"`
-	Newest   incidentfloor.Archive `json:"newest_verified"`
-	Older    bool                  `json:"explicit_older_cut_required"`
+	Selected         incidentfloor.Archive `json:"selected"`
+	Newest           incidentfloor.Archive `json:"newest_verified"`
+	Older            bool                  `json:"explicit_older_cut_required"`
+	LatestGeneration uint64                `json:"latest_reserved_generation"`
+	HasLatestBackup  bool                  `json:"latest_generation_has_recorded_backup"`
+	Lineage          string                `json:"lineage_note,omitempty"`
 }
 
 // PreviewIncidentRestore reads the latest archive selection without reserving a grant.
@@ -359,7 +374,13 @@ func (b *custodyBoard) choice(request incidentfloor.RestoreRequest) (RestoreChoi
 	if !known {
 		return RestoreChoice{}, errors.New("record the received archive before authorizing restore")
 	}
-	return RestoreChoice{Selected: request.Archive, Newest: newest, Older: newest != request.Archive}, nil
+	latest := b.highWater()
+	return RestoreChoice{
+		Selected: request.Archive, Newest: newest, LatestGeneration: latest,
+		Older:           newest != request.Archive || request.Archive.Generation < latest,
+		HasLatestBackup: newest.Generation == latest,
+		Lineage:         b.olderLineageNote(request.Archive),
+	}, nil
 }
 
 // CustodyAuthorization carries the offline evidence required to issue a grant.
@@ -402,13 +423,8 @@ func AuthorizeIncidentRestore(
 func reserveCheckedGrant(
 	ctx context.Context, dir string, state *custodyState, a CustodyAuthorization, out *incidentfloor.RestoreGrant,
 ) error {
-	current, err := state.checkpoint()
-	if err != nil {
+	if err := state.requireCheckpoint(a.Checkpoint); err != nil {
 		return err
-	}
-	if a.Checkpoint == "" || a.Checkpoint != current {
-		return errors.New("supply --checkpoint matching the independently retained current custody checkpoint; " +
-			"reconcile any mismatch")
 	}
 	board, err := state.board(a.Request.Archive.Board)
 	if err != nil {
@@ -421,7 +437,7 @@ func reserveCheckedGrant(
 	if err := grant.CheckTransferSize(); err != nil {
 		return err
 	}
-	if err := verifyCustodyImage(ctx, dir, board.Enrollment, a); err != nil {
+	if err := verifyCustodyImage(ctx, dir, board, a); err != nil {
 		return err
 	}
 	if !reuse {
@@ -436,11 +452,6 @@ func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGra
 	if err != nil {
 		return incidentfloor.RestoreGrant{}, false, err
 	}
-	if choice.Older && !a.AcceptOlder {
-		return incidentfloor.RestoreGrant{}, false, fmt.Errorf("selected serial %d; newest verified serial %d: "+
-			"changes after the selected serial will be lost; explicitly accept the older cut",
-			choice.Selected.Serial, choice.Newest.Serial)
-	}
 	n := len(b.Grants)
 	if n > 0 && b.Grants[n-1].Request == a.Request {
 		last := b.Grants[n-1]
@@ -449,6 +460,12 @@ func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGra
 			return incidentfloor.RestoreGrant{}, false, errors.New("retry the exact reserved grant and its attestations")
 		}
 		return last, true, nil
+	}
+	if choice.Older && !a.AcceptOlder {
+		return incidentfloor.RestoreGrant{}, false, fmt.Errorf(
+			"selected generation %d serial %d; newest recorded generation %d serial %d: "+
+				"changes after the selected cut are lost; use --accept-older-cut to explicitly accept it",
+			choice.Selected.Generation, choice.Selected.Serial, choice.Newest.Generation, choice.Newest.Serial)
 	}
 	if err := b.checkNextChallenge(a); err != nil {
 		return incidentfloor.RestoreGrant{}, false, err
@@ -482,7 +499,14 @@ func sameRetirement(a, b *incidentfloor.Retirement) bool {
 }
 
 func (b *custodyBoard) checkNextChallenge(a CustodyAuthorization) error {
+	if a.Request.SuccessorSigner == "" || b.hasSigner(a.Request.SuccessorSigner) {
+		return errors.New("prepare a replacement request with a new generation-specific backup signer")
+	}
 	if len(b.Grants) > 0 {
+		if b.successor(b.highWater()) == nil {
+			return errors.New("latest reserved grant has no enrolled successor signer; " +
+				"finish that replacement and enroll its signer, or use the owner recovery procedure")
+		}
 		if err := a.Previous.Validate(); err != nil {
 			return errors.New("fence the earlier authorized destination before reserving another grant")
 		}
@@ -495,11 +519,18 @@ func (b *custodyBoard) checkNextChallenge(a CustodyAuthorization) error {
 	return nil
 }
 
-func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollment, a CustodyAuthorization) error {
-	if err := VerifyReceipt(a.Receipt, e.BackupSigner); err != nil {
+func verifyCustodyImage(ctx context.Context, dir string, b *custodyBoard, a CustodyAuthorization) error {
+	generation := a.Request.Archive.Generation
+	signer, machineID, err := b.backupAuthority(generation)
+	if err != nil {
 		return err
 	}
-	if ArchiveIdentity(a.Receipt) != a.Request.Archive {
+	if err := VerifyReceipt(a.Receipt, signer); err != nil {
+		return err
+	}
+	archive := ArchiveIdentity(a.Receipt)
+	archive.Generation = generation
+	if archive != a.Request.Archive {
 		return errors.New("selected receipt is not the requested archive")
 	}
 	work, err := os.MkdirTemp(dir, ".custody-verify-")
@@ -517,7 +548,7 @@ func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollm
 		return err
 	}
 	archivedMachine := strings.TrimSpace(string(machine))
-	if archivedMachine != e.BackupHub {
+	if archivedMachine != machineID {
 		return errors.New("verified archive does not record the enrolled backup computer")
 	}
 	if a.Request.Mode == incidentfloor.SameComputerRebuild && a.Request.FormerMachine != archivedMachine {
@@ -527,7 +558,14 @@ func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollm
 	if err != nil {
 		return err
 	}
-	return incidentfloor.CheckRestoredImage(stage, cut.Limits, a.Request, hash)
+	if err := incidentfloor.CheckRestoredImage(stage, cut.Limits, a.Request, hash); err != nil {
+		return err
+	}
+	if enrolled := b.successor(generation); enrolled != nil &&
+		a.Request.SourceFloor != enrolled.Enrollment.Ready.Receipt.Floor {
+		return errors.New("archive protection floor does not match the enrolled backup signer")
+	}
+	return nil
 }
 
 func (b *custodyBoard) highWater() uint64 {
@@ -643,12 +681,16 @@ func (s *custodyState) checkHistory() error {
 		}
 		known := make(map[incidentfloor.Archive]bool, len(board.Archives))
 		for _, archive := range board.Archives {
-			if archive.Board != id || archive.Validate() != nil {
+			if archive.Board != id || archive.Validate() != nil ||
+				archive.Generation != 0 && board.successor(archive.Generation) == nil {
 				return errors.New("custody history has an invalid archive entry")
 			}
 			known[archive] = true
 		}
 		if err := checkCustodyGrants(id, board.Grants, known); err != nil {
+			return err
+		}
+		if err := board.checkSuccessorHistory(s.Seed); err != nil {
 			return err
 		}
 	}
@@ -662,8 +704,8 @@ func checkCustodyGrants(
 	seen := make(map[string]bool, len(grants))
 	for _, grant := range grants {
 		archive, challenge := grant.Request.Archive, grant.Request.Challenge
-		if grant.PriorNumber != prior || archive.Board != id || !known[archive] || !known[grant.Newest] ||
-			seen[challenge] || grant.Validate() != nil {
+		if grant.PriorNumber != prior || grant.Floor.Number != prior+1 || archive.Board != id ||
+			!known[archive] || !known[grant.Newest] || seen[challenge] || grant.Validate() != nil {
 			return errors.New("custody history has a missing or inconsistent issuance; do not promote the spare")
 		}
 		prior = grant.Floor.Number
@@ -674,6 +716,18 @@ func checkCustodyGrants(
 
 func (s *custodyState) active(dir string) bool {
 	return s.Machine == machineid.Fingerprint() && s.Profile == dir
+}
+
+func (s *custodyState) requireCheckpoint(checkpoint string) error {
+	current, err := s.checkpoint()
+	if err != nil {
+		return err
+	}
+	if checkpoint != current {
+		return errors.New("supply --checkpoint matching the independently retained current custody checkpoint; " +
+			"reconcile any mismatch")
+	}
+	return nil
 }
 
 func (s *custodyState) checkpoint() (string, error) {

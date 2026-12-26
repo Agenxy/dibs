@@ -33,9 +33,10 @@ type Custodian struct {
 
 // Recovery retains the active challenge and exact grant/publication digests.
 type Recovery struct {
-	Request      RestoreRequest `json:"request"`
-	GrantDigest  string         `json:"grant_sha256,omitempty"`
-	OutputDigest string         `json:"published_image_sha256,omitempty"`
+	Request      RestoreRequest   `json:"request"`
+	GrantDigest  string           `json:"grant_sha256,omitempty"`
+	OutputDigest string           `json:"published_image_sha256,omitempty"`
+	Successor    *SignedSuccessor `json:"successor,omitempty"`
 }
 
 // Verify authenticates the signed enrollment against the operator-supplied pin.
@@ -53,7 +54,10 @@ func validateCustodyRecord(rec Record) error {
 	if rec.Recovery == nil {
 		return validateEnrollmentPhase(rec)
 	}
-	return validateRecoveryPhase(rec)
+	if err := validateRecoveryPhase(rec); err != nil {
+		return err
+	}
+	return validateInstalledSuccessor(rec)
 }
 
 func validateEnrollmentPhase(rec Record) error {
@@ -93,21 +97,28 @@ func validateRecoveryPhase(rec Record) error {
 	return errors.New("invalid outside protected restore phase")
 }
 
-// CustodianEnrolled verifies the local authority and reports its custody
+// CustodyEnrollmentStatus verifies the local authority and reports its custody
 // enrollment without returning the pin, key, or private record.
-func CustodianEnrolled(dir string) (bool, error) {
+func CustodyEnrollmentStatus(dir string) (string, error) {
 	s, err := ForProfile(dir)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	rec, err := s.Load()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if rec.Phase != ready {
-		return false, errors.New("outside incident authority is not ready")
+		return "", errors.New("outside incident authority is not ready")
 	}
-	return rec.Custody != nil, nil
+	switch {
+	case rec.Custody == nil:
+		return "missing", nil
+	case rec.Recovery != nil && rec.Recovery.Successor == nil:
+		return "successor-pending", nil
+	default:
+		return "enrolled", nil
+	}
 }
 
 func (s Store) custodyStore() Store {
@@ -271,8 +282,9 @@ func RestoreCut(dir string, limits core.Limits, archive Archive) (core.IncidentF
 		return core.IncidentFloor{}, "", err
 	}
 	if observed.Board != archive.Board || observed.Serial != archive.Serial ||
-		observed.Head != archive.Head || observed.floor == nil {
-		return core.IncidentFloor{}, "", errors.New("restored data does not replay to the selected protected archive")
+		observed.Head != archive.Head || observed.floor == nil || observed.floor.Number != archive.Generation {
+		return core.IncidentFloor{}, "", errors.New(
+			"restored data does not replay to the selected protected archive and signer generation")
 	}
 	return *observed.floor, observed.KeyID, nil
 }
@@ -358,6 +370,10 @@ func PrepareRestore(final string, custody Custodian, image RestoreRequest) (Rest
 		image.Host = hex.EncodeToString(nonce[48:])
 	}
 	image.Machine = machineid.Fingerprint()
+	image.SuccessorSigner, err = s.prepareSuccessorSeed()
+	if err != nil {
+		return RestoreRequest{}, err
+	}
 	if err := image.Validate(); err != nil {
 		return RestoreRequest{}, err
 	}
@@ -393,6 +409,7 @@ func (s Store) reuseRestoreChallenge(custody Custodian, image RestoreRequest) (R
 	}
 	r := rec.Recovery.Request
 	image.Installation, image.Challenge, image.Machine = r.Installation, r.Challenge, r.Machine
+	image.SuccessorSigner = r.SuccessorSigner
 	if image.Host == "" && !r.ReuseHost {
 		image.Host = r.Host
 	}
@@ -519,6 +536,9 @@ func (t *RestoreTransaction) Commit(dir string, limits core.Limits, digest strin
 		result.lastKind != core.OpRecordIncidentFloor || result.floor == nil || *result.floor != g.Floor ||
 		result.Machine != g.Request.Machine {
 		return errors.New("published replacement is not the signed successor of the selected backup cut")
+	}
+	if err := t.finishSuccessorSeed(dir); err != nil {
+		return err
 	}
 	t.record.Phase = ready
 	return t.store.write(t.record, true)

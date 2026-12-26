@@ -26,7 +26,7 @@ import (
 const restoreUsage = "select an absolute -dir and use -incident-enrollment-cut, " +
 	"-enroll-incident-custody CERT -custodian-pin PIN, " +
 	"-prepare-incident-restore COLD_COPY -custody-enrollment CERT -custodian-pin PIN, or " +
-	"-restore-incident-floor GRANT -restore-source COLD_COPY"
+	"-restore-incident-floor GRANT -restore-source COLD_COPY, -incident-successor-ready, or -enroll-successor-custody CERT"
 
 func registerIncidentRestoreFlags(fs *flag.FlagSet, opts *daemonOpts) {
 	opts.incidentEnrollmentCut = fs.Bool("incident-enrollment-cut", false,
@@ -42,6 +42,12 @@ func registerIncidentRestoreFlags(fs *flag.FlagSet, opts *daemonOpts) {
 	opts.restoreSource = fs.String("restore-source", "", "absolute verified cold backup directory")
 	opts.custodyEnrollment = fs.String("custody-enrollment", "", "signed custodian enrollment for the selected backup")
 	opts.custodianPin = fs.String("custodian-pin", "", "independently verified custodian public pin")
+	opts.successorReady = fs.Bool("incident-successor-ready", false,
+		"print a stopped replacement's signed ready receipt")
+	opts.enrollSuccessor = fs.String("enroll-successor-custody", "",
+		"install the signed successor signer certificate")
+	opts.backupSignerCert = fs.String("backup-signer-enrollment", "",
+		"successor signer certificate for the selected archive")
 }
 
 func runOfflineDaemonCommand(fs *flag.FlagSet, opts *daemonOpts) (bool, error) {
@@ -63,7 +69,8 @@ func incidentRestoreRequested(fs *flag.FlagSet) bool {
 		switch f.Name {
 		case "incident-enrollment-cut", "enroll-incident-custody", "prepare-incident-restore",
 			"same-computer-rebuild", "restore-incident-floor",
-			"restore-source", "custody-enrollment", "custodian-pin":
+			"restore-source", "custody-enrollment", "custodian-pin",
+			"incident-successor-ready", "enroll-successor-custody", "backup-signer-enrollment":
 			requested = true
 		}
 	})
@@ -82,9 +89,13 @@ func incidentRestoreCommand(fs *flag.FlagSet, opts *daemonOpts) error {
 		return printProtectedEnrollmentCut(dir)
 	case restoreFlags(seen, "enroll-incident-custody", "custodian-pin"):
 		return enrollIncidentCustody(dir, *opts.enrollIncCustody, *opts.custodianPin)
+	case restoreFlags(seen, "incident-successor-ready") && *opts.successorReady:
+		return successorCustodyCommand(dir, "")
+	case restoreFlags(seen, "enroll-successor-custody") && *opts.enrollSuccessor != "":
+		return successorCustodyCommand(dir, *opts.enrollSuccessor)
 	case restorePreparationFlags(seen, *opts.sameComputerRebuild):
 		return prepareIncidentRestore(dir, *opts.prepareIncRestore, *opts.custodyEnrollment,
-			*opts.custodianPin, *opts.sameComputerRebuild)
+			*opts.custodianPin, *opts.backupSignerCert, *opts.sameComputerRebuild)
 	case restoreFlags(seen, "restore-incident-floor", "restore-source"):
 		return runIncidentRestore(dir, *opts.restoreSource, *opts.restoreIncFloor)
 	default:
@@ -96,6 +107,9 @@ func restorePreparationFlags(seen map[string]bool, rebuild bool) bool {
 	keys := []string{"prepare-incident-restore", "custody-enrollment", "custodian-pin"}
 	if rebuild {
 		keys = append(keys, "same-computer-rebuild")
+	}
+	if seen["backup-signer-enrollment"] {
+		keys = append(keys, "backup-signer-enrollment")
 	}
 	return restoreFlags(seen, keys...)
 }
@@ -151,7 +165,7 @@ func readIncidentCustody(dir, file, pin string) (incidentfloor.Custodian, error)
 	return custodian, custodian.Verify()
 }
 
-func prepareIncidentRestore(final, cold, file, pin string, rebuild bool) error {
+func prepareIncidentRestore(final, cold, file, pin, signerFile string, rebuild bool) error {
 	if err := separateRestorePaths(final, cold); err != nil {
 		return err
 	}
@@ -159,11 +173,7 @@ func prepareIncidentRestore(final, cold, file, pin string, rebuild bool) error {
 	if err != nil {
 		return err
 	}
-	archive, err := boardbackup.VerifiedRestoredArchive(cold, custodian.Enrollment.Enrollment.BackupSigner)
-	if err != nil {
-		return err
-	}
-	sourceMachine, err := checkRestoreComputer(cold, rebuild)
+	archive, sourceMachine, err := selectRestoreArchive(cold, signerFile, custodian, rebuild)
 	if err != nil {
 		return err
 	}
@@ -390,11 +400,8 @@ func publishProtectedBoard(
 	if err := buildRestoredBoard(cold, stage, limits, grant, binding, point); err != nil {
 		return err
 	}
-	digest, err := boardbackup.RestoreImageDigest(stage)
+	digest, err := recordRestoreOutput(stage, tx)
 	if err != nil {
-		return err
-	}
-	if err := tx.SetOutput(digest); err != nil {
 		return err
 	}
 	point("staged")
@@ -412,6 +419,17 @@ func publishProtectedBoard(
 	}
 	point("ready")
 	return nil
+}
+
+func recordRestoreOutput(stage string, tx *incidentfloor.RestoreTransaction) (string, error) {
+	if err := tx.InstallSuccessorSeed(stage); err != nil {
+		return "", err
+	}
+	digest, err := boardbackup.RestoreImageDigest(stage)
+	if err != nil {
+		return "", err
+	}
+	return digest, tx.SetOutput(digest)
 }
 
 func verifyPublishedRestore(final string, limits core.Limits, tx *incidentfloor.RestoreTransaction) error {

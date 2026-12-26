@@ -37,6 +37,7 @@ func TestDoctorReportsWhetherDaemonProtectsIncidentFloor(t *testing.T) {
 func TestDoctorWarnsWhenProtectedCustodyIsMissingOrUnverified(t *testing.T) {
 	for _, tc := range []struct{ status, want string }{
 		{"missing", "has no enrolled recovery custodian"},
+		{"successor-pending", "until its successor signer is enrolled"},
 		{"unknown", "did not verify its recovery custodian"},
 		{"", "did not verify its recovery custodian"},
 	} {

@@ -15,6 +15,10 @@ func (d *diagnosis) checkIncidentProtection(headers http.Header) {
 		switch headers.Get(incidentfloor.CustodyHeader) {
 		case "enrolled":
 			d.ok("offline recovery custodian enrolled")
+		case "successor-pending":
+			d.warn("this replacement's backups cannot be used for another protected restore "+
+				"until its successor signer is enrolled",
+				"stop the board and export a ready receipt with dibd -incident-successor-ready; follow docs/HUB-MOVE.md")
 		case "missing":
 			d.warn("this protected board has no enrolled recovery custodian and cannot be restored",
 				"enroll custody for the original protected installation using docs/HUB-MOVE.md")
