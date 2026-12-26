@@ -210,8 +210,40 @@ func (s *Store) Open(id string) (*BlobReader, error) {
 // OpenArchiveBlob reads an existing archived blob without creating directories
 // or running the normal daemon startup sweep.
 func OpenArchiveBlob(root string, box *ledger.Box, id string) (*BlobReader, error) {
-	s := Store{blobsDir: filepath.Join(root, "blobs"), box: box}
-	return s.Open(id)
+	name, err := BlobFileName(id)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	name = filepath.Join("blobs", name)
+	before, err := dir.Lstat(name)
+	if os.IsNotExist(err) {
+		return nil, ErrMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, errors.New("archived blob must be a regular file")
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	after, err := f.Stat()
+	if err != nil || !os.SameFile(before, after) {
+		_ = f.Close()
+		return nil, errors.New("archived blob changed while opening")
+	}
+	reader, err := (&Store{box: box}).openFile(f, id)
+	if err != nil {
+		_ = f.Close()
+	}
+	return reader, err
 }
 
 func (s *Store) openFile(f *os.File, id string) (*BlobReader, error) {

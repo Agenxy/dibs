@@ -122,7 +122,8 @@ func (e Enrollment) CheckHub() error {
 }
 
 func writeNewFile(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- explicit or private backup path
+	// #nosec G304 G703 -- explicit output or fixed filename within private staging.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -131,14 +132,14 @@ func writeNewFile(path string, data []byte) error {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
-		_ = os.Remove(path)
+		_ = os.Remove(path) // #nosec G703 -- removes only the file this call created with O_EXCL
 	}
 	return err
 }
 
 // SyncDir makes completed backup publication durable at the directory level.
 func SyncDir(path string) error {
-	dir, err := os.Open(path) // #nosec G304 -- known backup directory
+	dir, err := os.Open(path) // #nosec G304 G703 -- opened only to sync the explicit output or its directory
 	if err != nil {
 		return err
 	}

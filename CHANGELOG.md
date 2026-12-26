@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `dibd -rekey-data` re-encrypts a stopped clean server's ledger, snapshot and
+  retained attachments into a verified cold copy after a client compromise.
+  The source stays untouched. The copy stays fenced pending credential
+  replacement and re-enrollment.
+
 ## [0.0.48] - 2026-12-25
 
 ### Fixed
