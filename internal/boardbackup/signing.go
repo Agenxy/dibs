@@ -13,11 +13,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
 const (
-	signingKeyFile = "backup-signing.key"
+	signingKeyFile = incidentfloor.BackupSigningKeyFile
 	receiptDomain  = "Dibs verified backup receipt v1\n"
 )
 

@@ -136,9 +136,11 @@ func makeProtectedArchiveFromSource(t *testing.T, ctx context.Context, source ar
 	if err != nil {
 		t.Fatal(err)
 	}
-	backupFixtureTool(t, ctx, client, "http://"+addr, "register", map[string]any{
-		"name": "newer-backup", "nonce": "fixture-newer-backup-mailbox",
-	})
+	for i := range 4 {
+		backupFixtureTool(t, ctx, client, "http://"+addr, "register", map[string]any{
+			"name": fmt.Sprintf("newer-backup-%d", i), "nonce": fmt.Sprintf("fixture-newer-backup-mailbox-%d", i),
+		})
+	}
 	newerFolder := filepath.Join(filepath.Dir(archive), "next-backup")
 	if err := os.Mkdir(newerFolder, 0o700); err != nil {
 		t.Fatal(err)
@@ -189,9 +191,9 @@ func recordArchiveFixtureFolders(
 	assertIntakeFixtureRefusals(t, ctx, bin, custodian, folder, args)
 	out, err := runCustodyIntakeFixture(t, ctx, bin, args...)
 	newest := archives[len(archives)-1]
-	summary := fmt.Sprintf("Newest archive read for board %s was serial %d at %s from %q.", newest.Receipt.Cut.Node,
+	summary := fmt.Sprintf("Newest recorded archive in this intake for board %s is generation 0 serial %d at %s from %q.", newest.Receipt.Cut.Node,
 		newest.Receipt.Cut.Serial, newest.Receipt.Cut.At.UTC().Format(time.RFC3339Nano), newest.Path)
-	if err != nil || !bytes.Contains(out, []byte("Verified 2 archives")) || !bytes.Contains(out, []byte(summary)) ||
+	if err != nil || !bytes.Contains(out, []byte("Verified receipt signatures and ciphertext for 2 archives")) || !bytes.Contains(out, []byte(summary)) ||
 		!bytes.Contains(out, []byte("Custody checkpoint SHA-256")) {
 		t.Fatalf("offline folder intake did not report the verified nested archive and checkpoint: %v, %s", err, out)
 	}
@@ -277,7 +279,7 @@ func (f protectedArchiveFixture) authorize(t *testing.T, ctx context.Context, re
 		CredentialReview: "fixture has no enrolled remote credentials",
 	}
 	if _, _, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval); err == nil ||
-		!strings.Contains(err.Error(), "explicitly accept the older cut") {
+		!strings.Contains(err.Error(), "--accept-older-cut") {
 		t.Fatalf("custodian did not require an explicit older choice: %v", err)
 	}
 	approval.AcceptOlder = true
@@ -392,6 +394,7 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 	if want := hostidentity.Retained(first); want != joinedHost {
 		t.Fatalf("replacement changed the verified host identity: %q", want)
 	}
+	f.enrollFixtureSuccessor(t, home, first, restoreFixtureTarget)
 	assertRestoreBindingConflict(t, ctx, f)
 	after, err := boardbackup.RestoreImageDigest(f.cold)
 	if err != nil || before != after {
@@ -508,7 +511,7 @@ func authorizeRestoreThroughCLI(
 		t.Fatal(err)
 	}
 	if !signed.Grant.AcceptOlder || signed.Grant.Newest != boardbackup.ArchiveIdentity(f.latest) ||
-		!strings.Contains(description.String(), "Writes after selected serial") ||
+		!strings.Contains(description.String(), "Changes after the selected cut") ||
 		!strings.Contains(description.String(), "Custody checkpoint SHA-256") {
 		t.Fatalf("custodian CLI did not present and record its older backup decision: %s", &description)
 	}
@@ -576,8 +579,13 @@ func TestProtectedRestoreSurvivesEachPublicationExit(t *testing.T) {
 			if phase != "ready" {
 				assertIncompleteRestoreCold(t, home, final)
 			}
+			if phase == "published" {
+				assertIncidentCommandRefused(t, home, "complete the exact signed protected restore",
+					"-dir", final, "-incident-successor-ready")
+			}
 			runOfflineIncidentFixture(t, home, restoreFixtureTarget,
 				"-dir", final, "-restore-incident-floor", file, "-restore-source", f.cold)
+			f.enrollFixtureSuccessor(t, home, final, restoreFixtureTarget)
 			bootIncidentMachine(t, home, final, restoreFixtureTarget, "", "-require-incident-floor")
 		})
 	}

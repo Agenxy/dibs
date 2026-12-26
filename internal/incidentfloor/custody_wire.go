@@ -40,28 +40,30 @@ type SignedEnrollment struct {
 
 // Archive is the received and verified encrypted backup and exact replay cut.
 type Archive struct {
-	Digest string    `json:"sha256"`
-	Board  string    `json:"board"`
-	Serial uint64    `json:"serial"`
-	Head   string    `json:"head"`
-	At     time.Time `json:"at"`
+	Generation uint64    `json:"generation,omitempty"`
+	Digest     string    `json:"sha256"`
+	Board      string    `json:"board"`
+	Serial     uint64    `json:"serial"`
+	Head       string    `json:"head"`
+	At         time.Time `json:"at"`
 }
 
 // RestoreRequest matches one clean destination's private outside challenge
 // against the independently restored, still-cold backup image.
 type RestoreRequest struct {
-	Version       int                `json:"version"`
-	Archive       Archive            `json:"archive"`
-	Image         string             `json:"image_sha256"`
-	KeyID         string             `json:"board_key_id"`
-	SourceFloor   core.IncidentFloor `json:"source_floor"`
-	Mode          string             `json:"mode,omitempty"`
-	FormerMachine string             `json:"former_machine,omitempty"`
-	Installation  string             `json:"installation"`
-	Host          string             `json:"host_id"`
-	ReuseHost     bool               `json:"reuse_local_host"`
-	Challenge     string             `json:"challenge"`
-	Machine       string             `json:"machine"`
+	Version         int                `json:"version"`
+	Archive         Archive            `json:"archive"`
+	Image           string             `json:"image_sha256"`
+	KeyID           string             `json:"board_key_id"`
+	SourceFloor     core.IncidentFloor `json:"source_floor"`
+	Mode            string             `json:"mode,omitempty"`
+	FormerMachine   string             `json:"former_machine,omitempty"`
+	Installation    string             `json:"installation"`
+	Host            string             `json:"host_id"`
+	ReuseHost       bool               `json:"reuse_local_host"`
+	Challenge       string             `json:"challenge"`
+	Machine         string             `json:"machine"`
+	SuccessorSigner string             `json:"successor_signer,omitempty"`
 }
 
 // FenceAttestation records either a checked fence or the named operator
@@ -99,6 +101,7 @@ type RestoreGrant struct {
 	PriorNumber      uint64             `json:"prior_number"`
 	Floor            core.IncidentFloor `json:"floor"`
 	PreviousFence    *FenceAttestation  `json:"previous_destination_fence,omitempty"`
+	Abandoned        *Abandonment       `json:"abandoned_generation,omitempty"`
 	Retirement       *Retirement        `json:"retirement,omitempty"`
 	Fence            FenceAttestation   `json:"fence"`
 	CredentialReview string             `json:"credential_review"`
@@ -164,14 +167,28 @@ func (r RestoreRequest) Validate() error {
 		!hexDigest(r.Challenge, 64) || !hexDigest(r.Machine, 32) {
 		return errors.New("invalid protected restore request or destination enrollment")
 	}
-	if r.Host == "" || len(r.Host) > 256 || strings.ContainsAny(r.Host, " \r\n\t\x00") ||
-		(!r.ReuseHost && !hexDigest(r.Host, 32)) {
-		return errors.New("restore request must state the selected destination host ID")
+	if err := r.validateDestination(); err != nil {
+		return err
 	}
 	if err := r.validateMode(); err != nil {
 		return err
 	}
+	if r.Archive.Generation != r.SourceFloor.Number {
+		return errors.New("archive generation must match the independently opened protection floor")
+	}
 	return r.Archive.Validate()
+}
+
+func (r RestoreRequest) validateDestination() error {
+	if r.Host == "" || len(r.Host) > 256 || strings.ContainsAny(r.Host, " \r\n\t\x00") ||
+		(!r.ReuseHost && !hexDigest(r.Host, 32)) {
+		return errors.New("restore request must state the selected destination host ID")
+	}
+	if r.SuccessorSigner != "" {
+		_, err := publicKey(r.SuccessorSigner)
+		return err
+	}
+	return nil
 }
 
 func (r RestoreRequest) validateMode() error {
@@ -204,16 +221,26 @@ func (g RestoreGrant) Validate() error {
 	if err := g.Request.Validate(); err != nil {
 		return err
 	}
-	if err := g.Newest.Validate(); err != nil {
+	if err := g.checkArchiveChoice(); err != nil {
 		return err
-	}
-	if g.Newest.Board != g.Request.Archive.Board || g.AcceptOlder != (g.Newest != g.Request.Archive) {
-		return errors.New("the grant must record an explicit choice of an older archive")
 	}
 	if err := g.checkRetirement(); err != nil {
 		return err
 	}
 	return g.checkFencing()
+}
+
+func (g RestoreGrant) checkArchiveChoice() error {
+	if err := g.Newest.Validate(); err != nil {
+		return err
+	}
+	olderGeneration := g.Request.SuccessorSigner != "" && g.Request.Archive.Generation < g.PriorNumber
+	older := g.Newest != g.Request.Archive || olderGeneration
+	if g.Newest.Board != g.Request.Archive.Board || g.Newest.Generation > g.PriorNumber ||
+		g.Request.Archive.Generation > g.Newest.Generation || g.AcceptOlder != older {
+		return errors.New("the grant must record an explicit choice of an older archive")
+	}
+	return nil
 }
 
 func (g RestoreGrant) checkRetirement() error {
@@ -233,6 +260,12 @@ func (g RestoreGrant) checkRetirement() error {
 }
 
 func (g RestoreGrant) checkFencing() error {
+	if g.Abandoned != nil {
+		if err := g.Abandoned.validateForHigherGrant(g); err != nil {
+			return err
+		}
+		return g.Fence.Validate()
+	}
 	if g.PriorNumber != 0 && g.PreviousFence == nil {
 		return errors.New("record the prior destination fence before issuing a new generation")
 	}
@@ -302,7 +335,11 @@ func (s SignedRestore) Verify(pin string) error {
 func (s SignedRestore) Digest() string {
 	// Typed fields and bounded lengths make this the same representation as
 	// the verified grant regardless of formatting of its transfer file.
-	raw, _ := json.Marshal(s)
+	return artifactDigest(s)
+}
+
+func artifactDigest(artifact any) string {
+	raw, _ := json.Marshal(artifact)
 	digest := sha256.Sum256(raw)
 	return hex.EncodeToString(digest[:])
 }

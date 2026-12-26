@@ -18,8 +18,8 @@ import (
 	"github.com/agenxy/dibs/internal/incidentfloor"
 )
 
-const custodyUsage = "usage: dibs backup custody init|status|take-over|enroll|intake|preview|authorize " +
-	"--dir CUSTODY_DIRECTORY [options]"
+const custodyUsage = "usage: dibs backup custody " +
+	"init|status|take-over|enroll|enroll-successor|intake|preview|authorize --dir CUSTODY_DIRECTORY [options]"
 
 func backupCustody(ctx context.Context, args []string) error {
 	if len(args) == 0 || helpOnly(args) {
@@ -29,6 +29,8 @@ func backupCustody(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "init", "status", "take-over":
 		return custodyLifecycle(args[0], args[1:])
+	case "enroll-successor":
+		return custodyEnrollSuccessor(args[1:])
 	case "enroll", "intake":
 		return custodyIntake(args[0], args[1:])
 	case "preview", "authorize":
@@ -135,11 +137,13 @@ func recordCustodyIntake(dir, archive, receiptFile string, folders []string) err
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Verified %d archives in this intake.\n", intake.Count)
+	fmt.Fprintf(os.Stderr, "Verified receipt signatures and ciphertext for %d archives. The inner cuts were not opened.\n",
+		intake.Count)
 	for _, item := range intake.Newest {
 		cut := item.Receipt.Cut
-		fmt.Fprintf(os.Stderr, "Newest archive read for board %s was serial %d at %s from %q.\n",
-			cut.Node, cut.Serial, cut.At.UTC().Format(time.RFC3339Nano), item.Path)
+		fmt.Fprintf(os.Stderr, "Newest recorded archive in this intake for board %s is "+
+			"generation %d serial %d at %s from %q.\n",
+			cut.Node, item.Generation, cut.Serial, cut.At.UTC().Format(time.RFC3339Nano), item.Path)
 	}
 	printCustodyCheckpoint(intake.Checkpoint)
 	return nil
@@ -194,6 +198,7 @@ type grantFlags struct {
 	archive, identity, receipt, review *string
 	incident, checkpoint               *string
 	acceptOlder                        *bool
+	abandonGeneration                  *uint64
 	retired, retirement                *string
 	fence, previous                    *fenceFlags
 }
@@ -207,10 +212,12 @@ func addGrantFlags(fs *flag.FlagSet) grantFlags {
 		checkpoint:  fs.String("checkpoint", "", "independently retained current custody checkpoint SHA-256"),
 		review:      fs.String("credential-review", "", "operator decision reconciling authority and revocations"),
 		acceptOlder: fs.Bool("accept-older-cut", false, "acknowledge the selected older backup and loss after its serial"),
-		retired:     fs.String("retired-installation", "", "old disk or installation identified by the named operator"),
-		retirement:  fs.String("retirement", "", "permanently-fenced or stopped-inaccessible for same-computer rebuild"),
-		fence:       addFenceFlags(fs, ""),
-		previous:    addFenceFlags(fs, "previous-"),
+		abandonGeneration: fs.Uint64("abandon-generation", 0,
+			"abandon the latest unenrolled generation after fencing its replacement and supervisor"),
+		retired:    fs.String("retired-installation", "", "old disk or installation identified by the named operator"),
+		retirement: fs.String("retirement", "", "permanently-fenced or stopped-inaccessible for same-computer rebuild"),
+		fence:      addFenceFlags(fs, ""),
+		previous:   addFenceFlags(fs, "previous-"),
 	}
 }
 
@@ -236,10 +243,7 @@ func custodyGrant(ctx context.Context, action string, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Selected serial %d (head %s, archive %s).\nNewest verified serial %d (head %s, archive %s).\n"+
-		"Writes after selected serial %d are lost.\n",
-		choice.Selected.Serial, choice.Selected.Head, choice.Selected.Digest,
-		choice.Newest.Serial, choice.Newest.Head, choice.Newest.Digest, choice.Selected.Serial)
+	printRestoreChoice(choice)
 	if action == "preview" {
 		return json.NewEncoder(os.Stdout).Encode(choice)
 	}
@@ -261,8 +265,13 @@ func authorizeCustodyGrant(
 		Archive: *flags.archive, Identity: *flags.identity, Receipt: receipt, Request: request, Incident: *flags.incident,
 		Checkpoint: *flags.checkpoint, Fence: flags.fence.value(), Previous: flags.previous.value(),
 		CredentialReview: *flags.review, AcceptOlder: *flags.acceptOlder, Retirement: retirement,
+		AbandonGeneration: *flags.abandonGeneration,
 	})
 	printCustodyCheckpoint(checkpoint)
+	if checkpoint != "" && *flags.abandonGeneration != 0 {
+		fmt.Fprintf(os.Stderr, "Abandoned generation %d. Anything written in that generation is lost.\n",
+			*flags.abandonGeneration)
+	}
 	if err != nil {
 		return err
 	}

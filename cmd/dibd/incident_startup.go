@@ -93,12 +93,9 @@ func reportIncidentProtection(next http.Handler, dir string, protected bool) htt
 	mode, custody := "legacy", ""
 	if protected {
 		mode, custody = "protected", "unknown"
-		enrolled, err := incidentfloor.CustodianEnrolled(dir)
+		status, err := incidentfloor.CustodyEnrollmentStatus(dir)
 		if err == nil {
-			custody = "missing"
-			if enrolled {
-				custody = "enrolled"
-			}
+			custody = status
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

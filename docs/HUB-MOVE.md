@@ -706,11 +706,13 @@ explicit rebuild procedure below.
    archive and receipt pairs from every backup location and run intake just
    before restoring. Supply every location so a newer available backup
    cannot be missed. Keep older backups made before enrollment under a
-   different signer in a separate folder. Only supply locations containing
-   archives for the enrolled signer. Intake includes all subfolders and
-   refuses unreadable folders, symbolic links and incomplete pairs. Compare
-   the printed newest serial, timestamp and path for each board with the
-   backup schedule before choosing a restore cut. Keep an independent copy
+   different signer in a separate folder. Supply archives from any enrolled
+   generation of this board. Intake verifies signatures and ciphertext.
+   The custodian opens and verifies the inner generation during
+   authorization. Intake includes all subfolders and refuses unreadable
+   folders, symbolic links and incomplete pairs. Compare the newest
+   generation, serial, timestamp and path with the backup schedule before
+   choosing a restore cut. Keep an independent copy
    of the latest custody checkpoint and its private state.
 
    ```console
@@ -735,17 +737,25 @@ explicit rebuild procedure below.
    service account's local authority. A previously unbound replacement
    receives a new proposed host ID. The request carries that exact ID
    separately from the installation challenge and machine identity.
-   The board stays cold until the signed grant is verified.
+   Preparing the request also creates the replacement's private backup
+   signer locally. Only its public key travels in the request. For archives
+   signed after an earlier restore, add `-backup-signer-enrollment
+   SUCCESSOR.json` for the selected archive's generation. Use the original
+   signed board enrollment and independently trusted custodian pin for
+   every generation. The board stays cold until the signed grant is verified.
 
    ```console
    dibd -dir /absolute/new-board -prepare-incident-restore /absolute/verified-cold-copy -custody-enrollment BOARD-ENROLLMENT.json -custodian-pin VERIFIED_PUBLIC_PIN > REQUEST.json
    ```
 
-4. Carry the request back to the custodian. Compare the selected serial,
-   ledger head and archive digest with the newest verified archive in the
-   intake history. Use `--accept-older-cut` only when intentionally using
-   an earlier backup. The signed grant records the choice. All writes
-   after the selected serial are lost.
+4. Carry the request back to the custodian. Compare the selected generation,
+   serial, ledger head and archive digest with the intake history. The
+   newest generation takes precedence even if its serial is lower. Preview
+   reports when the latest reserved generation has no backup. Use
+   `--accept-older-cut` to intentionally choose an earlier cut or generation.
+   The signed grant records the choice. Writes after the selected cut are
+   lost. Preview also reports if the selected history is outside the
+   restore lineage of the latest authorized generation.
 
    ```console
    dibs backup custody preview --dir /absolute/offline-custodian --request REQUEST.json
@@ -754,10 +764,21 @@ explicit rebuild procedure below.
 
    Use `--fence named-attestation` with the operator's actual reason when
    the failed machine cannot be checked. If this board already has a
-   different outstanding or previously issued grant, fence that
-   destination and supply `--previous-fence`, `--previous-operator` and
-   `--previous-reason` before issuing a higher generation. Preserve the
-   current custody checkpoint after each reservation. The enrollment,
+   previously issued grant, complete that restore and enroll its signer
+   before reserving another grant. Fence that destination and supply
+   `--previous-fence`, `--previous-operator` and `--previous-reason`.
+   If the latest replacement is lost before its signer can be enrolled,
+   use `--abandon-generation N` with those previous fence flags and
+   `--accept-older-cut`. Name the replacement and supervisor fence and
+   explain the evidence for it. Suspected compromise or an unknown fence
+   stops ordinary recovery. The custodian durably signs the abandonment
+   before reserving a higher grant from an earlier enrolled archive.
+   Anything written in the abandoned generation is lost. Custody refuses
+   grant retries and signer enrollment for it. An offline signed file
+   already carried to the old machine cannot revoke itself. Keep the
+   abandoned installation fenced.
+
+   Preserve the current custody checkpoint after each reservation. The enrollment,
    intake and authorization commands print the new checkpoint on standard
    error. For authorization, supply the current checkpoint verified against
    the independent custody copy. If it differs from local state, reconcile
@@ -776,18 +797,46 @@ explicit rebuild procedure below.
    ```console
    dibd -dir /absolute/new-board -restore-incident-floor GRANT.json -restore-source /absolute/verified-cold-copy
    dibd -dir /absolute/new-board -check -require-incident-floor
+   dibd -dir /absolute/new-board -incident-successor-ready > READY.json
+   ```
+
+6. Compare the ready receipt SHA-256 printed on the stopped replacement itself
+   with the receipt presented to the custodian. Carry the receipt and the
+   separately observed fingerprint to the offline custodian. The named
+   operator records the comparison. The custodian verifies the signed
+   receipt against the latest reserved grant, signs the enrollment, and
+   prints the new custody checkpoint. Retain that checkpoint independently.
+
+   ```console
+   dibs backup custody enroll-successor --dir /absolute/offline-custodian --checkpoint VERIFIED_CURRENT_SHA256 --ready READY.json --operator "Board operator" --fingerprint OBSERVED_READY_SHA256 > SUCCESSOR.json
+   dibd -dir /absolute/new-board -enroll-successor-custody SUCCESSOR.json
    dibd -dir /absolute/new-board -require-incident-floor
    ```
 
-   The old cold copy, uncommitted stages and the retained original must
-   stay offline. After verification, point the reviewed service and local
-   profiles at the new board. Configure the separate receiver directory,
-   new backup signer and enrollment before resuming scheduled backups.
-   Retain the old pinned backup enrollment to verify previously recorded
-   archives. This ordinary-restore protocol authenticates those archives
-   with the signer enrolled during planned conversion. Authorizing a
-   successor signer for a later protected restore requires a separately
-   reviewed custody enrollment without resetting the issuance floor.
+   Run the first command at the custodian and the remaining commands on
+   the replacement. Installation requires the exact stopped ledger serial and head.
+   Compaction alone can change the snapshot at that same cut. If the
+   ledger advanced after exporting the ready receipt, keep it stopped and
+   export a fresh receipt. Compare the new fingerprint at the replacement.
+   Run the same custody enrollment command with the new receipt, new
+   fingerprint, current checkpoint and `--renew-accept-uncertain-lineage`.
+   This records that higher serials cannot establish ancestry after
+   compaction and writes may already have been lost. Suspected compromise
+   belongs in the incident procedure. Custody appends the renewal for
+   the same signer and generation and records the previous checkpoint. A recorded archive at a higher serial,
+   or at the same serial with a different head, prevents renewal until
+   the operator reconciles the board and custody history. Install the
+   new certificate. A retry uses the exact receipt, operator, fingerprint
+   and renewal acknowledgement with the latest custody checkpoint. Retain the signed
+   certificate with that generation's backup enrollment. Configure the
+   normal backup recipient to use the replacement's installed signer, set
+   up the separate receiver directory, and verify an actual backup before
+   relying on it. Retain previous signers' public enrollments and recovery
+   material with their archives. Keep the old cold copy, uncommitted
+   stages and retained original offline. Point the reviewed service and
+   local profiles at the replacement. If it was already started with
+   enrollment pending, `dibs doctor` warns that its backups are ineligible
+   for another protected restore until enrollment.
 
 ### Rebuild after trusted disk loss on the same computer
 
@@ -829,8 +878,8 @@ The custodian signs the exact rebuild request and retirement attestation
 with a higher incident generation. Carry that grant to the same fresh
 destination and invoke `-restore-incident-floor` as in the ordinary
 replacement procedure. Both modes keep the new board cold until the
-signed publication completes. Only then check it and repoint the reviewed
-service. The retired installation must remain fenced.
+signed publication completes. Check it, enroll its successor signer as
+above, then repoint the reviewed service. The retired installation must remain fenced.
 
 #### Custodian failover and lost signing key
 

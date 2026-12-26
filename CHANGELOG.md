@@ -31,6 +31,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Enroll a fresh backup signer after a protected restore so a replacement
+  can produce archives eligible for the next restore. The offline
+  custodian checks the stopped replacement's signed ready receipt and
+  named operator comparison. Backup selection follows generation first,
+  with explicit consent for earlier cuts and a doctor warning when
+  successor enrollment is pending. A named operator can abandon an
+  unenrolled replacement after fencing it, or renew a certificate for
+  the same signer when the stopped cut has advanced.
+
 - Allow a signed, explicit protected rebuild after trusted disk loss or
   reinstall on the same computer. The grant names the retired installation,
   fresh destination and host identity. Doctor reports missing recovery

@@ -45,9 +45,11 @@ type custodyState struct {
 }
 
 type custodyBoard struct {
-	Enrollment incidentfloor.Enrollment     `json:"enrollment"`
-	Archives   []incidentfloor.Archive      `json:"received_archives"`
-	Grants     []incidentfloor.RestoreGrant `json:"issued_grants"`
+	Enrollment   incidentfloor.Enrollment          `json:"enrollment"`
+	Archives     []incidentfloor.Archive           `json:"received_archives"`
+	Grants       []incidentfloor.RestoreGrant      `json:"issued_grants"`
+	Successors   []incidentfloor.SignedSuccessor   `json:"successor_enrollments,omitempty"`
+	Abandonments []incidentfloor.SignedAbandonment `json:"abandonments,omitempty"`
 }
 
 // CustodyStatus exposes the public pin and checkpoint without private state.
@@ -155,8 +157,9 @@ func EnrollIncidentBoard(
 
 // CustodyArchive names the received archive and its matching signed receipt.
 type CustodyArchive struct {
-	Path    string
-	Receipt Receipt
+	Path       string
+	Receipt    Receipt
+	Generation uint64
 }
 
 // ReadCustodyArchiveFolder finds pairs at every depth. An unreadable entry,
@@ -245,12 +248,16 @@ func RecordIncidentArchives(dir string, archives []CustodyArchive) (CustodyIntak
 	newest := make(map[string]CustodyArchive)
 	checkpoint, err := withCustodian(dir, func(state *custodyState) error {
 		for _, input := range archives {
-			if err := state.recordArchive(input); err != nil {
+			archive, err := state.recordArchive(input)
+			if err != nil {
 				return fmt.Errorf("intake %q: %w", input.Path, err)
 			}
 			board := input.Receipt.Cut.Node
 			prior := newest[board]
-			if isNewerArchive(ArchiveIdentity(input.Receipt), ArchiveIdentity(prior.Receipt)) {
+			priorArchive := ArchiveIdentity(prior.Receipt)
+			priorArchive.Generation = prior.Generation
+			if isNewerArchive(archive, priorArchive) {
+				input.Generation = archive.Generation
 				newest[board] = input
 			}
 		}
@@ -267,36 +274,42 @@ func RecordIncidentArchives(dir string, archives []CustodyArchive) (CustodyIntak
 }
 
 func isNewerArchive(candidate, previous incidentfloor.Archive) bool {
-	return previous.Digest == "" || candidate.Serial > previous.Serial ||
+	if previous.Digest == "" || candidate.Generation != previous.Generation {
+		return previous.Digest == "" || candidate.Generation > previous.Generation
+	}
+	return candidate.Serial > previous.Serial ||
 		(candidate.Serial == previous.Serial && candidate.At.After(previous.At))
 }
 
-func (s *custodyState) recordArchive(input CustodyArchive) error {
+func (s *custodyState) recordArchive(input CustodyArchive) (incidentfloor.Archive, error) {
 	receipt := input.Receipt
 	board, err := s.board(receipt.Cut.Node)
 	if err != nil {
-		return err
+		return incidentfloor.Archive{}, err
 	}
-	if err := VerifyReceipt(receipt, board.Enrollment.BackupSigner); err != nil {
-		return err
+	generation, err := board.receiptGeneration(receipt)
+	if err != nil {
+		return incidentfloor.Archive{}, err
 	}
 	if err := verifyReceivedArchive(input.Path, receipt); err != nil {
-		return err
+		return incidentfloor.Archive{}, err
 	}
 	archive := ArchiveIdentity(receipt)
+	archive.Generation = generation
 	if err := archive.Validate(); err != nil {
-		return err
+		return incidentfloor.Archive{}, err
 	}
 	for _, known := range board.Archives {
 		if known == archive {
-			return nil
+			return archive, nil
 		}
-		if known.Serial == archive.Serial && known.Head != archive.Head {
-			return errors.New("the custodian has a conflicting ledger head at that serial; resolve the fork offline")
+		if known.Generation == generation && known.Serial == archive.Serial && known.Head != archive.Head {
+			return incidentfloor.Archive{}, errors.New(
+				"conflicting ledger head at that generation and serial; resolve the fork offline")
 		}
 	}
 	board.Archives = append(board.Archives, archive)
-	return nil
+	return archive, nil
 }
 
 func verifyReceivedArchive(path string, receipt Receipt) error {
@@ -325,9 +338,12 @@ func verifyReceivedArchive(path string, receipt Receipt) error {
 
 // RestoreChoice compares the selected backup with the newest verified receipt.
 type RestoreChoice struct {
-	Selected incidentfloor.Archive `json:"selected"`
-	Newest   incidentfloor.Archive `json:"newest_verified"`
-	Older    bool                  `json:"explicit_older_cut_required"`
+	Selected         incidentfloor.Archive `json:"selected"`
+	Newest           incidentfloor.Archive `json:"newest_verified"`
+	Older            bool                  `json:"explicit_older_cut_required"`
+	LatestGeneration uint64                `json:"latest_reserved_generation"`
+	HasLatestBackup  bool                  `json:"latest_generation_has_recorded_backup"`
+	Lineage          string                `json:"lineage_note,omitempty"`
 }
 
 // PreviewIncidentRestore reads the latest archive selection without reserving a grant.
@@ -359,7 +375,13 @@ func (b *custodyBoard) choice(request incidentfloor.RestoreRequest) (RestoreChoi
 	if !known {
 		return RestoreChoice{}, errors.New("record the received archive before authorizing restore")
 	}
-	return RestoreChoice{Selected: request.Archive, Newest: newest, Older: newest != request.Archive}, nil
+	latest := b.highWater()
+	return RestoreChoice{
+		Selected: request.Archive, Newest: newest, LatestGeneration: latest,
+		Older:           newest != request.Archive || request.Archive.Generation < latest,
+		HasLatestBackup: newest.Generation == latest,
+		Lineage:         b.olderLineageNote(request.Archive),
+	}, nil
 }
 
 // CustodyAuthorization carries the offline evidence required to issue a grant.
@@ -370,6 +392,7 @@ type CustodyAuthorization struct {
 	Receipt           Receipt
 	Request           incidentfloor.RestoreRequest
 	AcceptOlder       bool
+	AbandonGeneration uint64
 	Fence, Previous   incidentfloor.FenceAttestation
 	Retirement        *incidentfloor.Retirement
 	CredentialReview  string
@@ -385,9 +408,10 @@ func AuthorizeIncidentRestore(
 			"use incident recovery for suspected compromise")
 	}
 	var unsigned incidentfloor.RestoreGrant
+	var abandonedCheckpoint string
 	var signed incidentfloor.SignedRestore
 	checkpoint, err := withCustodian(dir, func(state *custodyState) error {
-		return reserveCheckedGrant(ctx, dir, state, a, &unsigned)
+		return reserveCheckedGrant(ctx, dir, state, a, &unsigned, &abandonedCheckpoint)
 	}, func(state *custodyState) error {
 		// The issuance state has been fsynced before any signature is made.
 		key := ed25519.NewKeyFromSeed(state.Seed)
@@ -396,61 +420,68 @@ func AuthorizeIncidentRestore(
 		signed, err = incidentfloor.SignRestore(unsigned, key)
 		return err
 	})
+	if checkpoint == "" {
+		checkpoint = abandonedCheckpoint
+	}
 	return signed, checkpoint, err
 }
 
 func reserveCheckedGrant(
-	ctx context.Context, dir string, state *custodyState, a CustodyAuthorization, out *incidentfloor.RestoreGrant,
+	ctx context.Context, dir string, state *custodyState, a CustodyAuthorization,
+	out *incidentfloor.RestoreGrant, abandonedCheckpoint *string,
 ) error {
-	current, err := state.checkpoint()
-	if err != nil {
+	if err := state.requireCheckpoint(a.Checkpoint); err != nil {
 		return err
-	}
-	if a.Checkpoint == "" || a.Checkpoint != current {
-		return errors.New("supply --checkpoint matching the independently retained current custody checkpoint; " +
-			"reconcile any mismatch")
 	}
 	board, err := state.board(a.Request.Archive.Board)
 	if err != nil {
 		return err
 	}
-	grant, reuse, err := board.reserve(a)
+	key := ed25519.NewKeyFromSeed(state.Seed)
+	defer clear(key)
+	grant, reuse, err := board.reserve(a, key)
 	if err != nil {
 		return err
 	}
 	if err := grant.CheckTransferSize(); err != nil {
 		return err
 	}
-	if err := verifyCustodyImage(ctx, dir, board.Enrollment, a); err != nil {
+	if err := verifyCustodyImage(ctx, dir, board, a); err != nil {
 		return err
 	}
 	if !reuse {
+		if err := persistAbandonment(state, board, grant, key, abandonedCheckpoint); err != nil {
+			return err
+		}
 		board.Grants = append(board.Grants, grant)
 	}
 	*out = grant
 	return nil
 }
 
-func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGrant, bool, error) {
+func (b *custodyBoard) reserve(
+	a CustodyAuthorization, key ed25519.PrivateKey,
+) (incidentfloor.RestoreGrant, bool, error) {
 	choice, err := b.choice(a.Request)
 	if err != nil {
 		return incidentfloor.RestoreGrant{}, false, err
 	}
-	if choice.Older && !a.AcceptOlder {
-		return incidentfloor.RestoreGrant{}, false, fmt.Errorf("selected serial %d; newest verified serial %d: "+
-			"changes after the selected serial will be lost; explicitly accept the older cut",
-			choice.Selected.Serial, choice.Newest.Serial)
-	}
 	n := len(b.Grants)
 	if n > 0 && b.Grants[n-1].Request == a.Request {
-		last := b.Grants[n-1]
-		if last.Fence != a.Fence || last.CredentialReview != a.CredentialReview ||
-			!sameRetirement(last.Retirement, a.Retirement) {
-			return incidentfloor.RestoreGrant{}, false, errors.New("retry the exact reserved grant and its attestations")
-		}
-		return last, true, nil
+		grant, err := b.retryGrant(a)
+		return grant, true, err
+	}
+	if choice.Older && !a.AcceptOlder {
+		return incidentfloor.RestoreGrant{}, false, fmt.Errorf(
+			"selected generation %d serial %d; newest recorded generation %d serial %d: "+
+				"changes after the selected cut are lost; use --accept-older-cut to explicitly accept it",
+			choice.Selected.Generation, choice.Selected.Serial, choice.Newest.Generation, choice.Newest.Serial)
 	}
 	if err := b.checkNextChallenge(a); err != nil {
+		return incidentfloor.RestoreGrant{}, false, err
+	}
+	abandoned, err := b.nextGrantAbandonment(a, key)
+	if err != nil {
 		return incidentfloor.RestoreGrant{}, false, err
 	}
 	prior := b.highWater()
@@ -468,7 +499,8 @@ func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGra
 		Floor:            core.IncidentFloor{Number: prior + 1, Binding: hex.EncodeToString(binding[:])},
 		Issued:           time.Now().UTC(),
 	}
-	if n > 0 {
+	g.Abandoned = abandoned
+	if n > 0 && abandoned == nil {
 		g.PreviousFence = &a.Previous
 	}
 	return g, false, g.Validate()
@@ -482,24 +514,35 @@ func sameRetirement(a, b *incidentfloor.Retirement) bool {
 }
 
 func (b *custodyBoard) checkNextChallenge(a CustodyAuthorization) error {
-	if len(b.Grants) > 0 {
-		if err := a.Previous.Validate(); err != nil {
-			return errors.New("fence the earlier authorized destination before reserving another grant")
-		}
+	if a.Request.SuccessorSigner == "" || b.hasSigner(a.Request.SuccessorSigner) {
+		return errors.New("prepare a replacement request with a new generation-specific backup signer")
 	}
 	for _, grant := range b.Grants {
 		if grant.Request.Challenge == a.Request.Challenge {
+			if b.abandoned(grant.Floor.Number) != nil {
+				return errors.New("this restore grant was abandoned; prepare a new destination request")
+			}
 			return errors.New("challenge was already used; have the replacement generate a fresh one")
+		}
+		if grant.Request.SuccessorSigner == a.Request.SuccessorSigner {
+			return errors.New("prepare a replacement with a signer unused by any earlier grant")
 		}
 	}
 	return nil
 }
 
-func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollment, a CustodyAuthorization) error {
-	if err := VerifyReceipt(a.Receipt, e.BackupSigner); err != nil {
+func verifyCustodyImage(ctx context.Context, dir string, b *custodyBoard, a CustodyAuthorization) error {
+	generation := a.Request.Archive.Generation
+	signer, machineID, err := b.backupAuthority(generation)
+	if err != nil {
 		return err
 	}
-	if ArchiveIdentity(a.Receipt) != a.Request.Archive {
+	if err := VerifyReceipt(a.Receipt, signer); err != nil {
+		return err
+	}
+	archive := ArchiveIdentity(a.Receipt)
+	archive.Generation = generation
+	if archive != a.Request.Archive {
 		return errors.New("selected receipt is not the requested archive")
 	}
 	work, err := os.MkdirTemp(dir, ".custody-verify-")
@@ -517,7 +560,7 @@ func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollm
 		return err
 	}
 	archivedMachine := strings.TrimSpace(string(machine))
-	if archivedMachine != e.BackupHub {
+	if archivedMachine != machineID {
 		return errors.New("verified archive does not record the enrolled backup computer")
 	}
 	if a.Request.Mode == incidentfloor.SameComputerRebuild && a.Request.FormerMachine != archivedMachine {
@@ -527,7 +570,14 @@ func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollm
 	if err != nil {
 		return err
 	}
-	return incidentfloor.CheckRestoredImage(stage, cut.Limits, a.Request, hash)
+	if err := incidentfloor.CheckRestoredImage(stage, cut.Limits, a.Request, hash); err != nil {
+		return err
+	}
+	if enrolled := b.successor(generation); enrolled != nil &&
+		a.Request.SourceFloor != enrolled.Enrollment.Ready.Receipt.Floor {
+		return errors.New("archive protection floor does not match the enrolled backup signer")
+	}
+	return nil
 }
 
 func (b *custodyBoard) highWater() uint64 {
@@ -643,12 +693,19 @@ func (s *custodyState) checkHistory() error {
 		}
 		known := make(map[incidentfloor.Archive]bool, len(board.Archives))
 		for _, archive := range board.Archives {
-			if archive.Board != id || archive.Validate() != nil {
+			if archive.Board != id || archive.Validate() != nil ||
+				archive.Generation != 0 && board.successor(archive.Generation) == nil {
 				return errors.New("custody history has an invalid archive entry")
 			}
 			known[archive] = true
 		}
 		if err := checkCustodyGrants(id, board.Grants, known); err != nil {
+			return err
+		}
+		if err := board.checkAbandonmentHistory(s.Seed); err != nil {
+			return err
+		}
+		if err := board.checkSuccessorHistory(s.Seed); err != nil {
 			return err
 		}
 	}
@@ -662,8 +719,8 @@ func checkCustodyGrants(
 	seen := make(map[string]bool, len(grants))
 	for _, grant := range grants {
 		archive, challenge := grant.Request.Archive, grant.Request.Challenge
-		if grant.PriorNumber != prior || archive.Board != id || !known[archive] || !known[grant.Newest] ||
-			seen[challenge] || grant.Validate() != nil {
+		if grant.PriorNumber != prior || grant.Floor.Number != prior+1 || archive.Board != id ||
+			!known[archive] || !known[grant.Newest] || seen[challenge] || grant.Validate() != nil {
 			return errors.New("custody history has a missing or inconsistent issuance; do not promote the spare")
 		}
 		prior = grant.Floor.Number
@@ -674,6 +731,18 @@ func checkCustodyGrants(
 
 func (s *custodyState) active(dir string) bool {
 	return s.Machine == machineid.Fingerprint() && s.Profile == dir
+}
+
+func (s *custodyState) requireCheckpoint(checkpoint string) error {
+	current, err := s.checkpoint()
+	if err != nil {
+		return err
+	}
+	if checkpoint != current {
+		return errors.New("supply --checkpoint matching the independently retained current custody checkpoint; " +
+			"reconcile any mismatch")
+	}
+	return nil
 }
 
 func (s *custodyState) checkpoint() (string, error) {
