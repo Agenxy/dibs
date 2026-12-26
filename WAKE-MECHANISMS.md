@@ -585,6 +585,18 @@ record. The scratch boards received no unapproved hooks and received
 measurements. Installed GUI dispatch and live mailbox delivery remain outside
 this probe. [Probe details](docs/PROTOCOL.md#codex-delivery-probe-2026-12-24-utc)
 
+**Release survey, 2026-12-26 UTC.** The Codex rollout schemas and persistence
+policy match the December 24 source. In scratch app-servers, PATH Codex
+**0.177.4** and the bundled **0.180.0-alpha.5.1** on ChatGPT
+**26.1218.51550** both used paginated history by default and stored a
+matching `function_call` and `function_call_output` around a blocked MCP
+tool. Paginated history also wrote `item_completed/McpToolCall`. The
+bundled CLI's explicit legacy mode wrote `mcp_tool_call_end`. In both
+modes, the Dibs reader found the outstanding call before the tool returned
+and cleared it before the turn ended. These checks used a private
+`CODEX_HOME`. Earlier GUI and wire measurements keep their dates.
+[Source, installed versions and probe details](docs/PROTOCOL.md#harness-survey-2026-12-26-utc)
+
 The complete compatibility table is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 These measurements qualify catalog negotiation, not wake delivery.
 
