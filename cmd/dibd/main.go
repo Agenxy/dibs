@@ -617,7 +617,7 @@ func run() error {
 		RecoveryNonce: box.GuestRecoveryNonce,
 	}
 	mcpSrv.SetInvites(inviteService)
-	mux.Handle("/mcp", reportIncidentProtection(mcpSrv, *dir, *opts.requireIncidentFloor))
+	mux.Handle("/mcp", mcpSrv)
 	ws, err := web.New(eng)
 	if err != nil {
 		return err
@@ -653,7 +653,8 @@ func run() error {
 	registerNativeHumanAPI(mux, eng, human)
 	clients := &localtransport.Clients{}
 	registerClientTransports(mux, clients)
-	privateHandler := clients.Handler(fileRoutes(files, gate.wrap(mux)))
+	privateMux := reportIncidentProtection(mux, *dir, *opts.requireIncidentFloor)
+	privateHandler := clients.Handler(fileRoutes(files, gate.wrap(privateMux)))
 	srv := &http.Server{
 		Addr: listenAddr, Handler: privateHandler,
 		ConnContext: clients.ConnContext, ConnState: clients.ConnState,
