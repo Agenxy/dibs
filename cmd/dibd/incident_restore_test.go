@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Agenxy
 
+//go:build darwin || linux
+
 package main
 
 import (
@@ -27,6 +29,7 @@ import (
 	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 type protectedArchiveFixture struct {
@@ -192,7 +195,7 @@ func recordArchiveFixtureFolders(
 
 func runCustodyIntakeFixture(t *testing.T, ctx context.Context, bin string, args ...string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := procexec.Command(ctx, bin, args...)
 	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
 	return cmd.CombinedOutput()
 }
@@ -471,7 +474,7 @@ func authorizeRestoreThroughCLI(
 		"--reason", "previous writer exited", "--credential-review", "fixture authority reviewed", "--accept-older-cut",
 	}
 	assertCustodyAuthorizationGuards(t, ctx, f.custodian, bin, status.Checkpoint, args)
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := procexec.Command(ctx, bin, args...)
 	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
 	var description bytes.Buffer
 	cmd.Stderr = &description
@@ -508,7 +511,7 @@ func assertCustodyAuthorizationGuards(
 		if trial.flag == "--reason" {
 			rejected = append(rejected, "--credential-review", strings.Repeat(">", 1024))
 		}
-		cmd := exec.CommandContext(ctx, bin, rejected...)
+		cmd := procexec.Command(ctx, bin, rejected...)
 		cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
 		if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte(trial.want)) {
 			t.Fatalf("custody authorization must refuse %s: %v, %s", trial.flag, err, out)
@@ -576,7 +579,7 @@ func assertIncompleteRestoreCold(t *testing.T, home, final string) {
 
 func restoreFixtureCrash(t *testing.T, ctx context.Context, home, final, cold, file, phase string) {
 	t.Helper()
-	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestProtectedRestoreSurvivesEachPublicationExit$")
+	child := procexec.Command(ctx, os.Args[0], "-test.run=^TestProtectedRestoreSurvivesEachPublicationExit$")
 	child.Env = append(nativeProbeEnv(home, "", ""), "DIBS_MACHINE_ID="+restoreFixtureTarget,
 		"DIBS_TEST_RESTORE_EXIT="+phase, "DIBS_TEST_RESTORE_GRANT="+file,
 		"DIBS_TEST_RESTORE_FINAL="+final, "DIBS_TEST_RESTORE_COLD="+cold)
