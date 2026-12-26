@@ -115,18 +115,38 @@ func TestSystemServiceProgramChecksEveryAncestor(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("Unix ownership")
 	}
-	const program = "/usr/bin/true"
+	// The fixture is a canonical native executable, not a promise that a
+	// distribution installs true as a regular file rather than a symlink.
+	// Keep every-ancestor coverage on both Unix hosts; production still
+	// rejects aliases instead of silently resolving an administrator's path.
+	program, err := filepath.EvalSymlinks("/usr/bin/true")
+	if err != nil {
+		t.Fatal("setup: resolve native executable", err)
+	}
 	info, err := os.Lstat(program)
 	if err != nil {
 		t.Fatal("setup: native executable unavailable", err)
 	}
 	uid, _, known := systemFileIDs(info)
 	if !known || uid != 0 || !info.Mode().IsRegular() {
-		t.Fatal("setup: native executable is not a root-owned regular file")
+		t.Fatalf("setup: native executable %q is not a root-owned regular file: mode=%s uid=%d known=%t",
+			program, info.Mode(), uid, known)
 	}
+	t.Logf("canonical native executable fixture: path=%s mode=%s uid=%d", program, info.Mode(), uid)
 	old := systemACLCheck
 	t.Cleanup(func() { systemACLCheck = old })
 	who := systemServiceIdentity{uid: "4242", gid: "4242", groups: []string{"4242"}}
+	systemACLCheck = func(string) error { return nil }
+	if err := systemProgramProtection(program, who); err != nil {
+		t.Fatal("setup: canonical native executable or its ancestors are not protected", err)
+	}
+	alias := filepath.Join(t.TempDir(), "program-alias")
+	if err := os.Symlink(program, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := systemProgramProtection(alias, who); err == nil || !strings.Contains(err.Error(), "symlink protection") {
+		t.Fatal("resolving the fixture weakened production alias refusal", err)
+	}
 	for current := program; ; current = filepath.Dir(current) {
 		fault := current
 		seen := false
