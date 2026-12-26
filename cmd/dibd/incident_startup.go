@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/incidentfloor"
 )
@@ -35,7 +38,25 @@ func prepareIncidentMode(dir string, limits core.Limits, protected, relocate boo
 	if protected {
 		return incidentfloor.Prepare(dir, limits)
 	}
+	if relocate {
+		if err := checkRelocatingRestore(dir); err != nil {
+			return err
+		}
+	}
 	return incidentfloor.RequireMode(dir, false)
+}
+
+// Check before startup creates any files, then again under the writer lock
+// before replay. Restore completion also checks before removing the cold marker.
+func checkRelocatingRestore(dir string) error {
+	_, err := os.Lstat(filepath.Join(dir, boardbackup.RestoreMarker))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return incidentfloor.CheckLegacyFenceRemoval(dir)
 }
 
 func verifyIncidentMode(dir string, state *core.State, protected bool) error {

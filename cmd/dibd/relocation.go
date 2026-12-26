@@ -84,6 +84,11 @@ func prepareBoardDirectory(dir string, check, relocate bool) error {
 	if err := boardbackup.CheckRestoreStart(dir, relocate && !check); err != nil {
 		return err
 	}
+	if relocate && !check {
+		if err := checkRelocatingRestore(dir); err != nil {
+			return err
+		}
+	}
 	if err := checkPendingRelocationStart(dir, relocate && !check); err != nil {
 		return err
 	}

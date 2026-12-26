@@ -19,13 +19,13 @@ import (
 
 func TestBackupInventoryNamesOnly(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"node_id", "harness-nonces.json", ".nonces-123", "rollback-1", "unknown-credential"} {
+	for _, name := range []string{"node_id", "harness-nonces.json", ".nonces-123", "rollback-1", "unknown-credential", "auth.key"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("private fixture"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, err := InspectInventory(dir)
-	if err != nil || got.Unknown != 1 || !reflect.DeepEqual(got.Sample, []string{"unknown-credential"}) {
+	if err != nil || got.Unknown != 2 || !reflect.DeepEqual(got.Sample, []string{"auth.key", "unknown-credential"}) {
 		t.Fatalf("inventory: %v %v", got, err)
 	}
 }
@@ -84,6 +84,8 @@ func TestFilterNoncesRetainsLiveMailboxAndScopedChoice(t *testing.T) {
 // Anything else joined to such a variable must be classified, so a new board
 // file cannot reach a release that then refuses to upgrade the board.
 var otherDirectories = map[string][]string{
+	// Store.dir is the outside incident authority, independent of the board.
+	"internal/incidentfloor/store.go":    {"auth.key"},
 	"cmd/dibs/antigravitymigration.go":   {"plugins", "mcp_config.json"},
 	"cmd/dibs/antigravitypermissions.go": {"config.json", "mcp_config.json"},
 	"cmd/dibs/codexplugin_files.go":      {"receipt.json", ".receipt-123"},

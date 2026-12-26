@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -15,9 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
 )
@@ -70,6 +74,90 @@ func TestLegacyUnfenceStillWorksThroughDaemonCommand(t *testing.T) {
 	if fence, err := paths.ReadBoardFence(dir); err != nil || fence != nil {
 		t.Fatalf("legacy fence was not cleared: %+v, %v", fence, err)
 	}
+}
+
+func TestBoardHomeMaintenanceThroughDaemonCommand(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("real relocation fixture requires Unix host authority")
+	}
+	t.Run("legacy", func(t *testing.T) {
+		dir := privateDaemonFixtureDir(t)
+		bootIncidentFixture(t, dir, dir, "")
+		writeFixtureFence(t, dir)
+		if out, err := runFixtureUnfence(t, dir, dir); err != nil || !strings.Contains(out, "Cleared the hub fence") {
+			t.Fatalf("could not unfence board with HOME equal to its directory: %v, %q", err, out)
+		}
+		marker := prepareBoardHomeRestore(t, dir)
+		bootIncidentFixture(t, dir, dir, "", "-relocate")
+		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("daemon did not finish the verified restore: %v", err)
+		}
+		bootIncidentFixture(t, dir, dir, "")
+	})
+	t.Run("protected", func(t *testing.T) {
+		dir := privateDaemonFixtureDir(t)
+		bootIncidentFixture(t, privateDaemonFixtureDir(t), dir, "", "-require-incident-floor")
+		writeFixtureFence(t, dir)
+		before := fixtureBoardBytes(t, dir)
+		if out, err := runFixtureUnfence(t, dir, dir); err == nil || !strings.Contains(out, "signed custodian recovery") {
+			t.Fatalf("protected unfence did not refuse: %v, %q", err, out)
+		}
+		if !maps.Equal(before, fixtureBoardBytes(t, dir)) {
+			t.Fatal("refused unfence changed the protected board")
+		}
+		// Test relocation independently of the separate promotion fence.
+		if err := paths.RemoveBoardFence(dir); err != nil {
+			t.Fatal(err)
+		}
+		prepareBoardHomeRestore(t, dir)
+		if err := os.Remove(filepath.Join(dir, "lock")); err != nil {
+			t.Fatal(err)
+		}
+		before = fixtureBoardBytes(t, dir)
+		bootIncidentFixture(t, dir, dir, "signed custodian recovery", "-relocate")
+		if !maps.Equal(before, fixtureBoardBytes(t, dir)) {
+			t.Fatal("refused relocation changed the protected board")
+		}
+	})
+}
+
+func prepareBoardHomeRestore(t *testing.T, dir string) string {
+	t.Helper()
+	node, err := os.ReadFile(filepath.Join(dir, "node_id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(dir, "ledger.jsonl")
+	_, head, err := ledger.Verify(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := ledger.VerifiedSerial(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, boardbackup.RestoreMarker)
+	raw, err := json.Marshal(struct {
+		State string                 `json:"state"`
+		Cut   boardbackup.ReceiptCut `json:"cut"`
+	}{"verified", boardbackup.ReceiptCut{Node: string(node), Serial: serial, Head: head}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, machineFile), []byte(strings.Repeat("a", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv(machineid.EnvOverride, "incident-daemon-test")
+	// The relocation fixture already knows the destination, independently
+	// of the copied board's placement files.
+	if err := hostidentity.Bind(string(node), strings.Repeat("b", 64), []string{privateDaemonFixtureDir(t)}); err != nil {
+		t.Fatal(err)
+	}
+	return marker
 }
 
 func TestUnfenceRefusesUnreadableIncidentEvidence(t *testing.T) {
