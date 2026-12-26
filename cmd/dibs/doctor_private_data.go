@@ -16,6 +16,7 @@ import (
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
+	"github.com/agenxy/dibs/internal/privatelog"
 )
 
 type doctorPrivatePaths []string
@@ -76,6 +77,7 @@ func (d *diagnosis) auditPrivateData(dir string) {
 	if !localtransport.Supported() {
 		return
 	}
+	d.auditServiceLogSizes(dir)
 	seen := map[string]bool{}
 	count := 0
 	incomplete := false
@@ -223,7 +225,12 @@ func (d *diagnosis) willTightenSelectedIPC(root privateAuditRoot, path string, e
 }
 
 func isPrivateServiceLog(name string) bool {
-	return name == "dibd.log" || name == "host-bridge.log" || name == "backup.log" ||
+	for _, reserved := range privatelog.ServiceLogNames() {
+		if name == reserved {
+			return true
+		}
+	}
+	return name == "host-bridge.log" || name == "backup.log" ||
 		(strings.HasSuffix(name, ".log") && (strings.HasPrefix(name, "dibd.fallback-") ||
 			strings.HasPrefix(name, "host-bridge.fallback-") || strings.HasPrefix(name, "backup.fallback-")))
 }

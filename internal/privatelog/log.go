@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
 	"github.com/agenxy/dibs/internal/localtransport"
@@ -48,6 +49,8 @@ func discard(reason error) (*os.File, error) {
 // duplicated crash output. Call before opening the listener or logging setup
 // errors; help and read-only commands must never call it.
 func Configure(dir, name string) {
+	serviceOutput.mu.Lock()
+	defer serviceOutput.mu.Unlock()
 	f, warning := Open(dir, name)
 	if f == nil {
 		return
@@ -58,17 +61,36 @@ func Configure(dir, name string) {
 		return
 	}
 	f = stable
-	defer func() { _ = f.Close() }()
-	err := debug.SetCrashOutput(f, debug.CrashOptions{})
-	redirectErr := redirect(f)
-	if redirectErr != nil {
-		return
-	} // do not write a warning to an unsafe old fd
-	if err != nil {
-		slog.Warn("independent crash log unavailable", "err", err)
+	var current *rotation
+	if name == "dibd.log" && warning == nil {
+		limit, err := strconv.ParseInt(rotationThreshold, 10, 64)
+		if err != nil || limit < 1 {
+			limit = ThresholdBytes
+		}
+		current = &rotation{file: f, path: filepath.Join(dir, name), limit: limit}
+		// No output is appended before the oversized startup file is rotated.
+		current.check()
+		f = current.file
+	}
+	crashErr := debug.SetCrashOutput(f, debug.CrashOptions{})
+	if err := redirect(f); err != nil {
+		_ = f.Close()
+		return // do not write a warning to an unsafe old fd
+	}
+	if serviceOutput.current != nil {
+		_ = serviceOutput.current.file.Close()
+	}
+	serviceOutput.current = current
+	if current == nil {
+		_ = f.Close() // stdout, stderr and crash output own their duplicates
+	}
+	if crashErr != nil {
+		slog.New(slog.NewTextHandler(os.Stderr, nil)).Warn("independent crash log unavailable", "err", crashErr)
 	}
 	if warning != nil {
-		slog.Warn("private service log fallback", "err", warning)
+		// The previous default logger may already wrap Writer. Do not recurse
+		// into its mutex during a second Configure call.
+		slog.New(slog.NewTextHandler(os.Stderr, nil)).Warn("private service log fallback", "err", warning)
 	}
 }
 

@@ -5,6 +5,16 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Private daemon logs rotate after 20 MiB, retaining three older files. Size
+  is checked before startup appends and after managed log writes; direct
+  stdout/stderr and runtime writes count at the next check. This is a threshold,
+  not a hard disk ceiling. Rotation rebinds stdout, stderr and independent
+  crash output, refuses unsafe archives, and warns once without stopping the
+  board if rotation fails. Doctor reports current and retained log sizes.
+  Console/journal logging and fallback/bridge/backup logs are unchanged.
+
 ### Added
 
 - A service can require protected startup using `dibd -require-incident-floor`.

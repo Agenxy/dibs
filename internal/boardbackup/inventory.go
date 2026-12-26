@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/agenxy/dibs/internal/privatelog"
 )
 
 type fileKind uint8
@@ -170,6 +172,14 @@ func operatorPlistCopy(name string) bool {
 func classification(name string) (fileClass, bool) {
 	if class, ok := dataFiles[name]; ok {
 		return class, true
+	}
+	for _, log := range privatelog.ServiceLogNames() {
+		if name == log {
+			return fileClass{omitted, "regenerable service log"}, true
+		}
+	}
+	if NumericTemp(name, privatelog.RotationTempPrefix) {
+		return fileClass{omitted, "private in-flight service log rotation"}, true
 	}
 	if strings.HasPrefix(name, "rollback-") || strings.HasPrefix(name, ".rollback-") {
 		return fileClass{softwareRollback, "old binaries and release assets"}, true
