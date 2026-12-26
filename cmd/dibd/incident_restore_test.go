@@ -61,7 +61,7 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context) protectedArc
 		t.Fatal(err)
 	}
 	enrollment, err := boardbackup.EnrollIncidentBoard(custodian,
-		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: signer})
+		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: signer, BackupHub: cut.Machine})
 	if err != nil {
 		t.Fatal(err)
 	}

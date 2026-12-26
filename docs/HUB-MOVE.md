@@ -568,7 +568,9 @@ by adding the flag.
 
 ### Enroll offline recovery before planned conversion
 
-Set up the normal backup recipient and hub receipt signer first. Keep the
+Set up the normal backup recipient and receipt signer for the intended
+serving computer first. When converting during a move, this is the
+destination. The stopped cut still comes from the original source. Keep the
 recovery age identity and a separate restore-signing custodian out of the
 hub and archive storage accounts. Run the custodian commands as the
 operator of the offline custody computer. The custody directory is
@@ -739,7 +741,10 @@ authorizes its promotion to one replacement.
    profiles at the new board. Configure the separate receiver directory,
    new backup signer and enrollment before resuming scheduled backups.
    Retain the old pinned backup enrollment to verify previously recorded
-   archives.
+   archives. This ordinary-restore protocol authenticates those archives
+   with the signer enrolled during planned conversion. Authorizing a
+   successor signer for a later protected restore requires a separately
+   reviewed custody enrollment without resetting the issuance floor.
 
 #### Custodian failover and lost signing key
 

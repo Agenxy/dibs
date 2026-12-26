@@ -120,8 +120,8 @@ func InstallConversionCustody(dir string, cut Cut, custody Custodian) error {
 	if custody.Enrollment.Enrollment.Source != cut {
 		return errors.New("signed custody enrollment does not match the actual stopped-source cut")
 	}
-	if machineid.Fingerprint() == "" {
-		return errors.New("configure a stable serving computer identity before enrolling custody")
+	if machineid.Fingerprint() != custody.Enrollment.Enrollment.BackupHub {
+		return errors.New("signed custody enrollment names a different serving computer for backups")
 	}
 	store, err := ForProfile(dir)
 	if err != nil {
@@ -158,7 +158,8 @@ func (s Store) conversionCustody(cut Cut) (*Custodian, error) {
 	if err != nil {
 		return nil, fmt.Errorf("install the independently pinned signed custody enrollment before conversion: %w", err)
 	}
-	if rec.Phase != custodied || rec.Custody.Enrollment.Enrollment.Source != cut {
+	if rec.Phase != custodied || rec.Custody.Enrollment.Enrollment.Source != cut ||
+		rec.Custody.Enrollment.Enrollment.BackupHub != rec.Machine {
 		return nil, errors.New("custody enrollment does not authorize this stopped-source cut")
 	}
 	return rec.Custody, nil

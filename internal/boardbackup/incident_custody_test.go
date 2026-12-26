@@ -29,9 +29,12 @@ func TestIncidentCustodyColdTakeoverNeedsCurrentCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enrollment := incidentfloor.Enrollment{Version: 1, BackupSigner: first.Pin, Source: incidentfloor.Cut{
-		Version: 1, Board: "fixture", Snapshot: "none", KeyID: strings.Repeat("b", 64), Machine: strings.Repeat("a", 32),
-	}}
+	enrollment := incidentfloor.Enrollment{
+		Version: 1, BackupSigner: first.Pin, BackupHub: strings.Repeat("a", 32),
+		Source: incidentfloor.Cut{
+			Version: 1, Board: "fixture", Snapshot: "none", KeyID: strings.Repeat("b", 64), Machine: strings.Repeat("a", 32),
+		},
+	}
 	if _, err := EnrollIncidentBoard(active, enrollment); err != nil {
 		t.Fatal(err)
 	}

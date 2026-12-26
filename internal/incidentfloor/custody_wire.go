@@ -29,6 +29,7 @@ type Enrollment struct {
 	Version      int    `json:"version"`
 	Source       Cut    `json:"source"`
 	BackupSigner string `json:"backup_signer"`
+	BackupHub    string `json:"backup_hub"`
 }
 
 // SignedEnrollment carries the initial board enrollment and its custody signature.
@@ -118,6 +119,9 @@ func DecodeSignedRestore(raw []byte) (SignedRestore, error) {
 func (e Enrollment) Validate() error {
 	if e.Version != 1 {
 		return errors.New("unknown custody enrollment version")
+	}
+	if !hexDigest(e.BackupHub, 32) {
+		return errors.New("custody enrollment must name the computer that will sign backups")
 	}
 	if _, err := publicKey(e.BackupSigner); err != nil {
 		return err

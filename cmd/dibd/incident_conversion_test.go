@@ -247,7 +247,10 @@ func enrollFixtureCustody(t *testing.T, home, dir, machine string, cut incidentf
 		t.Fatal(err)
 	}
 	pin := base64.StdEncoding.EncodeToString(pub)
-	cert, err := incidentfloor.SignEnrollment(incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: pin}, key)
+	t.Setenv(machineid.EnvOverride, machine)
+	cert, err := incidentfloor.SignEnrollment(incidentfloor.Enrollment{
+		Version: 1, Source: cut, BackupSigner: pin, BackupHub: machineid.Fingerprint(),
+	}, key)
 	if err != nil {
 		t.Fatal(err)
 	}

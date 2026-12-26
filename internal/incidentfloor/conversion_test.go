@@ -70,7 +70,7 @@ func installConversionFixtureCustody(t *testing.T, dir string, cut Cut) {
 		t.Fatal(err)
 	}
 	pin := base64.StdEncoding.EncodeToString(pub)
-	signed, err := SignEnrollment(Enrollment{Version: 1, Source: cut, BackupSigner: pin}, keySeed)
+	signed, err := SignEnrollment(Enrollment{Version: 1, Source: cut, BackupSigner: pin, BackupHub: machineid.Fingerprint()}, keySeed)
 	if err != nil {
 		t.Fatal(err)
 	}

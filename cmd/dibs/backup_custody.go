@@ -119,11 +119,9 @@ func custodyEnroll(dir, cutFile, backupEnrollment string) error {
 	if err != nil {
 		return err
 	}
-	if cut.Machine == "" || cut.Machine != backup.Hub {
-		return errors.New("backup enrollment does not name the computer which supplied the stopped cut")
-	}
 	signed, err := boardbackup.EnrollIncidentBoard(dir,
-		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: backup.Signer})
+		// The stopped cut identifies the old writer; the backup pin is for the serving destination.
+		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: backup.Signer, BackupHub: backup.Hub})
 	if err != nil {
 		return err
 	}

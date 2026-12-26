@@ -361,6 +361,13 @@ func verifyCustodyImage(ctx context.Context, dir string, e incidentfloor.Enrollm
 	if err != nil {
 		return err
 	}
+	machine, err := localtransport.ReadPrivateSingleFile(filepath.Join(stage, "machine"))
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(machine)) != e.BackupHub {
+		return errors.New("verified archive does not record the enrolled backup computer")
+	}
 	hash, err := RestoreImageDigest(stage)
 	if err != nil {
 		return err
