@@ -290,6 +290,9 @@ const CodexAppEpochMetaKey = "com.dibs/codex_app_epoch"
 // CodexContactMetaKey authorizes read-only joined ChatGPT contact checks.
 const CodexContactMetaKey = "com.dibs/codex_contact_observation"
 
+// CodexQueueOpenMetaKey opts into separate queue admission and app-open reports.
+const CodexQueueOpenMetaKey = "com.dibs/codex_queue_open_receipt"
+
 // serveWakeSubscription holds one stream open for one host's bridge and
 // pushes each wake request the hub decides on for that host as a
 // resources/updated notification whose _meta is the request. The bridge runs
@@ -315,10 +318,11 @@ func (s *Server) serveWakeSubscription(w http.ResponseWriter, r *http.Request, r
 	codexStartup, _ := p.Meta[CodexStartupObservationMetaKey].(bool)
 	codexEpoch, _ := p.Meta[CodexAppEpochMetaKey].(bool)
 	codexContact, _ := p.Meta[CodexContactMetaKey].(bool)
+	codexQueueOpen, _ := p.Meta[CodexQueueOpenMetaKey].(bool)
 	reqs, release, err := s.eng.AttachHostBridgeCapabilities(
 		host, harnesses, wakeCooldownsIn(p.Meta), awayOpenIn(p.Meta),
 		native, nativeOnly, backgroundOnly, scoped && antigravity, scoped && claude,
-		scoped && codex, scoped && codexStartup, scoped && codexEpoch, scoped && codexContact)
+		scoped && codex, scoped && codexStartup, scoped && codexEpoch, scoped && codexContact, scoped && codexQueueOpen)
 	if err != nil {
 		writeRPC(w, http.StatusBadRequest, req.ID, nil, &rpcError{
 			Code: -32602, Message: WakeURI + " subscription requires the bridge's host in _meta['" + HostMetaKey + "']",
@@ -434,6 +438,10 @@ func wakeResourceMeta(wr engine.WakeRequest) map[string]any {
 		meta["antigravity_attestation"] = wr.Attestation
 		meta["antigravity_binding"] = wr.AntigravityBinding
 	}
+	if wr.TrackQueueOpen {
+		meta["track_queue_open"] = true
+	}
+
 	if wr.CodexCheck != nil {
 		meta["codex_check"] = wr.CodexCheck
 	}

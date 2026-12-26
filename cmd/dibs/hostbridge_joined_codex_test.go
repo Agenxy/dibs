@@ -144,7 +144,7 @@ func archivedCodexWakeEngine(t *testing.T, host string) *engine.Engine {
 	return eng
 }
 
-func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *httptest.Server {
+func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult, skew ...time.Duration) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.Handle("POST /mcp", mcp.New(eng))
 	mux.HandleFunc("POST /api/wake-owed", func(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +166,17 @@ func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *h
 	})
 	mux.HandleFunc("POST /api/wake-result", func(w http.ResponseWriter, r *http.Request) {
 		var report engine.WakeResult
-		if json.NewDecoder(r.Body).Decode(&report) != nil || !eng.ReportJoinedHostWakeResult(r.Context(), report) {
+		if json.NewDecoder(r.Body).Decode(&report) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if o := report.CodexObservation; len(skew) > 0 && o != nil && o.Contact != nil {
+			o.Contact.ObservedAt = o.Contact.ObservedAt.Add(skew[0])
+			if !o.Contact.StartedAt.IsZero() {
+				o.Contact.StartedAt = o.Contact.StartedAt.Add(skew[0])
+			}
+		}
+		if !eng.ReportJoinedHostWakeResult(r.Context(), report) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -191,14 +201,19 @@ func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *h
 }
 
 func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
-	verifyJoinedCodexTurnFailures(t, false)
+	verifyJoinedCodexTurnFailures(t, false, 0)
 }
 
 func TestJoinedCodexHeldContactWaitsForAnotherRunningTurn(t *testing.T) {
-	verifyJoinedCodexTurnFailures(t, true)
+	for _, tc := range []struct {
+		name string
+		skew time.Duration
+	}{{"same-clock", 0}, {"ahead", 5 * time.Minute}, {"behind", -5 * time.Minute}} {
+		t.Run(tc.name, func(t *testing.T) { verifyJoinedCodexTurnFailures(t, true, tc.skew) })
+	}
 }
 
-func verifyJoinedCodexTurnFailures(t *testing.T, busy bool) {
+func verifyJoinedCodexTurnFailures(t *testing.T, busy bool, skew time.Duration) {
 	t.Helper()
 	const host = "joined-workstation"
 	app := testcodexipc.Start(t, "sequence", nil)
@@ -215,7 +230,7 @@ func verifyJoinedCodexTurnFailures(t *testing.T, busy bool) {
 		t.Fatal(err)
 	}
 	reports := make(chan engine.WakeResult, 8)
-	hub := joinedCodexWakeHub(eng, reports)
+	hub := joinedCodexWakeHub(eng, reports, skew)
 	defer func() {
 		cancel()
 		hub.Close()

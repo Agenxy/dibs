@@ -21,6 +21,7 @@ import (
 	"github.com/agenxy/dibs/internal/humanask"
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/testcodexipc"
+	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
 func TestWake835ActualJoinedFailedColdOpen(t *testing.T) {
@@ -69,11 +70,18 @@ func verifyJoinedColdOpen(t *testing.T, busy bool) {
 		}
 	}
 	open := make(chan string, 1)
+	finishOpen := make(chan struct{})
+	releaseOpen := sync.OnceFunc(func() { close(finishOpen) })
+	defer releaseOpen()
 	b.show = harnessenv.Shower{
 		Holds: func(string) bool { return false },
 		Open: func(argv []string) error {
 			prepareOpenTool()
 			open <- strings.Join(argv, " ")
+			select {
+			case <-finishOpen:
+			case <-ctx.Done():
+			}
 			return errors.New("PRIVATE-FIXTURE-OPEN-ERROR")
 		},
 	}
@@ -88,10 +96,28 @@ func verifyJoinedColdOpen(t *testing.T, busy bool) {
 		t.Fatal("setup: queued fallback did not attempt the original thread's app open")
 	}
 
+	// A command may finish at the end of its delivery budget. The hub must
+	// already have the queue admission while the app-open callback is blocked.
+	accepted := wake835Report(t, ctx, client, func(r wake835Receipt) bool {
+		return r.status == 200 && r.result.OK && r.result.NativeDelivery != ""
+	})
+	if accepted.result.NativeDelivery == "accepted" || accepted.result.NativeDelivery == "steered" {
+		t.Fatalf("the cold wake was reported as native input: %+v", accepted.result)
+	}
+	releaseOpen()
+	opened := wake835Report(t, ctx, client, func(r wake835Receipt) bool {
+		return r.result.QueueOpenResult != ""
+	})
+	if opened.status != 200 || opened.result.QueueOpenResult != "failed" || opened.result.ID != accepted.result.ID {
+		t.Fatalf("the open result did not match the previously acknowledged queue admission: %+v", opened)
+	}
+	receipt := wake835Report(t, ctx, client, func(r wake835Receipt) bool {
+		return r.result.CodexObservation != nil && r.result.CodexObservation.Contact != nil
+	})
+	if !busy && receipt.result.CodexObservation.Contact.Queue != wakeexec.QueueContactReady {
+		t.Fatalf("the issuing host did not find the exact retained input and a quiet thread: %+v", receipt.result.CodexObservation.Contact)
+	}
 	if busy {
-		receipt := wake835Report(t, ctx, client, func(r wake835Receipt) bool {
-			return r.result.CodexObservation != nil && r.result.CodexObservation.Contact != nil
-		})
 		observation := receipt.result.CodexObservation.Contact
 		raw, _ := json.Marshal(receipt.result.CodexObservation)
 		if receipt.status != 200 || !observation.StartedAt.Equal(started) || strings.Contains(string(raw), "PRIVATE-OPEN-CALL") {

@@ -12,20 +12,33 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
 func TestJoinedCodexAcceptedContactChecksDestinationTurn(t *testing.T) {
-	for _, scenario := range []string{"busy", "quiet", "mail-read", "old-bridge"} {
+	for _, scenario := range []string{"busy", "ahead", "behind", "quiet", "mail-read", "old-bridge"} {
 		t.Run(scenario, func(t *testing.T) {
 			verifyJoinedCodexAcceptedContact(t, scenario)
 		})
 	}
 }
 
-func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
+const (
+	joinedContactHost   = "joined-contact-test"
+	joinedContactThread = "a79f38c1-cb8c-4325-83fc-6c18720afac6"
+)
+
+type joinedCodexContactFixture struct {
+	e              *Engine
+	ctx, joined    context.Context
+	worker, sender string
+	do             func(context.Context, core.Op) core.Result
+	receive        func(string) WakeRequest
+}
+
+func newJoinedCodexContactFixture(t *testing.T, modern bool) joinedCodexContactFixture {
 	t.Helper()
-	const host = "joined-contact-test"
-	const thread = "a79f38c1-cb8c-4325-83fc-6c18720afac6"
+	host, thread := joinedContactHost, joinedContactThread
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	e := New(core.NewState("hub", core.DefaultLimits()), &memLedger{}, deadProber{})
 	e.SetHostID("hub")
@@ -41,7 +54,7 @@ func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeAuth()
+	t.Cleanup(closeAuth)
 	do := func(ctx context.Context, op core.Op) core.Result {
 		t.Helper()
 		r, err := e.Do(ctx, &op)
@@ -56,11 +69,11 @@ func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
 	})["token"].(string)
 	sender := do(ctx, core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
 	requests, detach, err := e.AttachHostBridgeCapabilities(host, []string{"codex"}, nil, 0,
-		true, true, true, false, false, true, false, false, scenario != "old-bridge")
+		true, true, true, false, false, true, false, false, modern, modern)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer detach()
+	t.Cleanup(detach)
 	receive := func(stage string) WakeRequest {
 		t.Helper()
 		select {
@@ -71,6 +84,16 @@ func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
 			return WakeRequest{}
 		}
 	}
+	return joinedCodexContactFixture{e, ctx, joined, worker, sender, do, receive}
+}
+
+func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
+	t.Helper()
+	f := newJoinedCodexContactFixture(t, scenario != "old-bridge")
+	e, ctx, joined := f.e, f.ctx, f.joined
+	worker, sender, do, receive := f.worker, f.sender, f.do, f.receive
+	host, thread := joinedContactHost, joinedContactThread
+
 	id := do(ctx, core.Op{
 		Kind: core.OpSendMessage, Token: sender, To: "worker",
 		MsgType: core.MsgRequest, Body: "joined contact marker",
@@ -134,12 +157,20 @@ func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
 		}
 	}
 	active := time.Time{}
-	if scenario == "busy" {
-		active = now.Add(-6 * time.Hour)
+	var skew time.Duration
+	switch scenario {
+	case "ahead":
+		skew = 5 * time.Minute
+	case "behind":
+		skew = -5 * time.Minute
+	}
+	busy := scenario == "busy" || skew != 0
+	if busy {
+		active = now.Add(skew - 6*time.Hour)
 	}
 	raw, err := json.Marshal(map[string]any{"id": probe.ID, "host": host, "codex_observation": map[string]any{
 		"nonce":   probe.CodexCheck.Nonce,
-		"contact": map[string]any{"started_at": active, "observed_at": time.Now()},
+		"contact": map[string]any{"started_at": active, "observed_at": time.Now().Add(skew)},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -165,8 +196,11 @@ func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
 		if err != nil {
 			t.Fatalf("contact observation did not settle: %v", err)
 		}
-		if scenario == "quiet" && r["alerts"] == 1 || scenario == "busy" && r["alerts"] == 0 && r["busy"] == true {
+		if scenario == "quiet" && r["alerts"] == 1 || busy && r["alerts"] == 0 && r["busy"] == true {
 			break
+		}
+		if busy && r["alerts"] != 0 {
+			t.Fatalf("the joined clock offset %v caused a false contact alert: %v", skew, r)
 		}
 		if scenario == "mail-read" && r["checking"] == false {
 			if r["alerts"] != 0 {
@@ -179,5 +213,166 @@ func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
 			t.Fatalf("wrong outcome for %s: %v", scenario, r)
 		case <-time.After(10 * time.Millisecond):
 		}
+	}
+}
+
+// The joined clock dates the exact item and the host's sample. Exercise the
+// authenticated result endpoint with both stamps shifted together, as if the
+// two boards' clocks disagree. The hub's request and receive times remain real.
+func TestJoinedFailedQueueOpenWithClockOffset(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		skew time.Duration
+	}{{"ahead", 5 * time.Minute}, {"behind", -5 * time.Minute}} {
+		t.Run(tc.name, func(t *testing.T) {
+			verifyJoinedFailedQueueOpenWithClockOffset(t, tc.skew)
+		})
+	}
+}
+
+func verifyJoinedFailedQueueOpenWithClockOffset(t *testing.T, skew time.Duration) {
+	t.Helper()
+	f := newJoinedCodexContactFixture(t, true)
+	f.do(f.ctx, core.Op{
+		Kind: core.OpSendMessage, Token: f.sender, To: "worker",
+		MsgType: core.MsgRequest, Body: "queued contact marker",
+	})
+	wr := f.receive("cold input")
+	if wr.ReadOnly() || wr.Thread != joinedContactThread {
+		t.Fatalf("setup: wrong wake: %+v", wr)
+	}
+	send := func(fields map[string]any, id uint64) bool {
+		t.Helper()
+		fields["host"], fields["id"] = joinedContactHost, id
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report WakeResult
+		if err := json.Unmarshal(raw, &report); err != nil {
+			t.Fatal(err)
+		}
+		return f.e.ReportJoinedHostWakeResult(f.joined, report)
+	}
+
+	issued := time.Now().Add(skew).UTC()
+	// Send both spellings so the regression can be run on the baseline with
+	// its single result as well as on the negotiated two-result protocol.
+	if !send(map[string]any{
+		"ok": true, "native_delivery": wakeexec.QueueOnly,
+		"queued_input_at": issued, "failed_queue_open": issued,
+	}, wr.ID) {
+		t.Fatal("setup: queue admission was refused")
+	}
+	wire, err := json.Marshal(wr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usesSeparateResult := strings.Contains(string(wire), `"track_queue_open":true`)
+	if usesSeparateResult {
+		owed, err := f.e.HostWakeOwed(f.joined, wr.ID, joinedContactHost)
+		if err != nil || !owed {
+			t.Fatalf("queue acknowledgment removed the original open fence: %v / %v", owed, err)
+		}
+		if !send(map[string]any{"queue_open_result": "failed"}, wr.ID) {
+			t.Fatal("the admitted queue receipt did not accept its open failure")
+		}
+		if send(map[string]any{"queue_open_result": "failed"}, wr.ID) {
+			t.Fatal("an open failure replay was accepted")
+		}
+	}
+	probe := f.receive("joined failed-open queue observation")
+	for !probe.ReadOnly() {
+		if !send(map[string]any{"ok": true, "native_delivery": "settled"}, probe.ID) {
+			t.Fatalf("setup: could not settle concurrent wake %+v", probe)
+		}
+		probe = f.receive("joined failed-open queue observation")
+	}
+	if probe.CodexCheck == nil || !probe.CodexCheck.QueueIssuedAt.Equal(issued) {
+		t.Fatalf("the hub changed the destination's exact queue receipt time: %+v", probe)
+	}
+	if !send(map[string]any{"codex_observation": map[string]any{
+		"nonce":   probe.CodexCheck.Nonce,
+		"contact": map[string]any{"observed_at": time.Now().Add(skew), "queue": wakeexec.QueueContactReady},
+	}}, probe.ID) {
+		t.Fatal("the joined bridge's quiet queue result was refused")
+	}
+	for {
+		r, err := f.e.query(f.ctx, func() core.Result {
+			return core.Result{"alerts": len(f.e.state.Contacts)}
+		})
+		if err != nil {
+			t.Fatalf("no failed-open contact after %v clock offset: %v", skew, err)
+		}
+		if r["alerts"] == 1 {
+			break
+		}
+		select {
+		case <-f.ctx.Done():
+			t.Fatalf("no failed-open contact after %v clock offset: %v", skew, r)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestJoinedNativeTurnReceiptUsesHubClockForContactAndAge(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		skew  time.Duration
+		read  bool
+		watch bool
+	}{
+		{"board-contact-after-offer", 45 * time.Minute, true, false},
+		{"new-receipt-with-old-host-clock", -45 * time.Minute, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJoinedCodexContactFixture(t, true)
+			id := f.do(f.ctx, core.Op{
+				Kind: core.OpSendMessage, Token: f.sender, To: "worker",
+				MsgType: core.MsgQuestion, Body: "joined native receipt",
+			})["msg_serial"].(uint64)
+			wr := f.receive("native input")
+			if wr.ReadOnly() {
+				t.Fatalf("wrong original offer: %+v", wr)
+			}
+			if tc.read {
+				if _, err := f.e.ReadMail(WithHostAgentToken(f.joined, f.worker), f.worker, id, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			offered := time.Now().Add(tc.skew)
+			if !f.e.ReportJoinedHostWakeResult(f.joined, WakeResult{
+				ID: wr.ID, Host: joinedContactHost,
+				OK: true, NativeDelivery: "accepted", CodexTurn: &harnessenv.CodexTurnReceipt{
+					ID: "joined-turn", OfferedAt: offered,
+				},
+			}) {
+				t.Fatal("setup: the hub refused the accepted input")
+			}
+			for {
+				r, err := f.e.query(f.ctx, func() core.Result {
+					if !f.e.commandWritten["mail:"+noticeKey("worker", id)] {
+						return nil
+					}
+					f.e.sweep(time.Now())
+					got := f.e.nativeTurnWatches["worker"].turns[1]
+					return core.Result{"watched": got.ID != "", "offered": got.OfferedAt}
+				})
+				if err != nil {
+					t.Fatal("accepted input did not settle:", err)
+				}
+				if r != nil {
+					if r["watched"] != tc.watch || tc.watch && !r["offered"].(time.Time).Equal(offered) {
+						t.Fatalf("wrong hub contact/age decision or rewritten app timestamp: %v", r)
+					}
+					break
+				}
+				select {
+				case <-f.ctx.Done():
+					t.Fatal("accepted input did not settle")
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+		})
 	}
 }

@@ -14,15 +14,21 @@ import (
 // CodexContactObservation carries turn metadata and an exact-queue verdict.
 // The destination bridge verifies activity using its own process and rollout.
 type CodexContactObservation struct {
-	TurnID     string                        `json:"turn_id,omitempty"`
-	StartedAt  time.Time                     `json:"started_at,omitzero"`
-	ObservedAt time.Time                     `json:"observed_at"`
+	TurnID     string    `json:"turn_id,omitempty"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	ObservedAt time.Time `json:"observed_at"`
+	receivedAt time.Time
 	Queue      wakeexec.QueueContactEvidence `json:"queue,omitempty"`
 }
 
 func (o CodexContactObservation) running(now time.Time) bool {
-	return !o.StartedAt.IsZero() && !o.StartedAt.After(o.ObservedAt) &&
-		!o.ObservedAt.After(now) && now.Sub(o.ObservedAt) < contactActivityGrace
+	return o.fresh(now) && !o.StartedAt.IsZero() && !o.StartedAt.After(o.ObservedAt)
+}
+
+// receivedAt is stamped by the hub only after it admits the reply within
+// the lifetime of its nonce. ObservedAt and StartedAt share the app host clock.
+func (o CodexContactObservation) fresh(now time.Time) bool {
+	return !o.receivedAt.IsZero() && now.Sub(o.receivedAt) < contactActivityGrace
 }
 
 func (e *Engine) joinedContactBridge(host string) *hostBridge {
@@ -115,7 +121,7 @@ func (e *Engine) finishJoinedQueuedOpen(plan wakePlan, observed *CodexContactObs
 }
 
 func joinedQueueEvidence(observed *CodexContactObservation, now time.Time) (wakeexec.QueueContactEvidence, time.Time) {
-	if observed == nil || observed.ObservedAt.After(now) || now.Sub(observed.ObservedAt) >= contactActivityGrace {
+	if observed == nil || !observed.fresh(now) {
 		return wakeexec.QueueContactWait, time.Time{}
 	}
 	if observed.Queue != wakeexec.QueueContactGone && observed.running(now) {

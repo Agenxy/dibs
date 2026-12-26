@@ -85,30 +85,33 @@ func joinQueuedOpenPlan(previous, current wakePlan) wakePlan {
 func (e *Engine) contactAfterQueuedOpen(plan wakePlan, agent string, failed bool) {
 	e.markWakeStage(agent, "contact application")
 	_, _ = e.query(e.wakeContext, func() core.Result {
-		l := e.state.Agents[agent]
-		if !e.queuedOpenCurrent(plan, l) {
-			return nil
-		}
-		now := time.Now()
-		if e.queuedOpenContacts == nil {
-			e.queuedOpenContacts = map[string]queuedOpenContact{}
-		}
-		if pending, ok := e.queuedOpenContacts[agent]; ok && sameQueuedOpen(pending.plan, plan) {
-			pending.plan = joinQueuedOpenPlan(pending.plan, plan)
-			pending.failed = pending.failed || failed
-			e.queuedOpenContacts[agent] = pending
-			return nil
-		}
-		pending := queuedOpenContact{plan: plan, due: now.Add(harnessenv.AppOpenRetryAfter), failed: failed}
-		if failed {
-			pending.due = now
-		}
-		e.queuedOpenContacts[agent] = pending
-		if failed {
-			e.checkQueuedOpenContact(agent, pending, now)
-		}
+		e.noteQueuedOpen(plan, agent, failed, time.Now())
 		return nil
 	})
+}
+
+func (e *Engine) noteQueuedOpen(plan wakePlan, agent string, failed bool, now time.Time) {
+	l := e.state.Agents[agent]
+	if !e.queuedOpenCurrent(plan, l) {
+		return
+	}
+	if e.queuedOpenContacts == nil {
+		e.queuedOpenContacts = map[string]queuedOpenContact{}
+	}
+	if pending, ok := e.queuedOpenContacts[agent]; ok && sameQueuedOpen(pending.plan, plan) {
+		pending.plan = joinQueuedOpenPlan(pending.plan, plan)
+		pending.failed = pending.failed || failed
+		e.queuedOpenContacts[agent] = pending
+		return
+	}
+	pending := queuedOpenContact{plan: plan, due: now.Add(harnessenv.AppOpenRetryAfter), failed: failed}
+	if failed {
+		pending.due = now
+	}
+	e.queuedOpenContacts[agent] = pending
+	if failed {
+		e.checkQueuedOpenContact(agent, pending, now)
+	}
 }
 
 func (e *Engine) queuedOpenCurrent(plan wakePlan, l *core.Agent) bool {
@@ -144,6 +147,13 @@ func (e *Engine) reconsiderQueuedOpenContacts(now time.Time) {
 		pending := e.queuedOpenContacts[agent]
 		e.checkQueuedOpenContact(agent, pending, now)
 	}
+}
+
+func (p wakePlan) queueContactAgeFrom() time.Time {
+	if p.host != "" {
+		return p.queueOutcome.At // hub receipt time, not the destination's clock
+	}
+	return p.queueOutcome.IssuedAt
 }
 
 func (p wakePlan) canObserveQueuedContact() bool {
@@ -271,7 +281,7 @@ func (e *Engine) finishQueuedOpenContact(
 		if pending.unknownSince.IsZero() {
 			pending.unknownSince = now
 		}
-		if now.Sub(plan.queueOutcome.IssuedAt) >= queuedContactUnknownAfter &&
+		if now.Sub(plan.queueContactAgeFrom()) >= queuedContactUnknownAfter &&
 			now.Sub(pending.unknownSince) >= contactActivityGrace {
 			reason = core.ContactQueueStateUnknown
 		}

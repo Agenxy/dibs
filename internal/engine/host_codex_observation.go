@@ -60,6 +60,8 @@ func (e *Engine) observeJoinedCodex(
 	return [2]harnessenv.CodexTurnObservation{}, false
 }
 
+const codexHostCheckTimeout = 10 * time.Second
+
 func (e *Engine) waitCodexHostCheck(ctx context.Context, r core.Result) *CodexHostObservation {
 	p := r["pending"].(pendingWake)
 	id := r["id"].(uint64)
@@ -68,7 +70,7 @@ func (e *Engine) waitCodexHostCheck(ctx context.Context, r core.Result) *CodexHo
 		delete(e.hostWakes.pending, id)
 		e.hostWakes.mu.Unlock()
 	}()
-	timer := time.NewTimer(10 * time.Second)
+	timer := time.NewTimer(time.Until(p.sentAt.Add(codexHostCheckTimeout)))
 	defer timer.Stop()
 	select {
 	case reply := <-p.ch:
@@ -102,7 +104,7 @@ func (e *Engine) enqueueCodexHostCheck(
 		CodexCheck: &check,
 	}
 	p := pendingWake{
-		host: host, bridge: b, codexCheck: check.Nonce,
+		host: host, bridge: b, codexCheck: check.Nonce, sentAt: time.Now(),
 		codexStartup: check.Startup, codexEpoch: check.AppEpoch, codexContact: check.Contact,
 		ch: make(chan WakeResult, 1),
 	}
@@ -135,7 +137,7 @@ func (e *Engine) noteJoinedCodexAcceptance(p wakePlan, started time.Time) {
 			return nil
 		}
 		now := time.Now()
-		e.noteNativeTurn(p, out.TurnID, out.TurnOfferedAt, now)
+		e.noteNativeTurn(p, out.TurnID, out.TurnOfferedAt, started, now)
 		e.noteAcceptedContact(p, started, now)
 		return nil
 	})

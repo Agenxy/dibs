@@ -339,6 +339,7 @@ func (b *wakeBridge) listenBody() []byte {
 				mcp.CodexStartupObservationMetaKey: true,
 				mcp.CodexAppEpochMetaKey:           b.observeCodexEpoch != nil,
 				mcp.CodexContactMetaKey:            true,
+				mcp.CodexQueueOpenMetaKey:          true,
 			},
 		},
 	})
@@ -541,12 +542,9 @@ func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 		res.CodexTurn = &harnessenv.CodexTurnReceipt{ID: outcome.TurnID, OfferedAt: outcome.TurnOfferedAt}
 	}
 	openPending := res.OK && !outcome.OK
-	if openPending && !wr.NoNavigation && wr.Surface == harnessenv.ChatGPTApp && !queue.IssuedAt.IsZero() &&
+	if openPending && wr.TrackQueueOpen && !wr.NoNavigation && !queue.IssuedAt.IsZero() &&
 		(queue.Admission == "accepted" || queue.Admission == "retained") {
-		openPending = false
-		if b.openQueuedChatGPT(ctx, wr) {
-			res.FailedQueueOpen = queue.IssuedAt
-		}
+		res.QueuedInputAt = queue.IssuedAt
 	}
 	// The agent is free BEFORE the hub hears the outcome: a retry the hub
 	// sends on reading the report must not find the agent still engaged.
@@ -558,8 +556,13 @@ func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 	}
 	if err := b.report(ctx, res); err != nil {
 		slog.Warn("the hub did not take the report", "request", wr.ID, "err", err)
+		if !res.QueuedInputAt.IsZero() {
+			return // the separate open has no admitted receipt
+		}
 	}
-	if openPending {
+	if !res.QueuedInputAt.IsZero() {
+		b.reportQueuedOpen(ctx, wr)
+	} else if openPending {
 		b.showQueuedThread(wr)
 	}
 }
@@ -711,7 +714,17 @@ func (b *wakeBridge) showQueuedThread(wr engine.WakeRequest) {
 }
 
 // A queue receipt and a failed open are independent facts about the same
-// attempt. Keep the report slot until the bounded app-open attempt resolves.
+// attempt. Report admission before the bounded app-open attempt.
+func (b *wakeBridge) reportQueuedOpen(ctx context.Context, wr engine.WakeRequest) {
+	result := "finished"
+	if b.openQueuedChatGPT(ctx, wr) {
+		result = "failed"
+	}
+	if err := b.report(ctx, engine.WakeResult{ID: wr.ID, Host: b.host, QueueOpenResult: result}); err != nil {
+		slog.Debug("the hub did not take the app-open report", "request", wr.ID, "err", err)
+	}
+}
+
 func (b *wakeBridge) openQueuedChatGPT(ctx context.Context, wr engine.WakeRequest) bool {
 	type openResult struct{ deferred, failed bool }
 	results := make(chan openResult, 2)
