@@ -20,16 +20,20 @@ type joinedQueueOpen struct {
 // the hub's clock. No open result can change an already acknowledged wake.
 const joinedQueueOpenTTL = time.Minute
 
-func (b *hostBridge) rememberQueueOpen(id uint64, plan wakePlan, issued, now time.Time) {
+func (b *hostBridge) rememberQueueOpen(id uint64, plan wakePlan, issued, now time.Time) wakePlan {
 	maps.DeleteFunc(b.queueOpens, func(_ uint64, pending joinedQueueOpen) bool { return !now.Before(pending.until) })
-	if _, exists := b.queueOpens[id]; exists || len(b.queueOpens) >= wakeRequestBuffer {
-		return
+	if _, exists := b.queueOpens[id]; exists {
+		return wakePlan{}
+	}
+	plan.queueOutcome = &wakeexec.QueueObservation{IssuedAt: issued, At: now}
+	if len(b.queueOpens) >= wakeRequestBuffer {
+		return plan // no new open-result lease, but the retained input still needs a check
 	}
 	if b.queueOpens == nil {
 		b.queueOpens = make(map[uint64]joinedQueueOpen)
 	}
-	plan.queueOutcome = &wakeexec.QueueObservation{IssuedAt: issued, At: now}
 	b.queueOpens[id] = joinedQueueOpen{plan, now.Add(joinedQueueOpenTTL)}
+	return plan
 }
 
 func (e *Engine) joinedQueueOpen(host string, id uint64, now time.Time, consume bool) (wakePlan, bool) {

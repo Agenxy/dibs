@@ -107,6 +107,11 @@ func (e *Engine) finishJoinedQueuedOpen(plan wakePlan, observed *CodexContactObs
 		delete(e.queuedOpenContacts, plan.agent)
 		return
 	}
+	if observed == nil && e.joinedContactBridge(plan.host) == nil {
+		delete(e.queuedOpenContacts, plan.agent)
+		e.reportUndispatchedQueue(pending, l, core.ContactQueueStateUnknown, time.Time{}, now)
+		return
+	}
 	evidence, started := joinedQueueEvidence(observed, now)
 	if !started.IsZero() && !pending.busySince.Equal(started) {
 		for _, m := range e.state.Inbox(l.ID) {

@@ -349,8 +349,10 @@ Before raising a ChatGPT contact alert, the hub can ask a bridge that advertises
 A long-open tool call needs fresh process evidence from the app's own computer.
 A bridge that advertises `com.dibs/codex_queue_open_receipt` reports queue
 admission before attempting the app open. The hub leases a separate result slot
-for one minute from acknowledgment. A failed open triggers a read-only check
-for the exact retained input and whether the thread is still busy. Both checks
+for one minute from acknowledgment. The hub schedules a read-only queue
+check at acknowledgment, even if the bridge later disconnects or the app-open
+report is lost. A failed open brings that check forward. The current bridge
+checks the exact retained input and whether the thread is still busy. Both checks
 use hub time for their own lifetimes. App timestamps are compared on the app
 host's clock. The hub checks unread mail, binding and the current bridge before
 acting. Older bridges receive no unnegotiated observation or queue-open frames.

@@ -34,6 +34,7 @@ type joinedCodexContactFixture struct {
 	worker, sender string
 	do             func(context.Context, core.Op) core.Result
 	receive        func(string) WakeRequest
+	detach         func()
 }
 
 func newJoinedCodexContactFixture(t *testing.T, modern bool) joinedCodexContactFixture {
@@ -84,7 +85,7 @@ func newJoinedCodexContactFixture(t *testing.T, modern bool) joinedCodexContactF
 			return WakeRequest{}
 		}
 	}
-	return joinedCodexContactFixture{e, ctx, joined, worker, sender, do, receive}
+	return joinedCodexContactFixture{e, ctx, joined, worker, sender, do, receive, detach}
 }
 
 func verifyJoinedCodexAcceptedContact(t *testing.T, scenario string) {
@@ -374,5 +375,115 @@ func TestJoinedNativeTurnReceiptUsesHubClockForContactAndAge(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestJoinedQueueAdmissionSchedulesContactWithoutOpenFailure(t *testing.T) {
+	for _, scenario := range []string{"lost-ack-reply", "bridge-replaced", "open-finished", "no-bridge", "old-bridge"} {
+		t.Run(scenario, func(t *testing.T) {
+			verifyJoinedQueueAdmissionFollowup(t, scenario)
+		})
+	}
+}
+
+func verifyJoinedQueueAdmissionFollowup(t *testing.T, scenario string) {
+	t.Helper()
+	f := newJoinedCodexContactFixture(t, true)
+	f.do(f.ctx, core.Op{
+		Kind: core.OpSendMessage, Token: f.sender, To: "worker",
+		MsgType: core.MsgRequest, Body: "retained queue input",
+	})
+	wr := f.receive("cold wake")
+	issued := time.Now().UTC()
+	if !wr.TrackQueueOpen || !f.e.ReportJoinedHostWakeResult(f.joined, WakeResult{
+		ID: wr.ID, Host: joinedContactHost, OK: true, NativeDelivery: wakeexec.QueueOnly, QueuedInputAt: issued,
+	}) {
+		t.Fatalf("setup: missing queue admission: %+v", wr)
+	}
+	var replacement <-chan WakeRequest
+	switch scenario {
+	case "open-finished":
+		if !f.e.ReportJoinedHostWakeResult(f.joined, WakeResult{ID: wr.ID, Host: joinedContactHost, QueueOpenResult: "finished"}) {
+			t.Fatal("setup: finished app-open report was refused")
+		}
+	case "bridge-replaced", "old-bridge":
+		modern := scenario == "bridge-replaced"
+		stream, closeBridge, err := f.e.AttachHostBridgeCapabilities(joinedContactHost, []string{"codex"}, nil, 0,
+			true, true, true, false, false, true, false, false, modern, modern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeBridge()
+		replacement = stream
+		if f.e.ReportJoinedHostWakeResult(f.joined, WakeResult{ID: wr.ID, Host: joinedContactHost, QueueOpenResult: "failed"}) {
+			t.Fatal("the new bridge inherited the old bridge's open-result lease")
+		}
+	case "no-bridge":
+		f.detach()
+	}
+
+	now := time.Now()
+	res, err := f.e.query(f.ctx, func() core.Result {
+		pending, ok := f.e.queuedOpenContacts["worker"]
+		if !ok || !pending.plan.queueOutcome.IssuedAt.Equal(issued) {
+			return core.Result{"scheduled": false}
+		}
+		alerts := len(f.e.state.Contacts)
+		pending.due = now
+		f.e.queuedOpenContacts["worker"] = pending
+		f.e.sweep(now)
+		return core.Result{"scheduled": true, "initial_alerts": alerts}
+	})
+	if err != nil || res["scheduled"] != true || res["initial_alerts"] != 0 {
+		t.Fatalf("%s did not preserve the delayed check for the admitted input: %v / %v", scenario, res, err)
+	}
+
+	if scenario != "no-bridge" && scenario != "old-bridge" {
+		receive := f.receive
+		if replacement != nil {
+			receive = func(stage string) WakeRequest {
+				select {
+				case r := <-replacement:
+					return r
+				case <-f.ctx.Done():
+					t.Fatalf("%s: no request reached replacement bridge", stage)
+					return WakeRequest{}
+				}
+			}
+		}
+		probe := receive("retained-input follow-up")
+		for !probe.ReadOnly() {
+			if !f.e.ReportJoinedHostWakeResult(f.joined, WakeResult{
+				ID: probe.ID, Host: joinedContactHost, OK: true, NativeDelivery: "settled",
+			}) {
+				t.Fatalf("setup: could not settle concurrent input: %+v", probe)
+			}
+			probe = receive("retained-input follow-up")
+		}
+		if probe.CodexCheck == nil || !probe.CodexCheck.QueueIssuedAt.Equal(issued) {
+			t.Fatalf("wrong original input in follow-up: %+v", probe)
+		}
+		if !f.e.ReportJoinedHostWakeResult(f.joined, WakeResult{
+			ID: probe.ID, Host: joinedContactHost, CodexObservation: &CodexHostObservation{
+				Nonce:   probe.CodexCheck.Nonce,
+				Contact: &CodexContactObservation{ObservedAt: time.Now(), Queue: wakeexec.QueueContactReady},
+			},
+		}) {
+			t.Fatal("the current bridge's retained-input observation was refused")
+		}
+	}
+	for {
+		res, err := f.e.query(f.ctx, func() core.Result { return core.Result{"alerts": len(f.e.state.Contacts)} })
+		if err != nil {
+			t.Fatal("follow-up did not record unconfirmed delivery:", err)
+		}
+		if res["alerts"] == 1 {
+			return
+		}
+		select {
+		case <-f.ctx.Done():
+			t.Fatalf("follow-up did not record one unconfirmed delivery: %v", res)
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }

@@ -427,15 +427,22 @@ func (e *Engine) reportHostWakeResult(res WakeResult, joined bool) bool {
 	now := time.Now()
 	hw := &e.hostWakes
 	hw.mu.Lock()
+	accepted, queued := e.reportHostWakeResultLocked(res, joined, now)
+	hw.mu.Unlock()
+	if queued.queueOutcome != nil {
+		// Only joined reports carry a queue receipt. The joined result
+		// endpoint runs on the writer, so schedule before acknowledging it.
+		e.noteQueuedOpen(queued, queued.agent, false, now)
+	}
+	return accepted
+}
+
+func (e *Engine) reportHostWakeResultLocked(res WakeResult, joined bool, now time.Time) (bool, wakePlan) {
+	hw := &e.hostWakes
 	p, ok := hw.pending[res.ID]
 	current := hw.bridges[p.host] == p.bridge
-	defer hw.mu.Unlock()
-	if p.codexCheck != "" && (!joined || !current || res.CodexObservation == nil ||
-		res.CodexObservation.Nonce != p.codexCheck || now.Sub(p.sentAt) >= codexHostCheckTimeout) {
-		return false
-	}
-	if !ok || p.host != strings.TrimSpace(res.Host) || p.plan.request.AntigravityBinding != 0 && !joined {
-		return false // nothing waiting, or a host reporting a wake it did not run
+	if !ok || !p.acceptsResult(res, joined, current, now) {
+		return false, wakePlan{}
 	}
 	if !joined || !current {
 		res.CodexAppEpoch = "" // trust process stamps only on the current joined bridge
@@ -447,12 +454,20 @@ func (e *Engine) reportHostWakeResult(res WakeResult, joined bool) bool {
 	case p.ch <- res:
 		if joined && current && p.plan.request.TrackQueueOpen && res.OK &&
 			!nativeDeliveryAccepted(res.NativeDelivery) && !res.QueuedInputAt.IsZero() {
-			p.bridge.rememberQueueOpen(res.ID, p.plan, res.QueuedInputAt, now)
+			return true, p.bridge.rememberQueueOpen(res.ID, p.plan, res.QueuedInputAt, now)
 		}
-		return true
+		return true, wakePlan{}
 	default:
+		return false, wakePlan{}
+	}
+}
+
+func (p pendingWake) acceptsResult(res WakeResult, joined, current bool, now time.Time) bool {
+	if p.host != strings.TrimSpace(res.Host) || (p.plan.request.AntigravityBinding != 0 && !joined) {
 		return false
 	}
+	return p.codexCheck == "" || (joined && current && res.CodexObservation != nil &&
+		res.CodexObservation.Nonce == p.codexCheck && now.Sub(p.sentAt) < codexHostCheckTimeout)
 }
 
 // remoteHostOf is the machine this agent is on when that is NOT this one, or

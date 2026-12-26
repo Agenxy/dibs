@@ -102,6 +102,9 @@ func (e *Engine) noteQueuedOpen(plan wakePlan, agent string, failed bool, now ti
 		pending.plan = joinQueuedOpenPlan(pending.plan, plan)
 		pending.failed = pending.failed || failed
 		e.queuedOpenContacts[agent] = pending
+		if failed && plan.host != "" && !pending.checking {
+			e.checkQueuedOpenContact(agent, pending, now)
+		}
 		return
 	}
 	pending := queuedOpenContact{plan: plan, due: now.Add(harnessenv.AppOpenRetryAfter), failed: failed}
