@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Dibs follows the first ChatGPT rollout when its sessions directory appears
+  during watch registration or a temporary rollout is renamed during that
+  registration. The watcher keeps reading turn activity used for unread-mail
+  contact alerts.
+
 ## [0.0.49] - 2026-12-26
 
 ### Fixed
