@@ -880,16 +880,26 @@ XML byte for byte. The daily backup job must not receive this daemon-only flag.
 directory eligible for protected initialization.** Adding a service flag does
 not convert an existing ordinary board. With matching converter builds, first
 take `dibd -dir <stopped-source> -incident-cut` on the independently verified,
-trusted original computer and carry that receipt separately. Complete the
-offline `dibd -dir <stopped-destination> -convert-incident-floor
-<independent-source-cut.json>` procedure, using its reviewed `-relocate` option
+trusted original computer and carry that receipt separately. Follow
+[Enroll offline recovery before planned conversion](#enroll-offline-recovery-before-planned-conversion)
+using that cut and the intended server's backup signer. As the service
+account, install the signed custody enrollment with
+`dibd -dir <stopped-destination> -enroll-incident-custody <board-enrollment.json>
+-custodian-pin <verified-public-pin>` before running
+`dibd -dir <stopped-destination> -convert-incident-floor
+<independent-source-cut.json>`. Use the reviewed `-relocate` option
 only for a move to another computer. Keep an untouched stopped copy and the
 outside incident record; never start the copied ordinary board to manufacture
 its own source receipt. Verify a completed conversion with
 `dibd -check -require-incident-floor -dir <stopped-destination>` before loading
 the system job. The service itself never receives `-relocate`. A new empty
-board initializes on its first protected start; its private persistent service
-HOME and outside incident authority must survive separately from board copies.
+board initializes on its first protected start. Before accepting real data,
+stop the job and follow [Enroll a board initialized in protected mode](#enroll-a-board-initialized-in-protected-mode)
+as the service account. Take the generation-zero cut with
+`dibd -dir <new-protected-board> -incident-enrollment-cut`, obtain the signed
+custody enrollment offline, and install it on the stopped board. Restart
+protected and verify a backup. The private persistent service HOME and outside
+incident authority must survive separately from board copies.
 
 Before bootstrap, identify the normal refusal log, `<board>/dibd.log`. On macOS,
 service stdout/stderr and crash output are redirected there after private-profile

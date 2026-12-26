@@ -51,12 +51,34 @@ func TestProtectedSystemServiceRealCLIPlan(t *testing.T) {
 		if stdout.String() != want {
 			t.Fatalf("protected=%t XML changed beyond daemon-only flag:\n%s", protected, stdout.String())
 		}
-		if protected && !strings.Contains(stderr.String(), "already protected") {
-			t.Fatal("protected plan omitted board-protection prerequisite", stderr.String())
+		if protected {
+			checkProtectedPlanCustodyOrder(t, stderr.String())
+		} else if strings.Contains(stderr.String(), "-enroll-incident-custody") {
+			t.Fatal("ordinary plan printed a protected custody step")
 		}
 	}
 	if _, err := os.Stat(p.dir); !os.IsNotExist(err) {
 		t.Fatal("print-only plan touched the board", err)
+	}
+}
+
+func checkProtectedPlanCustodyOrder(t *testing.T, instructions string) {
+	t.Helper()
+	position := 0
+	for _, step := range []string{
+		"already protected",
+		"dibd -dir <stopped-source> -incident-cut",
+		"dibd -dir <stopped-destination> -enroll-incident-custody <board-enrollment.json> -custodian-pin <verified-public-pin>",
+		"dibd -dir <stopped-destination> -convert-incident-floor",
+		"New empty boards initialize on their first protected daemon start.",
+		"dibd -dir <new-protected-board> -incident-enrollment-cut",
+		"install the signed enrollment on",
+	} {
+		index := strings.Index(instructions[position:], step)
+		if index < 0 {
+			t.Fatalf("protected plan omitted or reordered %q:\n%s", step, instructions)
+		}
+		position += index + len(step)
 	}
 }
 
