@@ -16,6 +16,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/build"
+	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
@@ -113,7 +114,7 @@ func (j *rollbackJournal) startRestored(p *plan) error {
 	if err := boardbackup.RecordQuarantinedBuild(j.Dir, j.Replaced); err != nil {
 		return err
 	}
-	if err := boardbackup.FinishRestore(j.Dir); err != nil {
+	if err := finishRollbackRestore(j.Dir); err != nil {
 		return err
 	}
 	if err := clearRollbackSwitchMarker(j.Dir); err != nil {
@@ -131,6 +132,20 @@ func (j *rollbackJournal) startRestored(p *plan) error {
 		}
 	}
 	return confirmRollbackService(j.Dir, j.Saved.Node, j.Saved.Serial, j.Version, p.launchFailure)
+}
+
+func finishRollbackRestore(dir string) error {
+	// After an earlier successful resume there is no marker left and the
+	// restarted daemon may already hold this lock for its lifetime.
+	if _, err := os.Lstat(filepath.Join(dir, boardbackup.RestoreMarker)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	unlock, err := paths.LockBoardDirectory(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return boardbackup.FinishRestore(dir)
 }
 
 func startRollbackService(p *plan) error {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/build"
+	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
@@ -69,6 +70,9 @@ func upgradeRollback(o upgradeOpts) error {
 	dir, err := rollbackBoardDir()
 	if err != nil {
 		return err
+	}
+	if err := incidentfloor.RequireMode(dir, false); err != nil {
+		return fmt.Errorf("protected boards need signed custodian recovery before rollback: %w", err)
 	}
 	if o.resumeRollback {
 		unlock, err := lockUpgradeTransaction()

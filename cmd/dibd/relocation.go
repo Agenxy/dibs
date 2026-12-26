@@ -16,6 +16,7 @@ import (
 	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/hostidentity"
+	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
@@ -125,6 +126,9 @@ func checkFencedBoard(dir string) error {
 }
 
 func unfenceBoard(opts *daemonOpts) error {
+	if opts.requireIncidentFloor != nil && *opts.requireIncidentFloor {
+		return errors.New("-unfence cannot be used with -require-incident-floor; use signed custodian recovery")
+	}
 	if *opts.check || *opts.relocate || *opts.appService {
 		return errors.New("-unfence is an offline rollback action; use dibd -unfence -dir <restored-dir> on its own")
 	}
@@ -140,12 +144,15 @@ func unfenceBoard(opts *daemonOpts) error {
 			return err
 		}
 	}
-	unlock, err := paths.LockBoardDirectory(dir)
+	unlock, err := lockLegacyUnfence(dir)
 	if err != nil {
-		return fmt.Errorf("cannot lock %s for rollback; stop its local daemon and retry: %w", dir, err)
+		return err
 	}
 	defer unlock()
 	if err := checkPendingRelocationStart(dir, false); err != nil {
+		return err
+	}
+	if err := incidentfloor.CheckLegacyFenceRemoval(dir); err != nil {
 		return err
 	}
 	if err := paths.RemoveBoardFence(dir); err != nil {
@@ -153,6 +160,21 @@ func unfenceBoard(opts *daemonOpts) error {
 	}
 	fmt.Printf("Cleared the hub fence at %s. Start the local service, then run dibs doctor.\n", dir)
 	return nil
+}
+
+func lockLegacyUnfence(dir string) (func(), error) {
+	// A cold copy may omit the lock. Do not create it in a protected copy
+	// merely to refuse unfencing. Repeat admission under the actual lock.
+	if _, err := os.Lstat(filepath.Join(dir, "lock")); errors.Is(err, os.ErrNotExist) {
+		if err := incidentfloor.CheckLegacyFenceRemoval(dir); err != nil {
+			return nil, err
+		}
+	}
+	unlock, err := paths.LockBoardDirectory(dir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot lock %s for rollback; stop its local daemon and retry: %w", dir, err)
+	}
+	return unlock, nil
 }
 
 // Verify relocation authority before opening or replaying the ledger. The

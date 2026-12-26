@@ -567,7 +567,8 @@ Protected restore and relocation stay fenced until a current signed recovery
 record from the independent backup-key custodian is verified and the restored
 board is reset to a new generation. A legacy backup with no number may be
 extracted and inspected while cold. A local statement that it was never
-reset cannot authorize startup on a replacement computer.
+reset cannot authorize startup on a replacement computer. Legacy unfencing
+and upgrade rollback cannot clear a protected recovery fence.
 
 **Compromised client, clean server.** Use this path only if the clean server
 has been the sole writer since the move. Isolate the suspect client. Stop the

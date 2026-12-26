@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
@@ -153,14 +154,26 @@ func CheckRestoreStart(dir string, relocate bool) error {
 	return nil
 }
 
-// FinishRestore removes the cold-restore marker while the ordinary durable
-// relocation marker still guards startup.
+// FinishRestore removes a legacy cold-restore marker while the ordinary
+// relocation or rollback marker still guards startup. Call under the board
+// writer lock if the marker exists.
 func FinishRestore(dir string) error {
-	err := os.Remove(filepath.Join(dir, RestoreMarker))
+	path := filepath.Join(dir, RestoreMarker)
+	var guard restoreGuard
+	err := readSmallJSON(path, 16<<10, &guard)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if guard.State != "verified" || guard.Cut.Node == "" {
+		return errors.New("only a verified legacy restore can clear its cold marker")
+	}
+	if err := incidentfloor.CheckLegacyFenceRemoval(dir); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
 		return err
 	}
 	return SyncDir(dir)

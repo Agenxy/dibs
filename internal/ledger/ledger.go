@@ -459,6 +459,10 @@ func VerifiedSerial(path string) (uint64, error) {
 }
 
 func verifyLedger(path string) (int, string, uint64, error) {
+	return verifyLedgerRecords(path, nil)
+}
+
+func verifyLedgerRecords(path string, visit func([]byte) error) (int, string, uint64, error) {
 	// #nosec G304 -- operator-supplied ledger path; `dibs verify` exists precisely
 	// to be pointed at a file.
 	f, err := os.Open(path)
@@ -500,6 +504,11 @@ func verifyLedger(path string) (int, string, uint64, error) {
 		}
 		if rec.Prev != prev {
 			return n, prev, serial, fmt.Errorf("chain broken at serial %d", rec.S)
+		}
+		if visit != nil {
+			if err := visit(raw); err != nil {
+				return n, prev, serial, fmt.Errorf("serial %d: %w", rec.S, err)
+			}
 		}
 		sum := sha256.Sum256(line)
 		prev = hex.EncodeToString(sum[:])
