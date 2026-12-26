@@ -56,6 +56,8 @@ type RestoreRequest struct {
 	KeyID        string             `json:"board_key_id"`
 	SourceFloor  core.IncidentFloor `json:"source_floor"`
 	Installation string             `json:"installation"`
+	Host         string             `json:"host_id"`
+	ReuseHost    bool               `json:"reuse_local_host"`
 	Challenge    string             `json:"challenge"`
 	Machine      string             `json:"machine"`
 }
@@ -67,6 +69,9 @@ type FenceAttestation struct {
 	Person string `json:"person"`
 	Reason string `json:"reason"`
 }
+
+// TransferLimit bounds each offline JSON artifact, including its final newline.
+const TransferLimit = 8 << 10
 
 // OrdinaryLoss is the only incident class this offline grant version admits.
 const OrdinaryLoss = "ordinary-loss"
@@ -145,6 +150,10 @@ func (r RestoreRequest) Validate() error {
 		!hexDigest(r.Challenge, 64) || !hexDigest(r.Machine, 32) {
 		return errors.New("invalid protected restore request or destination enrollment")
 	}
+	if r.Host == "" || len(r.Host) > 256 || strings.ContainsAny(r.Host, " \r\n\t\x00") ||
+		(!r.ReuseHost && !hexDigest(r.Host, 32)) {
+		return errors.New("restore request must state the selected destination host ID")
+	}
 	return r.Archive.Validate()
 }
 
@@ -209,9 +218,25 @@ func (s SignedEnrollment) Verify(pin string) error {
 	return verifyArtifact(enrollmentDomain, s.Enrollment, s.Signature, pin)
 }
 
+// CheckTransferSize verifies the exact JSON size before a generation is
+// reserved. Ed25519 signatures have a fixed base64-encoded length.
+func (g RestoreGrant) CheckTransferSize() error {
+	raw, err := json.Marshal(SignedRestore{Grant: g, Signature: make([]byte, ed25519.SignatureSize)})
+	if err != nil {
+		return err
+	}
+	if len(raw)+1 > TransferLimit {
+		return errors.New("signed restore grant exceeds 8 KiB; shorten the attestations before issuing")
+	}
+	return nil
+}
+
 // SignRestore signs an offline grant after the issuer durably reserves it.
 func SignRestore(g RestoreGrant, key ed25519.PrivateKey) (SignedRestore, error) {
 	if err := g.Validate(); err != nil {
+		return SignedRestore{}, err
+	}
+	if err := g.CheckTransferSize(); err != nil {
 		return SignedRestore{}, err
 	}
 	sig, err := signArtifact(restoreDomain, g, key)

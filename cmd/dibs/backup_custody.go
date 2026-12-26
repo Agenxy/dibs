@@ -96,14 +96,52 @@ func custodyIntake(action string, args []string) error {
 	}
 	archive := flags.fs.String("archive", "", "received ciphertext archive")
 	receiptFile := flags.fs.String("receipt", "", "signed receipt for the received archive")
+	var folders []string
+	flags.fs.Func("folder", "backup location containing archive and signed receipt pairs; repeat for every location",
+		func(folder string) error {
+			if folder == "" {
+				return errors.New("provide a backup location after --folder")
+			}
+			folders = append(folders, folder)
+			return nil
+		})
 	if err := flags.parse(args); err != nil {
 		return err
 	}
-	receipt, err := boardbackup.ReadReceipt(*receiptFile)
+	return recordCustodyIntake(*flags.dir, *archive, *receiptFile, folders)
+}
+
+func recordCustodyIntake(dir, archive, receiptFile string, folders []string) error {
+	var received []boardbackup.CustodyArchive
+	if archive != "" || receiptFile != "" {
+		if archive == "" || receiptFile == "" || len(folders) != 0 {
+			return errors.New("use --archive and --receipt together, or use --folder for each backup location")
+		}
+		receipt, err := boardbackup.ReadReceipt(receiptFile)
+		if err != nil {
+			return err
+		}
+		received = append(received, boardbackup.CustodyArchive{Path: archive, Receipt: receipt})
+	}
+	for _, folder := range folders {
+		batch, err := boardbackup.ReadCustodyArchiveFolder(folder)
+		if err != nil {
+			return err
+		}
+		received = append(received, batch...)
+	}
+	checkpoint, err := boardbackup.RecordIncidentArchives(dir, received)
 	if err != nil {
 		return err
 	}
-	return boardbackup.RecordIncidentArchive(*flags.dir, *archive, receipt)
+	printCustodyCheckpoint(checkpoint)
+	return nil
+}
+
+func printCustodyCheckpoint(checkpoint string) {
+	if checkpoint != "" {
+		fmt.Fprintln(os.Stderr, "Custody checkpoint SHA-256", checkpoint)
+	}
 }
 
 func custodyEnroll(dir, cutFile, backupEnrollment string) error {
@@ -119,12 +157,13 @@ func custodyEnroll(dir, cutFile, backupEnrollment string) error {
 	if err != nil {
 		return err
 	}
-	signed, err := boardbackup.EnrollIncidentBoard(dir,
+	signed, checkpoint, err := boardbackup.EnrollIncidentBoard(dir,
 		// The stopped cut identifies the old writer; the backup pin is for the serving destination.
 		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: backup.Signer, BackupHub: backup.Hub})
 	if err != nil {
 		return err
 	}
+	printCustodyCheckpoint(checkpoint)
 	return json.NewEncoder(os.Stdout).Encode(signed)
 }
 
@@ -146,7 +185,7 @@ func (f *fenceFlags) value() incidentfloor.FenceAttestation {
 
 type grantFlags struct {
 	archive, identity, receipt, review *string
-	incident                           *string
+	incident, checkpoint               *string
 	acceptOlder                        *bool
 	fence, previous                    *fenceFlags
 }
@@ -157,6 +196,7 @@ func addGrantFlags(fs *flag.FlagSet) grantFlags {
 		identity:    fs.String("identity", "", "offline recovery identity"),
 		receipt:     fs.String("receipt", "", "signed archive receipt"),
 		incident:    fs.String("incident", "", "ordinary-loss; stop if any compromise is suspected"),
+		checkpoint:  fs.String("checkpoint", "", "independently retained current custody checkpoint SHA-256"),
 		review:      fs.String("credential-review", "", "operator decision reconciling authority and revocations"),
 		acceptOlder: fs.Bool("accept-older-cut", false, "acknowledge the selected older backup and loss after its serial"),
 		fence:       addFenceFlags(fs, ""),
@@ -203,11 +243,12 @@ func authorizeCustodyGrant(
 	if err != nil {
 		return err
 	}
-	signed, err := boardbackup.AuthorizeIncidentRestore(ctx, dir, boardbackup.CustodyAuthorization{
+	signed, checkpoint, err := boardbackup.AuthorizeIncidentRestore(ctx, dir, boardbackup.CustodyAuthorization{
 		Archive: *flags.archive, Identity: *flags.identity, Receipt: receipt, Request: request, Incident: *flags.incident,
-		Fence: flags.fence.value(), Previous: flags.previous.value(),
+		Checkpoint: *flags.checkpoint, Fence: flags.fence.value(), Previous: flags.previous.value(),
 		CredentialReview: *flags.review, AcceptOlder: *flags.acceptOlder,
 	})
+	printCustodyCheckpoint(checkpoint)
 	if err != nil {
 		return err
 	}
@@ -219,7 +260,7 @@ func readCustodyArtifact(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !before.Mode().IsRegular() || before.Size() > 8<<10 {
+	if !before.Mode().IsRegular() || before.Size() > incidentfloor.TransferLimit {
 		return nil, errors.New("custody transfer file must be regular JSON of at most 8 KiB")
 	}
 	file, err := os.Open(path) // #nosec G304 -- explicit operator-supplied custody transfer file
@@ -231,5 +272,5 @@ func readCustodyArtifact(path string) ([]byte, error) {
 	if err != nil || !os.SameFile(before, after) {
 		return nil, errors.New("custody transfer file changed while opening")
 	}
-	return io.ReadAll(io.LimitReader(file, (8<<10)+1))
+	return io.ReadAll(io.LimitReader(file, incidentfloor.TransferLimit+1))
 }

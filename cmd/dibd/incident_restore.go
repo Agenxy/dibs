@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
@@ -22,11 +23,14 @@ import (
 	"github.com/agenxy/dibs/internal/paths"
 )
 
-const restoreUsage = "select an absolute -dir and use -enroll-incident-custody CERT -custodian-pin PIN, " +
+const restoreUsage = "select an absolute -dir and use -incident-enrollment-cut, " +
+	"-enroll-incident-custody CERT -custodian-pin PIN, " +
 	"-prepare-incident-restore COLD_COPY -custody-enrollment CERT -custodian-pin PIN, or " +
 	"-restore-incident-floor GRANT -restore-source COLD_COPY"
 
 func registerIncidentRestoreFlags(fs *flag.FlagSet, opts *daemonOpts) {
+	opts.incidentEnrollmentCut = fs.Bool("incident-enrollment-cut", false,
+		"print a stopped protected generation-zero cut for initial backup custody")
 	opts.enrollIncCustody = fs.String("enroll-incident-custody", "",
 		"pin signed custody enrollment for a stopped legacy board")
 	opts.prepareIncRestore = fs.String("prepare-incident-restore", "",
@@ -55,7 +59,7 @@ func incidentRestoreRequested(fs *flag.FlagSet) bool {
 	requested := false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "enroll-incident-custody", "prepare-incident-restore", "restore-incident-floor",
+		case "incident-enrollment-cut", "enroll-incident-custody", "prepare-incident-restore", "restore-incident-floor",
 			"restore-source", "custody-enrollment", "custodian-pin":
 			requested = true
 		}
@@ -71,15 +75,42 @@ func incidentRestoreCommand(fs *flag.FlagSet, opts *daemonOpts) error {
 	}
 	dir := filepath.Clean(*opts.dir)
 	switch {
-	case *opts.enrollIncCustody != "" && *opts.custodianPin != "" && len(seen) == 3:
+	case restoreFlags(seen, "incident-enrollment-cut") && *opts.incidentEnrollmentCut:
+		return printProtectedEnrollmentCut(dir)
+	case restoreFlags(seen, "enroll-incident-custody", "custodian-pin"):
 		return enrollIncidentCustody(dir, *opts.enrollIncCustody, *opts.custodianPin)
-	case *opts.prepareIncRestore != "" && *opts.custodyEnrollment != "" && *opts.custodianPin != "" && len(seen) == 4:
+	case restoreFlags(seen, "prepare-incident-restore", "custody-enrollment", "custodian-pin"):
 		return prepareIncidentRestore(dir, *opts.prepareIncRestore, *opts.custodyEnrollment, *opts.custodianPin)
-	case *opts.restoreIncFloor != "" && *opts.restoreSource != "" && len(seen) == 3:
+	case restoreFlags(seen, "restore-incident-floor", "restore-source"):
 		return runIncidentRestore(dir, *opts.restoreSource, *opts.restoreIncFloor)
 	default:
 		return errors.New(restoreUsage)
 	}
+}
+
+func restoreFlags(seen map[string]bool, names ...string) bool {
+	if len(seen) != len(names)+1 {
+		return false
+	}
+	for _, name := range names {
+		if !seen[name] {
+			return false
+		}
+	}
+	return true
+}
+
+func printProtectedEnrollmentCut(dir string) error {
+	unlock, limits, err := prepareConversionCut(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	cut, err := incidentfloor.InspectProtectedEnrollmentCut(dir, limits)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(cut)
 }
 
 func enrollIncidentCustody(dir, file, pin string) error {
@@ -92,13 +123,7 @@ func enrollIncidentCustody(dir, file, pin string) error {
 		return err
 	}
 	defer unlock()
-	// For a planned move the signed cut was measured on the still-stopped
-	// old host. The copied image records that same source machine.
-	cut := custodian.Enrollment.Enrollment.Source
-	if err := incidentfloor.CheckCustodyCut(dir, limits, cut); err != nil {
-		return err
-	}
-	return incidentfloor.InstallConversionCustody(dir, cut, custodian)
+	return incidentfloor.InstallCustody(dir, limits, custodian)
 }
 
 func readIncidentCustody(dir, file, pin string) (incidentfloor.Custodian, error) {
@@ -141,8 +166,18 @@ func prepareIncidentRestore(final, cold, file, pin string) error {
 	if err != nil {
 		return err
 	}
+	host, err := hostidentity.Bound(archive.Board)
+	if err != nil {
+		return err
+	}
+	if host != "" {
+		if err := checkRestoreHost(cold, archive.Board, host); err != nil {
+			return err
+		}
+	}
 	req, err := incidentfloor.PrepareRestore(final, custodian, incidentfloor.RestoreRequest{
 		Version: 1, Archive: archive, Image: digest, KeyID: key, SourceFloor: floor,
+		Host: host, ReuseHost: host != "",
 	})
 	if err != nil {
 		return err
@@ -212,7 +247,49 @@ func restoreProtectedBoard(final, cold string, signed incidentfloor.SignedRestor
 	if err := checkRestoreInput(cold, limits, g.Request); err != nil {
 		return err
 	}
-	return publishProtectedBoard(final, cold, limits, g, tx, point)
+	return restoreWithHostAuthority(final, cold, limits, g, tx, point)
+}
+
+func restoreWithHostAuthority(
+	final, cold string, limits core.Limits, grant incidentfloor.RestoreGrant,
+	tx *incidentfloor.RestoreTransaction, point func(string),
+) error {
+	request := grant.Request
+	if err := checkRestoreHost(cold, request.Archive.Board, request.Host); err != nil {
+		return err
+	}
+	binding, unlock, err := hostidentity.LockBinding(request.Archive.Board, []string{cold, final})
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	id, err := binding.Current()
+	if err != nil {
+		return err
+	}
+	var expected string
+	if request.ReuseHost || tx.Reserved() && id != "" {
+		expected = request.Host
+	}
+	if id != expected {
+		return errors.New("destination host binding changed after enrollment; keep the signed restore cold")
+	}
+	return publishProtectedBoard(final, cold, limits, grant, tx, binding, point)
+}
+
+func checkRestoreHost(cold, board, host string) error {
+	prior, err := relocationDepartedHosts(cold)
+	if err != nil {
+		return err
+	}
+	hosts, err := departureHostIDs(cold, board, prior)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(hosts, host) {
+		return errors.New("destination host authority names the former writer; verify its original local binding")
+	}
+	return nil
 }
 
 func checkRestoreIsReplacement(cold string) error {
@@ -221,8 +298,12 @@ func checkRestoreIsReplacement(cold string) error {
 		return err
 	}
 	recorded, here := strings.TrimSpace(string(source)), machineid.Fingerprint()
-	if here == "" || recorded == "" || recorded == here {
-		return errors.New("ordinary protected restore requires a different, independently enrolled replacement computer")
+	if here == "" || recorded == "" {
+		return errors.New("ordinary protected restore requires known source and replacement computer identities")
+	}
+	if recorded == here {
+		return errors.New("same-machine disk loss or reinstall is not supported by this restore command; " +
+			"keep the restored image cold and use a different verified replacement computer")
 	}
 	return nil
 }
@@ -240,7 +321,7 @@ func checkRestoreInput(cold string, limits core.Limits, request incidentfloor.Re
 
 func publishProtectedBoard(
 	final, cold string, limits core.Limits, grant incidentfloor.RestoreGrant,
-	tx *incidentfloor.RestoreTransaction, point func(string),
+	tx *incidentfloor.RestoreTransaction, binding *hostidentity.Binding, point func(string),
 ) error {
 	parent := filepath.Dir(final)
 	if err := localtransport.CheckDirectoryBoundary(parent); err != nil {
@@ -269,7 +350,7 @@ func publishProtectedBoard(
 		return err
 	}
 	defer holdStage()
-	if err := buildRestoredBoard(cold, stage, limits, grant, point); err != nil {
+	if err := buildRestoredBoard(cold, stage, limits, grant, binding, point); err != nil {
 		return err
 	}
 	digest, err := boardbackup.RestoreImageDigest(stage)
@@ -305,7 +386,8 @@ func verifyPublishedRestore(final string, limits core.Limits, tx *incidentfloor.
 }
 
 func buildRestoredBoard(
-	cold, stage string, limits core.Limits, grant incidentfloor.RestoreGrant, point func(string),
+	cold, stage string, limits core.Limits, grant incidentfloor.RestoreGrant,
+	binding *hostidentity.Binding, point func(string),
 ) error {
 	digest, err := boardbackup.CopyRestoreImage(cold, stage)
 	if err != nil {
@@ -319,12 +401,12 @@ func buildRestoredBoard(
 	}
 	point("ledger")
 	request := grant.Request
-	// A fresh replacement takes a host ID distinct from every host in the
-	// captured board. Binding happens only after the exact grant is reserved.
+	// The exact signed destination host is bound after grant reservation
+	// while holding the machine-authority lock.
 	if request.Machine != machineid.Fingerprint() {
 		return errors.New("the signed destination machine is no longer present")
 	}
-	if err := hostidentity.Bind(request.Archive.Board, request.Installation, []string{stage}); err != nil {
+	if err := binding.Bind(request.Host); err != nil {
 		return err
 	}
 	place, err := prepareRelocation(stage, true, request.Archive.Board)
@@ -339,7 +421,7 @@ func buildRestoredBoard(
 	if err := removeRelocationFile(stage, boardbackup.RestoreMarker); err != nil {
 		return err
 	}
-	if err := finishRelocation(stage, request.Installation); err != nil {
+	if err := finishRelocation(stage, request.Host); err != nil {
 		return err
 	}
 	point("placement")
@@ -356,7 +438,7 @@ func readOfflineArtifact(dir, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !before.Mode().IsRegular() || before.Size() > 8<<10 {
+	if !before.Mode().IsRegular() || before.Size() > incidentfloor.TransferLimit {
 		return nil, errors.New("offline artifact must be a regular JSON file of at most 8 KiB")
 	}
 	file, err := os.Open(path) // #nosec G304 G703 -- explicit operator-supplied transfer file
@@ -368,5 +450,5 @@ func readOfflineArtifact(dir, path string) ([]byte, error) {
 	if err != nil || !os.SameFile(before, after) {
 		return nil, errors.New("offline artifact changed while opening")
 	}
-	return io.ReadAll(io.LimitReader(file, (8<<10)+1))
+	return io.ReadAll(io.LimitReader(file, incidentfloor.TransferLimit+1))
 }

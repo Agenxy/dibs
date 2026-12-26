@@ -594,6 +594,23 @@ The planned conversion requires this pin and the exact enrolled source
 cut before writing the first incident number. Keep a private custody
 checkpoint and a verified backup before moving real data.
 
+### Enroll a board initialized in protected mode
+
+Before accepting real data, stop the new generation-zero board and obtain
+its cut from the computer where it was initialized. This command verifies
+the existing protected authority and recorded serving computer.
+
+```console
+dibd -dir /absolute/new-protected-board -incident-enrollment-cut > SOURCE-CUT.json
+```
+
+Use this cut with the custodian's `enroll` command above and the verified
+backup signer for this computer. Install the resulting signed enrollment
+with `-enroll-incident-custody` while the board is still stopped. Then
+start it protected and verify a backup before relying on the service.
+Enrollment changes the outside authority and preserves the existing
+board, key and first incident number.
+
 ### Convert an existing board during a planned move
 
 Do this only from a trusted stopped source. If the source may have been
@@ -676,14 +693,20 @@ The custody and replacement computers exchange files offline. Use this
 path for ordinary, non-compromised hub loss only. A stolen or possibly
 compromised computer requires the incident procedure below. An archive
 receipt authenticates the archive. The independently pinned custodian
-authorizes its promotion to one replacement.
+authorizes its promotion to one replacement on a different computer.
+Recovery after disk loss or reinstall on the same computer requires a
+separate rebuild procedure. Keep that restored copy cold and select a
+different verified replacement for this command.
 
-1. At receipt of each backup, the active custodian checks and records the
-   encrypted bytes and signed receipt. Keep an independent latest custody
+1. The active custodian checks and records the encrypted bytes and signed
+   receipts. To keep its key offline during routine backups, collect the
+   archive and receipt pairs from every backup location and run intake just
+   before restoring. Supply every location so a newer available backup
+   cannot be missed. Keep an independent copy of the latest custody
    checkpoint and its private state.
 
    ```console
-   dibs backup custody intake --dir /absolute/offline-custodian --archive BOARD.age --receipt BOARD.age.receipt.json
+   dibs backup custody intake --dir /absolute/offline-custodian --folder /absolute/backup-location-one --folder /absolute/backup-location-two
    dibs backup custody status --dir /absolute/offline-custodian
    ```
 
@@ -700,7 +723,11 @@ authorizes its promotion to one replacement.
    a clean replacement. Run as the account that will serve Dibs, using
    its independently verified original custodian pin and signed
    enrollment. Select a new absolute board path on the replacement.
-   This command does not start the restored image or bind a host.
+   Prepare reads any verified host binding for this board from the
+   service account's local authority. A previously unbound replacement
+   receives a new proposed host ID. The request carries that exact ID
+   separately from the installation challenge and machine identity.
+   The board stays cold until the signed grant is verified.
 
    ```console
    dibd -dir /absolute/new-board -prepare-incident-restore /absolute/verified-cold-copy -custody-enrollment BOARD-ENROLLMENT.json -custodian-pin VERIFIED_PUBLIC_PIN > REQUEST.json
@@ -714,7 +741,7 @@ authorizes its promotion to one replacement.
 
    ```console
    dibs backup custody preview --dir /absolute/offline-custodian --request REQUEST.json
-   dibs backup custody authorize --dir /absolute/offline-custodian --incident ordinary-loss --request REQUEST.json --archive BOARD.age --receipt BOARD.age.receipt.json --identity RECOVERY_DIRECTORY/backup-recovery.agekey --fence checked --operator "Board operator" --reason "Former writer and supervisor verified stopped" --credential-review "Revocations and access reviewed" > GRANT.json
+   dibs backup custody authorize --dir /absolute/offline-custodian --checkpoint VERIFIED_CURRENT_SHA256 --incident ordinary-loss --request REQUEST.json --archive BOARD.age --receipt BOARD.age.receipt.json --identity RECOVERY_DIRECTORY/backup-recovery.agekey --fence checked --operator "Board operator" --reason "Former writer and supervisor verified stopped" --credential-review "Revocations and access reviewed" > GRANT.json
    ```
 
    Use `--fence named-attestation` with the operator's actual reason when
@@ -722,13 +749,21 @@ authorizes its promotion to one replacement.
    different outstanding or previously issued grant, fence that
    destination and supply `--previous-fence`, `--previous-operator` and
    `--previous-reason` before issuing a higher generation. Preserve the
-   current custody checkpoint after each reservation.
+   current custody checkpoint after each reservation. The enrollment,
+   intake and authorization commands print the new checkpoint on standard
+   error. For authorization, supply the current checkpoint verified against
+   the independent custody copy. If it differs from local state, reconcile
+   the issuer and issuance history before proceeding. A checkpoint read
+   only from a restored issuer folder cannot establish freshness.
 
 5. Carry the signed grant to the replacement. Use the same cold image
    and final path. The daemon verifies the private challenge, pin and
-   exact image before binding a fresh replacement host identity. Retry
-   with the same grant and untouched cold copy if interrupted. A pending
-   publication stays cold in both startup modes.
+   exact image, then checks the signed host ID while holding the local
+   host-authority lock. It reuses the verified local binding or publishes
+   the new signed ID after reservation. If the binding changed, keep the
+   board cold and resolve the conflict before retrying the exact grant.
+   Retry with the same grant and untouched cold copy if interrupted.
+   A pending publication stays cold in both startup modes.
 
    ```console
    dibd -dir /absolute/new-board -restore-incident-floor GRANT.json -restore-source /absolute/verified-cold-copy

@@ -101,31 +101,32 @@ func daemonMain() {
 // same declarations run() parses. A second copy for documentation is a second
 // copy that loses.
 type daemonOpts struct {
-	dir                  *string
-	allowParallel        *bool
-	addr                 *string
-	check                *bool
-	appService           *bool
-	publicHost           *string
-	publicIP             *string
-	ackGuest             *bool
-	publicURL            *string
-	publicForward        *string
-	publicAddr           *string
-	acceptACME           *bool
-	relocate             *bool
-	unfence              *bool
-	rekeyData            *string
-	rekeyIncident        *string
-	requireIncidentFloor *bool
-	incidentCut          *bool
-	convertIncidentFloor *string
-	enrollIncCustody     *string
-	prepareIncRestore    *string
-	restoreIncFloor      *string
-	restoreSource        *string
-	custodyEnrollment    *string
-	custodianPin         *string
+	dir                   *string
+	allowParallel         *bool
+	addr                  *string
+	check                 *bool
+	appService            *bool
+	publicHost            *string
+	publicIP              *string
+	ackGuest              *bool
+	publicURL             *string
+	publicForward         *string
+	publicAddr            *string
+	acceptACME            *bool
+	relocate              *bool
+	unfence               *bool
+	rekeyData             *string
+	rekeyIncident         *string
+	requireIncidentFloor  *bool
+	incidentCut           *bool
+	convertIncidentFloor  *string
+	enrollIncCustody      *string
+	incidentEnrollmentCut *bool
+	prepareIncRestore     *string
+	restoreIncFloor       *string
+	restoreSource         *string
+	custodyEnrollment     *string
+	custodianPin          *string
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {

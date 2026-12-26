@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/hostidentity"
 	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
@@ -38,17 +40,23 @@ const (
 	restoreFixtureCustody = "protected-archive-custodian"
 )
 
-func makeProtectedArchiveFixture(t *testing.T, ctx context.Context) protectedArchiveFixture {
+func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) protectedArchiveFixture {
 	t.Helper()
 	dir, home := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
 	t.Setenv(machineid.EnvOverride, restoreFixtureSource)
-	_, stop, _ := qStartBoardCaptured(t, dir, "HOME="+home, "DIBS_MACHINE_ID="+restoreFixtureSource, "PATH=/usr/bin:/bin")
-	stop()
+	cutFlag := "-incident-cut"
+	if fresh {
+		bootIncidentMachine(t, home, dir, restoreFixtureSource, "", "-require-incident-floor")
+		cutFlag = "-incident-enrollment-cut"
+	} else {
+		_, stop, _ := qStartBoardCaptured(t, dir, "HOME="+home, "DIBS_MACHINE_ID="+restoreFixtureSource, "PATH=/usr/bin:/bin")
+		stop()
+	}
 	signer, err := boardbackup.InitSigningKey(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, "-incident-cut")
+	raw := runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, cutFlag)
 	line, _, _ := bytes.Cut(raw, []byte{'\n'})
 	cut, err := incidentfloor.DecodeCut(line)
 	if err != nil {
@@ -60,7 +68,7 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context) protectedArc
 	if err != nil {
 		t.Fatal(err)
 	}
-	enrollment, err := boardbackup.EnrollIncidentBoard(custodian,
+	enrollment, _, err := boardbackup.EnrollIncidentBoard(custodian,
 		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: signer, BackupHub: cut.Machine})
 	if err != nil {
 		t.Fatal(err)
@@ -77,8 +85,10 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context) protectedArc
 	enrollmentFile := writeIncidentArtifact(t, enrollment)
 	runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, "-enroll-incident-custody",
 		enrollmentFile, "-custodian-pin", custody.Pin)
-	receiptFile := writeIncidentArtifact(t, cut)
-	runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, "-convert-incident-floor", receiptFile)
+	if !fresh {
+		receiptFile := writeIncidentArtifact(t, cut)
+		runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, "-convert-incident-floor", receiptFile)
+	}
 
 	t.Setenv(machineid.EnvOverride, restoreFixtureSource)
 	addr, stop, _ := qStartBoardCaptured(t, dir, "HOME="+home, "DIBS_MACHINE_ID="+restoreFixtureSource,
@@ -102,12 +112,9 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context) protectedArc
 	}
 	stop()
 	t.Setenv(machineid.EnvOverride, restoreFixtureCustody)
-	if err := boardbackup.RecordIncidentArchive(custodian, archive, receipt); err != nil {
-		t.Fatal(err)
-	}
-	if err := boardbackup.RecordIncidentArchive(custodian, newerArchive, latest); err != nil {
-		t.Fatal(err)
-	}
+	recordArchiveFixtureFolders(t, ctx, custodian, []boardbackup.CustodyArchive{
+		{Path: archive, Receipt: receipt}, {Path: newerArchive, Receipt: latest},
+	}, fresh)
 	identity := filepath.Join(recoveryKeys, boardbackup.RecoveryIdentityFile)
 	cold := filepath.Join(privateDaemonFixtureDir(t), "restored")
 	if _, err := boardbackup.Restore(ctx, archive, identity, receipt, cold); err != nil {
@@ -116,6 +123,35 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context) protectedArc
 	return protectedArchiveFixture{
 		cold: cold, archive: archive, identity: identity,
 		custodian: custodian, receipt: receipt, latest: latest, enrollment: enrollment, custodyPin: custody.Pin,
+	}
+}
+
+func recordArchiveFixtureFolders(
+	t *testing.T, ctx context.Context, custodian string, archives []boardbackup.CustodyArchive, cli bool,
+) {
+	t.Helper()
+	if !cli {
+		if _, err := boardbackup.RecordIncidentArchives(custodian, archives); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	args := []string{"backup", "custody", "intake", "--dir", custodian}
+	for _, archive := range archives {
+		raw, err := json.Marshal(archive.Receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(archive.Path+".receipt.json", raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--folder", filepath.Dir(archive.Path))
+	}
+	cmd := exec.CommandContext(ctx, qBuildCLI(t), args...)
+	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !bytes.Contains(out, []byte("Custody checkpoint SHA-256")) {
+		t.Fatalf("offline folder intake did not record a checkpoint: %v, %s", err, out)
 	}
 }
 
@@ -134,25 +170,31 @@ func (f protectedArchiveFixture) prepare(t *testing.T, home, final, cold string)
 func (f protectedArchiveFixture) authorize(t *testing.T, ctx context.Context, request incidentfloor.RestoreRequest) incidentfloor.SignedRestore {
 	t.Helper()
 	t.Setenv(machineid.EnvOverride, restoreFixtureCustody)
+	status, err := boardbackup.IncidentCustodyStatus(f.custodian)
+	if err != nil {
+		t.Fatal(err)
+	}
 	approval := boardbackup.CustodyAuthorization{
-		Archive: f.archive, Identity: f.identity, Receipt: f.receipt, Request: request, Incident: incidentfloor.OrdinaryLoss,
+		Checkpoint: status.Checkpoint,
+		Archive:    f.archive, Identity: f.identity, Receipt: f.receipt, Request: request, Incident: incidentfloor.OrdinaryLoss,
 		Fence:            incidentfloor.FenceAttestation{Mode: "checked", Person: "fixture operator", Reason: "previous writer exited"},
 		Previous:         incidentfloor.FenceAttestation{Mode: "checked", Person: "fixture operator", Reason: "previous destination retired"},
 		CredentialReview: "fixture has no enrolled remote credentials",
 	}
-	if _, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval); err == nil ||
+	if _, _, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval); err == nil ||
 		!strings.Contains(err.Error(), "explicitly accept the older cut") {
 		t.Fatalf("custodian did not require an explicit older choice: %v", err)
 	}
 	approval.AcceptOlder = true
-	signed, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval)
+	signed, checkpoint, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !signed.Grant.AcceptOlder || signed.Grant.Newest != boardbackup.ArchiveIdentity(f.latest) {
 		t.Fatal("the signed grant did not preserve the older-cut decision and newest receipt")
 	}
-	retry, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval)
+	approval.Checkpoint = checkpoint
+	retry, _, err := boardbackup.AuthorizeIncidentRestore(ctx, f.custodian, approval)
 	if err != nil || retry.Digest() != signed.Digest() {
 		t.Fatalf("authorization retry reused a generation for a different grant: %v", err)
 	}
@@ -161,9 +203,14 @@ func (f protectedArchiveFixture) authorize(t *testing.T, ctx context.Context, re
 
 func assertIncidentCommandRefused(t *testing.T, home, want string, args ...string) {
 	t.Helper()
+	assertIncidentCommandRefusedOn(t, home, restoreFixtureTarget, want, args...)
+}
+
+func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, args ...string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	cmd := offlineIncidentFixtureCommand(ctx, home, restoreFixtureTarget, args...)
+	cmd := offlineIncidentFixtureCommand(ctx, home, machine, args...)
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), want) {
 		t.Fatalf("want refusal %q, got %v\n%s", want, err, out)
@@ -176,7 +223,7 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	f := makeProtectedArchiveFixture(t, ctx)
+	f := makeProtectedArchiveFixture(t, ctx, true)
 	home := privateDaemonFixtureDir(t)
 	first := filepath.Join(privateDaemonFixtureDir(t), "final")
 	second := filepath.Join(privateDaemonFixtureDir(t), "other-final")
@@ -191,7 +238,18 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 	assertIncidentCommandRefused(t, home, "provide the independently verified Ed25519 public pin", "-dir", first,
 		"-prepare-incident-restore", f.cold, "-custody-enrollment", cert, "-custodian-pin", "no-pin")
 
+	assertIncidentCommandRefusedOn(t, home, restoreFixtureSource, "same-machine disk loss or reinstall is not supported",
+		"-dir", first, "-prepare-incident-restore", f.cold, "-custody-enrollment", cert, "-custodian-pin", f.custodyPin)
+	t.Setenv("HOME", home)
+	t.Setenv(machineid.EnvOverride, restoreFixtureTarget)
+	const joinedHost = "already-joined-replacement"
+	if err := hostidentity.Bind(f.receipt.Cut.Node, joinedHost, []string{f.cold}); err != nil {
+		t.Fatal(err)
+	}
 	request := f.prepare(t, home, first, f.cold)
+	if !request.ReuseHost || request.Host != joinedHost {
+		t.Fatal("restore did not pin the destination's existing verified binding")
+	}
 	signed := authorizeRestoreThroughCLI(t, ctx, f, request)
 	file := writeIncidentArtifact(t, signed)
 	assertIncidentCommandRefused(t, home, "prepare a fresh private restore challenge", "-dir", second,
@@ -222,9 +280,38 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 	runOfflineIncidentFixture(t, home, restoreFixtureTarget,
 		"-dir", first, "-restore-incident-floor", file, "-restore-source", f.cold)
 	bootIncidentMachine(t, home, first, restoreFixtureTarget, "", "-require-incident-floor")
+	if want := hostidentity.Retained(first); want != joinedHost {
+		t.Fatalf("replacement changed the verified host identity: %q", want)
+	}
+	assertRestoreBindingConflict(t, ctx, f)
 	after, err := boardbackup.RestoreImageDigest(f.cold)
 	if err != nil || before != after {
 		t.Fatalf("restore changed the retained cold image: %v", err)
+	}
+}
+
+func assertRestoreBindingConflict(t *testing.T, ctx context.Context, f protectedArchiveFixture) {
+	t.Helper()
+	home := privateDaemonFixtureDir(t)
+	final := filepath.Join(privateDaemonFixtureDir(t), "conflict")
+	request := f.prepare(t, home, final, f.cold)
+	if request.ReuseHost || request.Host == request.Installation || request.Host == "" {
+		t.Fatal("unbound replacement did not request a separate host identity")
+	}
+	signed := f.authorize(t, ctx, request)
+	t.Setenv("HOME", home)
+	t.Setenv(machineid.EnvOverride, restoreFixtureTarget)
+	if err := hostidentity.Bind(request.Archive.Board, "new-conflicting-binding", []string{f.cold}); err != nil {
+		t.Fatal(err)
+	}
+	before := fixtureBoardBytes(t, home)
+	assertIncidentCommandRefused(t, home, "destination host binding changed", "-dir", final,
+		"-restore-incident-floor", writeIncidentArtifact(t, signed), "-restore-source", f.cold)
+	if !maps.Equal(before, fixtureBoardBytes(t, home)) {
+		t.Fatal("conflicting host binding changed the outside restore state")
+	}
+	if _, err := os.Lstat(final); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("host conflict created a replacement: %v", err)
 	}
 }
 
@@ -232,13 +319,18 @@ func authorizeRestoreThroughCLI(
 	t *testing.T, ctx context.Context, f protectedArchiveFixture, request incidentfloor.RestoreRequest,
 ) incidentfloor.SignedRestore {
 	t.Helper()
+	status, err := boardbackup.IncidentCustodyStatus(f.custodian)
+	if err != nil {
+		t.Fatal(err)
+	}
 	bin := qBuildCLI(t)
 	args := []string{
 		"backup", "custody", "authorize", "--dir", f.custodian, "--request", writeIncidentArtifact(t, request),
-		"--incident", incidentfloor.OrdinaryLoss, "--archive", f.archive, "--receipt", writeIncidentArtifact(t, f.receipt),
+		"--incident", incidentfloor.OrdinaryLoss, "--checkpoint", status.Checkpoint, "--archive", f.archive, "--receipt", writeIncidentArtifact(t, f.receipt),
 		"--identity", f.identity, "--fence", "checked", "--operator", "fixture operator",
 		"--reason", "previous writer exited", "--credential-review", "fixture authority reviewed", "--accept-older-cut",
 	}
+	assertCustodyAuthorizationGuards(t, ctx, f.custodian, bin, status.Checkpoint, args)
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
 	var description bytes.Buffer
@@ -255,10 +347,37 @@ func authorizeRestoreThroughCLI(
 		t.Fatal(err)
 	}
 	if !signed.Grant.AcceptOlder || signed.Grant.Newest != boardbackup.ArchiveIdentity(f.latest) ||
-		!strings.Contains(description.String(), "Writes after selected serial") {
+		!strings.Contains(description.String(), "Writes after selected serial") ||
+		!strings.Contains(description.String(), "Custody checkpoint SHA-256") {
 		t.Fatalf("custodian CLI did not present and record its older backup decision: %s", &description)
 	}
 	return signed
+}
+
+func assertCustodyAuthorizationGuards(
+	t *testing.T, ctx context.Context, custodian, bin, checkpoint string, args []string,
+) {
+	t.Helper()
+	for _, trial := range []struct {
+		flag, value, want string
+	}{
+		{"--checkpoint", strings.Repeat("0", 64), "independently retained current custody checkpoint"},
+		{"--reason", strings.Repeat("<", 1024), "signed restore grant exceeds 8 KiB"},
+	} {
+		rejected := append(append([]string{}, args...), trial.flag, trial.value)
+		if trial.flag == "--reason" {
+			rejected = append(rejected, "--credential-review", strings.Repeat(">", 1024))
+		}
+		cmd := exec.CommandContext(ctx, bin, rejected...)
+		cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
+		if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte(trial.want)) {
+			t.Fatalf("custody authorization must refuse %s: %v, %s", trial.flag, err, out)
+		}
+	}
+	status, err := boardbackup.IncidentCustodyStatus(custodian)
+	if err != nil || status.Checkpoint != checkpoint {
+		t.Fatalf("refused grant reserved a generation or altered custody: %v", err)
+	}
 }
 
 func TestProtectedRestoreSurvivesEachPublicationExit(t *testing.T) {
@@ -284,7 +403,7 @@ func TestProtectedRestoreSurvivesEachPublicationExit(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	f := makeProtectedArchiveFixture(t, ctx)
+	f := makeProtectedArchiveFixture(t, ctx, false)
 	for _, phase := range []string{"reserved", "ledger", "placement", "staged", "published", "ready"} {
 		t.Run(phase, func(t *testing.T) {
 			home := privateDaemonFixtureDir(t)

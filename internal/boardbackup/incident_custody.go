@@ -124,12 +124,14 @@ func TakeOverIncidentCustody(dir, checkpoint string, fence incidentfloor.FenceAt
 }
 
 // EnrollIncidentBoard records the initial board cut and signs the enrollment.
-func EnrollIncidentBoard(dir string, enrollment incidentfloor.Enrollment) (incidentfloor.SignedEnrollment, error) {
+func EnrollIncidentBoard(
+	dir string, enrollment incidentfloor.Enrollment,
+) (incidentfloor.SignedEnrollment, string, error) {
 	if err := enrollment.Validate(); err != nil {
-		return incidentfloor.SignedEnrollment{}, err
+		return incidentfloor.SignedEnrollment{}, "", err
 	}
 	var signed incidentfloor.SignedEnrollment
-	err := withCustodian(dir, func(state *custodyState) error {
+	checkpoint, err := withCustodian(dir, func(state *custodyState) error {
 		board := state.Boards[enrollment.Source.Board]
 		if board != nil && board.Enrollment != enrollment {
 			return errors.New("this board already has custody enrollment; preserve its issuance history")
@@ -137,44 +139,101 @@ func EnrollIncidentBoard(dir string, enrollment incidentfloor.Enrollment) (incid
 		if board == nil {
 			state.Boards[enrollment.Source.Board] = &custodyBoard{Enrollment: enrollment}
 		}
+		return nil
+	}, func(state *custodyState) error {
 		key := ed25519.NewKeyFromSeed(state.Seed)
 		defer clear(key)
 		var err error
 		signed, err = incidentfloor.SignEnrollment(enrollment, key)
 		return err
 	})
-	return signed, err
+	return signed, checkpoint, err
 }
 
-// RecordIncidentArchive records the exact verified receipt when the encrypted
-// archive is received. A receipt alone does not prove the archive was received.
-func RecordIncidentArchive(dir, path string, receipt Receipt) error {
-	return withCustodian(dir, func(state *custodyState) error {
-		board, err := state.board(receipt.Cut.Node)
+// CustodyArchive names the received archive and its matching signed receipt.
+type CustodyArchive struct {
+	Path    string
+	Receipt Receipt
+}
+
+// ReadCustodyArchiveFolder loads pairs from one backup location without
+// silently skipping unpaired archives or receipts.
+func ReadCustodyArchiveFolder(folder string) ([]CustodyArchive, error) {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		present[entry.Name()] = entry.Type().IsRegular()
+	}
+	var archives []CustodyArchive
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasSuffix(name, ".age.receipt.json") && !present[strings.TrimSuffix(name, ".receipt.json")] {
+			return nil, fmt.Errorf("bring the encrypted archive matching %s", name)
+		}
+		if !strings.HasSuffix(name, ".age") {
+			continue
+		}
+		receiptName := name + ".receipt.json"
+		if !present[name] || !present[receiptName] {
+			return nil, fmt.Errorf("bring regular files for %s and its signed receipt", name)
+		}
+		receipt, err := ReadReceipt(filepath.Join(folder, receiptName))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if err := VerifyReceipt(receipt, board.Enrollment.BackupSigner); err != nil {
-			return err
-		}
-		if err := verifyReceivedArchive(path, receipt); err != nil {
-			return err
-		}
-		archive := ArchiveIdentity(receipt)
-		if err := archive.Validate(); err != nil {
-			return err
-		}
-		for _, known := range board.Archives {
-			if known == archive {
-				return nil
+		archives = append(archives, CustodyArchive{Path: filepath.Join(folder, name), Receipt: receipt})
+	}
+	if len(archives) == 0 {
+		return nil, errors.New("backup folder has no archive and signed receipt pairs")
+	}
+	return archives, nil
+}
+
+// RecordIncidentArchives verifies the whole supplied batch before committing
+// its intake checkpoint. A receipt alone does not prove its archive arrived.
+func RecordIncidentArchives(dir string, archives []CustodyArchive) (string, error) {
+	if len(archives) == 0 {
+		return "", errors.New("supply at least one encrypted archive and signed receipt")
+	}
+	return withCustodian(dir, func(state *custodyState) error {
+		for _, input := range archives {
+			if err := state.recordArchive(input); err != nil {
+				return err
 			}
-			if known.Serial == archive.Serial && known.Head != archive.Head {
-				return errors.New("the custodian has a conflicting ledger head at that serial; resolve the fork offline")
-			}
 		}
-		board.Archives = append(board.Archives, archive)
 		return nil
-	})
+	}, nil)
+}
+
+func (s *custodyState) recordArchive(input CustodyArchive) error {
+	receipt := input.Receipt
+	board, err := s.board(receipt.Cut.Node)
+	if err != nil {
+		return err
+	}
+	if err := VerifyReceipt(receipt, board.Enrollment.BackupSigner); err != nil {
+		return err
+	}
+	if err := verifyReceivedArchive(input.Path, receipt); err != nil {
+		return err
+	}
+	archive := ArchiveIdentity(receipt)
+	if err := archive.Validate(); err != nil {
+		return err
+	}
+	for _, known := range board.Archives {
+		if known == archive {
+			return nil
+		}
+		if known.Serial == archive.Serial && known.Head != archive.Head {
+			return errors.New("the custodian has a conflicting ledger head at that serial; resolve the fork offline")
+		}
+	}
+	board.Archives = append(board.Archives, archive)
+	return nil
 }
 
 func verifyReceivedArchive(path string, receipt Receipt) error {
@@ -245,6 +304,7 @@ func (b *custodyBoard) choice(request incidentfloor.RestoreRequest) (RestoreChoi
 type CustodyAuthorization struct {
 	Archive, Identity string
 	Incident          string
+	Checkpoint        string
 	Receipt           Receipt
 	Request           incidentfloor.RestoreRequest
 	AcceptOlder       bool
@@ -256,38 +316,56 @@ type CustodyAuthorization struct {
 // Only a grant for those staged bytes may be reserved and signed.
 func AuthorizeIncidentRestore(
 	ctx context.Context, dir string, a CustodyAuthorization,
-) (incidentfloor.SignedRestore, error) {
+) (incidentfloor.SignedRestore, string, error) {
 	if a.Incident != incidentfloor.OrdinaryLoss {
-		return incidentfloor.SignedRestore{}, errors.New("ordinary recovery requires --incident ordinary-loss; " +
+		return incidentfloor.SignedRestore{}, "", errors.New("ordinary recovery requires --incident ordinary-loss; " +
 			"use incident recovery for suspected compromise")
 	}
 	var unsigned incidentfloor.RestoreGrant
-	var key ed25519.PrivateKey
-	defer func() { clear(key) }()
-	err := withCustodian(dir, func(state *custodyState) error {
-		board, err := state.board(a.Request.Archive.Board)
-		if err != nil {
-			return err
-		}
-		grant, reuse, err := board.reserve(a)
-		if err != nil {
-			return err
-		}
-		if err := verifyCustodyImage(ctx, dir, board.Enrollment, a); err != nil {
-			return err
-		}
-		if !reuse {
-			board.Grants = append(board.Grants, grant)
-		}
-		key = ed25519.NewKeyFromSeed(state.Seed)
-		unsigned = grant
-		return nil
+	var signed incidentfloor.SignedRestore
+	checkpoint, err := withCustodian(dir, func(state *custodyState) error {
+		return reserveCheckedGrant(ctx, dir, state, a, &unsigned)
+	}, func(state *custodyState) error {
+		// The issuance state has been fsynced before any signature is made.
+		key := ed25519.NewKeyFromSeed(state.Seed)
+		defer clear(key)
+		var err error
+		signed, err = incidentfloor.SignRestore(unsigned, key)
+		return err
 	})
+	return signed, checkpoint, err
+}
+
+func reserveCheckedGrant(
+	ctx context.Context, dir string, state *custodyState, a CustodyAuthorization, out *incidentfloor.RestoreGrant,
+) error {
+	current, err := state.checkpoint()
 	if err != nil {
-		return incidentfloor.SignedRestore{}, err
+		return err
 	}
-	// The issuance state has been fsynced before any signature is made.
-	return incidentfloor.SignRestore(unsigned, key)
+	if a.Checkpoint == "" || a.Checkpoint != current {
+		return errors.New("supply --checkpoint matching the independently retained current custody checkpoint; " +
+			"reconcile any mismatch")
+	}
+	board, err := state.board(a.Request.Archive.Board)
+	if err != nil {
+		return err
+	}
+	grant, reuse, err := board.reserve(a)
+	if err != nil {
+		return err
+	}
+	if err := grant.CheckTransferSize(); err != nil {
+		return err
+	}
+	if err := verifyCustodyImage(ctx, dir, board.Enrollment, a); err != nil {
+		return err
+	}
+	if !reuse {
+		board.Grants = append(board.Grants, grant)
+	}
+	*out = grant
+	return nil
 }
 
 func (b *custodyBoard) reserve(a CustodyAuthorization) (incidentfloor.RestoreGrant, bool, error) {
@@ -426,24 +504,34 @@ func rejectBoardCustodian(dir string) error {
 	return nil
 }
 
-func withCustodian(dir string, apply func(*custodyState) error) error {
+func withCustodian(dir string, apply, afterCommit func(*custodyState) error) (string, error) {
 	dir, unlock, err := lockCustodian(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer unlock()
 	state, err := loadCustodian(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer clear(state.Seed)
 	if !state.active(dir) {
-		return errors.New("this is a cold copy; fence the old issuer and verify the latest checkpoint before taking over")
+		return "", errors.New("this is a cold copy; fence the old issuer and verify the latest checkpoint before taking over")
 	}
 	if err := apply(&state); err != nil {
-		return err
+		return "", err
 	}
-	return state.save(dir)
+	if err := state.save(dir); err != nil {
+		return "", err
+	}
+	checkpoint, err := state.checkpoint()
+	if err != nil {
+		return "", err
+	}
+	if afterCommit != nil {
+		return checkpoint, afterCommit(&state)
+	}
+	return checkpoint, nil
 }
 
 func loadCustodian(dir string) (custodyState, error) {
@@ -511,18 +599,26 @@ func (s *custodyState) active(dir string) bool {
 	return s.Machine == machineid.Fingerprint() && s.Profile == dir
 }
 
-func (s *custodyState) status(dir string) (CustodyStatus, error) {
+func (s *custodyState) checkpoint() (string, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
-		return CustodyStatus{}, err
+		return "", err
 	}
 	defer clear(raw)
 	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func (s *custodyState) status(dir string) (CustodyStatus, error) {
+	checkpoint, err := s.checkpoint()
+	if err != nil {
+		return CustodyStatus{}, err
+	}
 	key := ed25519.NewKeyFromSeed(s.Seed)
 	defer clear(key)
 	result := CustodyStatus{
 		Pin:        base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)),
-		Checkpoint: hex.EncodeToString(sum[:]), Active: s.active(dir), Floors: make(map[string]uint64, len(s.Boards)),
+		Checkpoint: checkpoint, Active: s.active(dir), Floors: make(map[string]uint64, len(s.Boards)),
 	}
 	for id, board := range s.Boards {
 		result.Floors[id] = board.highWater()

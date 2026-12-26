@@ -111,6 +111,87 @@ func validateReservedRecovery(rec Record, r *Recovery) error {
 	return nil
 }
 
+// InspectProtectedEnrollmentCut measures a stopped generation-zero board
+// whose original outside authority still matches. This receipt enrolls
+// custody for genesis; it cannot authorize a legacy conversion.
+func InspectProtectedEnrollmentCut(dir string, limits core.Limits) (Cut, error) {
+	if err := rejectRestore(dir); err != nil {
+		return Cut{}, err
+	}
+	s, err := ForProfile(dir)
+	if err != nil {
+		return Cut{}, err
+	}
+	rec, err := s.Load()
+	if err != nil {
+		return Cut{}, err
+	}
+	if rec.Phase != ready || rec.Floor.Number != 0 || rec.Recovery != nil {
+		return Cut{}, errors.New("initial custody enrollment requires the original ready generation-zero board")
+	}
+	observed, err := observeCut(dir, limits, 0)
+	if err != nil {
+		return Cut{}, err
+	}
+	if observed.floor == nil || *observed.floor != rec.Floor || observed.KeyID != rec.KeyID ||
+		observed.Board != rec.Board || observed.Machine != rec.Machine {
+		return Cut{}, errors.New("stopped board does not match its original protected authority")
+	}
+	return observed.Cut, observed.validate()
+}
+
+// InstallCustody enrolls either a planned conversion or an already initialized
+// protected genesis. Hold the stopped board's writer lock.
+func InstallCustody(dir string, limits core.Limits, custody Custodian) error {
+	if err := custody.Verify(); err != nil {
+		return err
+	}
+	e := custody.Enrollment.Enrollment
+	if machineid.Fingerprint() != e.BackupHub {
+		return errors.New("signed custody enrollment names a different serving computer for backups")
+	}
+	s, err := ForProfile(dir)
+	if err != nil {
+		return err
+	}
+	exists, err := s.Exists()
+	if err != nil {
+		return err
+	}
+	if exists {
+		return installProtectedCustody(s, limits, custody)
+	}
+	if err := CheckCustodyCut(dir, limits, e.Source); err != nil {
+		return err
+	}
+	return InstallConversionCustody(dir, e.Source, custody)
+}
+
+func installProtectedCustody(s Store, limits core.Limits, custody Custodian) error {
+	rec, err := s.Load()
+	if err != nil {
+		return err
+	}
+	if rec.Phase != ready || rec.Floor.Number != 0 || rec.Recovery != nil {
+		return errors.New("initial custody enrollment requires the original ready generation-zero board")
+	}
+	if rec.Custody != nil {
+		if rec.Custody.Pin != custody.Pin || rec.Custody.Enrollment.Enrollment != custody.Enrollment.Enrollment {
+			return errors.New("custodian already pinned for this profile; use the owner recovery procedure")
+		}
+		return nil
+	}
+	cut, err := InspectProtectedEnrollmentCut(s.profile, limits)
+	if err != nil {
+		return err
+	}
+	if cut != custody.Enrollment.Enrollment.Source {
+		return errors.New("signed custody enrollment does not match the stopped protected board")
+	}
+	rec.Custody = &custody
+	return s.write(rec, true)
+}
+
 // InstallConversionCustody adds independently pinned custody while the board is
 // still stopped and unnumbered. Hold the board writer lock.
 func InstallConversionCustody(dir string, cut Cut, custody Custodian) error {
@@ -250,12 +331,15 @@ func PrepareRestore(final string, custody Custodian, image RestoreRequest) (Rest
 	if exists {
 		return s.reuseRestoreChallenge(custody, image)
 	}
-	var nonce [48]byte
+	var nonce [64]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return RestoreRequest{}, err
 	}
 	image.Installation = hex.EncodeToString(nonce[:16])
-	image.Challenge = hex.EncodeToString(nonce[16:])
+	image.Challenge = hex.EncodeToString(nonce[16:48])
+	if image.Host == "" {
+		image.Host = hex.EncodeToString(nonce[48:])
+	}
 	image.Machine = machineid.Fingerprint()
 	if err := image.Validate(); err != nil {
 		return RestoreRequest{}, err
@@ -292,6 +376,9 @@ func (s Store) reuseRestoreChallenge(custody Custodian, image RestoreRequest) (R
 	}
 	r := rec.Recovery.Request
 	image.Installation, image.Challenge, image.Machine = r.Installation, r.Challenge, r.Machine
+	if image.Host == "" && !r.ReuseHost {
+		image.Host = r.Host
+	}
 	if r != image {
 		return RestoreRequest{}, errors.New("retry with the same verified cold image")
 	}
@@ -364,6 +451,9 @@ func (s Store) lockRestore() (func(), error) {
 	}
 	return func() { _ = paths.UnlockAndClose(file) }, nil
 }
+
+// Reserved reports whether a prior attempt acquired this exact grant.
+func (t *RestoreTransaction) Reserved() bool { return t.record.Phase != restoreRequested }
 
 // Committed reports whether this exact grant already published a board.
 func (t *RestoreTransaction) Committed() bool { return t.record.Phase == ready }
