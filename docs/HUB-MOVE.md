@@ -542,15 +542,40 @@ merge two writable copies. Writes after the selected cut are outside recovery.
 
 ### If the old computer may have been compromised
 
-Keep the recovered state isolated until the authorization replacement plan is
-reviewed. Ordinary relocation preserves secrets and is **not sanitization**.
-The required plan replaces every agent token without losing its mailbox,
-every host enrollment, local secret and TLS private key/certificate; assess
-CA trust, nonce-based recovery, human/admin/device/service keys, invitations
-and offline backup custody too. Rotating only the certificate leaves other
-authority intact. Do not send replacement secrets through the suspect board.
-Inventory all credential domains before moving a potentially compromised board;
-this runbook does not provide a one-command secure migration.
+Ordinary relocation preserves secrets. Assume an attacker who copied the old
+data and key already read earlier messages. Re-encryption cannot recall them.
+
+**Compromised client, clean server.** Use this path only if the clean server
+has been the sole writer since the move. Isolate the suspect client. Stop the
+server and its supervisor on the clean machine. Select its actual board directory
+and a fresh destination under an existing private directory outside the source.
+
+```sh
+dibd -dir /absolute/stopped-board -rekey-data /absolute/private/new-copy -incident compromised-client
+```
+
+On macOS and Linux the command creates a cold data copy with a new key, replays
+the ledger and any snapshot, and verifies the re-encrypted attachments. The
+source is opened read-only under its existing writer lock. The receipt in
+`backup-restore.json` records both ledger heads and the preserved serial. If the
+command is interrupted before publication, retry to the same unused destination.
+An abandoned private `.dibs-restore-rekey-*` sibling is fenced. If the destination
+exists, preserve it and use a different unused path for a retry. The command
+never replaces an existing directory.
+
+The copy cannot be served or promoted. Agent tokens, recovery nonces, and
+authority recorded in replayable state still require replacement. Rotate or
+re-enroll local, admin, host, human, guest, service, and linked-board authority
+before exposing the destination. Review external TLS, pinned trust, and backup
+signer, receiver and recovery custody separately. Deliver new credentials
+through independently trusted hosts.
+
+**Compromised server.** Isolate and fence it. Use a clean machine and select a
+pre-incident cut whose provenance can be verified independently of the suspect
+server. Review the roster, privileged grants, and all credentials before opening
+any listener. If no cut or roster can be trusted, keep recovery offline until a
+trusted operator can establish both. The automated cold-copy path refuses this
+incident type.
 
 ## System service under a dedicated account
 

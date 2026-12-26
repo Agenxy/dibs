@@ -81,7 +81,8 @@ func boxFromKey(path string, key []byte) (*Box, error) {
 // GuestRecoveryNonce derives only this domain-separated credential. The name
 // has already passed invitation admission; neither the raw board key nor an
 // arbitrary derivation context is exposed to the invitation service.
-// The board key is board state: replacing it is not a supported rotation.
+// A data-key replacement changes this derivation. Existing guest access
+// must stay disabled until re-enrollment.
 func (b *Box) GuestRecoveryNonce(name string) (string, error) {
 	if b == nil || len(b.guestRecoveryPRK) != 32 || name == "" ||
 		len(name) > core.DefaultLimits().MaxNameBytes {

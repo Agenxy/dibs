@@ -159,6 +159,12 @@ func OpenReadOnly(path, nodeID string, box *Box) (*Ledger, error) {
 // serial the daemon happened to restart at: invalidating every cursor in the
 // fleet, which is exactly what happened during a day of rebuilds.
 func (l *Ledger) Replay(st *core.State) (int, error) {
+	return l.replay(st, nil)
+}
+
+// visit receives each authenticated retained operation before Apply can
+// normalize it. Compacted records are represented by the snapshot instead.
+func (l *Ledger) replay(st *core.State, visit func(Line) error) (int, error) {
 	if _, err := l.f.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
@@ -254,6 +260,11 @@ func (l *Ledger) Replay(st *core.State) (int, error) {
 						return n, fmt.Errorf("ledger serial %d requires unsupported reader feature %q; upgrade dibd",
 							rec.S, feature)
 					}
+				}
+			}
+			if visit != nil {
+				if err := visit(rec); err != nil {
+					return n, err
 				}
 			}
 			_, replayEvents, applyErr := st.Apply(rec.Op, rec.T)

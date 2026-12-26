@@ -21,6 +21,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   SHA256-compared copies and rollback including the serving-build marker.
   Real boot, account isolation and joined-computer wake remain qualification
   steps before any real fleet move, not claims made by the renderer.
+- `dibd -rekey-data` re-encrypts a stopped clean server's ledger, snapshot and
+  retained attachments into a verified cold copy after a client compromise.
+  The source stays untouched. The copy stays fenced pending credential
+  replacement and re-enrollment.
 
 ## [0.0.48] - 2026-12-25
 

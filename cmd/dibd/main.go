@@ -115,6 +115,8 @@ type daemonOpts struct {
 	acceptACME    *bool
 	relocate      *bool
 	unfence       *bool
+	rekeyData     *string
+	rekeyIncident *string
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
@@ -154,6 +156,9 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	o.relocate = fs.Bool("relocate", false,
 		"this data directory was copied here from another computer, which is fenced: serve it "+
 			"here, and keep the agents of the computer it left as that computer's (docs/STANDBY.md)")
+	o.rekeyData = fs.String("rekey-data", "",
+		"re-encrypt a stopped board into a new cold directory; requires -dir and -incident")
+	o.rekeyIncident = fs.String("incident", "", "incident for -rekey-data: compromised-client or compromised-server")
 	o.unfence = fs.Bool("unfence", false,
 		"clear the stopped directory's hub fence and exit; first fence the promoted hub (docs/STANDBY.md)")
 	o.acceptACME = fs.Bool("acme-accept-terms", false,
@@ -197,6 +202,9 @@ func run() error {
 	opts, scorer := registerDaemonFlags(flag.CommandLine)
 	dir, allowParallel, addr, check := opts.dir, opts.allowParallel, opts.addr, opts.check
 	flag.Parse()
+	if rekeyRequested(flag.CommandLine) {
+		return rekeyDataCommand(flag.CommandLine, opts)
+	}
 	if *opts.appService {
 		if runtime.GOOS != "darwin" {
 			return errors.New("-app-service is the macOS bundled service mode")
