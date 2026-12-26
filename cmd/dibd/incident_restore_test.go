@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -292,14 +293,25 @@ func TestProtectedRestoreSurvivesEachPublicationExit(t *testing.T) {
 			signed := f.authorize(t, ctx, request)
 			file := writeIncidentArtifact(t, signed)
 			restoreFixtureCrash(t, ctx, home, final, f.cold, file, phase)
-			if phase == "published" {
-				bootIncidentMachine(t, home, final, restoreFixtureTarget,
-					"outside incident generation is not committed", "-require-incident-floor")
+			if phase != "ready" {
+				assertIncompleteRestoreCold(t, home, final)
 			}
 			runOfflineIncidentFixture(t, home, restoreFixtureTarget,
 				"-dir", final, "-restore-incident-floor", file, "-restore-source", f.cold)
 			bootIncidentMachine(t, home, final, restoreFixtureTarget, "", "-require-incident-floor")
 		})
+	}
+}
+
+func assertIncompleteRestoreCold(t *testing.T, home, final string) {
+	t.Helper()
+	parent := filepath.Dir(final)
+	before := fixtureBoardBytes(t, parent)
+	for _, mode := range [][]string{nil, {"-require-incident-floor"}} {
+		bootIncidentMachine(t, home, final, restoreFixtureTarget, "outside incident generation is not committed", mode...)
+	}
+	if !maps.Equal(before, fixtureBoardBytes(t, parent)) {
+		t.Fatal("refused startup changed the pending restore files")
 	}
 }
 

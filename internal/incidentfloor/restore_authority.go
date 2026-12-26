@@ -193,6 +193,31 @@ func CheckRestoredImage(dir string, limits core.Limits, request RestoreRequest, 
 	return nil
 }
 
+// CheckRestoreStartup refuses an incomplete outside transaction before
+// startup can create the destination or change its staged image. Ordinary
+// legacy profiles without outside storage still follow their usual path.
+func CheckRestoreStartup(dir string) error {
+	s, err := ForProfile(dir)
+	if errors.Is(err, errNoOutsideStore) || errors.Is(err, errStoreInsideBoard) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	exists, err := s.Exists()
+	if err != nil || !exists {
+		return err
+	}
+	rec, err := s.Load()
+	if err != nil {
+		return err
+	}
+	if rec.Phase == restoreRequested || rec.Phase == restoreApplying {
+		return errors.New("outside incident generation is not committed; retry the exact signed restore grant")
+	}
+	return nil
+}
+
 // PrepareRestore seals a fresh destination-only challenge. It never touches
 // the staged board or binds a host. The caller has verified the cold image.
 func PrepareRestore(final string, custody Custodian, image RestoreRequest) (RestoreRequest, error) {
