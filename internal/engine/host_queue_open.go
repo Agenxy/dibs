@@ -8,8 +8,13 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/wakeexec"
 )
+
+func (b *hostBridge) tracksQueueOpen(request WakeRequest) bool {
+	return b.codexQueueOpen && request.Surface == harnessenv.ChatGPTApp && !request.NoNavigation
+}
 
 type joinedQueueOpen struct {
 	plan  wakePlan

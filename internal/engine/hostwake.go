@@ -277,23 +277,12 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 	b.codexContact = b.codexObservation && caps[8]
 	b.codexQueueOpen = b.codexContact && caps[9]
 	extra := 0
-	if b.antigravity {
-		extra++
-	}
-	if b.claudeObservation {
-		extra++
-	}
-	if b.codexObservation {
-		extra++
-	}
-	if b.codexStartup {
-		extra++
-	}
-	if b.codexEpoch {
-		extra++
-	}
-	if b.codexContact {
-		extra++
+	for _, enabled := range []bool{
+		b.antigravity, b.claudeObservation, b.codexObservation, b.codexStartup, b.codexEpoch, b.codexContact,
+	} {
+		if enabled {
+			extra++
+		}
 	}
 	if extra != 0 {
 		b.ch = make(chan WakeRequest, wakeRequestBuffer+extra)

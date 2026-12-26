@@ -522,36 +522,13 @@ func (b *wakeBridge) refuse(res engine.WakeResult) {
 
 // serve runs one wake the hub decided on and reports how it went.
 func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
-	res := engine.WakeResult{ID: wr.ID, Host: b.host}
-	var appEpoch string
-	if wr.Host == b.host && b.observeCodexEpoch != nil && b.nativeRoute(wr) {
-		if epoch, known := b.observeCodexEpoch(); known {
-			appEpoch = epoch
-		}
-	}
-	var queue wakeexec.QueueObservation
-	var outcome wakeexec.NativeOutcome
-	res.OK, res.Detail, outcome = b.executeWakeObserved(ctx, wr, func(o wakeexec.QueueObservation) {
-		queue = o
-	})
-	res.NativeDelivery, res.NoRetry = outcome.Disposition, outcome.NoRetry
-	if outcome.OK {
-		res.CodexAppEpoch = appEpoch
-	}
-	if outcome.OK && outcome.TurnID != "" && !outcome.TurnOfferedAt.IsZero() {
-		res.CodexTurn = &harnessenv.CodexTurnReceipt{ID: outcome.TurnID, OfferedAt: outcome.TurnOfferedAt}
-	}
-	openPending := res.OK && !outcome.OK
-	if openPending && wr.TrackQueueOpen && !wr.NoNavigation && !queue.IssuedAt.IsZero() &&
-		(queue.Admission == "accepted" || queue.Admission == "retained") {
-		res.QueuedInputAt = queue.IssuedAt
-	}
+	res, openPending := b.commandResult(ctx, wr)
 	// The agent is free BEFORE the hub hears the outcome: a retry the hub
 	// sends on reading the report must not find the agent still engaged.
 	b.finish(wr.ID, wr.Agent)
 	if res.OK {
 		slog.Info("woke", "agent", wr.Agent, "harness", wr.Harness, "request", wr.ID)
-	} else if outcome.Disposition != wakeexec.QueueDeferred {
+	} else if res.NativeDelivery != wakeexec.QueueDeferred {
 		slog.Warn("wake failed", "agent", wr.Agent, "harness", wr.Harness, "request", wr.ID, "detail", res.Detail)
 	}
 	if err := b.report(ctx, res); err != nil {
@@ -565,6 +542,40 @@ func (b *wakeBridge) serve(ctx context.Context, wr engine.WakeRequest) {
 	} else if openPending {
 		b.showQueuedThread(wr)
 	}
+}
+
+func (b *wakeBridge) commandResult(ctx context.Context, wr engine.WakeRequest) (engine.WakeResult, bool) {
+	res := engine.WakeResult{ID: wr.ID, Host: b.host}
+	appEpoch := b.receivingCodexEpoch(wr)
+	var queue wakeexec.QueueObservation
+	var outcome wakeexec.NativeOutcome
+	res.OK, res.Detail, outcome = b.executeWakeObserved(ctx, wr, func(o wakeexec.QueueObservation) {
+		queue = o
+	})
+	res.NativeDelivery, res.NoRetry = outcome.Disposition, outcome.NoRetry
+	if outcome.OK {
+		res.CodexAppEpoch = appEpoch
+	}
+	if outcome.OK && outcome.TurnID != "" && !outcome.TurnOfferedAt.IsZero() {
+		res.CodexTurn = &harnessenv.CodexTurnReceipt{ID: outcome.TurnID, OfferedAt: outcome.TurnOfferedAt}
+	}
+	openPending := res.OK && !outcome.OK
+	if openPending && wr.TrackQueueOpen && !wr.NoNavigation &&
+		(queue.Admission == "accepted" || queue.Admission == "retained") {
+		res.QueuedInputAt = queue.IssuedAt
+	}
+	return res, openPending
+}
+
+func (b *wakeBridge) receivingCodexEpoch(wr engine.WakeRequest) string {
+	if wr.Host != b.host || b.observeCodexEpoch == nil || !b.nativeRoute(wr) {
+		return ""
+	}
+	epoch, known := b.observeCodexEpoch()
+	if !known {
+		return ""
+	}
+	return epoch
 }
 
 // execute is the decision of what to run for one request, and the running
