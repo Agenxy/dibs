@@ -12,6 +12,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   receipt and can complete a planned relocation offline before protected
   startup.
 
+- The print-only macOS system-service plan supports `--require-incident-floor`
+  for protected daemon startup, without changing ordinary XML or daily backups.
+  Installed/loaded job comparisons recognize the flag. System doctor reports
+  the authenticated daemon's mode and treats service-file disagreements as
+  problems. Printed prerequisites require a new empty or already protected
+  board; existing ordinary boards need verified offline conversion first.
+  The authenticated board response carries the real daemon's mode, like MCP;
+  unauthenticated requests and public liveness do not expose it.
+  Installer instructions name the exact log-folder ownership/mode, private
+  refusal log and bootout-first recovery order, installed-plist hash/byte checks,
+  disabled-label inspection and explicit service-account doctor command.
+
 - A service can require protected startup using `dibd -require-incident-floor`.
   A protected server validates its ledger's incident generation against its
   separately stored authority before listening. Ordinary public installs

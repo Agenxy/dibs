@@ -148,11 +148,12 @@ type systemTestDaemon struct {
 	secret  string
 }
 
-func startSystemTestDaemon(t *testing.T, binary, dir, root string) *systemTestDaemon {
+func startSystemTestDaemon(t *testing.T, binary, dir, root string, extra ...string) *systemTestDaemon {
 	t.Helper()
 	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
 	f := &systemTestDaemon{done: make(chan error, 1), url: "https://" + port.Addr}
-	f.cmd = procexec.Command(t.Context(), binary, "-allow-parallel", "-dir", dir, "-addr", f.url)
+	args := append([]string{"-allow-parallel", "-dir", dir, "-addr", f.url}, extra...)
+	f.cmd = procexec.Command(t.Context(), binary, args...)
 	f.cmd.Env = append(diagnosticFixtureEnv(filepath.Join(root, "service-home"), dir, f.url),
 		"DIBS_NOTIFY=off", "DIBS_TEST_FORBID_APP_OPEN=1", "PATH=/usr/bin:/bin:/usr/sbin:/sbin")
 	log, err := os.CreateTemp(root, "daemon-*.log")
