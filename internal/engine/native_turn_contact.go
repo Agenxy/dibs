@@ -151,7 +151,7 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 			delete(e.nativeTurnWatches, agent)
 			continue
 		}
-		if w.contactDeferred != "" && !recentWakeTurn(e.runningSenderWakeTurn(l, now), now) {
+		if w.contactDeferred != "" && !e.recentWakeTurn(e.runningSenderWakeTurn(l, now), now) {
 			e.considerHeldTurnContact(l, &w, w.contactDeferred, now)
 			e.nativeTurnWatches[agent] = w
 		}
@@ -218,7 +218,7 @@ func (e *Engine) considerHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reas
 	active := e.runningSenderWakeTurn(l, now)
 	// The diagnosed receipts have known outcomes. A watcher can still hold
 	// the start of one of them if its finish row arrived just after a read.
-	if recentWakeTurn(active, now) && active.ID != w.turns[0].ID &&
+	if e.recentWakeTurn(active, now) && active.ID != w.turns[0].ID &&
 		active.ID != w.turns[1].ID && active.ID != w.probe.ID {
 		for _, m := range e.state.Inbox(l.ID) {
 			if m.State == core.MsgStatePending && !m.Consumed && m.ContactEligible() && m.ContactEscalatedAt == 0 {

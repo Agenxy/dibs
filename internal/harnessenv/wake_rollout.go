@@ -29,7 +29,10 @@ type WakeTurn struct {
 	ID        string
 	StartedAt time.Time
 	AbortedAt time.Time
-	Completed [core.CodexTurnFailureThreshold]WakeTurnCompletion // newest first
+	// OpenToolCallAt is the newest unanswered call in this turn. No call
+	// identity, argument or result is exposed beyond the bounded cursor.
+	OpenToolCallAt time.Time
+	Completed      [core.CodexTurnFailureThreshold]WakeTurnCompletion // newest first
 }
 
 // WakeTurnCompletion contains only the metadata needed to associate a terminal
@@ -54,7 +57,13 @@ func (c WakeTurnCompletion) Failed() bool {
 // ReadWakeTurn takes a one-off snapshot. Long-lived observers use the append
 // cursor so they do not have to rediscover the same turn for every write.
 func ReadWakeTurn(thread string, now time.Time) WakeTurn {
-	return findWakeRollout(context.Background(), thread, now, wakeTurnLookback).turn
+	return ReadWakeTurnContext(context.Background(), thread, now)
+}
+
+// ReadWakeTurnContext preserves the caller's deadline across both bounded
+// metadata passes, including a very long running turn.
+func ReadWakeTurnContext(ctx context.Context, thread string, now time.Time) WakeTurn {
+	return findWakeRollout(ctx, thread, now, wakeTurnLookback).turn
 }
 
 // ReadRecentWakeTurn reads at most one tail chunk of lifecycle metadata for a
@@ -69,6 +78,7 @@ type wakeRolloutCursor struct {
 	offset  int64
 	turn    WakeTurn
 	pending wakeRolloutLine
+	tools   wakeToolCalls
 }
 
 func findWakeRollout(ctx context.Context, thread string, now time.Time, limit int64) wakeRolloutCursor {
@@ -108,15 +118,18 @@ func openWakeCursor(
 	if follow {
 		now = laterTime(now, time.Now())
 	}
-	turn, pending := scanWakeRollout(ctx, f, info.Size(), limit, now)
+	turn, pending, tools := scanWakeRollout(ctx, f, info.Size(), limit, now)
 	turn.ObservedAt = info.ModTime()
-	return wakeRolloutCursor{path: path, info: info, offset: info.Size(), turn: turn, pending: pending}, true
+	return wakeRolloutCursor{path: path, info: info, offset: info.Size(), turn: turn, pending: pending, tools: tools}, true
 }
 
 // Long turns may have tens of MiB of activity after their start. Scan a
 // verified snapshot backward once while retaining only a bounded record
-// fragment at a chunk boundary. Only lifecycle metadata is returned.
-func scanWakeRollout(ctx context.Context, f io.ReaderAt, size, limit int64, now time.Time) (WakeTurn, wakeRolloutLine) {
+// fragment at a chunk boundary, then fold a running turn's call metadata.
+// No call content leaves the reader.
+func scanWakeRollout(
+	ctx context.Context, f io.ReaderAt, size, limit int64, now time.Time,
+) (WakeTurn, wakeRolloutLine, wakeToolCalls) {
 	reverse := reverseWakeRollout{turn: WakeTurn{TurnActivity: TurnActivity{State: TurnUnknown}}}
 	floor := max(int64(0), size-limit)
 	buf := make([]byte, min(size, codexTurnTailBytes))
@@ -125,10 +138,10 @@ func scanWakeRollout(ctx context.Context, f io.ReaderAt, size, limit int64, now 
 		start := max(floor, end-int64(len(buf)))
 		chunk := buf[:end-start]
 		if _, err := f.ReadAt(chunk, start); err != nil {
-			return WakeTurn{}, wakeRolloutLine{skipped: true}
+			return WakeTurn{}, wakeRolloutLine{skipped: true}, wakeToolCalls{unknown: true}
 		}
-		if reverse.scan(chunk, now) {
-			return reverse.turn, reverse.pending
+		if reverse.scan(chunk, start, now) {
+			return scanCurrentWakeTools(ctx, f, reverse, size, now)
 		}
 		if !boundedHistory && !reverse.turn.StartedAt.IsZero() {
 			// A long latest turn still gets the normal lifecycle search.
@@ -143,7 +156,7 @@ func scanWakeRollout(ctx context.Context, f io.ReaderAt, size, limit int64, now 
 	} else if !reverse.completeLine {
 		reverse.pending = wakeRolloutLine{skipped: true}
 	}
-	return reverse.turn, reverse.pending
+	return scanCurrentWakeTools(ctx, f, reverse, size, now)
 }
 
 type reverseWakeRollout struct {
@@ -151,9 +164,30 @@ type reverseWakeRollout struct {
 	carry, pending wakeRolloutLine
 	completeLine   bool
 	completions    int
+	startOffset    int64
 }
 
-func (r *reverseWakeRollout) scan(chunk []byte, now time.Time) bool {
+func scanCurrentWakeTools(
+	ctx context.Context, f io.ReaderAt, r reverseWakeRollout, size int64, now time.Time,
+) (WakeTurn, wakeRolloutLine, wakeToolCalls) {
+	if r.turn.State != TurnInProgress || r.turn.StartedAt.IsZero() {
+		return r.turn, r.pending, wakeToolCalls{}
+	}
+	// Fold only the latest running turn forwards. Keeping every completed
+	// call ID during a reverse scan would grow with the whole turn, while
+	// dropping matched IDs would mistake a duplicate earlier call for open.
+	// This second bounded pass retains only currently unanswered calls.
+	c := wakeRolloutCursor{turn: r.turn, offset: r.startOffset}
+	if !c.advance(ctx, f, size, now, nil) {
+		return r.turn, r.pending, wakeToolCalls{unknown: true}
+	}
+	if len(c.pending.data) != 0 || c.pending.skipped {
+		c.turn.OpenToolCallAt = time.Time{}
+	}
+	return c.turn, r.pending, c.tools
+}
+
+func (r *reverseWakeRollout) scan(chunk []byte, offset int64, now time.Time) bool {
 	for {
 		end := bytes.LastIndexByte(chunk, '\n')
 		if end < 0 {
@@ -161,6 +195,7 @@ func (r *reverseWakeRollout) scan(chunk []byte, now time.Time) bool {
 			return false
 		}
 		if r.visit(chunk[end+1:], now) {
+			r.startOffset = offset + int64(end+1)
 			return true
 		}
 		chunk = chunk[:end]
@@ -315,14 +350,21 @@ func (c *wakeRolloutCursor) foldAppend(chunk []byte, now time.Time, observe func
 		line, rest, found := bytes.Cut(chunk, []byte{'\n'})
 		if !found {
 			c.pending.append(line)
+			c.turn.OpenToolCallAt = time.Time{}
 			return
 		}
 		if len(c.pending.data) != 0 || c.pending.skipped {
 			c.pending.append(line)
+			if c.pending.skipped {
+				c.tools = wakeToolCalls{unknown: true}
+			}
 			line, c.pending = c.pending.data, wakeRolloutLine{}
 		}
 		if row, ok := decodeWakeLifecycle(line, now); ok {
 			c.applyLifecycle(row, now, observe)
+		} else {
+			c.tools.read(line, now)
+			c.tools.project(&c.turn)
 		}
 		chunk = rest
 	}
@@ -330,7 +372,12 @@ func (c *wakeRolloutCursor) foldAppend(chunk []byte, now time.Time, observe func
 
 func (c *wakeRolloutCursor) applyLifecycle(row codexTurnRecord, now time.Time, observe func(WakeTurn)) {
 	prior := c.turn.Completed[0]
+	priorID, priorStart := c.turn.ID, c.turn.StartedAt
 	c.turn.apply(row)
+	if c.turn.State != TurnInProgress || c.turn.ID != priorID || !c.turn.StartedAt.Equal(priorStart) {
+		c.tools = wakeToolCalls{}
+	}
+	c.tools.project(&c.turn)
 	current := c.turn.Completed[0]
 	if observe != nil && current != prior && current.Outcome != "" {
 		// A file notification can batch recovery and the next episode.

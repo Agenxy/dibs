@@ -6,10 +6,19 @@ package wakeexec
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"time"
 
 	"github.com/agenxy/dibs/internal/harnessenv"
 )
+
+// The external process edge is replaceable; queue matching and rollout reads
+// still run through the production RPC observation in tests.
+var queueAppLifetime = func() *atomic.Value {
+	v := new(atomic.Value)
+	v.Store(harnessenv.ObserveWakeAppLifetime)
+	return v
+}()
 
 // QueueContactEvidence is the read-only verdict for one dated Dibs queue
 // item. Unknown evidence is separate from confirmed activity.
@@ -49,19 +58,19 @@ func ObserveQueueContactTurn(
 			evidence = QueueContactGone
 			return
 		}
-		threadEvidence := rpc.threadContactEvidence(thread, idleBefore)
+		threadEvidence := rpc.threadContactEvidence(ctx, thread, idleBefore)
 		if threadEvidence == QueueContactActive || p.receipt == "matched" {
 			evidence = threadEvidence
 		}
 		if threadEvidence == QueueContactActive {
-			turn = rpc.activeContactTurn(thread, idleBefore)
+			turn = rpc.activeContactTurn(ctx, thread, idleBefore)
 		}
 	})
 	return evidence, turn
 }
 
-func (r queueRPC) activeContactTurn(thread string, idleBefore time.Time) harnessenv.WakeTurn {
-	turn := harnessenv.ReadWakeTurn(thread, time.Now())
+func (r queueRPC) activeContactTurn(ctx context.Context, thread string, idleBefore time.Time) harnessenv.WakeTurn {
+	turn := harnessenv.ReadWakeTurnContext(ctx, thread, time.Now())
 	if turn.State != harnessenv.TurnUnknown || !turn.ObservedAt.After(idleBefore) {
 		return turn
 	}
@@ -74,7 +83,7 @@ func (r queueRPC) activeContactTurn(thread string, idleBefore time.Time) harness
 	return turn
 }
 
-func (r queueRPC) threadContactEvidence(thread string, idleBefore time.Time) QueueContactEvidence {
+func (r queueRPC) threadContactEvidence(ctx context.Context, thread string, idleBefore time.Time) QueueContactEvidence {
 	raw, err := r.call(32, "thread/read", map[string]any{"threadId": thread, "includeTurns": false})
 	if err != nil {
 		return QueueContactWait
@@ -96,6 +105,14 @@ func (r queueRPC) threadContactEvidence(thread string, idleBefore time.Time) Que
 	// in that case. An explicit active status always keeps the alert waiting.
 	status := result.Thread.Status.Type
 	updatedAt := result.Thread.UpdatedAt
+	now := time.Now()
+	turn := harnessenv.ReadWakeTurnContext(ctx, thread, now)
+	if !turn.OpenToolCallAt.IsZero() {
+		app := queueAppLifetime.Load().(func() harnessenv.WakeAppLifetime)()
+		if turn.ActiveSince(time.Now(), idleBefore, app) {
+			return QueueContactActive
+		}
+	}
 	if status == "active" || (updatedAt > 0 && updatedAt > idleBefore.Unix()) {
 		return QueueContactActive
 	}

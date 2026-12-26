@@ -1748,7 +1748,19 @@ A contact alert for a dated notice on the local ChatGPT queue normally requires
 a fresh queue observation of that item and a quiet thread. A bounded read-only
 app-server query rechecks both off the writer. An explicit active status or an
 update within two minutes defers escalation and clears any accumulated
-uncertainty. If evidence remains inconclusive for at least two minutes and
+uncertainty. A verified running turn with an unanswered tool call also defers
+escalation beyond that silence window when fresh, bounded main-process evidence
+shows the same ChatGPT app has survived since the call began. Only open-call
+presence and start time leave the bounded rollout cursor; call arguments,
+outputs and correlation IDs are neither published nor ledgered. Snapshot and
+append readers track concurrent calls through their matching outputs. Completed
+or aborted turns clear this evidence. App Quit, restart, unreadable or stale
+process observations, unknown call schemas and exhausted reader bounds do not
+extend activity; the ordinary recency rule still applies. The existing app
+observer supplies process metadata off the writer, with no new timer. The same
+activity rule applies to accepted-input contact, queued-contact recovery and
+sender running-turn projections. None of it confirms that queued mail was read.
+If evidence remains inconclusive for at least two minutes and
 the notice is at least 30 minutes old, unread eligible mail raises an alert
 that says Dibs could not confirm the thread state or queue delivery. A consumed
 or superseded queue item ends that candidate without changing the underlying

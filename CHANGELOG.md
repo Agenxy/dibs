@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A ChatGPT turn waiting for a long tool call no longer triggers an unread-mail
+  contact alert merely because its rollout is quiet for two minutes. Bounded
+  open-call metadata and fresh evidence that the app's main process predates
+  the call keep the sender's queued-behind-running-turn receipt. App restart,
+  Quit, failed or aborted turns, completed calls and unavailable process
+  evidence retain the existing alert behaviour. No tool contents are retained.
+
 ### Added
 
 - `dibd -rekey-data` re-encrypts a stopped clean server's ledger, snapshot and

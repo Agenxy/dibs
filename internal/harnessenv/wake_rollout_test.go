@@ -130,7 +130,7 @@ func TestWakeRolloutCursorReadsOnlyAppendsAndCompletesPartialRecord(t *testing.T
 	finish := `{"type":"event_msg","timestamp":"` + stamp + `","payload":{"type":"turn_completed","turn_id":"one"}}` + "\n"
 	half := len(finish) / 2
 	snapshot := start + finish[:half]
-	turn, pending := scanWakeRollout(t.Context(), strings.NewReader(snapshot), int64(len(snapshot)), wakeTurnLookback, now)
+	turn, pending, _ := scanWakeRollout(t.Context(), strings.NewReader(snapshot), int64(len(snapshot)), wakeTurnLookback, now)
 	if turn.State != TurnInProgress {
 		t.Fatalf("snapshot treated an incomplete record as a completion: %+v", turn)
 	}
@@ -143,7 +143,7 @@ func TestWakeRolloutCursorReadsOnlyAppendsAndCompletesPartialRecord(t *testing.T
 		t.Fatalf("append did not complete the original turn: %+v", c.turn)
 	}
 
-	before, _ := scanWakeRollout(t.Context(), strings.NewReader(start), int64(len(start)), int64(len(start))/2, now)
+	before, _, _ := scanWakeRollout(t.Context(), strings.NewReader(start), int64(len(start)), int64(len(start))/2, now)
 	if before.State != TurnUnknown {
 		t.Fatalf("reverse scan crossed its budget to accept a partial lifecycle: %+v", before)
 	}
