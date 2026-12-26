@@ -55,6 +55,8 @@ type WakeRequest struct {
 	// AntigravityBinding fences a native desktop wake to the verified
 	// conversation on this host. Only an explicitly capable bridge sees it.
 	AntigravityBinding uint64 `json:"antigravity_binding,omitempty"`
+	// TrackQueueOpen asks for the queue receipt before the separate app-open result.
+	TrackQueueOpen bool `json:"track_queue_open,omitempty"`
 	// NoNavigation permits native app input only. The hub hands this to a
 	// bridge only after it explicitly advertises that it understands it.
 	NoNavigation bool   `json:"no_navigation,omitempty"`
@@ -89,10 +91,14 @@ type WakeResult struct {
 	NativeDelivery    string                       `json:"native_delivery,omitempty"`
 	CodexAppEpoch     string                       `json:"codex_app_epoch,omitempty"`
 	NoRetry           bool                         `json:"no_retry,omitempty"`
-	ID                uint64                       `json:"id"`
-	Host              string                       `json:"host"`
-	OK                bool                         `json:"ok"`
-	Detail            string                       `json:"detail,omitempty"`
+	// QueuedInputAt dates the admitted input on the receiving computer.
+	QueuedInputAt time.Time `json:"queued_input_at,omitzero"`
+	// QueueOpenResult completes the separately tracked open attempt.
+	QueueOpenResult string `json:"queue_open_result,omitempty"`
+	ID              uint64 `json:"id"`
+	Host            string `json:"host"`
+	OK              bool   `json:"ok"`
+	Detail          string `json:"detail,omitempty"`
 }
 
 // HostBridgeInfo describes one attached bridge, for doctor.
@@ -114,6 +120,9 @@ type hostBridge struct {
 	codexObservation  bool
 	codexStartup      bool
 	codexEpoch        bool
+	codexContact      bool
+	codexQueueOpen    bool
+	queueOpens        map[uint64]joinedQueueOpen
 	claudeObservation bool
 	claudeProbe       claudeHostProbe
 	antigravityActive *joinedAntigravityCheck
@@ -154,7 +163,9 @@ type hostWakes struct {
 // fails it.
 type pendingWake struct {
 	codexCheck   string
+	sentAt       time.Time
 	codexStartup bool
+	codexContact bool
 	codexEpoch   bool
 	bridge       *hostBridge
 	native       bool
@@ -196,7 +207,7 @@ func (e *Engine) AttachHostBridgeWith(
 // AttachHostBridgeCapabilities records additive opening and native-input support.
 // The optional flags are native input, native-only refusal, background-only
 // cold delivery, Antigravity input, Claude observation, exact Codex turn
-// observation, Codex startup observation and Codex process observation. An absent flag grants nothing.
+// observation, Codex startup, process and contact observation, and separate queue-open reports.
 func (e *Engine) AttachHostBridgeCapabilities(
 	host string, harnesses []string, cooldowns map[string]time.Duration, awayOpen int,
 	nativeApp ...bool,
@@ -256,28 +267,22 @@ func newHostBridge(harnesses []string, cooldowns map[string]time.Duration, awayO
 		harnesses: map[string]bool{}, cooldowns: map[string]time.Duration{},
 		since: time.Now(), ch: make(chan WakeRequest, wakeRequestBuffer), awayOpen: awayOpen,
 	}
-	var caps [8]bool
+	var caps [10]bool
 	copy(caps[:], nativeApp)
 	b.nativeApp, b.nativeOnly = caps[0], caps[0] && caps[1]
 	b.backgroundOnly, b.antigravity = caps[2], caps[3]
 	b.claudeObservation, b.codexObservation = caps[4], caps[5]
 	b.codexStartup = b.codexObservation && caps[6]
 	b.codexEpoch = b.codexObservation && caps[7]
+	b.codexContact = b.codexObservation && caps[8]
+	b.codexQueueOpen = b.codexContact && caps[9]
 	extra := 0
-	if b.antigravity {
-		extra++
-	}
-	if b.claudeObservation {
-		extra++
-	}
-	if b.codexObservation {
-		extra++
-	}
-	if b.codexStartup {
-		extra++
-	}
-	if b.codexEpoch {
-		extra++
+	for _, enabled := range []bool{
+		b.antigravity, b.claudeObservation, b.codexObservation, b.codexStartup, b.codexEpoch, b.codexContact,
+	} {
+		if enabled {
+			extra++
+		}
 	}
 	if extra != 0 {
 		b.ch = make(chan WakeRequest, wakeRequestBuffer+extra)
@@ -408,27 +413,50 @@ func (e *Engine) ReportWakeResult(res WakeResult) bool {
 }
 
 func (e *Engine) reportHostWakeResult(res WakeResult, joined bool) bool {
+	now := time.Now()
 	hw := &e.hostWakes
 	hw.mu.Lock()
+	accepted, queued := e.reportHostWakeResultLocked(res, joined, now)
+	hw.mu.Unlock()
+	if queued.queueOutcome != nil {
+		// Only joined reports carry a queue receipt. The joined result
+		// endpoint runs on the writer, so schedule before acknowledging it.
+		e.noteQueuedOpen(queued, queued.agent, false, now)
+	}
+	return accepted
+}
+
+func (e *Engine) reportHostWakeResultLocked(res WakeResult, joined bool, now time.Time) (bool, wakePlan) {
+	hw := &e.hostWakes
 	p, ok := hw.pending[res.ID]
 	current := hw.bridges[p.host] == p.bridge
-	hw.mu.Unlock()
-	if p.codexCheck != "" && (!joined || !current || res.CodexObservation == nil ||
-		res.CodexObservation.Nonce != p.codexCheck) {
-		return false
-	}
-	if !ok || p.host != strings.TrimSpace(res.Host) || p.plan.request.AntigravityBinding != 0 && !joined {
-		return false // nothing waiting, or a host reporting a wake it did not run
+	if !ok || !p.acceptsResult(res, joined, current, now) {
+		return false, wakePlan{}
 	}
 	if !joined || !current {
 		res.CodexAppEpoch = "" // trust process stamps only on the current joined bridge
 	}
+	if p.codexContact && res.CodexObservation.Contact != nil {
+		res.CodexObservation.Contact.receivedAt = now
+	}
 	select {
 	case p.ch <- res:
-		return true
+		if joined && current && p.plan.request.TrackQueueOpen && res.OK &&
+			!nativeDeliveryAccepted(res.NativeDelivery) && !res.QueuedInputAt.IsZero() {
+			return true, p.bridge.rememberQueueOpen(res.ID, p.plan, res.QueuedInputAt, now)
+		}
+		return true, wakePlan{}
 	default:
+		return false, wakePlan{}
+	}
+}
+
+func (p pendingWake) acceptsResult(res WakeResult, joined, current bool, now time.Time) bool {
+	if p.host != strings.TrimSpace(res.Host) || (p.plan.request.AntigravityBinding != 0 && !joined) {
 		return false
 	}
+	return p.codexCheck == "" || (joined && current && res.CodexObservation != nil &&
+		res.CodexObservation.Nonce == p.codexCheck && now.Sub(p.sentAt) < codexHostCheckTimeout)
 }
 
 // remoteHostOf is the machine this agent is on when that is NOT this one, or
@@ -555,10 +583,9 @@ func (e *Engine) requestRemoteWakePlan(plan *wakePlan, agent string, within time
 		delete(hw.pending, id)
 		hw.mu.Unlock()
 	}()
-	started := time.Now()
 	ok := e.awaitRemoteWake(plan, pending, id, agent, within)
 	if ok {
-		e.noteJoinedCodexAcceptance(*plan, started)
+		e.noteJoinedCodexAcceptance(*plan, pending.sentAt)
 	}
 	return ok
 }

@@ -144,7 +144,7 @@ func archivedCodexWakeEngine(t *testing.T, host string) *engine.Engine {
 	return eng
 }
 
-func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *httptest.Server {
+func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult, skew ...time.Duration) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.Handle("POST /mcp", mcp.New(eng))
 	mux.HandleFunc("POST /api/wake-owed", func(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +166,17 @@ func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *h
 	})
 	mux.HandleFunc("POST /api/wake-result", func(w http.ResponseWriter, r *http.Request) {
 		var report engine.WakeResult
-		if json.NewDecoder(r.Body).Decode(&report) != nil || !eng.ReportJoinedHostWakeResult(r.Context(), report) {
+		if json.NewDecoder(r.Body).Decode(&report) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if o := report.CodexObservation; len(skew) > 0 && o != nil && o.Contact != nil {
+			o.Contact.ObservedAt = o.Contact.ObservedAt.Add(skew[0])
+			if !o.Contact.StartedAt.IsZero() {
+				o.Contact.StartedAt = o.Contact.StartedAt.Add(skew[0])
+			}
+		}
+		if !eng.ReportJoinedHostWakeResult(r.Context(), report) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -191,6 +201,20 @@ func joinedCodexWakeHub(eng *engine.Engine, reports chan<- engine.WakeResult) *h
 }
 
 func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
+	verifyJoinedCodexTurnFailures(t, false, 0)
+}
+
+func TestJoinedCodexHeldContactWaitsForAnotherRunningTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		skew time.Duration
+	}{{"same-clock", 0}, {"ahead", 5 * time.Minute}, {"behind", -5 * time.Minute}} {
+		t.Run(tc.name, func(t *testing.T) { verifyJoinedCodexTurnFailures(t, true, tc.skew) })
+	}
+}
+
+func verifyJoinedCodexTurnFailures(t *testing.T, busy bool, skew time.Duration) {
+	t.Helper()
 	const host = "joined-workstation"
 	app := testcodexipc.Start(t, "sequence", nil)
 	t.Setenv("DIBS_DIR", cliIPCProfile(t))
@@ -206,7 +230,7 @@ func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	reports := make(chan engine.WakeResult, 8)
-	hub := joinedCodexWakeHub(eng, reports)
+	hub := joinedCodexWakeHub(eng, reports, skew)
 	defer func() {
 		cancel()
 		hub.Close()
@@ -230,7 +254,7 @@ func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, body := range []string{"private first ask", "private second ask"} {
+	for i, body := range []string{"private first ask", "private second ask"} {
 		send(body)
 		select {
 		case r := <-reports:
@@ -244,6 +268,9 @@ func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
 				"type": "task_complete", "turn_id": id, "duration_ms": 1,
 				"error": map[string]string{"message": "private failed turn details", "codex_error_info": "context_window_exceeded"},
 			})
+			if busy && i == 1 {
+				record("event_msg", at.Add(2*time.Millisecond), map[string]any{"type": "task_started", "turn_id": "newer-running-turn"})
+			}
 		case <-ctx.Done():
 			t.Fatal("joined host did not report native input")
 		}
@@ -258,6 +285,30 @@ func TestJoinedCodexReadsTurnFailuresOnTheHostBridge(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the pair was never inspected on the joined host")
 	}
+	if busy {
+		// The diagnosis must ask the destination host before deciding whether
+		// to post. Pick it out by its read-only receipt, without a test-only flag.
+		select {
+		case n := <-human:
+			t.Fatalf("a newer running turn did not defer the diagnosed contact: %+v", n)
+		case r := <-reports:
+			raw, _ := json.Marshal(r.CodexObservation)
+			if !strings.Contains(string(raw), "newer-running-turn") {
+				t.Fatalf("missing current destination turn in %s", raw)
+			}
+		case <-ctx.Done():
+			t.Fatal("no read-only contact check followed the diagnosed pair")
+		}
+		quiet := time.NewTimer(350 * time.Millisecond)
+		defer quiet.Stop()
+		select {
+		case n := <-human:
+			t.Fatalf("the busy observation did not defer the alert: %+v", n)
+		case <-quiet.C:
+		}
+		return
+	}
+
 	select {
 	case n := <-human:
 		if n.Contact == nil || !strings.Contains(n.Contact.OpenHint, "context is full") ||

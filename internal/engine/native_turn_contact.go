@@ -18,34 +18,38 @@ type nativeTurnWatch struct {
 	host            string
 	fence           nativeContactFence
 	turns           [2]harnessenv.CodexTurnReceipt
+	lastTurnAt      time.Time // hub receipt time
 	checkAt         time.Time
 	checked         bool
 	reason          core.ContactReason
 	heldAt          uint64 // only messages written after this hold may probe it
 	probe           harnessenv.CodexTurnReceipt
+	probeAt         time.Time          // hub receipt time
 	contact         uint64             // replayable diagnosed episode; transient binding stays in fence
 	alerted         bool               // an ordinary FYI can establish a hold without an alert
 	contactDeferred core.ContactReason // a fresh running turn postponed a human alert
+	contactCheckAt  time.Time
 }
 
-func (e *Engine) noteNativeTurn(p wakePlan, id string, offeredAt, now time.Time) {
+func (e *Engine) noteNativeTurn(p wakePlan, id string, offeredAt, started, now time.Time) {
 	l := e.state.Agents[p.agent]
 	fence := p.nativeContactFence()
 	if id == "" || offeredAt.IsZero() || !e.acceptedContactBinding(fence, l, p.host) {
 		return
 	}
-	if contact := e.contact[p.agent]; contact.created == l.CreatedSerial && !contact.at.Before(offeredAt) {
+	if contact := e.contact[p.agent]; contact.created == l.CreatedSerial && !contact.at.Before(started) {
 		return
 	}
 	w, exists := e.nativeTurnWatches[p.agent]
 	if !exists || w.host != p.host || !e.acceptedContactBinding(w.fence, l, w.host) ||
-		now.Sub(w.turns[1].OfferedAt) > acceptedContactAfter {
+		now.Sub(w.lastTurnAt) > acceptedContactAfter {
 		w = nativeTurnWatch{host: p.host, fence: fence}
 	}
 	if id == w.turns[0].ID || id == w.turns[1].ID {
 		return // steering can return the same running turn
 	}
 	w.turns[0], w.turns[1] = w.turns[1], harnessenv.CodexTurnReceipt{ID: id, OfferedAt: offeredAt}
+	w.lastTurnAt = now
 	w.checkAt, w.checked = now.Add(2*time.Second), false
 	if e.nativeTurnWatches == nil {
 		e.nativeTurnWatches = map[string]nativeTurnWatch{}
@@ -100,7 +104,8 @@ func (e *Engine) noteNativeProbe(p wakePlan, heldAt uint64, id string, offeredAt
 		return
 	}
 	w.probe = harnessenv.CodexTurnReceipt{ID: id, OfferedAt: offeredAt}
-	w.checkAt, w.checked = time.Now().Add(2*time.Second), false
+	w.probeAt = time.Now()
+	w.checkAt, w.checked = w.probeAt.Add(2*time.Second), false
 	e.nativeTurnWatches[p.agent] = w
 }
 
@@ -147,12 +152,12 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 	for agent, w := range e.nativeTurnWatches {
 		l := e.state.Agents[agent]
 		if !e.acceptedContactBinding(w.fence, l, w.host) ||
-			(w.reason == "" && now.Sub(w.turns[1].OfferedAt) > acceptedContactAfter) {
+			(w.reason == "" && now.Sub(w.lastTurnAt) > acceptedContactAfter) {
 			delete(e.nativeTurnWatches, agent)
 			continue
 		}
-		if w.contactDeferred != "" && !e.recentWakeTurn(e.runningSenderWakeTurn(l, now), now) {
-			e.considerHeldTurnContact(l, &w, w.contactDeferred, now)
+		if w.contactDeferred != "" {
+			e.recheckHeldTurnContact(l, &w, now)
 			e.nativeTurnWatches[agent] = w
 		}
 		if w.checkDue(now) {
@@ -174,7 +179,7 @@ func (e *Engine) reconsiderNativeTurns(now time.Time) {
 
 func (w nativeTurnWatch) checkDue(now time.Time) bool {
 	pairReady := w.reason == "" && w.turns[0].ID != ""
-	probeReady := w.host != "" && w.probe.ID != "" && now.Sub(w.probe.OfferedAt) < acceptedContactAfter
+	probeReady := w.host != "" && w.probe.ID != "" && now.Sub(w.probeAt) < acceptedContactAfter
 	return (pairReady || probeReady) && !w.checked && !now.Before(w.checkAt)
 }
 
@@ -215,6 +220,23 @@ func (e *Engine) observeNativeTurnFailures(agent string, w nativeTurnWatch) bool
 }
 
 func (e *Engine) considerHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
+	if w.host != "" && e.joinedContactBridge(w.host) != nil {
+		w.contactDeferred = reason
+		e.checkJoinedHeldContact(l.ID, w, now)
+		return
+	}
+	e.evaluateHeldTurnContact(l, w, reason, now)
+}
+
+func (e *Engine) recheckHeldTurnContact(l *core.Agent, w *nativeTurnWatch, now time.Time) {
+	if w.host != "" {
+		e.considerHeldTurnContact(l, w, w.contactDeferred, now)
+	} else if !e.recentWakeTurn(e.runningSenderWakeTurn(l, now), now) {
+		e.evaluateHeldTurnContact(l, w, w.contactDeferred, now)
+	}
+}
+
+func (e *Engine) evaluateHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
 	active := e.runningSenderWakeTurn(l, now)
 	// The diagnosed receipts have known outcomes. A watcher can still hold
 	// the start of one of them if its finish row arrived just after a read.
@@ -228,6 +250,10 @@ func (e *Engine) considerHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reas
 		}
 		return
 	}
+	e.finishHeldTurnContact(l, w, reason, now)
+}
+
+func (e *Engine) finishHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
 	w.contactDeferred = ""
 	w.alerted = e.escalateNativeTurnMail(l, reason, now)
 	w.contact = e.nativeEpisode(l)
