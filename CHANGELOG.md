@@ -5,6 +5,20 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Print-only macOS system LaunchDaemon plans for a dedicated non-admin board
+  account and its daily backup. The plans use explicit account, home, board,
+  program and private log paths, with XML on stdout and administrator commands
+  on stderr. They perform no privileged installation or account creation.
+- System-service recognition prevents ordinary stop, upgrade/rollback and
+  per-user setup from changing its supervisor. Server-focused doctor reports
+  observed job/account/protection evidence and names everything not checked.
+  The move and backup runbooks describe administrator preflight, whole stopped
+  SHA256-compared copies and rollback including the serving-build marker.
+  Real boot, account isolation and joined-computer wake remain qualification
+  steps before any real fleet move, not claims made by the renderer.
+
 ## [0.0.48] - 2026-12-25
 
 ### Fixed

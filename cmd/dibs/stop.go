@@ -90,6 +90,9 @@ const stopHelp = `dibs stop: stop the daemon serving this data directory
   waits for the process to exit so a replacement can start immediately.
 
   Stopping something that is not running is not an error.
+  A macOS system LaunchDaemon is different: this command refuses before sending
+  a signal. Its administrator must bootout the exact system job to prevent
+  KeepAlive from restarting it. See docs/HUB-MOVE.md.
 `
 
 // stopDaemon stops the daemon serving THIS data directory, and only that one.
@@ -107,6 +110,9 @@ func stopDaemon(dir string) error {
 }
 
 func stopDaemonWithRequest(dir string, explicit bool) error {
+	if err := refuseSystemServiceChange(dir, "dibs stop"); err != nil {
+		return err
+	}
 	live, err := paths.LiveDaemons()
 	if err != nil {
 		return fmt.Errorf("reading the daemon registry: %w", err)

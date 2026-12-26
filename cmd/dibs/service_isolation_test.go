@@ -33,6 +33,8 @@ var (
 )
 
 func isolateCLIServiceHome(root string) {
+	systemLaunchDaemons = filepath.Join(root, "system-launch-daemons")
+	readSystemServiceJob = func(string) ([]byte, error) { return nil, errAppServiceNotLoaded }
 	serviceFixtureRoot = root
 	serviceFixtureSource, _ = os.Getwd()
 	executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte, error) {

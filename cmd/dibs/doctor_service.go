@@ -15,6 +15,9 @@ import (
 func (d *diagnosis) serviceDirectoryNote(selected paths.DirectorySelection) {
 	dir := selected.Dir
 	if runtime.GOOS == "darwin" {
+		if p, err := systemServiceOrBackupForBoard(dir); err != nil || p != nil {
+			return // system plan owns its explicit environment, not this user's pin
+		}
 		serviceSelection := selected
 		if pinned, found, err := paths.PinnedService(); err == nil &&
 			found && filepath.Clean(pinned.Dir) == filepath.Clean(dir) {
@@ -26,6 +29,9 @@ func (d *diagnosis) serviceDirectoryNote(selected paths.DirectorySelection) {
 }
 
 func checkServiceBinary(ok reportFn, warn, bad fixFn, serving bool) {
+	if checkSystemService(paths.DataDir(), ok, warn, bad) {
+		return
+	}
 	checkAppService(ok, warn, bad, serving)
 	unit, pinned := unitDaemon()
 	if unit == "" || pinned == "" {
@@ -114,4 +120,35 @@ func homebrewDaemon(installed string) bool {
 		installed = resolved
 	}
 	return caskroomPrefix(installed) != ""
+}
+
+// checkServiceReturnsAfterAReboot reports a unit that is installed and will
+// not start until somebody logs in. Login is correct for many laptops, so the
+// per-user case warns rather than judging which machine the person owns.
+func checkServiceReturnsAfterAReboot(ok reportFn, warn fixFn) {
+	if p, err := systemServiceOrBackupForBoard(paths.DataDir()); err != nil {
+		warn("system service boot return not checked", err.Error())
+		return
+	} else if p != nil {
+		if p.backup {
+			warn("system backup calendar is configured without the server plan",
+				"administrator: reconcile the reviewed system jobs; boot return is not checked")
+			return
+		}
+		warn("system-domain service is configured for boot, independent of login",
+			"restart acceptance not checked: required volumes must unlock and the reviewed job must load; "+
+				"see docs/HUB-MOVE.md")
+		return
+	}
+	if unit, _ := unitDaemon(); unit == "" {
+		return
+	}
+	switch state, fix := bootReturnHere(); state {
+	case bootAtBoot:
+		ok("the service starts at boot, with nobody logged in")
+	case bootAtLogin:
+		warn("the service comes back at login, not at boot", fix)
+	case bootUnknown:
+		// Nothing honest to say about this machine.
+	}
 }
