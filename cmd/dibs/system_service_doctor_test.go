@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/paths"
 )
 
@@ -101,6 +102,16 @@ func TestSystemServiceDoctorUsesLoadedAccountAndNamesUnknowns(t *testing.T) {
 			}[scenario]
 			if !strings.Contains(out, want) || !strings.Contains(out, "not the per-user service") {
 				t.Fatal("doctor missed the system-service evidence:", want, out)
+			}
+			if scenario == "unloaded" {
+				store := boardbackup.UpgradeStore(p.dir)
+				if !strings.Contains(out, "system board pre-upgrade copy directory is missing: "+store) ||
+					!strings.Contains(out, "startup can refuse before writing reader requirements") {
+					t.Fatal("doctor missed the upgrade-cut directory while the system job was down:", out)
+				}
+				if _, err := os.Lstat(store); !os.IsNotExist(err) {
+					t.Fatalf("doctor created the missing upgrade-cut directory: %v", err)
+				}
 			}
 			for _, stale := range []string{"daemon has never run", "start it with `dibd`", "comes back at login", "no service is registered"} {
 				if strings.Contains(out, stale) {

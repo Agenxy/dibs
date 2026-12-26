@@ -6,6 +6,8 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+
+	"github.com/agenxy/dibs/internal/boardbackup"
 )
 
 func (p systemServicePlan) instructions() string {
@@ -42,7 +44,7 @@ PROTECTED STARTUP PREREQUISITE (not checked):
   the stopped board. Restart protected and verify a backup before relying on it.
 `
 	}
-	return protection + p.startupInstructions() + fmt.Sprintf(`
+	return protection + p.upgradeStoreInstructions() + p.startupInstructions() + fmt.Sprintf(`
 PRINT ONLY. Nothing was checked on this computer. Nothing was changed.
 Save stdout as %s in your review directory, then review the XML and prerequisites.
 
@@ -95,6 +97,35 @@ docs/HUB-MOVE.md before any update; this renderer is not a privileged updater.
 		shellArg(file), shellArg(target), shellArg(target), p.label(),
 		shellArg(file), shellArg(target), shellArg(file), shellArg(target), shellArg(file), shellArg(target),
 		shellArg(target), p.label(), stop, p.label(), p.label(), shellArg(target))
+}
+
+func (p systemServicePlan) upgradeStoreInstructions() string {
+	if p.backup {
+		return ""
+	}
+	store := boardbackup.UpgradeStore(p.dir)
+	parent := shellArg(filepath.Dir(store))
+	account, folder := shellArg(p.user), shellArg(store)
+	return fmt.Sprintf(`
+PRE-UPGRADE COPY DIRECTORY (not checked):
+  An existing board may need a verified rollback copy before startup can
+  write reader requirements. Its private sibling directory is %s.
+  The service account must be able to read and traverse the parent %s.
+  A root-owned parent can stay protected (for example root:%s, mode 0750).
+  Have an administrator inspect the parent and exact destination for aliases
+  and existing data. If the sibling is absent, prepare only that directory:
+    sudo /usr/bin/install -d -o %s -g %s -m 0700 %s
+  An existing sibling must be a real directory owned by %s, mode 0700,
+  with no extra ACL access. Check the parent and sibling as this account
+  before Load. Each command must exit zero:
+    sudo -u %s /bin/test -r %s
+    sudo -u %s /bin/test -x %s
+    sudo -u %s /bin/test -w %s
+  Preparing the sibling prevents this startup refusal without granting write
+  access to the parent. If the job is already retrying startup, boot it out
+  before correcting the directory.
+`, folder, parent, p.group, account, shellArg(p.group), folder, account,
+		account, parent, account, folder, account, folder)
 }
 
 func (p systemServicePlan) startupInstructions() string {

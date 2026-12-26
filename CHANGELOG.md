@@ -17,6 +17,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   during watch registration or a temporary rollout is renamed during that
   registration. The watcher keeps reading turn activity used for unread-mail
   contact alerts.
+- The macOS system-service checklist and doctor identify the private sibling
+  directory needed for pre-upgrade board copies.
 
 ## [0.0.49] - 2026-12-26
 

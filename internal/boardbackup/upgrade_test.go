@@ -16,6 +16,39 @@ import (
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
+func TestPreparedUpgradeStoreDoesNotNeedParentWriteAccess(t *testing.T) {
+	if !localtransport.Supported() || os.Geteuid() == 0 {
+		t.Skip("requires ordinary-user directory permissions")
+	}
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	setParentMode := func(mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(parent, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { setParentMode(0o700) })
+	store := UpgradeStore(filepath.Join(parent, "board"))
+	setParentMode(0o500)
+	if err := PrepareUpgradeStore(store); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected startup's missing-sibling permission error, got %v", err)
+	}
+	setParentMode(0o700)
+	if err := os.Mkdir(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	setParentMode(0o500)
+	if err := PrepareUpgradeStore(store); err != nil {
+		t.Fatalf("upgrade-cut preparation with a pre-created private sibling: %v", err)
+	}
+	if _, err := os.MkdirTemp(store, ".staging-"); err != nil {
+		t.Fatalf("serving account could not stage a copy: %v", err)
+	}
+}
+
 func stoppedUpgradeFixture(t *testing.T) (string, UpgradeCut, string) {
 	t.Helper()
 	dir := t.TempDir()

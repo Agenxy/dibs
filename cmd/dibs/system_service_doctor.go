@@ -49,6 +49,7 @@ func checkSystemService(dir string, ok reportFn, warn, bad fixFn) bool {
 	}
 	ok("board is configured for system/" + p.label() + ", not the per-user service")
 	checkSystemServiceFile(*p, ok, warn, bad)
+	checkSystemUpgradeStore(*p, ok, warn, bad)
 	checkDuplicateSystemService(*p, warn, bad)
 	body, err := readSystemServiceJob(p.label(), systemDiagnosticProbeLimit)
 	if err != nil {
@@ -73,6 +74,27 @@ func checkSystemService(dir string, ok reportFn, warn, bad fixFn) bool {
 			"real joined-computer mail/wake and daily backup on the test board before moving the fleet. "+
 			"No cross-account wake route is implied")
 	return true
+}
+
+func checkSystemUpgradeStore(p systemServicePlan, ok reportFn, warn, bad fixFn) {
+	store := boardbackup.UpgradeStore(p.dir)
+	if _, err := os.Lstat(store); errors.Is(err, os.ErrNotExist) {
+		warn("system board pre-upgrade copy directory is missing: "+store,
+			"if the service account cannot write the parent, startup can refuse before writing reader requirements. "+
+				"Administrator: if the job is retrying, boot it out first. Create this sibling as "+p.user+
+				" with mode 0700, with service-account read and search access on the parent. See docs/HUB-MOVE.md")
+		return
+	} else if err != nil {
+		warn("system board pre-upgrade copy directory not checked: "+store, err.Error())
+		return
+	}
+	account, err := user.Lookup(p.user)
+	if err != nil {
+		warn("system board pre-upgrade copy directory ownership not checked: "+store,
+			"administrator: verify the exact directory belongs to the configured service account and has mode 0700")
+		return
+	}
+	reportSystemPrivate(store, systemServiceIdentity{uid: account.Uid}, true, ok, warn, bad)
 }
 
 func checkSystemServiceFile(p systemServicePlan, ok reportFn, warn, bad fixFn) {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
@@ -73,11 +74,16 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 		}
 		if !backup {
 			board := filepath.Join(workspace, "board 'quoted' & <kept>")
+			store := shellArg(boardbackup.UpgradeStore(board))
+			account := shellArg("board_svc")
 			doctor := "sudo -u " + shellArg("board_svc") + " /usr/bin/env HOME=" + shellArg(filepath.Join(workspace, "home")) +
 				" DIBS_DIR=" + shellArg(board) + " " + shellArg(filepath.Join(workspace, "programs", "dibs")) + " doctor --json"
 			for _, want := range []string{
 				"Before bootstrap", shellArg(filepath.Join(board, "dibd.log")), doctor,
 				"20 MiB", "three older files", "not a hard byte cap", "Fallback and launchd logs are not rotated",
+				"sudo /usr/bin/install -d -o " + account + " -g " + account + " -m 0700 " + store,
+				"sudo -u " + account + " /bin/test -r " + shellArg(workspace),
+				"sudo -u " + account + " /bin/test -x " + store, "sudo -u " + account + " /bin/test -w " + store,
 			} {
 				if !strings.Contains(stderr.String(), want) {
 					t.Errorf("server procedure omitted %q", want)
@@ -91,6 +97,9 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 			if stopFirst < 0 || readAfter < stopFirst || !strings.Contains(stderr.String()[max(0, stopFirst):max(0, readAfter)], "launchctl bootout system/"+label) {
 				t.Error("refused-start procedure did not stop KeepAlive before reading the log")
 			}
+		}
+		if backup && strings.Contains(stderr.String(), "PRE-UPGRADE COPY DIRECTORY") {
+			t.Error("daily backup plan included a server-startup prerequisite")
 		}
 		if _, err := os.Lstat(workspace); !os.IsNotExist(err) {
 			t.Fatalf("real print command touched nonexistent workspace: %v", err)
