@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,25 +41,46 @@ const (
 	restoreFixtureCustody = "protected-archive-custodian"
 )
 
+type archiveFixtureSource struct {
+	dir, home string
+	cut       incidentfloor.Cut
+	fresh     bool
+	relocate  bool
+}
+
 func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) protectedArchiveFixture {
 	t.Helper()
 	dir, home := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
-	t.Setenv(machineid.EnvOverride, restoreFixtureSource)
-	cutFlag := "-incident-cut"
+	flag := "-incident-cut"
 	if fresh {
 		bootIncidentMachine(t, home, dir, restoreFixtureSource, "", "-require-incident-floor")
-		cutFlag = "-incident-enrollment-cut"
+		flag = "-incident-enrollment-cut"
 	} else {
-		_, stop, _ := qStartBoardCaptured(t, dir, "HOME="+home, "DIBS_MACHINE_ID="+restoreFixtureSource, "PATH=/usr/bin:/bin")
-		stop()
+		bootIncidentMachine(t, home, dir, restoreFixtureSource, "")
 	}
-	signer, err := boardbackup.InitSigningKey(dir)
+	source := archiveFixtureSource{
+		dir: dir, home: home, cut: archiveFixtureCut(t, home, dir, restoreFixtureSource, flag), fresh: fresh,
+	}
+	return makeProtectedArchiveFromSource(t, ctx, source)
+}
+
+func archiveFixtureCut(t *testing.T, home, dir, machine, flag string) incidentfloor.Cut {
+	t.Helper()
+	raw := runOfflineIncidentFixture(t, home, machine, "-dir", dir, flag)
+	line, _, _ := bytes.Cut(raw, []byte{'\n'})
+	cut, err := incidentfloor.DecodeCut(line)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, cutFlag)
-	line, _, _ := bytes.Cut(raw, []byte{'\n'})
-	cut, err := incidentfloor.DecodeCut(line)
+	return cut
+}
+
+func makeProtectedArchiveFromSource(t *testing.T, ctx context.Context, source archiveFixtureSource) protectedArchiveFixture {
+	t.Helper()
+	dir, home, cut := source.dir, source.home, source.cut
+	t.Setenv(machineid.EnvOverride, restoreFixtureSource)
+	backupHub := machineid.Fingerprint()
+	signer, err := boardbackup.InitSigningKey(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,12 +91,12 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) 
 		t.Fatal(err)
 	}
 	enrollment, _, err := boardbackup.EnrollIncidentBoard(custodian,
-		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: signer, BackupHub: cut.Machine})
+		incidentfloor.Enrollment{Version: 1, Source: cut, BackupSigner: signer, BackupHub: backupHub})
 	if err != nil {
 		t.Fatal(err)
 	}
 	recoveryKeys := filepath.Join(t.TempDir(), "recovery-keys")
-	if err := boardbackup.MakeRecoveryKey(recoveryKeys, cut.Machine, strings.Repeat("b", 32), signer); err != nil {
+	if err := boardbackup.MakeRecoveryKey(recoveryKeys, backupHub, strings.Repeat("b", 32), signer); err != nil {
 		t.Fatal(err)
 	}
 	recovery, err := boardbackup.ReadEnrollment(filepath.Join(recoveryKeys, boardbackup.EnrollmentFile))
@@ -85,9 +107,13 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) 
 	enrollmentFile := writeIncidentArtifact(t, enrollment)
 	runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, "-enroll-incident-custody",
 		enrollmentFile, "-custodian-pin", custody.Pin)
-	if !fresh {
+	if !source.fresh {
 		receiptFile := writeIncidentArtifact(t, cut)
-		runOfflineIncidentFixture(t, home, restoreFixtureSource, "-dir", dir, "-convert-incident-floor", receiptFile)
+		args := []string{"-dir", dir, "-convert-incident-floor", receiptFile}
+		if source.relocate {
+			args = append(args, "-relocate")
+		}
+		runOfflineIncidentFixture(t, home, restoreFixtureSource, args...)
 	}
 
 	t.Setenv(machineid.EnvOverride, restoreFixtureSource)
@@ -114,7 +140,7 @@ func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) 
 	t.Setenv(machineid.EnvOverride, restoreFixtureCustody)
 	recordArchiveFixtureFolders(t, ctx, custodian, []boardbackup.CustodyArchive{
 		{Path: archive, Receipt: receipt}, {Path: newerArchive, Receipt: latest},
-	}, fresh)
+	}, source.fresh)
 	identity := filepath.Join(recoveryKeys, boardbackup.RecoveryIdentityFile)
 	cold := filepath.Join(privateDaemonFixtureDir(t), "restored")
 	if _, err := boardbackup.Restore(ctx, archive, identity, receipt, cold); err != nil {
@@ -287,6 +313,58 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 	after, err := boardbackup.RestoreImageDigest(f.cold)
 	if err != nil || before != after {
 		t.Fatalf("restore changed the retained cold image: %v", err)
+	}
+}
+
+func TestProtectedRestoreReturnsBoardToFormerWriter(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("protected restore requires private Unix authority")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	const oldHost = "fixture-former-writer"
+	const currentHost = "fixture-lost-writer"
+	original, originalHome := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	bootIncidentMachine(t, originalHome, original, restoreFixtureTarget, "")
+	node := readTrimmed(filepath.Join(original, "node_id"))
+	bindRestoreFixtureHost(t, originalHome, original, restoreFixtureTarget, node, oldHost)
+	bootIncidentMachine(t, originalHome, original, restoreFixtureTarget, "")
+	if got := hostidentity.Retained(original); got != oldHost {
+		t.Fatalf("original computer served under %q, want %q", got, oldHost)
+	}
+	cut := archiveFixtureCut(t, originalHome, original, restoreFixtureTarget, "-incident-cut")
+	current, currentHome := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	copyConversionFixture(t, original, current)
+	bindRestoreFixtureHost(t, currentHome, current, restoreFixtureSource, node, currentHost)
+	f := makeProtectedArchiveFromSource(t, ctx, archiveFixtureSource{
+		dir: current, home: currentHome, cut: cut, relocate: true,
+	})
+	if prior := departedIDs(f.cold); !slices.Contains(prior, oldHost) {
+		t.Fatalf("source capture did not preserve the former writer in the departed list: %v", prior)
+	}
+	target := filepath.Join(privateDaemonFixtureDir(t), "returned")
+	request := f.prepare(t, originalHome, target, f.cold)
+	if request.Host != oldHost || !request.ReuseHost {
+		t.Fatalf("return request did not use the former writer's verified host authority: %q", request.Host)
+	}
+	grant := f.authorize(t, ctx, request)
+	runOfflineIncidentFixture(t, originalHome, restoreFixtureTarget,
+		"-dir", target, "-restore-incident-floor", writeIncidentArtifact(t, grant), "-restore-source", f.cold)
+	bootIncidentMachine(t, originalHome, target, restoreFixtureTarget, "", "-require-incident-floor")
+	if departed := departedIDs(target); slices.Contains(departed, oldHost) || !slices.Contains(departed, currentHost) {
+		t.Fatalf("returned board did not release its host and keep the lost host departed: %v", departed)
+	}
+	if got := hostidentity.Retained(target); got != oldHost {
+		t.Fatalf("returned board serves under %q, want original host %q", got, oldHost)
+	}
+}
+
+func bindRestoreFixtureHost(t *testing.T, home, dir, machine, board, host string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv(machineid.EnvOverride, machine)
+	if err := hostidentity.Bind(board, host, []string{dir}); err != nil {
+		t.Fatal(err)
 	}
 }
 

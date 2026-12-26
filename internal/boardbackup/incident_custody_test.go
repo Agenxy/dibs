@@ -5,10 +5,17 @@ package boardbackup
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
@@ -114,5 +121,73 @@ func TestIncidentCustodySamePathRollbackNeedsCurrentCheckpoint(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(old, after) {
 		t.Fatalf("refused issuance changed the restored custody history: %v", err)
+	}
+}
+
+func TestCustodyBatchIntakeNamesRejectedArchive(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("offline custody requires private Unix storage")
+	}
+	t.Setenv(machineid.EnvOverride, "custodian-batch-fixture")
+	dir, folder := t.TempDir(), t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InitIncidentCustodian(dir); err != nil {
+		t.Fatal(err)
+	}
+	pub, current, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, retired, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, checkpoint, err := EnrollIncidentBoard(dir, incidentfloor.Enrollment{
+		Version: 1, BackupSigner: base64.StdEncoding.EncodeToString(pub), BackupHub: strings.Repeat("a", 32),
+		Source: incidentfloor.Cut{
+			Version: 1, Board: "fixture", Snapshot: "none", KeyID: strings.Repeat("b", 64), Machine: strings.Repeat("a", 32),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCustodyIntakeFixture(t, folder, "current.age", current)
+	writeCustodyIntakeFixture(t, folder, "retired-signer.age", retired)
+	archives, err := ReadCustodyArchiveFolder(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RecordIncidentArchives(dir, archives); err == nil || !strings.Contains(err.Error(), "retired-signer.age") {
+		t.Fatalf("failed intake did not identify the archive: %v", err)
+	}
+	after, err := IncidentCustodyStatus(dir)
+	if err != nil || after.Checkpoint != checkpoint {
+		t.Fatalf("failed intake committed part of the batch: %v", err)
+	}
+}
+
+func writeCustodyIntakeFixture(t *testing.T, dir, name string, key ed25519.PrivateKey) {
+	t.Helper()
+	data := []byte("fixture ciphertext")
+	sum := sha256.Sum256(data)
+	receipt := Receipt{
+		Bytes: int64(len(data)), SHA256: hex.EncodeToString(sum[:]),
+		Cut: ReceiptCut{Node: "fixture", Serial: 1, Head: strings.Repeat("c", 64), At: time.Now().UTC()},
+	}
+	if err := receipt.sign(key); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".receipt.json", raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

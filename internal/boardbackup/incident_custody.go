@@ -181,10 +181,11 @@ func ReadCustodyArchiveFolder(folder string) ([]CustodyArchive, error) {
 			return nil, fmt.Errorf("bring regular files for %s and its signed receipt", name)
 		}
 		receipt, err := ReadReceipt(filepath.Join(folder, receiptName))
+		archive := filepath.Join(folder, name)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("intake %q: %w", archive, err)
 		}
-		archives = append(archives, CustodyArchive{Path: filepath.Join(folder, name), Receipt: receipt})
+		archives = append(archives, CustodyArchive{Path: archive, Receipt: receipt})
 	}
 	if len(archives) == 0 {
 		return nil, errors.New("backup folder has no archive and signed receipt pairs")
@@ -201,7 +202,7 @@ func RecordIncidentArchives(dir string, archives []CustodyArchive) (string, erro
 	return withCustodian(dir, func(state *custodyState) error {
 		for _, input := range archives {
 			if err := state.recordArchive(input); err != nil {
-				return err
+				return fmt.Errorf("intake %q: %w", input.Path, err)
 			}
 		}
 		return nil

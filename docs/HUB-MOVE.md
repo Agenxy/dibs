@@ -702,8 +702,10 @@ different verified replacement for this command.
    receipts. To keep its key offline during routine backups, collect the
    archive and receipt pairs from every backup location and run intake just
    before restoring. Supply every location so a newer available backup
-   cannot be missed. Keep an independent copy of the latest custody
-   checkpoint and its private state.
+   cannot be missed. Keep older backups made before enrollment under a
+   different signer in a separate folder. Only supply locations containing
+   archives for the enrolled signer. Keep an independent copy of the latest
+   custody checkpoint and its private state.
 
    ```console
    dibs backup custody intake --dir /absolute/offline-custodian --folder /absolute/backup-location-one --folder /absolute/backup-location-two
