@@ -23,7 +23,7 @@ func TestSuccessorAuthorityStoresMaximalSignedFields(t *testing.T) {
 	// Exercise the Linux pathname byte ceiling, including characters
 	// with the largest JSON escaping overhead. The board need not exist
 	// for a prepared request to hold outside authority.
-	profile := filepath.Join(filepath.Dir(fixtureStore.profile), strings.Repeat(strings.Repeat("<", 200)+"/", 20))
+	profile := filepath.Join(filepath.Dir(fixtureStore.profile), strings.Repeat(strings.Repeat("<", 200)+"/", 21))
 	profile = profile[:4095]
 	store, err := ForProfile(profile)
 	if err != nil {
