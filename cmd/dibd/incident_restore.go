@@ -330,7 +330,8 @@ func checkRestoreComputer(cold string, rebuild bool) (string, error) {
 		return "", errors.New("restore requires known source and replacement computer identities")
 	}
 	if rebuild && recorded != here {
-		return "", errors.New("same-computer rebuild requires the original machine fingerprint")
+		return "", errors.New("same-computer rebuild requires the original machine fingerprint; " +
+			"if a reinstall changed it, use ordinary replacement and name the retired installation in the fence reason")
 	}
 	if !rebuild && recorded == here {
 		return "", errors.New("ordinary replacement requires a different computer; " +

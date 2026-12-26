@@ -32,7 +32,8 @@ func TestProtectedSameComputerRebuildRequiresAnExplicitFreshGrant(t *testing.T) 
 		"-dir", final, "-prepare-incident-restore", f.cold,
 		"-custody-enrollment", cert, "-custodian-pin", f.custodyPin, "-same-computer-rebuild",
 	}
-	assertIncidentCommandRefusedOn(t, f.sourceHome, restoreFixtureTarget, "requires the original machine fingerprint", args...)
+	assertIncidentCommandRefusedOn(t, f.sourceHome, restoreFixtureTarget,
+		"use ordinary replacement and name the retired installation in the fence reason", args...)
 
 	home := f.sourceHome
 	// In this fixture the old disk is still accessible, so we can also
@@ -111,6 +112,22 @@ func TestProtectedDaemonReportsCustodianEnrollmentOnTheWire(t *testing.T) {
 		t.Helper()
 		addr, stop, _ := startRebuildFixtureWriter(t, f)
 		defer stop()
+		// Test the serving path, not only the header helper. Withhold the
+		// fixture authority after boot. The response must retain the
+		// startup observation during this daemon's lifetime.
+		record, err := filepath.Glob(filepath.Join(home, ".dibs-run", "incident-floors", "*.json"))
+		if err != nil || len(record) != 1 {
+			t.Fatalf("fixture outside authority: %v, %v", record, err)
+		}
+		parked := record[0] + ".fixture-hidden"
+		if err := os.Rename(record[0], parked); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := os.Rename(parked, record[0]); err != nil {
+				t.Errorf("restore fixture authority: %v", err)
+			}
+		}()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
 		if err != nil {
 			t.Fatal(err)

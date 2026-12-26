@@ -798,8 +798,12 @@ installation and its supervisor, including anything outside this account.
 
 Use the same verified backup, independent custodian pin, credential review
 and current custody checkpoint as the ordinary replacement procedure.
-Keeping the same machine fingerprint is expected. Select a **new** absolute
-board path with no inherited outside authority. Leave the old path and
+The machine fingerprint must stay the same. By default macOS uses the
+hardware UUID, which survives a reinstall. Linux uses the installed
+machine ID, normally `/etc/machine-id`. If the reinstall creates a different
+machine ID, use the ordinary replacement procedure and name the retired
+installation in the fence reason. Select a **new** absolute board path
+with no inherited outside authority. Leave the old path and
 its authority in place, fenced. The rebuild request receives its own
 installation ID and challenge and carries the former machine fingerprint.
 It seals any independently verified host binding from the new service

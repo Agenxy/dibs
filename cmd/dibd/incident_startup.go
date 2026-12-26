@@ -87,6 +87,8 @@ func verifyIncidentPreflight(dir string, state *core.State, required bool) error
 	return incidentfloor.RequireMode(dir, false)
 }
 
+// Enrollment requires a stopped board, so capture its status once while
+// constructing the serving handler. Requests only read the captured values.
 func reportIncidentProtection(next http.Handler, dir string, protected bool) http.Handler {
 	mode, custody := "legacy", ""
 	if protected {
