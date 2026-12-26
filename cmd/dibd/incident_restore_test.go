@@ -55,7 +55,10 @@ type archiveFixtureSource struct {
 
 func makeProtectedArchiveFixture(t *testing.T, ctx context.Context, fresh bool) protectedArchiveFixture {
 	t.Helper()
-	dir, home := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	dir, home := filepath.Join(privateDaemonFixtureDir(t), "source"), privateDaemonFixtureDir(t)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	flag := "-incident-cut"
 	if fresh {
 		bootIncidentMachine(t, home, dir, restoreFixtureSource, "", "-require-incident-floor")
@@ -311,7 +314,7 @@ func assertIncidentCommandRefused(t *testing.T, home, want string, args ...strin
 	assertIncidentCommandRefusedOn(t, home, restoreFixtureTarget, want, args...)
 }
 
-func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, args ...string) {
+func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, args ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -320,6 +323,7 @@ func assertIncidentCommandRefusedOn(t *testing.T, home, machine, want string, ar
 	if err == nil || !strings.Contains(string(out), want) {
 		t.Fatalf("want refusal %q, got %v\n%s", want, err, out)
 	}
+	return out
 }
 
 func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
