@@ -625,7 +625,8 @@ data-only copy requires signed custodian recovery.
 
 Older dibd cannot open the converted board. Fence the converted writer and
 its supervisor before rolling back to a private working copy of the retained
-source. For rollback on the same computer, use a different absolute board
+source. Rolling back to that source loses every write since conversion.
+For rollback on the same computer, use a different absolute board
 path. The outside incident record still belongs to the converted path, so
 legacy startup refuses the old data at that path even if you replace the
 directory contents. Keep that incident record. Point the daemon's service
