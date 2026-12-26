@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,10 +85,26 @@ func TestCustodyAbandonmentPersistsBeforeHigherReservation(t *testing.T) {
 	if _, _, err := board.reserve(issue, key); err == nil || !strings.Contains(err.Error(), "grant was abandoned") {
 		t.Fatalf("the abandoned grant could be retried after an interruption: %v", err)
 	}
-	changed := second
-	changed.Previous.Person = "different operator"
-	if _, _, err := board.reserve(changed, key); err == nil || !strings.Contains(err.Error(), "exact recorded abandonment") {
-		t.Fatalf("interrupted abandonment accepted a different attestation: %v", err)
+	for _, supplied := range []incidentfloor.FenceAttestation{
+		{Mode: "named-attestation", Person: "different operator", Reason: "different reason"},
+		{},
+	} {
+		changed := second
+		changed.Previous = supplied
+		_, _, err := board.reserve(changed, key)
+		if err == nil {
+			t.Fatal("interrupted abandonment accepted a different attestation")
+		}
+		recorded := second.Previous
+		for _, want := range []string{
+			"--previous-fence " + strconv.Quote(recorded.Mode),
+			"--previous-operator " + strconv.Quote(recorded.Person),
+			"--previous-reason " + strconv.Quote(recorded.Reason),
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("retry error omits recorded %s: %v", want, err)
+			}
+		}
 	}
 	resumed, reuse, err := board.reserve(second, key)
 	if err != nil || reuse || resumed.Abandoned == nil || *resumed.Abandoned != *candidate.Abandoned {

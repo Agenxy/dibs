@@ -56,7 +56,8 @@ func (b *custodyBoard) nextGrantAbandonment(
 		}
 		return nil, nil
 	}
-	if err := a.Previous.Validate(); err != nil {
+	recorded := b.abandoned(latest)
+	if recorded == nil && a.Previous.Validate() != nil {
 		return nil, errors.New("fence the previous destination and its supervisor with " +
 			"--previous-fence, --previous-operator and --previous-reason")
 	}
@@ -75,9 +76,11 @@ func (b *custodyBoard) nextGrantAbandonment(
 		return nil, errors.New("use --accept-older-cut with an earlier enrolled archive; " +
 			"all writes in the abandoned generation are lost")
 	}
-	if recorded := b.abandoned(latest); recorded != nil {
-		if recorded.Abandonment.Fence != a.Previous {
-			return nil, errors.New("retry with the exact recorded abandonment fence and operator")
+	if recorded != nil {
+		fence := recorded.Abandonment.Fence
+		if fence != a.Previous {
+			return nil, fmt.Errorf("retry with the exact recorded abandonment fence and operator using "+
+				"--previous-fence %q, --previous-operator %q and --previous-reason %q", fence.Mode, fence.Person, fence.Reason)
 		}
 		return &recorded.Abandonment, nil
 	}
