@@ -457,7 +457,47 @@ func loadCustodian(dir string) (custodyState, error) {
 		clear(s.Seed)
 		return custodyState{}, errors.New("invalid offline custody state")
 	}
+	if err := s.checkHistory(); err != nil {
+		clear(s.Seed)
+		return custodyState{}, err
+	}
 	return s, nil
+}
+
+func (s *custodyState) checkHistory() error {
+	for id, board := range s.Boards {
+		if board == nil || board.Enrollment.Source.Board != id || board.Enrollment.Validate() != nil {
+			return errors.New("custody history has an invalid board enrollment")
+		}
+		known := make(map[incidentfloor.Archive]bool, len(board.Archives))
+		for _, archive := range board.Archives {
+			if archive.Board != id || archive.Validate() != nil {
+				return errors.New("custody history has an invalid archive entry")
+			}
+			known[archive] = true
+		}
+		if err := checkCustodyGrants(id, board.Grants, known); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkCustodyGrants(
+	id string, grants []incidentfloor.RestoreGrant, known map[incidentfloor.Archive]bool,
+) error {
+	var prior uint64
+	seen := make(map[string]bool, len(grants))
+	for _, grant := range grants {
+		archive, challenge := grant.Request.Archive, grant.Request.Challenge
+		if grant.PriorNumber != prior || archive.Board != id || !known[archive] || !known[grant.Newest] ||
+			seen[challenge] || grant.Validate() != nil {
+			return errors.New("custody history has a missing or inconsistent issuance; do not promote the spare")
+		}
+		prior = grant.Floor.Number
+		seen[challenge] = true
+	}
+	return nil
 }
 
 func (s *custodyState) active(dir string) bool {

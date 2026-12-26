@@ -191,7 +191,7 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 		"-prepare-incident-restore", f.cold, "-custody-enrollment", cert, "-custodian-pin", "no-pin")
 
 	request := f.prepare(t, home, first, f.cold)
-	signed := f.authorize(t, ctx, request)
+	signed := authorizeRestoreThroughCLI(t, ctx, f, request)
 	file := writeIncidentArtifact(t, signed)
 	assertIncidentCommandRefused(t, home, "prepare a fresh private restore challenge", "-dir", second,
 		"-restore-incident-floor", file, "-restore-source", f.cold)
@@ -225,6 +225,39 @@ func TestProtectedRestoreRequiresFreshCustodyGrantAndStarts(t *testing.T) {
 	if err != nil || before != after {
 		t.Fatalf("restore changed the retained cold image: %v", err)
 	}
+}
+
+func authorizeRestoreThroughCLI(
+	t *testing.T, ctx context.Context, f protectedArchiveFixture, request incidentfloor.RestoreRequest,
+) incidentfloor.SignedRestore {
+	t.Helper()
+	bin := qBuildCLI(t)
+	args := []string{
+		"backup", "custody", "authorize", "--dir", f.custodian, "--request", writeIncidentArtifact(t, request),
+		"--incident", incidentfloor.OrdinaryLoss, "--archive", f.archive, "--receipt", writeIncidentArtifact(t, f.receipt),
+		"--identity", f.identity, "--fence", "checked", "--operator", "fixture operator",
+		"--reason", "previous writer exited", "--credential-review", "fixture authority reviewed", "--accept-older-cut",
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_MACHINE_ID="+restoreFixtureCustody)
+	var description bytes.Buffer
+	cmd.Stderr = &description
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("offline custodian CLI: %v, %s", err, &description)
+	}
+	signed, err := incidentfloor.DecodeSignedRestore(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := signed.Verify(f.custodyPin); err != nil {
+		t.Fatal(err)
+	}
+	if !signed.Grant.AcceptOlder || signed.Grant.Newest != boardbackup.ArchiveIdentity(f.latest) ||
+		!strings.Contains(description.String(), "Writes after selected serial") {
+		t.Fatalf("custodian CLI did not present and record its older backup decision: %s", &description)
+	}
+	return signed
 }
 
 func TestProtectedRestoreSurvivesEachPublicationExit(t *testing.T) {
