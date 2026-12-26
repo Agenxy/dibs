@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Add file-only protected restore after ordinary hub loss. The offline
+  custodian verifies received archives and signs one exact destination
+  challenge and generation. The replacement verifies the cold image and
+  durably publishes it while fenced. Planned conversion now requires an
+  independently pinned custody enrollment.
+
 ### Added
 
 - A stopped legacy board can enter protected mode through

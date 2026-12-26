@@ -8,10 +8,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/core"
@@ -19,7 +17,6 @@ import (
 	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
-	"github.com/agenxy/dibs/internal/paths"
 )
 
 func incidentConversionRequested(fs *flag.FlagSet) bool {
@@ -124,28 +121,7 @@ func convertStoppedProfile(dir, receipt string, limits core.Limits, relocate boo
 }
 
 func readSourceCut(dir, path string) (incidentfloor.Cut, error) {
-	path = paths.Canonical(path)
-	rel, err := filepath.Rel(paths.Canonical(dir), path)
-	if err != nil || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))) {
-		return incidentfloor.Cut{}, errors.New("provide the independently carried source receipt outside the copied board")
-	}
-	before, err := os.Lstat(path)
-	if err != nil {
-		return incidentfloor.Cut{}, err
-	}
-	if !before.Mode().IsRegular() || before.Size() > 8<<10 {
-		return incidentfloor.Cut{}, errors.New("source receipt must be a regular JSON file of at most 8 KiB")
-	}
-	file, err := os.Open(path) // #nosec G304 G703 -- explicit receipt path outside the board
-	if err != nil {
-		return incidentfloor.Cut{}, err
-	}
-	defer func() { _ = file.Close() }()
-	after, err := file.Stat()
-	if err != nil || !os.SameFile(before, after) {
-		return incidentfloor.Cut{}, errors.New("source receipt changed while opening")
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, (8<<10)+1))
+	raw, err := readOfflineArtifact(dir, path)
 	if err != nil {
 		return incidentfloor.Cut{}, err
 	}

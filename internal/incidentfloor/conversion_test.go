@@ -5,6 +5,9 @@ package incidentfloor
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -56,7 +59,24 @@ func conversionFixture(t *testing.T, compact bool) (string, Store, Cut) {
 	if err != nil || (cut.Snapshot != "none") != compact {
 		t.Fatalf("stopped-source fixture invalid: %+v, %v", cut, err)
 	}
+	installConversionFixtureCustody(t, dir, cut)
 	return dir, store, cut
+}
+
+func installConversionFixtureCustody(t *testing.T, dir string, cut Cut) {
+	t.Helper()
+	pub, keySeed, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := base64.StdEncoding.EncodeToString(pub)
+	signed, err := SignEnrollment(Enrollment{Version: 1, Source: cut, BackupSigner: pin}, keySeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := InstallConversionCustody(dir, cut, Custodian{Pin: pin, Enrollment: signed}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestConvertRejectsWrongStoppedSourceReceiptWithoutWriting(t *testing.T) {
@@ -135,6 +155,8 @@ func TestConvertRefusesRestoredOrRekeyedCopy(t *testing.T) {
 func TestConvertResumesAfterOfflineRelocationBeforeFloorCommit(t *testing.T) {
 	dir, _, cut := conversionFixture(t, true)
 	t.Setenv(machineid.EnvOverride, "incident-fixture-destination")
+	t.Setenv("HOME", t.TempDir())
+	installConversionFixtureCustody(t, dir, cut)
 	request := Conversion{Cut: cut, TargetHost: "verified-host"}
 	interrupted := errors.New("fixture exit after applying offline placement")
 	first := func(Conversion) error {

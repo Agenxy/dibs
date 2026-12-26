@@ -96,6 +96,10 @@ expect before promoting. Copy the verified cold directory to the destination
 using a private, authenticated transport. Its files contain live credentials.
 Keep the working copy and any cold rollback copy private.
 
+A protected board requires the
+[offline signed restore procedure](HUB-MOVE.md#restore-a-protected-board-after-ordinary-hub-loss).
+For a legacy board, use the relocation procedure below.
+
 Follow [Fencing, then promotion](STANDBY.md#fencing-then-promotion). Disable
 automatic restart on the old primary, stop and verify the writer is gone, move
 its directory aside and record the fence before starting the replacement with

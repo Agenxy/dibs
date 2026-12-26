@@ -323,7 +323,7 @@ func appendID(ids []string, id string) []string {
 }
 
 func readTrimmed(path string) string {
-	b, err := os.ReadFile(path) // #nosec G304 -- a file in the operator's own data directory
+	b, err := os.ReadFile(path) // #nosec G304 G703 -- a file in the operator's own data directory
 	if err != nil {
 		return ""
 	}
@@ -345,12 +345,14 @@ func writeLines(path string, lines []string) error {
 	_, werr := tmp.WriteString(strings.Join(lines, "\n") + "\n")
 	cerr := tmp.Close()
 	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp.Name())
+		_ = os.Remove(tmp.Name()) // #nosec G703 -- temporary file created above
 		return errors.Join(werr, cerr)
 	}
+	// #nosec G703 -- temporary file created above.
 	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		_ = os.Remove(tmp.Name())
+		_ = os.Remove(tmp.Name()) // #nosec G703 -- temporary file created above
 		return err
 	}
+	// #nosec G703 -- atomic replacement inside the checked board directory.
 	return os.Rename(tmp.Name(), path)
 }

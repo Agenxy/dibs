@@ -131,7 +131,11 @@ func (s Store) conversionRecord(dir string, request Conversion, observed observe
 	if err := checkConversionPlacement(request, here); err != nil {
 		return Record{}, err
 	}
-	return s.beginConversion(request, here)
+	custodian, err := s.conversionCustody(request.Cut)
+	if err != nil {
+		return Record{}, err
+	}
+	return s.beginConversion(request, here, custodian)
 }
 
 func checkConversionPlacement(request Conversion, here string) error {
@@ -145,7 +149,7 @@ func checkConversionPlacement(request Conversion, here string) error {
 	return nil
 }
 
-func (s Store) beginConversion(request Conversion, here string) (Record, error) {
+func (s Store) beginConversion(request Conversion, here string, custodian *Custodian) (Record, error) {
 	var binding [16]byte
 	if _, err := rand.Read(binding[:]); err != nil {
 		return Record{}, err
@@ -155,7 +159,7 @@ func (s Store) beginConversion(request Conversion, here string) (Record, error) 
 	}
 	rec := Record{
 		Version: 1, Phase: converting, Profile: s.profile, Machine: here,
-		Board: request.Cut.Board, KeyID: request.Cut.KeyID, Conversion: &request,
+		Board: request.Cut.Board, KeyID: request.Cut.KeyID, Conversion: &request, Custody: custodian,
 		Floor: core.IncidentFloor{Binding: hex.EncodeToString(binding[:])},
 	}
 	return rec, s.write(rec, false)
