@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,6 +90,11 @@ func TestBindHumanRefusesConflictingOpenRequests(t *testing.T) {
 
 func humanBindingJournal(t *testing.T, dir string) (selected, other string, ask uint64) {
 	t.Helper()
+	return seedHumanBindingJournal(t, dir, "human:former-account-fixture", engine.LegacyServingHumanNonce())
+}
+
+func seedHumanBindingJournal(t *testing.T, dir, selectedNonce, otherNonce string) (selected, other string, ask uint64) {
+	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "node_id"), []byte("fixture-binding-board"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +109,8 @@ func humanBindingJournal(t *testing.T, dir string) (selected, other string, ask 
 			})
 			return r["agent_id"].(string)
 		}
-		selected = register("old-operator", "human:former-account-fixture", "old-operator-fixture")
-		other = register("current-operator", engine.LegacyServingHumanNonce(), "other-operator-fixture")
+		selected = register("old-operator", selectedNonce, "old-operator-fixture")
+		other = register("current-operator", otherNonce, "other-operator-fixture")
 		register("sender", "sender-key", "sender-fixture")
 		r := appendHumanFixture(t, s, log, &core.Op{
 			Kind: core.OpSendMessage, Token: "sender-fixture", To: selected, MsgType: core.MsgRequest,
@@ -158,13 +164,36 @@ func assertReplayedHumanBinding(t *testing.T, dir, selected string, ask uint64) 
 	t.Helper()
 	replayHumanFixture(t, dir, true, func(s *core.State, _ *ledger.Ledger) {
 		row, msg := s.BoundHuman(), s.Messages[ask]
-		if row == nil || row.ID != selected || msg == nil || msg.To != selected || msg.Terminal() || len(s.Agents) != 3 {
-			t.Fatal("replay lost the operator row, mailbox or open request")
+		if row == nil || row.ID != selected {
+			t.Fatalf("replay did not bind the original operator %q", selected)
 		}
+		if msg == nil {
+			t.Fatalf("replay lost request %d", ask)
+		}
+		if msg.To != selected || msg.Terminal() {
+			t.Fatalf("request %d replayed to %q in state %q, want open on %q", ask, msg.To, msg.State, selected)
+		}
+		assertFixtureBindingRows(t, s, selected)
 		if s.AgentByToken("old-operator-fixture") != nil || s.Nonces[s.HumanBinding.Nonce] != selected {
 			t.Fatal("replay did not replace the operator's credential")
 		}
 	})
+}
+
+func assertFixtureBindingRows(t *testing.T, s *core.State, selected string) {
+	t.Helper()
+	expected := map[string]bool{selected: true, "current-operator": true, "sender": true}
+	for id := range expected {
+		if s.Agents[id] == nil {
+			t.Fatalf("replay lost existing row %q", id)
+		}
+	}
+	for id := range s.Agents {
+		// A serving daemon may create its own reporting mailbox at startup.
+		if !expected[id] && id != s.Nonces[core.DibsNonce] {
+			t.Fatalf("daemon created an unexpected row %q", id)
+		}
+	}
 }
 
 func runHumanBindingPreview(t *testing.T, home, dir, row string) core.Result {
@@ -184,12 +213,17 @@ func runHumanBindingDaemon(t *testing.T, home, dir string, args ...string) (stri
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := procexec.Command(ctx, os.Args[0], "-test.run=^TestProtectedStartupUsesDaemonEntryPoint$")
+	cmd := humanBindingFixtureCommand(ctx, os.Args[0], home, dir, args...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func humanBindingFixtureCommand(ctx context.Context, image, home, dir string, args ...string) *exec.Cmd {
+	cmd := procexec.Command(ctx, image, "-test.run=^TestProtectedStartupUsesDaemonEntryPoint$")
 	args = append([]string{"dibd", "-dir", dir}, args...)
 	cmd.Env = append(nativeProbeEnv(home, "", ""), "DIBS_TEST_INCIDENT_DAEMON=1",
 		"DIBS_TEST_INCIDENT_ARGS="+strings.Join(args, "\n"), "GORACE=atexit_sleep_ms=0")
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return cmd
 }
 
 func checkPreBindingReader(t *testing.T, home, dir, refusal string) {
