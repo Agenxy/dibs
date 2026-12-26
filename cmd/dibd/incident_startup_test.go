@@ -49,13 +49,18 @@ func TestProtectedStartupUsesDaemonEntryPoint(t *testing.T) {
 
 func bootIncidentFixture(t *testing.T, home, dir, refusal string, extra ...string) {
 	t.Helper()
+	bootIncidentMachine(t, home, dir, "incident-daemon-test", refusal, extra...)
+}
+
+func bootIncidentMachine(t *testing.T, home, dir, machine, refusal string, extra ...string) {
+	t.Helper()
 	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := procexec.Command(ctx, os.Args[0], "-test.run=^TestProtectedStartupUsesDaemonEntryPoint$")
 	args := append([]string{"dibd", "-dir", dir, "-addr", port.Addr, "-allow-parallel"}, extra...)
 	cmd.Env = append(nativeProbeEnv(home, "", ""), "DIBS_NOTIFY=off", "GORACE=atexit_sleep_ms=0",
-		"DIBS_MACHINE_ID=incident-daemon-test", "DIBS_TEST_INCIDENT_DAEMON=1",
+		"DIBS_MACHINE_ID="+machine, "DIBS_TEST_INCIDENT_DAEMON=1",
 		"DIBS_TEST_INCIDENT_ARGS="+strings.Join(args, "\n"))
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -74,7 +79,9 @@ func bootIncidentFixture(t *testing.T, home, dir, refusal string, extra ...strin
 		output.WriteString(line + "\n")
 		if strings.Contains(line, "dibd up") {
 			listened = true
-			cancel()
+			if err := cmd.Process.Signal(os.Interrupt); err != nil {
+				cancel()
+			}
 			break
 		}
 	}

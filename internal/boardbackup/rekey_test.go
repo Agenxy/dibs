@@ -150,7 +150,7 @@ func TestRekeyBoardDataPreservesRetainedStateAndChangesEveryCiphertext(t *testin
 
 func TestRekeyBoardDataRefusesLiveOrInvalidSourceAndExistingTarget(t *testing.T) {
 	source, target, cut, legacyID, _ := rekeyFixture(t)
-	unlock, err := lockRekeySource(source)
+	unlock, err := LockStoppedBoard(source)
 	if err != nil {
 		t.Fatal(err)
 	}

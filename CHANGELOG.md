@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A stopped legacy board can enter protected mode through
+  `dibd -convert-incident-floor`. It verifies a separately carried source
+  receipt and can complete a planned relocation offline before protected
+  startup.
+
 - A service can require protected startup using `dibd -require-incident-floor`.
   A protected server validates its ledger's incident generation against its
   separately stored authority before listening. Ordinary public installs

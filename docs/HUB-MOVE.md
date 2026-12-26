@@ -560,8 +560,51 @@ outside the board before creating its node, key and protected ledger mark.
 Retry on the same installation after interruption. Once committed, a missing
 or inconsistent record is a recovery stop, never a way to create a new
 generation. An existing board cannot opt itself into protected service just
-by adding the flag. Managed introduction for an existing board and signed
-custodian enrollment belong to the rest of the recovery procedure.
+by adding the flag.
+
+### Convert an existing board during a planned move
+
+Do this only from a trusted stopped source. If the source may have been
+compromised, its receipt cannot establish custody. Follow the incident
+recovery procedure below. A numbered board, backup restore or rekeyed
+data-only copy requires signed custodian recovery.
+
+1. Stop and unregister the source writer and supervisor as above. Move the
+   stopped directory aside to fence the old service path. Use that retained
+   directory to write a receipt outside the board. Carry the receipt
+   independently of the copied directory.
+
+   ```sh
+   dibd -dir /absolute/stopped-source -incident-cut > /absolute/private/source-cut.json
+   ```
+
+2. Transfer the stopped directory with its private modes and its existing
+   `lock` file. Verify the file-by-file comparison in this runbook before
+   converting. The receipt covers node ID, serial, full ledger head, the
+   snapshot SHA-256 or explicit absence, and data-key and machine identities.
+   It does not check `admin.hash`, `local.secret`, TLS files, `dibs.toml`,
+   attachments or the other copied files. The transfer must preserve their
+   trusted contents. Leave the old writer fenced. If the source later gets
+   a join fence marker, retain the stopped cut from before that marker.
+3. On the destination use the independently carried receipt and the existing
+   verified destination host binding. Use `-relocate` for a direct copy to
+   another computer. For conversion on the original computer omit it.
+
+   ```sh
+   dibd -dir /absolute/stopped-destination -convert-incident-floor /absolute/private/source-cut.json -relocate
+   ```
+
+4. Start the destination with `-require-incident-floor`. Relocation finished
+   offline, so the service does not use `-relocate`. If the offline command was
+   interrupted, leave it stopped and rerun with the same receipt. Pending
+   conversion cannot be served in either startup mode. If the retry reports
+   existing outside incident authority, use
+   `dibd -check -require-incident-floor -dir /absolute/stopped-destination`
+   to verify a completed conversion before starting.
+
+Older dibd cannot open the converted board. Rollback uses the untouched
+stopped source copy after fencing the destination. Never downgrade against
+the converted directory or run both writers.
 
 Protected restore and relocation stay fenced until a current signed recovery
 record from the independent backup-key custodian is verified and the restored
