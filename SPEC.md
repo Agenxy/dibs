@@ -1761,6 +1761,10 @@ observer also discards indefinite cached open-call evidence. The existing app
 observer supplies process metadata off the writer, with no new timer. The same
 activity rule applies to accepted-input contact, queued-contact recovery and
 sender running-turn projections. None of it confirms that queued mail was read.
+When a verified open call is at least 30 minutes old, sender receipt reads also
+give its start time and say it may be waiting for approval. This is read-time
+advice only, including coalesced sender updates: no owner alert, timer, call
+contents or claim that an approval is actually required.
 If evidence remains inconclusive for at least two minutes and
 the notice is at least 30 minutes old, unread eligible mail raises an alert
 that says Dibs could not confirm the thread state or queue delivery. A consumed

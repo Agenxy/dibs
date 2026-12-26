@@ -13,6 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the call keep the sender's queued-behind-running-turn receipt. App restart,
   Quit, failed or aborted turns, completed calls and unavailable process
   evidence retain the existing alert behaviour. No tool contents are retained.
+  After 30 minutes, the sender's running-turn receipt includes the open call's
+  start time and notes that it may be waiting for approval, without paging the
+  owner or scheduling another wake.
 
 ### Added
 

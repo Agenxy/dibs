@@ -577,6 +577,8 @@ func (e *Engine) senderWakeView(l *core.Agent, m *core.Message, now time.Time) c
 			if view != nil && !poll.IsZero() && e.senderWakeMail(l, m) {
 				view["outcome"] = senderMailboxPollAdvice(poll)
 				view["last_mailbox_poll_at"] = poll.UTC()
+			} else if view != nil && !receipt.behind.IsZero() && !receipt.delayed {
+				view["outcome"] = fmt.Sprint(view["outcome"]) + e.senderToolWaitNote(l.ID, receipt.behind, now)
 			}
 			return view
 		}
