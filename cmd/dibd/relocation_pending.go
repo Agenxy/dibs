@@ -348,6 +348,7 @@ func writeRelocationFile(dir, name string, data []byte) error {
 }
 
 func removeRelocationFile(dir, name string) error {
+	// #nosec G703 -- fixed transaction or restore marker in the checked board.
 	if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

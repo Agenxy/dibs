@@ -85,6 +85,69 @@ func TestOfflineIncidentConversionRelocatesAndStartsProtectedTwice(t *testing.T)
 	}
 }
 
+func TestIncidentCutAndConversionRequireOriginalSourceMachine(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("protected conversion requires private Unix directory enforcement")
+	}
+	source, home := privateDaemonFixtureDir(t), privateDaemonFixtureDir(t)
+	destinationHome := privateDaemonFixtureDir(t)
+	const origin = "conversion-source-machine"
+	const other = "conversion-other-machine"
+	bootIncidentMachine(t, home, source, origin, "")
+	raw := runOfflineIncidentFixture(t, home, origin, "-dir", source, "-incident-cut")
+	line, _, _ := bytes.Cut(raw, []byte{'\n'})
+	cut, err := incidentfloor.DecodeCut(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := fixtureBoardBytes(t, source)
+	originalHome := fixtureBoardBytes(t, home)
+	assertSourceMachineRefusal(t, destinationHome, other, "different serving computer", "-dir", source, "-incident-cut")
+	if !maps.Equal(original, fixtureBoardBytes(t, source)) || !maps.Equal(originalHome, fixtureBoardBytes(t, home)) {
+		t.Fatal("refused foreign receipt changed the original board or its authority")
+	}
+	cut.Machine = ""
+	receipt := filepath.Join(t.TempDir(), "empty-source.json")
+	empty, err := json.Marshal(cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(receipt, empty, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertSourceMachineRefusal(t, home, origin, "missing or invalid source_machine",
+		"-dir", source, "-convert-incident-floor", receipt)
+	if !maps.Equal(original, fixtureBoardBytes(t, source)) || !maps.Equal(originalHome, fixtureBoardBytes(t, home)) {
+		t.Fatal("refused empty receipt changed the board or its authority")
+	}
+
+	copyDir := privateDaemonFixtureDir(t)
+	copyConversionFixture(t, source, copyDir)
+	if err := os.Remove(filepath.Join(copyDir, machineFile)); err != nil {
+		t.Fatal(err)
+	}
+	cold, noAuthority := fixtureBoardBytes(t, copyDir), fixtureBoardBytes(t, destinationHome)
+	assertSourceMachineRefusal(t, destinationHome, other, "missing or invalid source_machine",
+		"-dir", copyDir, "-incident-cut")
+	assertSourceMachineRefusal(t, destinationHome, other, "missing or invalid source_machine",
+		"-dir", copyDir, "-convert-incident-floor", receipt)
+	if !maps.Equal(cold, fixtureBoardBytes(t, copyDir)) || !maps.Equal(noAuthority, fixtureBoardBytes(t, destinationHome)) {
+		t.Fatal("refused conversion changed the unplaced copy or its outside authority")
+	}
+}
+
+func assertSourceMachineRefusal(t *testing.T, home, machine, want string, args ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := offlineIncidentFixtureCommand(ctx, home, machine, args...)
+	out, err := cmd.CombinedOutput()
+	if err == nil || !bytes.Contains(out, []byte(want)) ||
+		!bytes.Contains(out, []byte("on the original computer")) || !bytes.Contains(out, []byte("never do this on the copy")) {
+		t.Fatalf("want actionable refusal %q, got %v\n%s", want, err, out)
+	}
+}
+
 func assertConversionHostHint(t *testing.T, home, dir, receipt string) {
 	t.Helper()
 	bin := t.TempDir()

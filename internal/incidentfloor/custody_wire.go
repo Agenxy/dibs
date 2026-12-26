@@ -169,6 +169,10 @@ func (g RestoreGrant) Validate() error {
 	if g.Newest.Board != g.Request.Archive.Board || g.AcceptOlder != (g.Newest != g.Request.Archive) {
 		return errors.New("the grant must record an explicit choice of an older archive")
 	}
+	return g.checkFencing()
+}
+
+func (g RestoreGrant) checkFencing() error {
 	if g.PriorNumber != 0 && g.PreviousFence == nil {
 		return errors.New("record the prior destination fence before issuing a new generation")
 	}

@@ -88,10 +88,7 @@ func validateRecoveryPhase(rec Record) error {
 			return nil
 		}
 	case restoreApplying, ready:
-		if hexDigest(r.GrantDigest, 64) && rec.Floor.Number > r.Request.SourceFloor.Number &&
-			(hexDigest(r.OutputDigest, 64) || (r.OutputDigest == "" && rec.Phase == restoreApplying)) {
-			return nil
-		}
+		return validateReservedRecovery(rec, r)
 	}
 	return errors.New("invalid outside protected restore phase")
 }
@@ -99,6 +96,19 @@ func validateRecoveryPhase(rec Record) error {
 func (s Store) custodyStore() Store {
 	s.path += ".custody"
 	return s
+}
+
+func validateReservedRecovery(rec Record, r *Recovery) error {
+	if !hexDigest(r.GrantDigest, 64) || rec.Floor.Number <= r.Request.SourceFloor.Number {
+		return errors.New("invalid reserved grant digest or floor")
+	}
+	if r.OutputDigest == "" && rec.Phase == restoreApplying {
+		return nil
+	}
+	if !hexDigest(r.OutputDigest, 64) {
+		return errors.New("invalid protected restore output digest")
+	}
+	return nil
 }
 
 // InstallConversionCustody adds independently pinned custody while the board is
@@ -251,7 +261,8 @@ func (s Store) reuseRestoreChallenge(custody Custodian, image RestoreRequest) (R
 	}
 	if rec.Phase != restoreRequested || rec.Custody.Pin != custody.Pin ||
 		rec.Custody.Enrollment.Enrollment != custody.Enrollment.Enrollment {
-		return RestoreRequest{}, errors.New("destination already has incident authority; keep it and inspect the pending recovery")
+		return RestoreRequest{}, errors.New("destination already has incident authority; " +
+			"keep it and inspect the pending recovery")
 	}
 	r := rec.Recovery.Request
 	image.Installation, image.Challenge, image.Machine = r.Installation, r.Challenge, r.Machine

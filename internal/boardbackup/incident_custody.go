@@ -254,7 +254,9 @@ type CustodyAuthorization struct {
 
 // AuthorizeIncidentRestore independently re-extracts the archive in custody.
 // Only a grant for those staged bytes may be reserved and signed.
-func AuthorizeIncidentRestore(ctx context.Context, dir string, a CustodyAuthorization) (incidentfloor.SignedRestore, error) {
+func AuthorizeIncidentRestore(
+	ctx context.Context, dir string, a CustodyAuthorization,
+) (incidentfloor.SignedRestore, error) {
 	if a.Incident != incidentfloor.OrdinaryLoss {
 		return incidentfloor.SignedRestore{}, errors.New("ordinary recovery requires --incident ordinary-loss; " +
 			"use incident recovery for suspected compromise")

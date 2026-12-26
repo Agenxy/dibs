@@ -18,7 +18,11 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/machineid"
 )
+
+const stoppedSourceMachineHint = "on the original computer, start the board once in ordinary mode with current Dibs, " +
+	"stop it and take the receipt again; never do this on the copy because it would record the wrong computer"
 
 // Cut records the stopped source independently of the copied directory. This
 // is an operator-carried receipt, not evidence that the source was trustworthy.
@@ -62,8 +66,8 @@ func (c Cut) validate() error {
 	if c.Snapshot != "none" && !hexDigest(c.Snapshot, 64) {
 		return errors.New("stopped-source receipt needs the snapshot SHA-256 or explicit absence")
 	}
-	if c.Machine != "" && !hexDigest(c.Machine, 32) {
-		return errors.New("invalid stopped-source serving computer")
+	if !hexDigest(c.Machine, 32) {
+		return fmt.Errorf("missing or invalid source_machine in the stopped-source cut; %s", stoppedSourceMachineHint)
 	}
 	return nil
 }
@@ -93,6 +97,30 @@ type observedCut struct {
 // InspectCut measures a stopped unnumbered board under the caller's writer
 // lock. The source may be fenced, but must not be an unpromoted restored copy.
 func InspectCut(dir string, limits core.Limits) (Cut, error) {
+	cut, err := inspectLegacyCut(dir, limits)
+	if err != nil {
+		return Cut{}, err
+	}
+	if cut.Machine != machineid.Fingerprint() {
+		return Cut{}, fmt.Errorf("this directory records a different serving computer; %s", stoppedSourceMachineHint)
+	}
+	return cut, nil
+}
+
+// CheckCustodyCut compares a destination copy to the signed original cut
+// already carried by the operator. Only InspectCut can issue a receipt.
+func CheckCustodyCut(dir string, limits core.Limits, expected Cut) error {
+	observed, err := inspectLegacyCut(dir, limits)
+	if err != nil {
+		return err
+	}
+	if observed != expected {
+		return errors.New("stopped copy does not match the signed original custody cut")
+	}
+	return nil
+}
+
+func inspectLegacyCut(dir string, limits core.Limits) (Cut, error) {
 	if err := RequireMode(dir, false); err != nil {
 		return Cut{}, fmt.Errorf("only a stopped legacy source can issue a conversion receipt: %w", err)
 	}
@@ -106,7 +134,10 @@ func InspectCut(dir string, limits core.Limits) (Cut, error) {
 	if observed.floor != nil {
 		return Cut{}, errors.New("board already has an incident number; use signed custodian recovery if it has moved")
 	}
-	return observed.Cut, observed.validate()
+	if err := observed.validate(); err != nil {
+		return Cut{}, err
+	}
+	return observed.Cut, nil
 }
 
 func observeCut(dir string, limits core.Limits, expectedSerial uint64) (observedCut, error) {

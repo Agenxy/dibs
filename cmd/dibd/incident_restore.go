@@ -94,8 +94,8 @@ func enrollIncidentCustody(dir, file, pin string) error {
 	defer unlock()
 	// For a planned move the signed cut was measured on the still-stopped
 	// old host. The copied image records that same source machine.
-	cut, err := incidentfloor.InspectCut(dir, limits)
-	if err != nil {
+	cut := custodian.Enrollment.Enrollment.Source
+	if err := incidentfloor.CheckCustodyCut(dir, limits, cut); err != nil {
 		return err
 	}
 	return incidentfloor.InstallConversionCustody(dir, cut, custodian)
@@ -124,6 +124,9 @@ func prepareIncidentRestore(final, cold, file, pin string) error {
 	}
 	archive, err := boardbackup.VerifiedRestoredArchive(cold, custodian.Enrollment.Enrollment.BackupSigner)
 	if err != nil {
+		return err
+	}
+	if err := checkRestoreIsReplacement(cold); err != nil {
 		return err
 	}
 	limits, err := conversionLimits(cold)
@@ -210,7 +213,22 @@ func restoreProtectedBoard(final, cold string, signed incidentfloor.SignedRestor
 	return publishProtectedBoard(final, cold, limits, g, tx, point)
 }
 
+func checkRestoreIsReplacement(cold string) error {
+	source, err := localtransport.ReadPrivateSingleFile(filepath.Join(cold, machineFile))
+	if err != nil {
+		return err
+	}
+	recorded, here := strings.TrimSpace(string(source)), machineid.Fingerprint()
+	if here == "" || recorded == "" || recorded == here {
+		return errors.New("ordinary protected restore requires a different, independently enrolled replacement computer")
+	}
+	return nil
+}
+
 func checkRestoreInput(cold string, limits core.Limits, request incidentfloor.RestoreRequest) error {
+	if err := checkRestoreIsReplacement(cold); err != nil {
+		return err
+	}
 	digest, err := boardbackup.RestoreImageDigest(cold)
 	if err != nil {
 		return err
@@ -284,7 +302,9 @@ func verifyPublishedRestore(final string, limits core.Limits, tx *incidentfloor.
 	return tx.Commit(final, limits, digest)
 }
 
-func buildRestoredBoard(cold, stage string, limits core.Limits, grant incidentfloor.RestoreGrant, point func(string)) error {
+func buildRestoredBoard(
+	cold, stage string, limits core.Limits, grant incidentfloor.RestoreGrant, point func(string),
+) error {
 	digest, err := boardbackup.CopyRestoreImage(cold, stage)
 	if err != nil {
 		return err
