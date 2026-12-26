@@ -61,15 +61,8 @@ func (d *diagnosis) checkBackup(dir string, now time.Time) {
 		d.warn("no verified daily backup recorded", "run dibs backup run and check dibs backup list")
 	case now.Sub(status.LastGood) > overdueBackup:
 		d.warn("last verified daily backup is older than 36 hours ("+status.LastGood.Format(time.RFC3339)+")",
-			"check the "+dailyBackupJobDescription(dir)+" and retry with dibs backup run")
+			"check the daily backup job under the board account and retry with dibs backup run")
 	case status.Error == "":
 		d.ok("last verified daily backup: " + status.LastGood.Format(time.RFC3339))
 	}
-}
-
-func dailyBackupJobDescription(dir string) string {
-	if p, err := systemServiceOrBackupForBoard(dir); err != nil || p != nil {
-		return "system daily backup job as the dedicated service account"
-	}
-	return "daily user job"
 }

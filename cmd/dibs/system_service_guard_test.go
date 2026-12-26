@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func systemServiceFixture(t *testing.T) systemServicePlan {
@@ -98,8 +99,10 @@ func TestSystemServiceUncertainInstallationNeverFallsBack(t *testing.T) {
 	}
 	old := readSystemServiceJob
 	t.Cleanup(func() { readSystemServiceJob = old })
-	readSystemServiceJob = func(string) ([]byte, error) { return []byte("loaded job, file removed"), nil }
-	if err := stop(nil); err == nil || !strings.Contains(err.Error(), "may be loaded") {
+	readSystemServiceJob = func(label string, _ time.Duration) ([]byte, error) {
+		return []byte("system/" + label + " = {\n\tstate = running\n}\n"), nil
+	}
+	if err := stop(nil); err == nil || !strings.Contains(err.Error(), "is loaded") {
 		t.Fatal("missing file for loaded job fell through to per-user stop:", err)
 	}
 }
@@ -121,7 +124,7 @@ func TestSystemServiceBoardAliasCannotBypassGuard(t *testing.T) {
 		t.Fatal("same local board through an alias bypassed the system guard", err)
 	}
 	t.Setenv("DIBS_DIR", filepath.Join(filepath.Dir(p.dir), "other-board"))
-	if p, err := systemServiceForBoard(os.Getenv("DIBS_DIR")); err != nil || p != nil {
+	if p, err := systemServiceOrBackupForBoard(os.Getenv("DIBS_DIR")); err != nil || p != nil {
 		t.Fatal("explicitly different local board was mistaken for this service", p, err)
 	}
 }

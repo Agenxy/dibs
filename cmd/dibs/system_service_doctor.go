@@ -28,8 +28,12 @@ func (d *diagnosis) runSystemLocal(dir string) (bool, error) {
 }
 
 func checkSystemService(dir string, ok reportFn, warn, bad fixFn) bool {
-	p, err := systemServiceOrBackupForBoard(dir)
+	p, err := systemServiceOrBackupWithin(dir, systemDiagnosticProbeLimit)
 	if err != nil {
+		if isSystemProbeUncertain(err) {
+			warn("system service not checked; continuing normal diagnostics", err.Error())
+			return false
+		}
 		bad("system service not checked", err.Error())
 		return true
 	}
@@ -46,7 +50,7 @@ func checkSystemService(dir string, ok reportFn, warn, bad fixFn) bool {
 	ok("board is configured for system/" + p.label() + ", not the per-user service")
 	checkSystemServiceFile(*p, ok, warn, bad)
 	checkDuplicateSystemService(*p, warn, bad)
-	body, err := readSystemServiceJob(p.label())
+	body, err := readSystemServiceJob(p.label(), systemDiagnosticProbeLimit)
 	if err != nil {
 		if errors.Is(err, errAppServiceNotLoaded) {
 			bad("system service file exists but the job is not loaded",
@@ -233,7 +237,7 @@ func checkSystemStorage(p systemServicePlan, who systemServiceIdentity, ok repor
 	for _, file := range files {
 		reportSystemPrivate(file, who, false, ok, warn, bad)
 	}
-	backup, err := systemJobForBoard(p.dir, true)
+	backup, err := systemJobForBoardWithin(p.dir, true, systemDiagnosticProbeLimit)
 	if err != nil {
 		warn("system backup job not checked", err.Error())
 		return
@@ -283,7 +287,7 @@ func reportSystemPrivate(path string, who systemServiceIdentity, directory bool,
 }
 
 func checkSystemBackupLoaded(p systemServicePlan, ok reportFn, warn, bad fixFn) {
-	body, err := readSystemServiceJob(p.label())
+	body, err := readSystemServiceJob(p.label(), systemDiagnosticProbeLimit)
 	if err != nil {
 		warn("system daily backup loaded job not checked", fmt.Sprint(err))
 		return

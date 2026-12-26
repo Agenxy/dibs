@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agenxy/dibs/internal/paths"
 )
@@ -53,7 +54,7 @@ func TestSystemServiceDoctorUsesLoadedAccountAndNamesUnknowns(t *testing.T) {
 				readSystemServiceJob, systemProcessIdentity, systemProcessExecutable = reader, identity, executable
 			})
 			systemProcessExecutable = func(int) (string, error) { return p.program, nil }
-			readSystemServiceJob = func(label string) ([]byte, error) {
+			readSystemServiceJob = func(label string, _ time.Duration) ([]byte, error) {
 				if label != p.label() || scenario == "unloaded" {
 					return nil, errAppServiceNotLoaded
 				}

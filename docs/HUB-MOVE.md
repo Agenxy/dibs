@@ -5,25 +5,23 @@ placeholders privately, name the person doing each step, and rehearse before
 the maintenance window. No real hostnames, account names, credentials or
 addresses belong in this public file.
 
-The original baseline was source `08aa1cc2` (0.0.40), using a hub in the
-destination's **logged-in owner account** and the Dibs.app service. That remains
-the per-user procedure below. The dedicated non-admin boot-service candidate
-based on `3c719197` (0.0.48) has a separate procedure in
+On macOS, a hub can use the **logged-in board account** and the Dibs.app service
+described in the per-user procedure below. A dedicated non-admin boot service
+has a separate procedure in
 [System service under a dedicated account](#system-service-under-a-dedicated-account).
 Choose the mode explicitly. Never combine its system supervisor with the
 per-user commands below. Source support is not a qualified installation or
-permission to move the real board. The planned move has been deferred; the next
-step is an owner-arranged disposable-board rehearsal, not a fleet cutover.
-Every CI job must first move to a different, limited account. An administrator
+permission to move a real board. First qualify the chosen mode on a disposable
+board using the exact verified build intended for the move.
+Run CI jobs under a different, limited account. An administrator
 on the computer, or anything running as the board's own account, can read the
 board. A separate limited CI account does **not** isolate it from a job with
 admin/root rights. Audit all runners, scheduled jobs and their cached sudo
 authority, not just the default CI runner.
 
-The isolation probe, expanded private-data audit and nonfatal private service
-logging are **candidate additions after that baseline**. Qualify the exact
-candidate that contains them; an installed 0.0.40 alone does not provide these
-new gates. The commands below do not authorize installing an unreviewed build.
+Use a verified build that includes the isolation probe, private-data audit and
+private service logging described below. Verify its supported commands before
+the maintenance window. These instructions do not authorize an unreviewed build.
 
 Use a build that includes machine-local host binding for these move and return
 steps. Qualify the candidate against the procedure below before the cutover.
@@ -517,9 +515,8 @@ of archive storage. The candidate restore command is:
 dibs backup restore --archive BOARD.age --receipt BOARD.age.receipt.json --identity RECOVERY_DIRECTORY/backup-recovery.agekey --out NEW_BOARD_DIRECTORY
 ```
 
-This is the source contract at backup candidate `c3a3f094`, not a shipped
-command at this baseline; its whole gate, hosted Linux proof and merge are
-pending. Read `docs/BACKUP.md` in that candidate before using its commands.
+Use a verified release that includes this restore command. Read
+`docs/BACKUP.md` for its enrollment, recovery-key and verification requirements.
 Copy the verified cold output privately to the destination, then apply the
 supervisor/writer/data fence and promotion procedure above. A promoted hub
 needs a fresh signing key and enrollment and its **own archive directory** on
@@ -552,8 +549,8 @@ every host enrollment, local secret and TLS private key/certificate; assess
 CA trust, nonce-based recovery, human/admin/device/service keys, invitations
 and offline backup custody too. Rotating only the certificate leaves other
 authority intact. Do not send replacement secrets through the suspect board.
-The complete supported-command/gap inventory is pending separate investigation;
-this runbook deliberately provides no pretend one-command secure migration.
+Inventory all credential domains before moving a potentially compromised board;
+this runbook does not provide a one-command secure migration.
 
 ## System service under a dedicated account
 
@@ -703,16 +700,17 @@ operator recovery of later writes. Choosing the old copy loses those writes
 from the active board; say which interval and serials were excluded before
 making that choice. Never serve both copies or splice their ledgers.
 
-The disposable two-version rehearsal verifies full-copy equality, restoration
+A disposable two-version rehearsal must verify full-copy equality, restoration
 of the marker, old state after restart, and retention of the newer cold state.
 Two version stamps on current source do not qualify an actual historical
 reader or every future format. Each real candidate must pass its own preflight.
 
 ### Disposable-board acceptance before the real move
 
-The architect arranges the administrator and lab technician rehearsal. Agents
-do not create an account, run sudo or install a system service on any computer.
-Retain the exact generated file for independent review before that rehearsal.
+An administrator must arrange an isolated disposable-board rehearsal and retain
+the exact generated files for independent review before installing them.
+The administrator controls account creation, root-owned files and service
+operations; generating a plan neither runs nor authorizes those steps.
 
 Use the real computer identity and real joined host bridge with a made-up
 board. Measure boot after volume unlock with no GUI login, the actual daemon
@@ -720,7 +718,7 @@ account, protected program ancestors, private logs/keys, daily backup, refusal
 before stop, and the full update/return procedure. Send real joined mail and
 observe the intended app thread's wake and reply. Also test unavailable evidence
 and duplicate supervisors. The existing machine-based wake router treats another
-UID on the same computer as local. This work adds **no cross-account wake route**;
+UID on the same computer as local. System-service setup provides **no cross-account wake route**;
 inventing a second machine identity does not fix it. If real joined-computer wake
 does not work, the dedicated-account move is not accepted. Do not bypass that
 failure with a headless agent, fake identity or a second supervisor.

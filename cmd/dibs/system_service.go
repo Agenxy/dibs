@@ -26,15 +26,23 @@ var (
 	readSystemServiceJob = systemServiceJob
 )
 
-func systemServiceJob(label string) ([]byte, error) {
+const (
+	systemDiagnosticProbeLimit = 3 * time.Second
+	systemChangeProbeLimit     = 15 * time.Second
+)
+
+func systemServiceJob(label string, limit time.Duration) ([]byte, error) {
 	if label != systemServiceLabel && label != systemBackupLabel {
 		return nil, errors.New("unknown system service label")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := procexec.Command(ctx, "/bin/launchctl", "print", "system/"+label)
 	cmd.WaitDelay = time.Second
 	out, err := executeAppServiceDiagnostic(cmd)
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("system job not checked: %w", ctx.Err())
+	}
 	if err != nil && strings.Contains(string(out), `Could not find service "`+label+`" in domain for system`) {
 		return nil, errAppServiceNotLoaded
 	}
@@ -44,19 +52,23 @@ func systemServiceJob(label string) ([]byte, error) {
 	return out, nil
 }
 
-func systemServiceForBoard(dir string) (*systemServicePlan, error) {
-	return systemJobForBoard(dir, false)
+func systemServiceOrBackupForBoard(dir string) (*systemServicePlan, error) {
+	return systemServiceOrBackupWithin(dir, systemChangeProbeLimit)
 }
 
-func systemServiceOrBackupForBoard(dir string) (*systemServicePlan, error) {
-	p, err := systemServiceForBoard(dir)
-	if err != nil || p != nil {
+func systemServiceOrBackupWithin(dir string, limit time.Duration) (*systemServicePlan, error) {
+	p, err := systemJobForBoardWithin(dir, false, limit)
+	if p != nil || (err != nil && !isSystemProbeUncertain(err)) {
 		return p, err
 	}
-	return systemJobForBoard(dir, true)
+	backup, backupErr := systemJobForBoardWithin(dir, true, limit)
+	if backup != nil || (backupErr != nil && !isSystemProbeUncertain(backupErr)) {
+		return backup, backupErr
+	}
+	return nil, errors.Join(err, backupErr)
 }
 
-func systemJobForBoard(dir string, backup bool) (*systemServicePlan, error) {
+func systemJobForBoardWithin(dir string, backup bool, limit time.Duration) (*systemServicePlan, error) {
 	if runtime.GOOS != "darwin" {
 		return nil, nil
 	}
@@ -66,12 +78,7 @@ func systemJobForBoard(dir string, backup bool) (*systemServicePlan, error) {
 	}
 	p, err := readSystemServiceFile(filepath.Join(systemLaunchDaemons, label+".plist"), backup)
 	if errors.Is(err, os.ErrNotExist) {
-		_, jobErr := readSystemServiceJob(label)
-		if errors.Is(jobErr, errAppServiceNotLoaded) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("system/%s may be loaded but its file is absent; not checked (%v). "+
-			"Ask the administrator to inspect the exact job; do not configure a per-user replacement", label, jobErr)
+		return nil, checkSystemJobWithoutPlist(label, limit)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot identify system/%s safely: %w; "+
@@ -85,6 +92,45 @@ func systemJobForBoard(dir string, backup bool) (*systemServicePlan, error) {
 		return nil, nil // an explicitly different board, not a second supervisor
 	}
 	return &p, nil
+}
+
+// Missing file plus a failed probe is NOT evidence of an installation. Keep it
+// distinct from a positively loaded job so doctor can warn and continue, while
+// commands which change supervision still refuse with a bounded corrective call.
+type systemProbeUncertain struct {
+	label string
+	limit time.Duration
+	cause error
+}
+
+func (e *systemProbeUncertain) Error() string {
+	return fmt.Sprintf("system/%s not checked (no plist; probe limit %s): %v. "+
+		"Run `/bin/launchctl print system/%s` to inspect this exact job. "+
+		"The probe changed nothing; an unknown result is not proof that the job is absent",
+		e.label, e.limit, e.cause, e.label)
+}
+
+func (e *systemProbeUncertain) Unwrap() error { return e.cause }
+
+func isSystemProbeUncertain(err error) bool {
+	var uncertain *systemProbeUncertain
+	return errors.As(err, &uncertain)
+}
+
+func checkSystemJobWithoutPlist(label string, limit time.Duration) error {
+	body, err := readSystemServiceJob(label, limit)
+	if errors.Is(err, errAppServiceNotLoaded) {
+		return nil
+	}
+	if err == nil {
+		_, err = parseSystemLoadedJob(body, label)
+		if err == nil {
+			return fmt.Errorf("system/%s is loaded but its plist is absent. "+
+				"Run `/bin/launchctl print system/%s` and ask the administrator to reconcile "+
+				"that exact loaded job before changing services; do not configure a per-user replacement", label, label)
+		}
+	}
+	return &systemProbeUncertain{label: label, limit: limit, cause: err}
 }
 
 func refuseSystemServiceChange(dir, action string) error {
