@@ -197,16 +197,18 @@ func restoreProtectedBoard(final, cold string, signed incidentfloor.SignedRestor
 	if err := checkRestoreInput(cold, limits, g.Request); err != nil {
 		return err
 	}
-	unlock, err := tx.Lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	coldLock, err := paths.LockBoardDirectory(cold)
 	if err != nil {
 		return err
 	}
 	defer coldLock()
+	// Revalidate the grant while holding both the cold board's writer lock
+	// and the destination's outside authority lock.
+	unlock, err := tx.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := checkRestoreInput(cold, limits, g.Request); err != nil {
 		return err
 	}
