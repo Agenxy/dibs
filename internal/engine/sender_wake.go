@@ -119,6 +119,7 @@ func (e *Engine) startSenderWakeWatch(agent string, watch *senderWakeWatch) {
 				// Keep the last receipt projection. A later accepted input
 				// can re-establish the observation route.
 				watch.cancel = nil
+				watch.turn.OpenToolCallAt = time.Time{}
 			}
 			return nil
 		})
@@ -450,8 +451,14 @@ func (e *Engine) trimSenderWakeWatches() {
 
 func (e *Engine) runningSenderWakeTurn(l *core.Agent, now time.Time) harnessenv.WakeTurn {
 	if l != nil {
-		if w := e.senderWakeWatches[l.ID]; w != nil && e.acceptedContactMatches(w.fence, l) && e.recentWakeTurn(w.turn, now) {
-			return w.turn
+		if w := e.senderWakeWatches[l.ID]; w != nil && e.acceptedContactMatches(w.fence, l) {
+			turn := w.turn
+			if w.cancel == nil {
+				turn.OpenToolCallAt = time.Time{} // a lost observer cannot extend stale evidence indefinitely
+			}
+			if e.recentWakeTurn(turn, now) {
+				return turn
+			}
 		}
 	}
 	return harnessenv.WakeTurn{}

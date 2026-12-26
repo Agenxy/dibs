@@ -363,7 +363,7 @@ func (c *wakeRolloutCursor) foldAppend(chunk []byte, now time.Time, observe func
 		if row, ok := decodeWakeLifecycle(line, now); ok {
 			c.applyLifecycle(row, now, observe)
 		} else {
-			c.tools.read(line, now)
+			c.tools.read(line, now, c.turn.ID)
 			c.tools.project(&c.turn)
 		}
 		chunk = rest

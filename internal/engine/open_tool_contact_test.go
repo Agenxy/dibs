@@ -24,7 +24,7 @@ func TestOpenToolSilentForHoursDefersContact(t *testing.T) {
 }
 
 func TestOpenToolContactStillEscalatesWithoutLiveCall(t *testing.T) {
-	for _, scenario := range []string{"restarted", "quit", "unknown", "stale-process", "aborted", "failed", "closed", "no-call"} {
+	for _, scenario := range []string{"restarted", "quit", "unknown", "stale-process", "aborted", "failed", "closed", "no-call", "observer-ended"} {
 		t.Run(scenario, func(t *testing.T) { verifyOpenToolContact(t, scenario) })
 	}
 }
@@ -61,15 +61,22 @@ func verifyOpenToolContact(t *testing.T, scenario string) {
 		t.Fatal("setup: production app watcher did not sample the process edge")
 	}
 	id, _ := f.send(t, core.MsgRequest, 1)
-	watch := stopSenderWakeWatcher(t, f)
+	result, err := f.e.query(f.ctx, func() core.Result { return core.Result{"watch": f.e.senderWakeWatches["worker"]} })
+	watch, ok := result["watch"].(*senderWakeWatch)
+	if err != nil || !ok || watch == nil {
+		t.Fatalf("setup: missing actual rollout observer: %v / %v", result, err)
+	}
 	path := writeOpenToolContactRollout(t, started, called, scenario)
 	turn := harnessenv.ReadWakeTurn(testcodexipc.Thread, time.Now())
 	if (scenario != "aborted" && scenario != "failed" && turn.State != harnessenv.TurnInProgress) ||
 		(scenario != "aborted" && !turn.StartedAt.Equal(started)) || !turn.ObservedAt.Equal(called) {
 		t.Fatalf("setup: stale running rollout not established: %+v (%s)", turn, path)
 	}
-	f.e.observeSenderWake(f.ctx, "worker", watch, turn)
-	_, err := f.e.query(f.ctx, func() core.Result {
+	waitOpenToolRollout(t, f, turn)
+	if scenario == "observer-ended" {
+		stopSenderWakeWatcher(t, f)
+	}
+	_, err = f.e.query(f.ctx, func() core.Result {
 		f.e.acceptedContacts["worker"].items[id] = now.Add(-acceptedContactTestBound - time.Minute)
 		return nil
 	})
@@ -115,7 +122,7 @@ func writeOpenToolContactRollout(t *testing.T, started, called time.Time, scenar
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "rollout-open-call-"+testcodexipc.Thread+".jsonl")
-	f, err := os.Create(path)
+	f, err := os.CreateTemp(dir, ".open-call-*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +136,15 @@ func writeOpenToolContactRollout(t *testing.T, started, called time.Time, scenar
 	}
 	if scenario == "no-call" {
 		rows = rows[:2]
+	}
+	if scenario == "sleep-tokenusage" {
+		rows[2]["payload"] = map[string]any{
+			"type": "function_call", "call_id": "long-call", "name": "sleep", "arguments": `{"duration_ms":360000}`,
+		}
+		rows = append(rows, map[string]any{
+			"type": "token_usage_record", "timestamp": called.Add(time.Second),
+			"payload": map[string]any{"input_tokens": 123},
+		})
 	}
 	switch scenario {
 	case "closed":
@@ -155,8 +171,35 @@ func writeOpenToolContactRollout(t *testing.T, started, called time.Time, scenar
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(path, called, called); err != nil {
+	if err := os.Chtimes(f.Name(), called, called); err != nil {
 		t.Fatal(fmt.Errorf("date synthetic rollout: %w", err))
 	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		t.Fatal(err)
+	}
 	return path
+}
+
+func waitOpenToolRollout(t *testing.T, f *acceptedContactFixture, turn harnessenv.WakeTurn) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		got, err := f.e.query(f.ctx, func() core.Result {
+			w := f.e.senderWakeWatches["worker"]
+			return core.Result{"seen": w != nil && w.turn.ID == turn.ID && w.turn.State == turn.State && w.turn.ObservedAt.Equal(turn.ObservedAt)}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got["seen"] == true {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-deadline:
+			t.Fatal("production rollout observer did not read the atomic synthetic rollout")
+		}
+	}
 }

@@ -39,16 +39,20 @@ func (e *Engine) retainedQueueTurn(agent *core.Agent) harnessenv.WakeTurn {
 		turn = harnessenv.WakeTurn{TurnActivity: record.activity, StartedAt: record.startedAt}
 	}
 	if watch := e.senderWakeWatches[agent.ID]; watch != nil && e.acceptedContactMatches(watch.fence, agent) {
-		if watch.turn.ObservedAt.After(turn.ObservedAt) {
-			return watch.turn
+		observed := watch.turn
+		if watch.cancel == nil {
+			observed.OpenToolCallAt = time.Time{}
+		}
+		if observed.ObservedAt.After(turn.ObservedAt) {
+			return observed
 		}
 		// A newer bounded board read may not reach a long turn's start.
 		// Unknown is not a terminal boundary, nor does it erase a verified
 		// surviving-app/open-call observation of the same running turn.
 		compatible := turn.State == "" || turn.State == harnessenv.TurnUnknown ||
-			turn.State == harnessenv.TurnInProgress && turn.StartedAt.Equal(watch.turn.StartedAt)
-		if compatible && e.recentWakeTurn(watch.turn, time.Now()) {
-			return watch.turn
+			turn.State == harnessenv.TurnInProgress && turn.StartedAt.Equal(observed.StartedAt)
+		if compatible && e.recentWakeTurn(observed, time.Now()) {
+			return observed
 		}
 	}
 	return turn

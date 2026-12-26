@@ -1756,7 +1756,8 @@ outputs and correlation IDs are neither published nor ledgered. Snapshot and
 append readers track concurrent calls through their matching outputs. Completed
 or aborted turns clear this evidence. App Quit, restart, unreadable or stale
 process observations, unknown call schemas and exhausted reader bounds do not
-extend activity; the ordinary recency rule still applies. The existing app
+extend activity; the ordinary recency rule still applies. Loss of the rollout
+observer also discards indefinite cached open-call evidence. The existing app
 observer supplies process metadata off the writer, with no new timer. The same
 activity rule applies to accepted-input contact, queued-contact recovery and
 sender running-turn projections. None of it confirms that queued mail was read.

@@ -19,7 +19,7 @@ type wakeToolCalls struct {
 	unknown bool
 }
 
-func (c *wakeToolCalls) read(line []byte, now time.Time) {
+func (c *wakeToolCalls) read(line []byte, now time.Time, currentTurn string) {
 	if c.unknown || (!bytes.Contains(line, []byte(`"response_item"`)) && !bytes.Contains(line, []byte(`"event_msg"`))) {
 		return
 	}
@@ -31,6 +31,7 @@ func (c *wakeToolCalls) read(line []byte, now time.Time) {
 			CallID string `json:"call_id"`
 			ID     string `json:"id"`
 			Status string `json:"status"`
+			TurnID string `json:"turn_id"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(line, &row) != nil {
@@ -38,12 +39,7 @@ func (c *wakeToolCalls) read(line []byte, now time.Time) {
 		return
 	}
 	if row.Type == "event_msg" {
-		switch row.Payload.Type {
-		case "task_started", "turn_started", "task_complete", "turn_completed", "turn_aborted":
-			// Valid boundaries are handled before reaching this method. A
-			// malformed or future boundary cannot preserve open-call proof.
-			*c = wakeToolCalls{unknown: true}
-		}
+		c.readEvent(row.Payload.Type, row.Payload.CallID, row.Payload.TurnID, currentTurn, row.Timestamp, now)
 		return
 	}
 	if row.Type != "response_item" {
@@ -66,6 +62,39 @@ func (c *wakeToolCalls) read(line []byte, now time.Time) {
 		return
 	}
 	c.apply(kind+":"+id, row.Timestamp, closes)
+}
+
+func (c *wakeToolCalls) readEvent(kind, id, turn, current string, at, now time.Time) {
+	switch kind {
+	case "task_started", "turn_started", "task_complete", "turn_completed", "turn_aborted":
+		// Valid boundaries are handled before reaching this method.
+		*c = wakeToolCalls{unknown: true}
+		return
+	}
+	if turn != "" && turn != current {
+		return
+	}
+	family := ""
+	switch kind {
+	case "mcp_tool_call_end", "patch_apply_end":
+		family = "function"
+	case "web_search_end":
+		family = "web_search_call"
+	case "image_generation_end":
+		family = "image_generation_call"
+	default:
+		// Current Codex persists these completion events, but not tool
+		// begin notifications. A transient begin cannot invent an open call.
+		return
+	}
+	if id == "" || len(id) > 256 || at.IsZero() || at.After(now) {
+		*c = wakeToolCalls{unknown: true}
+		return
+	}
+	c.apply(family+":"+id, at, true)
+	if kind == "patch_apply_end" {
+		c.apply("custom:"+id, at, true) // apply_patch has both function and freeform wire forms
+	}
 }
 
 func (c *wakeToolCalls) apply(key string, at time.Time, closes bool) {

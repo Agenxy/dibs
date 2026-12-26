@@ -25,8 +25,21 @@ func TestOpenToolQueueSweepKeepsMailBehindRunningTurn(t *testing.T) {
 		t.Fatalf("setup queue fixture: %v: %s", err, out)
 	}
 	testexec.PrepareExecutable(t, exec.Command(binary, "--version"))
+	for _, scenario := range []string{"running", "sleep-tokenusage"} {
+		t.Run(scenario, func(t *testing.T) { verifyOpenToolQueueSweep(t, binary, scenario) })
+	}
+}
+
+func verifyOpenToolQueueSweep(t *testing.T, binary, scenario string) {
+	t.Helper()
+	// App-open attempt memos are board-scoped, not CODEX_HOME-scoped. Each
+	// scenario must enter the real opener rather than inherit the prior memo.
+	t.Setenv("DIBS_DIR", t.TempDir())
 	now := time.Now().UTC()
 	started, called := now.Add(-23*time.Hour), now.Add(-6*time.Hour)
+	if scenario == "sleep-tokenusage" {
+		started, called = now.Add(-48*time.Hour), now.Add(-3*time.Minute)
+	}
 	priorProbe := wakeAppLifetimeProbe.Load()
 	wakeAppLifetimeProbe.Store(func() harnessenv.WakeAppLifetime {
 		return harnessenv.WakeAppLifetime{Known: true, StartedAt: started.Add(-time.Hour), ObservedAt: time.Now()}
@@ -44,7 +57,7 @@ func TestOpenToolQueueSweepKeepsMailBehindRunningTurn(t *testing.T) {
 		return errors.New("fixture: app-open observation unavailable")
 	}}
 	t.Cleanup(func() { waitWakeDone(t, f.e, "worker"); shower = priorShower })
-	writeOpenToolContactRollout(t, started, called, "running")
+	writeOpenToolContactRollout(t, started, called, scenario)
 	sent, err := f.e.Do(f.ctx, &core.Op{
 		Kind: core.OpSendMessage, Token: f.sender, To: "worker", MsgType: core.MsgRequest, Body: "fixture queued request",
 	})
