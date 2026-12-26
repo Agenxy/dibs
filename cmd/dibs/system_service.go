@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,9 +90,53 @@ func systemJobForBoardWithin(dir string, backup bool, limit time.Duration) (*sys
 		return nil, err
 	}
 	if paths.Canonical(abs) != paths.Canonical(p.dir) {
-		return nil, nil // an explicitly different board, not a second supervisor
+		// The installed file is not the loaded job. A partial administrator
+		// update can name A here while launchd still serves selected board B.
+		return nil, verifyOtherBoardSystemJob(p, limit)
 	}
 	return &p, nil
+}
+
+func verifyOtherBoardSystemJob(p systemServicePlan, limit time.Duration) error {
+	body, err := readSystemServiceJob(p.label(), limit)
+	if errors.Is(err, errAppServiceNotLoaded) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("loaded system/%s not checked before selecting another board (probe limit %s): %w; "+
+			"run `/bin/launchctl print system/%s` before changing anything", p.label(), limit, err, p.label())
+	}
+	job, err := parseSystemLoadedJob(body, p.label())
+	if err != nil {
+		return fmt.Errorf("loaded system/%s cannot be compared with its file: %w; "+
+			"run `/bin/launchctl print system/%s` before changing anything", p.label(), err, p.label())
+	}
+	if !loadedSystemJobMatchesFileBoard(p, job) {
+		return fmt.Errorf("loaded system/%s does not establish a matching file/board invocation "+
+			"(mismatched or unavailable evidence); refusing to treat another board as safe. "+
+			"Run `/bin/launchctl print system/%s` and reconcile the reviewed file and loaded job before changing anything",
+			p.label(), p.label())
+	}
+	return nil
+}
+
+func loadedSystemJobMatchesFileBoard(p systemServicePlan, job systemLoadedJob) bool {
+	if job.fields["program"] != p.program {
+		return false
+	}
+	want := p.arguments()
+	actual := slices.Clone(job.args)
+	if len(actual) != len(want) {
+		return false
+	}
+	if !p.backup {
+		if !filepath.IsAbs(actual[2]) {
+			return false
+		}
+		actual[2], want[2] = paths.Canonical(actual[2]), paths.Canonical(want[2])
+	}
+	board := job.env["DIBS_DIR"]
+	return slices.Equal(actual, want) && filepath.IsAbs(board) && paths.Canonical(board) == paths.Canonical(p.dir)
 }
 
 // Missing file plus a failed probe is NOT evidence of an installation. Keep it

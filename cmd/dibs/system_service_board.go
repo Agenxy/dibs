@@ -21,19 +21,35 @@ import (
 // outside the dedicated UID may read the root plist but not even stat a board
 // child. That is an unmeasured fact, not an unstarted daemon or a GUI repair.
 func (d *diagnosis) checkSystemBoardEvidence(dir string) {
-	node, err := os.ReadFile(filepath.Join(dir, "node_id")) // #nosec G304 -- public identity in the selected board
-	if err != nil || strings.TrimSpace(string(node)) == "" {
-		d.warn("system board contents and authenticated service not checked",
-			"node_id is unavailable to this account; administrator: inspect as the dedicated service account, "+
-				"never loosen board access or start a per-user replacement")
-		return
-	}
+	node := d.readSystemBoardNode(dir)
 	d.checkUpgradeInventory(dir)
 	d.auditPrivateData(dir)
 	d.checkHostAuthority(dir)
 	d.checkBackup(dir, time.Now())
 	d.checkSystemLedger(dir)
-	d.checkSystemBoardEndpoint(dir, strings.TrimSpace(string(node)))
+	if node != "" {
+		d.checkSystemBoardEndpoint(dir, node)
+	} else {
+		d.warn("authenticated system board not checked", "a verified local node_id is required to compare the running board")
+	}
+}
+
+func (d *diagnosis) readSystemBoardNode(dir string) string {
+	body, err := os.ReadFile(filepath.Join(dir, "node_id")) // #nosec G304 -- public identity in the selected board
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		d.bad("system board node_id is missing",
+			"preserve the whole board and recover its original identity; do not start a new board")
+	case err != nil:
+		d.warn("system board identity not checked",
+			"node_id cannot be read by this account: "+err.Error()+"; inspect as the service account without widening access")
+	case strings.TrimSpace(string(body)) == "":
+		d.bad("system board node_id is blank",
+			"preserve the whole board and recover its original identity; do not invent a replacement")
+	default:
+		return strings.TrimSpace(string(body))
+	}
+	return ""
 }
 
 func (d *diagnosis) checkSystemLedger(dir string) {
