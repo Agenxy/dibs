@@ -5,6 +5,16 @@ package engine
 
 import "time"
 
+func (e *Engine) senderQueuedNoticeWithToolWait(
+	group senderWakeTurnGroup, serials []string, poll time.Time, first string, now time.Time,
+) string {
+	text := senderQueuedNotice(group, serials, poll, first)
+	if group.usage == "" && poll.IsZero() {
+		text += e.senderToolWaitNote(group.recipient, group.started, now)
+	}
+	return text
+}
+
 // Read-time advice uses the same verified activity evidence as contact
 // deferral. It neither schedules a wake nor asserts that approval is required.
 func (e *Engine) senderToolWaitNote(recipient string, started, now time.Time) string {

@@ -112,10 +112,7 @@ func (e *Engine) presentGenericUpdatesWithContacts(
 		}
 	}
 	for key, group := range queueGroups {
-		lines[group.line] = senderQueuedNotice(key, group.serials, group.poll, lines[group.line])
-		if key.usage == "" && group.poll.IsZero() {
-			lines[group.line] += e.senderToolWaitNote(key.recipient, key.started, now)
-		}
+		lines[group.line] = e.senderQueuedNoticeWithToolWait(key, group.serials, group.poll, lines[group.line], now)
 	}
 	return lines
 }
