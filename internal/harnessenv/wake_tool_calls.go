@@ -33,6 +33,11 @@ func (c *wakeToolCalls) read(line []byte, now time.Time, currentTurn string) {
 			Status string `json:"status"`
 			TurnID string `json:"turn_id"`
 		} `json:"payload"`
+		Metadata struct {
+			// The app adds context such as open browser tabs or an automation
+			// run as an output that answers no call.
+			Context bool `json:"additional_context_tool_output"`
+		} `json:"metadata"`
 	}
 	if json.Unmarshal(line, &row) != nil {
 		*c = wakeToolCalls{unknown: true}
@@ -50,18 +55,21 @@ func (c *wakeToolCalls) read(line []byte, now time.Time, currentTurn string) {
 		return
 	}
 	kind, id, closes := wakeToolKey(row.Payload.Type, row.Payload.CallID, row.Payload.ID, row.Payload.Status)
-	if kind == "unknown" {
-		*c = wakeToolCalls{unknown: true}
+	if closes && id == "" && row.Metadata.Context {
 		return
 	}
+	c.readItem(kind, id, closes, row.Timestamp)
+}
+
+func (c *wakeToolCalls) readItem(kind, id string, closes bool, at time.Time) {
 	if kind == "" {
 		return
 	}
-	if id == "" || len(id) > 256 {
+	if kind == "unknown" || id == "" || len(id) > 256 {
 		*c = wakeToolCalls{unknown: true}
 		return
 	}
-	c.apply(kind+":"+id, row.Timestamp, closes)
+	c.apply(kind+":"+id, at, closes)
 }
 
 func (c *wakeToolCalls) readEvent(kind, id, turn, current string, at, now time.Time) {
