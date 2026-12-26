@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
@@ -24,8 +25,9 @@ import (
 const RestoreMarker = "backup-restore.json"
 
 type restoreGuard struct {
-	State string     `json:"state"`
-	Cut   ReceiptCut `json:"cut"`
+	State   string     `json:"state"`
+	Cut     ReceiptCut `json:"cut"`
+	Receipt *Receipt   `json:"receipt,omitempty"`
 }
 
 // Restore decrypts and strictly verifies a selected archive in a new,
@@ -91,7 +93,7 @@ func restoreToNewDirectory(
 		cut.Serial != receipt.Cut.Serial || cut.Head != receipt.Cut.Head || !cut.At.Equal(receipt.Cut.At) {
 		return Manifest{}, errors.New("backup ciphertext or replay cut does not match its signed receipt")
 	}
-	data, err := json.Marshal(restoreGuard{State: "verified", Cut: receiptCut(cut)})
+	data, err := json.Marshal(restoreGuard{State: "verified", Cut: receiptCut(cut), Receipt: &receipt})
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -153,14 +155,48 @@ func CheckRestoreStart(dir string, relocate bool) error {
 	return nil
 }
 
-// FinishRestore removes the cold-restore marker while the ordinary durable
-// relocation marker still guards startup.
+// FinishRestore removes a legacy cold-restore marker while the ordinary
+// relocation marker still guards startup. Call under the board writer lock if
+// the marker exists.
 func FinishRestore(dir string) error {
-	err := os.Remove(filepath.Join(dir, RestoreMarker))
+	return clearColdMarker(dir, func(guard restoreGuard) error {
+		if guard.State != "verified" || guard.Cut.Node == "" {
+			return errors.New("only a verified legacy restore can clear its cold marker")
+		}
+		return nil
+	})
+}
+
+// FinishRollback removes the quarantine marker from the board that a confirmed
+// rollback put back. The marker must name exactly the saved cut the rollback
+// selected, so neither the newer quarantined board nor a data-only copy can be
+// started this way. Call under the board writer lock if the marker exists.
+func FinishRollback(dir string, saved Manifest) error {
+	return clearColdMarker(dir, func(guard restoreGuard) error {
+		if guard.State != quarantinedState || guard.Cut.Node == "" || !sameReceiptCut(guard.Cut, receiptCut(saved)) {
+			return errors.New("the restored board does not carry the rollback marker for its selected saved cut")
+		}
+		return nil
+	})
+}
+
+func clearColdMarker(dir string, admit func(restoreGuard) error) error {
+	path := filepath.Join(dir, RestoreMarker)
+	var guard restoreGuard
+	err := readSmallJSON(path, 16<<10, &guard)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := admit(guard); err != nil {
+		return err
+	}
+	if err := incidentfloor.CheckLegacyFenceRemoval(dir); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
 		return err
 	}
 	return SyncDir(dir)

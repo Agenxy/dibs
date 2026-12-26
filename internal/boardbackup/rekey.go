@@ -45,7 +45,7 @@ func rekeyBoardData(
 	if err := checkRekeyPaths(source, target); err != nil {
 		return RekeyReceipt{}, err
 	}
-	unlock, err := lockRekeySource(source)
+	unlock, err := LockStoppedBoard(source)
 	if err != nil {
 		return RekeyReceipt{}, err
 	}
@@ -126,7 +126,9 @@ func checkRekeyPaths(source, target string) error {
 	return nil
 }
 
-func lockRekeySource(source string) (func(), error) {
+// LockStoppedBoard takes the existing daemon writer lock without writing to
+// the stopped profile. A direct directory copy must include its lock file.
+func LockStoppedBoard(source string) (func(), error) {
 	root, err := os.OpenRoot(source)
 	if err != nil {
 		return nil, err

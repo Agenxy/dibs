@@ -55,6 +55,43 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 				t.Errorf("printed procedure omitted an explicit precondition: %q", want)
 			}
 		}
+		label := systemServiceLabel
+		if backup {
+			label = systemBackupLabel
+		}
+		file := label + ".plist"
+		target := filepath.Join("/Library/LaunchDaemons", file)
+		for _, want := range []string{
+			"owner root, group board_svc, mode 0750",
+			"/bin/launchctl print-disabled system",
+			"/usr/bin/shasum -a 256 " + shellArg(file) + " " + shellArg(target),
+			"/usr/bin/cmp -s " + shellArg(file) + " " + shellArg(target),
+		} {
+			if !strings.Contains(stderr.String(), want) {
+				t.Errorf("installer procedure omitted %q", want)
+			}
+		}
+		if !backup {
+			board := filepath.Join(workspace, "board 'quoted' & <kept>")
+			doctor := "sudo -u " + shellArg("board_svc") + " /usr/bin/env HOME=" + shellArg(filepath.Join(workspace, "home")) +
+				" DIBS_DIR=" + shellArg(board) + " " + shellArg(filepath.Join(workspace, "programs", "dibs")) + " doctor --json"
+			for _, want := range []string{
+				"Before bootstrap", shellArg(filepath.Join(board, "dibd.log")), doctor,
+				"20 MiB", "three older files", "not a hard byte cap", "Fallback and launchd logs are not rotated",
+			} {
+				if !strings.Contains(stderr.String(), want) {
+					t.Errorf("server procedure omitted %q", want)
+				}
+			}
+			if strings.Contains(stderr.String(), "no built-in size cap") {
+				t.Error("printed procedure still denies the daemon's rotation policy")
+			}
+			stopFirst := strings.Index(stderr.String(), "If the server is not confirmed running")
+			readAfter := strings.Index(stderr.String(), "Read startup log AFTER bootout")
+			if stopFirst < 0 || readAfter < stopFirst || !strings.Contains(stderr.String()[max(0, stopFirst):max(0, readAfter)], "launchctl bootout system/"+label) {
+				t.Error("refused-start procedure did not stop KeepAlive before reading the log")
+			}
+		}
 		if _, err := os.Lstat(workspace); !os.IsNotExist(err) {
 			t.Fatalf("real print command touched nonexistent workspace: %v", err)
 		}

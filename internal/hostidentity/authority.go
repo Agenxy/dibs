@@ -159,15 +159,63 @@ func Bind(board, host string, profiles []string) error {
 	if !validID(host) {
 		return errors.New("the selected profile has no valid existing host ID")
 	}
-	key, path, err := authorityPath(board)
+	binding, unlock, err := LockBinding(board, profiles)
 	if err != nil {
 		return err
+	}
+	defer unlock()
+	return binding.Bind(host)
+}
+
+// Binding is machine-local board authority held under the writer lock.
+type Binding struct {
+	folder, path string
+	key          record
+}
+
+// LockBinding excludes all Bind calls while a replacement checks and binds
+// the exact host ID. Release only after publication or a cold refusal.
+func LockBinding(board string, profiles []string) (*Binding, func(), error) {
+	key, path, err := authorityPath(board)
+	if err != nil {
+		return nil, nil, err
 	}
 	folder, err := prepareAuthorityFolder(filepath.Dir(path), profiles)
 	if err != nil {
+		return nil, nil, err
+	}
+	lock, err := localtransport.OpenPrivateLock(filepath.Join(folder, ".lock"))
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := paths.LockExclusive(lock, true); err != nil {
+		_ = lock.Close()
+		return nil, nil, err
+	}
+	return &Binding{folder: folder, path: path, key: key}, func() { _ = paths.UnlockAndClose(lock) }, nil
+}
+
+// Current reads the locked binding. An absent binding is an empty ID.
+func (b *Binding) Current() (string, error) {
+	return readRecord(b.key, b.path)
+}
+
+// Bind publishes host only when no different ID already owns the binding.
+func (b *Binding) Bind(host string) error {
+	if !validID(host) {
+		return errors.New("the selected profile has no valid existing host ID")
+	}
+	existing, err := b.Current()
+	if err != nil || existing == host {
 		return err
 	}
-	return writeBinding(folder, path, key, host)
+	if existing != "" {
+		return fmt.Errorf("this machine is already bound to host ID %q for this board; selected profile names %q",
+			existing, host)
+	}
+	key := b.key
+	key.Host = host
+	return writeRecord(b.folder, b.path, key)
 }
 
 func prepareAuthorityFolder(dir string, profiles []string) (string, error) {
@@ -179,6 +227,9 @@ func prepareAuthorityFolder(dir string, profiles []string) (string, error) {
 	folder := filepath.Join(home, filepath.Base(parent), filepath.Base(dir))
 	for _, profile := range profiles {
 		resolved, err := filepath.EvalSymlinks(profile)
+		if errors.Is(err, os.ErrNotExist) {
+			resolved, err = paths.Canonical(profile), nil
+		}
 		if err != nil {
 			return "", err
 		}
@@ -196,29 +247,6 @@ func prepareAuthorityFolder(dir string, profiles []string) (string, error) {
 		}
 	}
 	return folder, nil
-}
-
-func writeBinding(folder, path string, key record, host string) error {
-	// #nosec G304 -- private authority directory.
-	lock, err := os.OpenFile(filepath.Join(folder, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	if err := paths.LockExclusive(lock, true); err != nil {
-		return err
-	}
-	defer paths.Unlock(lock)
-	existing, err := readRecord(key, path)
-	if err != nil || existing == host {
-		return err
-	}
-	if existing != "" {
-		return fmt.Errorf("this machine is already bound to host ID %q for this board; selected profile names %q",
-			existing, host)
-	}
-	key.Host = host
-	return writeRecord(folder, path, key)
 }
 
 func writeRecord(folder, path string, key record) error {

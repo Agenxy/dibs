@@ -137,7 +137,7 @@ func TestSystemServiceNeverPrintsAnUnsupportedDaemonArgument(t *testing.T) {
 		program: filepath.Join(root, "programs", "dibd"), logs: filepath.Join(root, "logs"),
 	}
 	file := filepath.Join(root, "reviewed.plist")
-	unsupported := strings.Replace(p.plist(), "</array>", "<string>-require-incident-floor</string></array>", 1)
+	unsupported := strings.Replace(p.plist(), "</array>", "<string>-unsupported-fixture-mode</string></array>", 1)
 	if err := os.WriteFile(file, []byte(unsupported), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestSystemServiceNeverPrintsAnUnsupportedDaemonArgument(t *testing.T) {
 		"--system-service", "--user", p.user, "--group", p.group, "--home", p.home,
 		"--dir", p.dir, "--program", p.program, "--log-dir", p.logs,
 	}
-	out, err := captureStdout(t, func() error { return configure(append(args, "--require-incident-floor")) })
+	out, err := captureStdout(t, func() error { return configure(append(args, "--unsupported-fixture-mode")) })
 	if err == nil || out != "" {
 		t.Fatal("renderer printed an unimplemented daemon flag", err, out)
 	}

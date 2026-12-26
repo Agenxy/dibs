@@ -16,9 +16,51 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   After 30 minutes, the sender's running-turn receipt includes the open call's
   start time and notes that it may be waiting for approval, without paging the
   owner or scheduling another wake.
+- Private daemon logs rotate after 20 MiB, retaining three older files. Size
+  is checked before startup appends and after managed log writes; direct
+  stdout/stderr and runtime writes count at the next check. This is a threshold,
+  not a hard disk ceiling. Rotation rebinds stdout, stderr and independent
+  crash output, refuses unsafe archives, and warns once without stopping the
+  board if rotation fails. Doctor reports current and retained log sizes.
+  A private lifetime lock keeps refused parallel startups from moving the
+  live daemon's log; a late owner reopens the current sink before rotating.
+  Console/journal logging and fallback/bridge/backup logs are unchanged.
 
 ### Added
 
+- Allow a signed, explicit protected rebuild after trusted disk loss or
+  reinstall on the same computer. The grant names the retired installation,
+  fresh destination and host identity. Doctor reports missing recovery
+  custody on protected boards.
+
+- Add file-only protected restore after ordinary hub loss. The offline
+  custodian verifies received archives and signs one exact destination
+  challenge and generation. The replacement verifies the cold image and
+  durably publishes it while fenced. Planned conversion now requires an
+  independently pinned custody enrollment. A board initialized in
+  protected mode can also enroll a custodian while stopped.
+
+- A stopped legacy board can enter protected mode through
+  `dibd -convert-incident-floor`. It verifies a separately carried source
+  receipt and can complete a planned relocation offline before protected
+  startup.
+
+- The print-only macOS system-service plan supports `--require-incident-floor`
+  for protected daemon startup, without changing ordinary XML or daily backups.
+  Installed/loaded job comparisons recognize the flag. System doctor reports
+  the authenticated daemon's mode and treats service-file disagreements as
+  problems. Printed prerequisites require a new empty or already protected
+  board; existing ordinary boards need verified offline conversion first.
+  The authenticated board response carries the real daemon's mode, like MCP;
+  unauthenticated requests and public liveness do not expose it.
+  Installer instructions name the exact log-folder ownership/mode, private
+  refusal log and bootout-first recovery order, installed-plist hash/byte checks,
+  disabled-label inspection and explicit service-account doctor command.
+
+- A service can require protected startup using `dibd -require-incident-floor`.
+  A protected server validates its ledger's incident generation against its
+  separately stored authority before listening. Ordinary public installs
+  continue to use legacy startup.
 - Print-only macOS system LaunchDaemon plans for a dedicated non-admin board
   account and its daily backup. The plans use explicit account, home, board,
   program and private log paths, with XML on stdout and administrator commands

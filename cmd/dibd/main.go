@@ -101,22 +101,33 @@ func daemonMain() {
 // same declarations run() parses. A second copy for documentation is a second
 // copy that loses.
 type daemonOpts struct {
-	dir           *string
-	allowParallel *bool
-	addr          *string
-	check         *bool
-	appService    *bool
-	publicHost    *string
-	publicIP      *string
-	ackGuest      *bool
-	publicURL     *string
-	publicForward *string
-	publicAddr    *string
-	acceptACME    *bool
-	relocate      *bool
-	unfence       *bool
-	rekeyData     *string
-	rekeyIncident *string
+	dir                   *string
+	allowParallel         *bool
+	addr                  *string
+	check                 *bool
+	appService            *bool
+	publicHost            *string
+	publicIP              *string
+	ackGuest              *bool
+	publicURL             *string
+	publicForward         *string
+	publicAddr            *string
+	acceptACME            *bool
+	relocate              *bool
+	unfence               *bool
+	rekeyData             *string
+	rekeyIncident         *string
+	requireIncidentFloor  *bool
+	incidentCut           *bool
+	convertIncidentFloor  *string
+	enrollIncCustody      *string
+	incidentEnrollmentCut *bool
+	prepareIncRestore     *string
+	sameComputerRebuild   *bool
+	restoreIncFloor       *string
+	restoreSource         *string
+	custodyEnrollment     *string
+	custodianPin          *string
 }
 
 func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
@@ -156,6 +167,12 @@ func registerDaemonFlags(fs *flag.FlagSet) (*daemonOpts, *scorerFlags) {
 	o.relocate = fs.Bool("relocate", false,
 		"this data directory was copied here from another computer, which is fenced: serve it "+
 			"here, and keep the agents of the computer it left as that computer's (docs/STANDBY.md)")
+	o.incidentCut = fs.Bool("incident-cut", false, "print a verified cut from an explicitly selected stopped legacy board")
+	o.convertIncidentFloor = fs.String("convert-incident-floor", "",
+		"convert a stopped legacy board with a receipt measured on the independently verified source")
+	registerIncidentRestoreFlags(fs, o)
+	o.requireIncidentFloor = fs.Bool("require-incident-floor", false,
+		"require matching outside incident authority before serving this board")
 	o.rekeyData = fs.String("rekey-data", "",
 		"re-encrypt a stopped board into a new cold directory; requires -dir and -incident")
 	o.rekeyIncident = fs.String("incident", "", "incident for -rekey-data: compromised-client or compromised-server")
@@ -201,9 +218,11 @@ func run() error {
 	}
 	opts, scorer := registerDaemonFlags(flag.CommandLine)
 	dir, allowParallel, addr, check := opts.dir, opts.allowParallel, opts.addr, opts.check
-	flag.Parse()
-	if rekeyRequested(flag.CommandLine) {
-		return rekeyDataCommand(flag.CommandLine, opts)
+	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
+		return err
+	}
+	if handled, err := runOfflineDaemonCommand(flag.CommandLine, opts); handled {
+		return err
 	}
 	if *opts.appService {
 		if runtime.GOOS != "darwin" {
@@ -237,7 +256,7 @@ func run() error {
 	if *opts.unfence {
 		return unfenceBoard(opts)
 	}
-	if err := prepareBoardDirectory(*dir, *check, *opts.relocate); err != nil {
+	if err := prepareDaemonDirectory(opts); err != nil {
 		return err
 	}
 	cfg, err := loadConfigWithPublicFlags(*dir, opts, flag.CommandLine)
@@ -266,7 +285,7 @@ func run() error {
 		level = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(logs.NewHandler(
-		slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}), logRing,
+		slog.NewTextHandler(privatelog.Writer(), &slog.HandlerOptions{Level: level}), logRing,
 	)))
 
 	publicCfg, err := resolvePublic(opts)
@@ -281,7 +300,7 @@ func run() error {
 	// The whole value of this mode is that it can run against a board a
 	// different daemon is currently serving.
 	if *check {
-		return checkReplay(*dir, cfg, *addr)
+		return checkReplayMode(*dir, cfg, *addr, *opts.requireIncidentFloor)
 	}
 	listenAddr, askedScheme, err := resolveListenAddr(*addr, cfg)
 	if err != nil {
@@ -295,11 +314,7 @@ func run() error {
 		return err
 	}
 	defer release()
-	if err := checkBoardServingMode(*dir, *opts.relocate); err != nil {
-		return err
-	}
-
-	nodeID, finishPlacement, err := prepareBoardStartup(*dir, *opts.relocate)
+	nodeID, finishPlacement, limits, err := prepareCheckedBoardStartup(*dir, cfg, opts)
 	if err != nil {
 		return err
 	}
@@ -317,10 +332,6 @@ func run() error {
 	}
 	defer func() { _ = led.Close() }()
 
-	limits, err := applyLimits(cfg.Limits, core.DefaultLimits())
-	if err != nil {
-		return fmt.Errorf("reading %s/dibs.toml: %w", *dir, err)
-	}
 	st := core.NewState(nodeID, limits)
 	start := time.Now()
 	// Rebuild the event ring from the ledger as it replays: without this the ring
@@ -373,6 +384,9 @@ func run() error {
 		// and no next step at all: a fault with no corrective action, on the one
 		// surface where the whole product is unavailable until it is resolved.
 		return startupReplayFailure(*dir, err)
+	}
+	if err := verifyIncidentMode(*dir, st, *opts.requireIncidentFloor); err != nil {
+		return err
 	}
 	if err := boardbackup.CheckRestoreCut(*dir, nodeID, st.Serial, led.HeadHash()); err != nil {
 		return err
@@ -636,7 +650,8 @@ func run() error {
 	registerNativeHumanAPI(mux, eng, human)
 	clients := &localtransport.Clients{}
 	registerClientTransports(mux, clients)
-	privateHandler := clients.Handler(fileRoutes(files, gate.wrap(mux)))
+	privateMux := reportIncidentProtection(mux, *dir, *opts.requireIncidentFloor)
+	privateHandler := clients.Handler(fileRoutes(files, gate.wrap(privateMux)))
 	srv := &http.Server{
 		Addr: listenAddr, Handler: privateHandler,
 		ConnContext: clients.ConnContext, ConnState: clients.ConnState,
@@ -1218,14 +1233,14 @@ var errWouldGenerate = errors.New("a certificate would be generated")
 // the running daemon), no listener, no ops, and nothing appended. It opens the
 // ledger and the key because folding requires decrypting, and those files
 // already exist for any board worth checking.
-func checkReplay(dir string, cfg Config, flagAddr string) error {
+func checkReplayMode(dir string, cfg Config, flagAddr string, requireIncidentFloor bool) error {
 	if err := boardbackup.CheckUpgradeInventory(dir); err != nil {
 		return fmt.Errorf("cannot protect this board before upgrade: %w", err)
 	}
-	return checkReplayBoard(dir, cfg, flagAddr)
+	return checkReplayBoard(dir, cfg, flagAddr, requireIncidentFloor)
 }
 
-func checkReplayBoard(dir string, cfg Config, flagAddr string) error {
+func checkReplayBoard(dir string, cfg Config, flagAddr string, requireIncidentFloor bool) error {
 	// EVERYTHING STARTUP WOULD REFUSE, not just the ledger.
 	//
 	// This proved replay and nothing else, while its own message claimed to
@@ -1242,23 +1257,8 @@ func checkReplayBoard(dir string, cfg Config, flagAddr string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkTransportUsable(dir, listenAddr, askedScheme, cfg); err != nil {
+	if err := checkReplayTLS(dir, listenAddr, askedScheme, cfg); err != nil {
 		return err
-	}
-	// AND THE CERTIFICATE NAMES THIS LISTENER. Same question startup asks, at
-	// the same point: after the address is resolved. boardconfig cannot ask it,
-	// because `-addr` and DIBS_ADDR outrank the file it reads, and `dibs
-	// upgrade` reads this command's exit status as licence to stop a live
-	// daemon.
-	if cfg.TLSCert != "" {
-		pair, perr := loadPrivateTLSKeyPair(cfg.TLSCert, cfg.TLSKey)
-		if perr != nil {
-			return fmt.Errorf("the TLS certificate and key in %s cannot be used "+
-				"together: %w", dir, perr)
-		}
-		if err := certificateNamesListener(pair, listenAddr); err != nil {
-			return fmt.Errorf("%s: %w", dir, err)
-		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ledger.jsonl")); err != nil {
 		return fmt.Errorf("no board at %s: there is nothing to check", dir)
@@ -1304,6 +1304,9 @@ func checkReplayBoard(dir string, cfg Config, flagAddr string) error {
 			"  Stay on the running build, and report this with `dibs verify %s`",
 			dir, err, st.Serial+1, filepath.Join(dir, "ledger.jsonl"))
 	}
+	if err := verifyIncidentPreflight(dir, st, requireIncidentFloor); err != nil {
+		return err
+	}
 	if os.Getenv(boardbackup.UpgradeCheckEnv) == "1" {
 		return json.NewEncoder(os.Stdout).Encode(boardbackup.UpgradeCheck{
 			Build: build.Version, Missing: led.MissingReaderFeatures(st),
@@ -1316,6 +1319,28 @@ func checkReplayBoard(dir string, cfg Config, flagAddr string) error {
 	fmt.Printf("ok: %s replays %d record(s) to serial %d in %s (%d agent(s), %d space(s))\n",
 		build.Version, n, st.Serial, time.Since(start).Round(time.Microsecond),
 		len(st.Agents), len(st.Spaces))
+	return nil
+}
+
+func checkReplayTLS(dir, listenAddr, askedScheme string, cfg Config) error {
+	if err := checkTransportUsable(dir, listenAddr, askedScheme, cfg); err != nil {
+		return err
+	}
+	// AND THE CERTIFICATE NAMES THIS LISTENER. Same question startup asks, at
+	// the same point: after the address is resolved. boardconfig cannot ask it,
+	// because `-addr` and DIBS_ADDR outrank the file it reads, and `dibs
+	// upgrade` reads this command's exit status as licence to stop a live
+	// daemon.
+	if cfg.TLSCert != "" {
+		pair, perr := loadPrivateTLSKeyPair(cfg.TLSCert, cfg.TLSKey)
+		if perr != nil {
+			return fmt.Errorf("the TLS certificate and key in %s cannot be used "+
+				"together: %w", dir, perr)
+		}
+		if err := certificateNamesListener(pair, listenAddr); err != nil {
+			return fmt.Errorf("%s: %w", dir, err)
+		}
+	}
 	return nil
 }
 

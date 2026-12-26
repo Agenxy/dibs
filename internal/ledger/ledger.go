@@ -459,6 +459,10 @@ func VerifiedSerial(path string) (uint64, error) {
 }
 
 func verifyLedger(path string) (int, string, uint64, error) {
+	return verifyLedgerRecords(path, false, nil)
+}
+
+func verifyLedgerRecords(path string, ignoreTornTail bool, visit func([]byte) error) (int, string, uint64, error) {
 	// #nosec G304 -- operator-supplied ledger path; `dibs verify` exists precisely
 	// to be pointed at a file.
 	f, err := os.Open(path)
@@ -481,7 +485,8 @@ func verifyLedger(path string) (int, string, uint64, error) {
 		if err != nil && err != io.EOF {
 			return n, prev, serial, err
 		}
-		if len(raw) == 0 {
+		// Ordinary replay never applies a record without its final newline.
+		if len(raw) == 0 || (ignoreTornTail && errors.Is(err, io.EOF)) {
 			break
 		}
 		line := raw
@@ -500,6 +505,11 @@ func verifyLedger(path string) (int, string, uint64, error) {
 		}
 		if rec.Prev != prev {
 			return n, prev, serial, fmt.Errorf("chain broken at serial %d", rec.S)
+		}
+		if visit != nil {
+			if err := visit(raw); err != nil {
+				return n, prev, serial, fmt.Errorf("serial %d: %w", rec.S, err)
+			}
 		}
 		sum := sha256.Sum256(line)
 		prev = hex.EncodeToString(sum[:])

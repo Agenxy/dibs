@@ -167,7 +167,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		"retain_until": true,
 		"kind":         true, "agent": true, "name": true, "pid": true, "token": true,
 		"nonce": true, "agent_kind": true, "session_id": true, "agent_id": true,
-		"host_credential": true,
+		"host_credential": true, "incident_floor": true,
 		// A nonce the DAEMON generated for a caller that sent none, used only
 		// if the registration creates an agent. Added in v0.0.7 when persistent became the default
 		// and every agent started getting a nonce whether it asked or not: it is
@@ -512,6 +512,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preRetentionOp := map[string]bool{}
 	preFoldOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "incident_floor" {
+			continue // added after the older fingerprints below
+		}
 		if key == "fold_inputs" {
 			continue // additive non-drop carrier; keep the exact #908 vocabulary
 		}
@@ -607,7 +610,7 @@ const (
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
 	// Fold inputs add one more; the complete #908 vocabulary stays independent.
-	frozenOpFingerprint       = "sha256:a2ac41a092860cc0"
+	frozenOpFingerprint       = "sha256:9485ed0a6816ec3c"
 	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
@@ -868,6 +871,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpLinkRedeem":                {core.OpLinkRedeem, "link_redeem"},
 		"OpLinkConfirm":               {core.OpLinkConfirm, "link_confirm"},
 		"OpLinkRevoke":                {core.OpLinkRevoke, "link_revoke"},
+		"OpRecordIncidentFloor":       {core.OpRecordIncidentFloor, "record_incident_floor"},
 		"OpHostCredentialAdd":         {core.OpHostCredentialAdd, "host_credential_add"},
 		"OpHostCredentialRevoke":      {core.OpHostCredentialRevoke, "host_credential_revoke"},
 		"OpResume":                    {core.OpResume, "resume"},
