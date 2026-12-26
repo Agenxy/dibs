@@ -28,7 +28,8 @@ func TestRealDaemonRotatesServiceLogsWhileServingAndCapturesCrash(t *testing.T) 
 	}
 	binary := filepath.Join(root, "dibd")
 	buildCLIFixture(t, binary, "../dibd", "-ldflags=-X github.com/agenxy/dibs/internal/privatelog.rotationThreshold=256")
-	f := startSystemTestDaemon(t, binary, dir, root, "DIBS_SERVICE_LOG=1", "DIBS_LOG_RPC=1", "GOTRACEBACK=single")
+	f := startSystemTestDaemonWithEnv(t, binary, dir, root,
+		[]string{"DIBS_SERVICE_LOG=1", "DIBS_LOG_RPC=1", "GOTRACEBACK=single"})
 	for i := range 12 {
 		f.register(t, fmt.Sprintf("rotation-agent-%d", i))
 	}
@@ -97,7 +98,8 @@ func TestRealDaemonRotatesServiceLogsWhileServingAndCapturesCrash(t *testing.T) 
 	}
 	// A real runtime crash releases the lifetime rotation lock. Restart must
 	// archive its oversized dump, recover the board and keep accepting MCP.
-	restarted := startSystemTestDaemon(t, binary, dir, root, "DIBS_SERVICE_LOG=1", "DIBS_LOG_RPC=1")
+	restarted := startSystemTestDaemonWithEnv(t, binary, dir, root,
+		[]string{"DIBS_SERVICE_LOG=1", "DIBS_LOG_RPC=1"})
 	restarted.register(t, "rotation-after-crash")
 	if !bytes.Contains(restarted.board(t), []byte("rotation-after-crash")) {
 		t.Fatal("crash left rotation ownership or board recovery stranded")

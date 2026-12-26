@@ -12,6 +12,13 @@ import (
 	"github.com/agenxy/dibs/internal/incidentfloor"
 )
 
+func prepareDaemonDirectory(opts *daemonOpts) error {
+	if err := prepareBoardDirectory(*opts.dir, *opts.check, *opts.relocate); err != nil {
+		return err
+	}
+	return preflightRelocation(*opts.dir, *opts.check, *opts.relocate, *opts.requireIncidentFloor)
+}
+
 func prepareCheckedBoardStartup(dir string, cfg Config, opts *daemonOpts) (string, func() error, core.Limits, error) {
 	var limits core.Limits
 	if err := checkBoardServingMode(dir, *opts.relocate); err != nil {
@@ -83,7 +90,12 @@ func reportIncidentProtection(next http.Handler, protected bool) http.Handler {
 		mode = "protected"
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(incidentfloor.ModeHeader, mode)
+		// This wrapper is inside the auth gate, which also forwards public
+		// liveness and self-authenticating human routes. Those must not reveal
+		// startup mode merely because they can reach the inner mux.
+		if r.URL.Path == "/mcp" || r.URL.Path == "/api/board" {
+			w.Header().Set(incidentfloor.ModeHeader, mode)
+		}
 		next.ServeHTTP(w, r)
 	})
 }

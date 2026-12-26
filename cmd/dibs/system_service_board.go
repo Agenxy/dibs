@@ -104,4 +104,5 @@ func (d *diagnosis) checkSystemBoardEndpoint(dir, node string) {
 		return
 	}
 	d.ok(fmt.Sprintf("authenticated system board answers with the expected node at serial %d", board.Serial))
+	d.checkSystemIncidentProtection(dir, resp.Header)
 }

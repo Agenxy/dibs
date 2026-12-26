@@ -30,23 +30,25 @@ var (
 )
 
 const (
-	creating = "creating"
-	ready    = "ready"
-	pending  = "pending"
-	// ModeHeader is returned by the coordination MCP endpoint after startup.
+	creating   = "creating"
+	converting = "converting"
+	ready      = "ready"
+	pending    = "pending"
+	// ModeHeader is returned on authenticated MCP and board responses after startup.
 	ModeHeader = "X-Dibs-Incident-Protection"
 )
 
 // Record is the local authority for one profile, separate from all board
 // copies and backups. The owning server account controls this directory.
 type Record struct {
-	Version int                `json:"version"`
-	Phase   string             `json:"phase"`
-	Profile string             `json:"profile"`
-	Machine string             `json:"machine"`
-	Board   string             `json:"board"`
-	Floor   core.IncidentFloor `json:"floor"`
-	KeyID   string             `json:"board_key_id,omitempty"`
+	Version    int                `json:"version"`
+	Phase      string             `json:"phase"`
+	Profile    string             `json:"profile"`
+	Machine    string             `json:"machine"`
+	Board      string             `json:"board"`
+	Floor      core.IncidentFloor `json:"floor"`
+	KeyID      string             `json:"board_key_id,omitempty"`
+	Conversion *Conversion        `json:"conversion,omitempty"`
 }
 
 type envelope struct {
@@ -129,13 +131,29 @@ func (s Store) validate(rec Record) error {
 		rec.Board == "" || len(rec.Floor.Binding) != 32 {
 		return errors.New("outside incident record belongs to a different or unverified installation")
 	}
-	if rec.Phase != ready && rec.Phase != creating && rec.Phase != pending {
+	switch rec.Phase {
+	case creating:
+		if rec.Floor.Number != 0 || rec.KeyID != "" {
+			return errors.New("invalid initial incident transaction")
+		}
+	case converting:
+		return validateConversionRecord(rec)
+	case ready, pending:
+	default:
 		return errors.New("outside incident record has an unknown phase")
 	}
-	if rec.Phase == creating && (rec.Floor.Number != 0 || rec.KeyID != "") {
-		return errors.New("invalid initial incident transaction")
+	if rec.Conversion != nil {
+		return errors.New("outside incident record has unexpected conversion state")
 	}
 	return nil
+}
+
+func validateConversionRecord(rec Record) error {
+	if rec.Conversion == nil || rec.Floor.Number != 0 || rec.Conversion.Cut.Board != rec.Board ||
+		rec.Conversion.Cut.KeyID != rec.KeyID {
+		return errors.New("invalid pending protected conversion")
+	}
+	return rec.Conversion.Cut.validate()
 }
 
 func decode(raw []byte, dest any) error {
