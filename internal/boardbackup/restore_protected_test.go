@@ -27,10 +27,15 @@ func TestFinishRestoreKeepsProtectedAndDataOnlyCopiesCold(t *testing.T) {
 		name, marker string
 		protected    bool
 		cleared      bool
+		rollback     bool
 	}{
-		{"legacy", `{"state":"verified","cut":{"node":"fixture"}}`, false, true},
-		{"protected", `{"state":"verified","cut":{"node":"fixture"}}`, true, false},
-		{"data-only", `{"state":"rekeyed-data-only","cut":{"node":"fixture"}}`, false, false},
+		{"legacy", `{"state":"verified","cut":{"node":"fixture"}}`, false, true, false},
+		{"protected", `{"state":"verified","cut":{"node":"fixture"}}`, true, false, false},
+		{"data-only", `{"state":"rekeyed-data-only","cut":{"node":"fixture"}}`, false, false, false},
+		{"rollback", `{"state":"quarantined","cut":{"node":"fixture"}}`, false, true, true},
+		{"protected rollback", `{"state":"quarantined","cut":{"node":"fixture"}}`, true, false, true},
+		{"data-only rollback", `{"state":"rekeyed-data-only","cut":{"node":"fixture"}}`, false, false, true},
+		{"retained cut rollback", `{"state":"verified","cut":{"node":"fixture"}}`, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -54,7 +59,11 @@ func TestFinishRestoreKeepsProtectedAndDataOnlyCopiesCold(t *testing.T) {
 			if err := writeNewFile(path, []byte(tc.marker)); err != nil {
 				t.Fatal(err)
 			}
-			err = FinishRestore(dir)
+			if tc.rollback {
+				err = FinishRollback(dir, Manifest{Node: "fixture"})
+			} else {
+				err = FinishRestore(dir)
+			}
 			raw, readErr := os.ReadFile(path)
 			if tc.cleared {
 				if err != nil || !errors.Is(readErr, os.ErrNotExist) {
