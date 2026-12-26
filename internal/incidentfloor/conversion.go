@@ -136,10 +136,10 @@ func (s Store) conversionRecord(dir string, request Conversion, observed observe
 
 func checkConversionPlacement(request Conversion, here string) error {
 	origin := request.Cut.Machine
-	if request.TargetHost != "" && (origin == "" || origin == here) {
+	if request.TargetHost != "" && origin == here {
 		return errors.New("offline relocation requires a different known stopped-source computer")
 	}
-	if request.TargetHost == "" && origin != "" && origin != here {
+	if request.TargetHost == "" && origin != here {
 		return errors.New("copied board requires verified offline relocation; use the conversion command with -relocate")
 	}
 	return nil
