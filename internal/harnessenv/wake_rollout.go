@@ -81,6 +81,21 @@ type wakeRolloutCursor struct {
 	tools   wakeToolCalls
 }
 
+// rolloutClockSkew is how far a file's date may sit ahead of the clock read
+// after it. macOS stamps a write from a kernel clock that runs up to a
+// microsecond ahead of the one a process reads; the rest is margin.
+const rolloutClockSkew = time.Millisecond
+
+// rolloutObservedAt dates evidence read from a rollout, never later than the
+// caller's clock, because consumers refuse evidence from the future. A file
+// dated beyond the skew is from the future and is refused.
+func rolloutObservedAt(modified, now time.Time) (time.Time, bool) {
+	if !modified.After(now) {
+		return modified, true
+	}
+	return now, modified.Sub(now) <= rolloutClockSkew
+}
+
 func findWakeRollout(ctx context.Context, thread string, now time.Time, limit int64) wakeRolloutCursor {
 	return findWakeCursor(ctx, thread, now, limit, false)
 }
@@ -112,14 +127,15 @@ func openWakeCursor(
 		return wakeRolloutCursor{}, false
 	}
 	defer func() { _ = f.Close() }()
-	if info.ModTime().After(now) {
+	observed, ok := rolloutObservedAt(info.ModTime(), now)
+	if !ok {
 		return wakeRolloutCursor{}, false
 	}
 	if follow {
 		now = laterTime(now, time.Now())
 	}
 	turn, pending, tools := scanWakeRollout(ctx, f, info.Size(), limit, now)
-	turn.ObservedAt = info.ModTime()
+	turn.ObservedAt = observed
 	return wakeRolloutCursor{path: path, info: info, offset: info.Size(), turn: turn, pending: pending, tools: tools}, true
 }
 
@@ -313,7 +329,8 @@ func (c *wakeRolloutCursor) readAppend(ctx context.Context, now time.Time, obser
 	if info.Size() == c.offset && !info.ModTime().Equal(c.info.ModTime()) {
 		return false // a same-size rewrite may have replaced a lifecycle row
 	}
-	if ctx.Err() != nil || info.ModTime().After(now) {
+	observed, ok := rolloutObservedAt(info.ModTime(), now)
+	if ctx.Err() != nil || !ok {
 		return true
 	}
 	// Date the read after the file was examined. Every byte counted in that
@@ -326,7 +343,7 @@ func (c *wakeRolloutCursor) readAppend(ctx context.Context, now time.Time, obser
 		return false
 	}
 	c.info = info
-	c.turn.ObservedAt = info.ModTime()
+	c.turn.ObservedAt = observed
 	return true
 }
 
