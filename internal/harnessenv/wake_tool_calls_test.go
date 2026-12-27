@@ -64,6 +64,17 @@ func TestWakeOpenToolsConcurrentAndUncertainRows(t *testing.T) {
 	}
 	prefix := wakeToolJSON(t, start, "event_msg", map[string]any{"type": "task_started", "turn_id": "one"})
 	a, b := row("function_call", "a"), row("custom_tool_call", "b")
+	context := func(kind, id string) string {
+		data, err := json.Marshal(map[string]any{
+			"type": "response_item", "timestamp": call,
+			"payload":  map[string]any{"type": kind, "call_id": id, "name": "browser_tabs", "namespace": "agent"},
+			"metadata": map[string]any{"additional_context_tool_output": true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data) + "\n"
+	}
 	cases := []struct {
 		name, rows string
 		open       bool
@@ -73,6 +84,11 @@ func TestWakeOpenToolsConcurrentAndUncertainRows(t *testing.T) {
 		{"both-closed", a + b + row("custom_tool_call_output", "b") + row("function_call_output", "a"), false},
 		{"duplicate-then-closed", a + a + row("function_call_output", "a"), false},
 		{"same-id-different-family", a + row("custom_tool_call", "a") + row("custom_tool_call_output", "a"), true},
+		{"app-context-before-call", context("function_call_output", "") + a, true},
+		{"app-context-during-call", a + context("function_call_output", ""), true},
+		{"app-context-then-closed", a + context("function_call_output", "") + row("function_call_output", "a"), false},
+		{"app-context-answers-call", a + context("function_call_output", "a"), false},
+		{"app-context-call-without-id", a + context("function_call", ""), false},
 		{"missing-id", a + row("function_call_output", ""), false},
 		{"malformed-output", a + "{\"type\":\"response_item\",\"payload\":\n", false},
 		{"partial-output", a + strings.TrimSuffix(row("function_call_output", "a"), "\n"), false},
