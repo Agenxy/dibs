@@ -1012,14 +1012,20 @@ The service-file review must cover:
   not merely the spelling of its name. Its home and board are account-owned 0700.
 - Before bootstrap, prepare the board's private sibling for pre-upgrade
   copies, including for a new, empty board. For `<parent>/board` it is
-  `<parent>/.board-upgrade-cuts`. The service account owns the sibling, with
-  mode 0700 and no extra ACL grants. The account must be able to read and
-  traverse `<parent>`. A root-owned
-  parent can stay protected, for example `root:<service-group>` at 0750.
-  If the sibling is absent, the administrator can create just that directory
-  with the printed `install -d` command after checking the exact path and its
-  ancestors for aliases. Inspect any existing directory before changing it.
-  Run the printed read, search and write checks as the service account.
+  `<parent>/.board-upgrade-cuts`. Resolve the service user and group names
+  to the reviewed UID and GID. Check that the parent and every ancestor are
+  real directories with the reviewed ownership and modes and no extra ACL
+  grants. The service account needs read and search access to the parent
+  and must have no write access. For example, use
+  `root:<service-group>` at 0750.
+  Inspect the exact sibling without following symlinks, using the printed
+  `ls -ldne` command. A dangling symlink is an existing entry. Run the printed
+  `install -d` command only if the exact entry is missing. Skip it if the
+  sibling already exists. For both cases, inspect the sibling again and
+  require a real directory owned by the reviewed service UID and GID with
+  mode 0700 and no extra ACL grants. Run the printed directory, search, and
+  write checks as the service user and group. Correct any failed check before
+  bootstrap.
   Dibs uses this location to save a verified copy before it writes new reader
   requirements. On its first start, a new protected board records its initial
   incident floor before the copy check, so it can need the sibling immediately.

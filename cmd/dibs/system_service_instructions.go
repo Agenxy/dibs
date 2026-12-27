@@ -105,29 +105,43 @@ func (p systemServicePlan) upgradeStoreInstructions() string {
 	}
 	store := boardbackup.UpgradeStore(p.dir)
 	parent := shellArg(filepath.Dir(store))
-	account, folder := shellArg(p.user), shellArg(store)
+	account, group := shellArg(p.user), shellArg(p.group)
+	serviceTest := "sudo -u " + account + " -g " + group + " /bin/test"
 	return fmt.Sprintf(`
 PRE-UPGRADE COPY DIRECTORY (not checked):
   Prepare this private sibling before bootstrap, including for a new board:
-    %s
+    %[1]s
   On its first start, a new protected board records its initial incident floor
   before startup checks whether to save a verified pre-upgrade copy.
-  The service account must be able to read and traverse the parent %s.
-  A root-owned parent can stay protected (for example root:%s, mode 0750).
-  Have an administrator inspect the parent and exact destination for aliases
-  and existing data. If the sibling is absent, prepare only that directory:
-    sudo /usr/bin/install -d -o %s -g %s -m 0700 %s
-  An existing sibling must be a real directory owned by %s, mode 0700,
-  with no extra ACL access. Check the parent and sibling as this account
-  before Load. Each command must exit zero:
-    sudo -u %s /bin/test -r %s
-    sudo -u %s /bin/test -x %s
-    sudo -u %s /bin/test -w %s
-  Preparing the sibling prevents this startup refusal without granting write
-  access to the parent. If the job is already retrying startup, boot it out
-  before correcting the directory.
-`, folder, parent, p.group, account, shellArg(p.group), folder, account,
-		account, parent, account, folder, account, folder)
+  If the job is already retrying startup, boot it out before correcting the
+  directory.
+
+  Before install, verify that user %[3]s and group %[4]s resolve to the
+  reviewed service UID and GID. Verify that the parent %[2]s and every
+  ancestor are real directories with the reviewed ownership and modes and
+  no extra ACL grants. The service account must be able to read and traverse
+  the parent and must have no write access. For example, the parent can be
+  root-owned with the service group at 0750. These checks must exit zero:
+    %[5]s -r %[2]s
+    %[5]s -x %[2]s
+    %[5]s '!' -w %[2]s
+
+  Inspect the exact sibling without following symlinks:
+    /bin/ls -ldne %[1]s
+  Run install only if the exact entry is missing. If it exists, skip install
+  and proceed to the same verification below. A dangling symlink counts as
+  an existing entry. Resolve any other inspection error before continuing.
+    sudo /usr/bin/install -d -o %[3]s -g %[4]s -m 0700 %[1]s
+
+  Verify the sibling, whether new or existing:
+    /bin/ls -ldne %[1]s
+  Require a real directory with the reviewed service UID and GID, mode 0700,
+  and no extra ACL grants. These service-user checks must also exit zero:
+    %[5]s -d %[1]s
+    %[5]s -x %[1]s
+    %[5]s -w %[1]s
+  Correct every failed check before bootstrap.
+`, shellArg(store), parent, account, group, serviceTest)
 }
 
 func (p systemServicePlan) startupInstructions() string {

@@ -76,7 +76,8 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 			board := filepath.Join(workspace, "board 'quoted' & <kept>")
 			store := shellArg(boardbackup.UpgradeStore(board))
 			account := shellArg("board_svc")
-			doctor := "sudo -u " + shellArg("board_svc") + " /usr/bin/env HOME=" + shellArg(filepath.Join(workspace, "home")) +
+			serviceTest := "sudo -u " + account + " -g " + account + " /bin/test"
+			doctor := "sudo -u " + account + " /usr/bin/env HOME=" + shellArg(filepath.Join(workspace, "home")) +
 				" DIBS_DIR=" + shellArg(board) + " " + shellArg(filepath.Join(workspace, "programs", "dibs")) + " doctor --json"
 			for _, want := range []string{
 				"Before bootstrap", shellArg(filepath.Join(board, "dibd.log")), doctor,
@@ -84,12 +85,23 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 				"On its first start, a new protected board records its initial incident floor",
 				"20 MiB", "three older files", "not a hard byte cap", "Fallback and launchd logs are not rotated",
 				"sudo /usr/bin/install -d -o " + account + " -g " + account + " -m 0700 " + store,
-				"sudo -u " + account + " /bin/test -r " + shellArg(workspace),
-				"sudo -u " + account + " /bin/test -x " + store, "sudo -u " + account + " /bin/test -w " + store,
+				"reviewed service UID and GID", "every\n  ancestor are real directories",
+				"Run install only if the exact entry is missing.", "A dangling symlink counts as",
+				"Require a real directory with the reviewed service UID and GID, mode 0700",
+				"Correct every failed check before bootstrap.",
+				serviceTest + " -r " + shellArg(workspace), serviceTest + " -x " + shellArg(workspace),
+				serviceTest + " '!' -w " + shellArg(workspace), serviceTest + " -d " + store,
+				serviceTest + " -x " + store, serviceTest + " -w " + store,
 			} {
 				if !strings.Contains(stderr.String(), want) {
 					t.Errorf("server procedure omitted %q", want)
 				}
+			}
+			inspect := "/bin/ls -ldne " + store
+			before, after := strings.Index(stderr.String(), inspect), strings.LastIndex(stderr.String(), inspect)
+			install := strings.Index(stderr.String(), "sudo /usr/bin/install -d -o "+account+" -g "+account+" -m 0700 "+store)
+			if before < 0 || install <= before || after <= install {
+				t.Error("copy-directory setup must inspect the exact sibling before and after install")
 			}
 			if strings.Contains(stderr.String(), "no built-in size cap") {
 				t.Error("printed procedure still denies the daemon's rotation policy")
