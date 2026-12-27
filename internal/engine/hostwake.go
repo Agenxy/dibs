@@ -314,12 +314,30 @@ func (e *Engine) rearmHostWakes(host string, bridge *hostBridge) {
 				continue
 			}
 			e.rearmJoinedAntigravityCheck(host, l)
-			e.rearmBlockingWake(l, now)
+			if e.owedSince(l, bridge.since) {
+				e.rearmBlockingWake(l, now)
+			}
 		}
 		e.startJoinedCodexTurnRecovery(host, bridge)
 		e.startJoinedCodexEpochCheck(host, bridge)
 		return core.Result{}
 	})
+}
+
+// owedSince reports work that was already waiting when a bridge attached.
+//
+// Mail sent after the attach found that bridge, so its own arrival handles it.
+// This scan runs a moment later on the writer: counting such mail started a
+// second wake beside the first, and an app thread could get two notices for
+// one message. The attach takes its time under the lock every bridge lookup
+// needs, so mail that found no bridge is never dated after it.
+func (e *Engine) owedSince(l *core.Agent, attached time.Time) bool {
+	for _, m := range e.state.Inbox(l.ID) {
+		if e.restartUnseenMail(l.ID, m) && m.SentAt.Before(attached) {
+			return true
+		}
+	}
+	return e.blockingNotices(l.ID) > 0
 }
 
 // failPendingLocked releases every wake waiting on this host as a failure.

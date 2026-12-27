@@ -69,16 +69,19 @@ func nativeAppSend(t *testing.T, e *Engine, ctx context.Context, sender string) 
 	return serial
 }
 
+// awaitNative waits until n inputs arrived AND their exchanges ended. The input
+// is recorded before the app answers it, so a test that finished on the input
+// alone stopped the engine mid-reply and the app fixture reported a broken pipe.
 func awaitNative(t *testing.T, s *testcodexipc.Server, n int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(s.Inputs()) >= n {
+		if len(s.Inputs()) >= n && s.Ended() >= n {
 			return
 		}
 		<-time.After(5 * time.Millisecond)
 	}
-	t.Fatalf("native inputs %d, want %d", len(s.Inputs()), n)
+	t.Fatalf("native inputs %d, ended %d, want %d", len(s.Inputs()), s.Ended(), n)
 }
 
 func TestNativeAppDeliveryEntersThroughSend(t *testing.T) {

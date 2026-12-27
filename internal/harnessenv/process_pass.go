@@ -136,7 +136,7 @@ func (p *processPass) readPath(pid int, allowFallback bool) processPath {
 		return processPath{state: processAbsent}
 	}
 	if err != nil && allowFallback {
-		procinfo.WarnFallback(procinfo.FallbackPath, pid, err)
+		reportPathFallback(pid, err)
 		path, err = processPathFallback(p.ctx, pid)
 		// The command may have raced a second incarnation change.
 		same, checkErr = nativeProcessSame(row.kernel)
@@ -154,6 +154,14 @@ func (p *processPass) readPath(pid int, allowFallback bool) processPath {
 		return processPath{state: processUnknown, err: errors.New("empty executable-path evidence")}
 	}
 	return processPath{state: processPresent, value: path}
+}
+
+// reportPathFallback records a fallback that costs a command. Where the
+// fallback only reads a file there is nothing to report.
+func reportPathFallback(pid int, err error) {
+	if pathFallbackRunsCommand {
+		procinfo.WarnFallback(procinfo.FallbackPath, pid, err)
+	}
 }
 
 // processPathFallback names a process whose executable the kernel refused, so

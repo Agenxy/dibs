@@ -5,4 +5,6 @@
 
 package harnessenv
 
+const pathFallbackRunsCommand = true
+
 var platformPathFallback = psPathFallback
