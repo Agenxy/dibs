@@ -5,6 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Joined hosts using a TLS forward can report a sustained hub outage using the
+  forward's scoped trust. A bridge keeps any matching outage receipt across the
+  update.
+- The host bridge logs changes in presenter availability and rotates its
+  private service log at the same threshold as the daemon.
+
 ### Added
 
 - Authenticated agents can read a seat's ledger-recorded opening method,

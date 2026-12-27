@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
@@ -13,10 +14,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/bridgeoutage"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/notify"
 	"github.com/agenxy/dibs/internal/privatelog"
 	"github.com/agenxy/dibs/internal/procexec"
 )
@@ -38,8 +41,21 @@ func TestJoinedForwardOutageUsesSelectedTrust(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, joinedHostMode), []byte("joined\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
+			clock := &outageFakeClock{network: true}
+			cleared := make(chan string, 1)
+			inputs := &bridgeOutageInputs{
+				clocks: clock.sample, network: clock.connected, after: clock.after,
+				post: func(context.Context, string, notify.DeliveryReceipt) error {
+					t.Error("a carried receipt allowed a duplicate outage notice")
+					return nil
+				},
+				remove: func(binding string) notify.Cleanup {
+					cleared <- binding
+					return notify.Cleanup{}
+				},
+			}
 			start := func() *bridgeOutage {
-				return newBridgeOutage(t.Context(), dir, host, nil)
+				return newBridgeOutage(t.Context(), dir, "https://"+authority, host, inputs)
 			}
 			if tc == "no trust" {
 				monitor := start()
@@ -87,8 +103,45 @@ func TestJoinedForwardOutageUsesSelectedTrust(t *testing.T) {
 				if err != nil || claimed || !monitor.state.Latched {
 					t.Fatalf("legacy attempt was not carried across the binding change: %t, %v", claimed, err)
 				}
+				monitor.observe(bridgeoutage.Lost)
+				clock.advance(bridgeoutage.Grace, 0)
+				monitor.observe(bridgeoutage.Activity)
+				clock.advance(bridgeoutage.Grace, 0)
+				monitor.observe(bridgeoutage.Activity)
+				select {
+				case binding := <-cleared:
+					if binding != previous.Binding {
+						t.Error("stable recovery withdrew a different notice")
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("stable recovery did not withdraw the old notice")
+				}
+				record, err := bridgeoutage.Inspect(dir)
+				if err != nil || record.Attempted || record.Binding != monitor.store.Binding {
+					t.Fatalf("stable recovery did not rebind the receipt: %+v, %v", record, err)
+				}
 			}
 		})
+	}
+}
+
+func TestHostHumanAvailabilityLogsChangesAndRecovery(t *testing.T) {
+	var log bytes.Buffer
+	original := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(original) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	var reason string
+	available := hostHumanAvailability(func(context.Context) (bool, string) { return reason == "", reason })
+	for _, observation := range []string{"", "disabled", "disabled", "missing", "missing", "", "", "missing"} {
+		reason = observation
+		if available(t.Context()) != (reason == "") {
+			t.Fatal("logging changed the availability decision")
+		}
+	}
+	if strings.Count(log.String(), "reason=disabled") != 1 ||
+		strings.Count(log.String(), "reason=missing") != 2 ||
+		strings.Count(log.String(), "is available again") != 1 {
+		t.Errorf("incorrect presenter state transitions: %s", &log)
 	}
 }
 

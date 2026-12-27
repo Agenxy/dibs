@@ -40,7 +40,7 @@ func (r *rotation) acquireOwnership() (bool, error) {
 	// Exactly one process rotates for its lifetime. Refused second startups
 	// only append; if an old owner exits, a nonholder retries on its next line.
 	// Never wait in a serving log handler.
-	lock, err := localtransport.OpenPrivateLock(filepath.Join(filepath.Dir(r.path), RotationLockName))
+	lock, err := localtransport.OpenPrivateLock(r.path + ".lock")
 	if err != nil {
 		return false, err
 	}

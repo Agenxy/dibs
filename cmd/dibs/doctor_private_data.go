@@ -226,13 +226,13 @@ func (d *diagnosis) willTightenSelectedIPC(root privateAuditRoot, path string, e
 }
 
 func isPrivateServiceLog(name string) bool {
-	if name == privatelog.RotationLockName {
+	if name == privatelog.RotationLockName || name == privatelog.BridgeLogName+".lock" {
 		return true // same private, one-link metadata contract, not log contents
 	}
-	if slices.Contains(privatelog.ServiceLogNames(), name) {
+	if slices.Contains(privatelog.ServiceLogNames(), name) || slices.Contains(privatelog.BridgeLogNames(), name) {
 		return true
 	}
-	return name == "host-bridge.log" || name == "backup.log" ||
+	return name == "backup.log" ||
 		(strings.HasSuffix(name, ".log") && (strings.HasPrefix(name, "dibd.fallback-") ||
 			strings.HasPrefix(name, "host-bridge.fallback-") || strings.HasPrefix(name, "backup.fallback-")))
 }
