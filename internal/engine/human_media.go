@@ -117,9 +117,6 @@ func (e *Engine) MessageAttachment(ctx context.Context, serial uint64, index int
 // HumanPutBlob stores a file the person is about to attach, as the person's
 // own agent, under the same size limit, quota and age as any attachment.
 func (e *Engine) HumanPutBlob(ctx context.Context, data []byte, mime string) (core.Result, error) {
-	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityHumanWrite); err != nil {
-		return nil, err
-	}
 	_, token, err := e.HumanAgent(ctx)
 	if err != nil {
 		return nil, err
@@ -138,9 +135,6 @@ func (e *Engine) HumanReplyFiles(
 ) (core.Result, error) {
 	if len(blobs) == 0 {
 		return nil, nil
-	}
-	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityHumanWrite); err != nil {
-		return nil, err
 	}
 	_, token, err := e.HumanAgent(ctx)
 	if err != nil {

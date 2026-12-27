@@ -37,10 +37,7 @@ func TestProtectedHumanFilesRefuseBeforePrework(t *testing.T) {
 				t.Fatalf("expected a running board without a human identity: %+v", before)
 			}
 			result, err := tc.call(ctx, e)
-			var refusal *core.Error
-			if result != nil || !errors.As(err, &refusal) || refusal.Code != "E_HUMAN_AUTHORITY" || refusal.Hint == "" {
-				t.Errorf("expected an authority refusal before file prework: result=%v error=%v", result, err)
-			}
+			assertHumanFileRefusal(t, result, err)
 			if after := humanFileAuthorityState(t, ctx, e, ledger); after != before {
 				t.Errorf("refused file work changed identity, board, transfer or ledger state: before=%+v after=%+v", before, after)
 			}
@@ -48,6 +45,89 @@ func TestProtectedHumanFilesRefuseBeforePrework(t *testing.T) {
 				t.Errorf("refused file work probed disk space or staged bytes: free=%d put=%d", free, put)
 			}
 		})
+	}
+}
+
+// A valid question and attachment can reach the writer's existing bearer
+// refusal even without the early check. A cold identity cache distinguishes
+// that late refusal from denying the call before it even resolves the human.
+func TestProtectedHumanFileReplyRefusesValidInputBeforeIdentityLookup(t *testing.T) {
+	store := &humanFileProbeStore{memBlobs: newMemBlobs()}
+	e, ledger, ctx := newHumanFileAuthorityFixture(t, store, true)
+	human, _, err := e.HumanAgent(ctx)
+	if err != nil || human == "" {
+		t.Fatalf("create the fixture recipient: %v", err)
+	}
+	worker, err := e.Do(ctx, &core.Op{Kind: core.OpRegister, Name: "file-fixture-asker"})
+	token, _ := worker["token"].(string)
+	if err != nil || token == "" {
+		t.Fatalf("register the fixture asker: %v", err)
+	}
+	file, err := e.PutBlob(ctx, token, []byte("an attachment for the fixture"), "", "text/plain")
+	blob, _ := file["blob"].(string)
+	if err != nil || !core.ValidBlobID(blob) {
+		t.Fatalf("stage the fixture attachment: %v", err)
+	}
+	ask, err := e.Do(ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: token, To: human, MsgType: core.MsgQuestion,
+		Body: "fixture question", Attachments: []core.Attachment{{Blob: blob}},
+	})
+	serial, _ := ask["msg_serial"].(uint64)
+	if err != nil || serial == 0 {
+		t.Fatalf("send the fixture question: %v", err)
+	}
+	input, err := e.query(ctx, func() core.Result {
+		m := e.state.Messages[serial]
+		e.human.mu.Lock()
+		e.human.agent, e.human.token = "", ""
+		e.human.mu.Unlock()
+		return core.Result{
+			"valid": m != nil && m.To == human && e.state.BlobAccessible(blob, human),
+		}
+	})
+	if err != nil || input["valid"] != true {
+		t.Fatalf("fixture lacks a question and attachment accessible to the recipient: %v", err)
+	}
+	before := humanFileAuthorityState(t, ctx, e, ledger)
+	if before.human != human || before.cached {
+		t.Fatalf("fixture did not start with a real recipient and a cold cache: %+v", before)
+	}
+	free, put := store.freeCalls.Load(), store.putCalls.Load()
+	result, err := e.HumanReplyFiles(ctx, serial, []string{blob}, "fixture-valid-reply")
+	assertHumanFileRefusal(t, result, err)
+	if after := humanFileAuthorityState(t, ctx, e, ledger); after != before {
+		t.Errorf("valid protected reply performed identity or file prework: before=%+v after=%+v", before, after)
+	}
+	if store.freeCalls.Load() != free || store.putCalls.Load() != put {
+		t.Error("valid protected reply called the store")
+	}
+}
+
+func TestEmptyHumanFileReplyNeedsNoAuthorityOrWriter(t *testing.T) {
+	store := &humanFileProbeStore{memBlobs: newMemBlobs()}
+	state := core.NewState("authority-files-empty-fixture", core.DefaultLimits())
+	ledger := &memLedger{}
+	e := NewWithHumanAuthorityForTest(state, ledger, deadProber{},
+		core.HumanAuthorityPolicy{Protected: true, BoardID: "authority-files-empty-fixture", Generation: 1})
+	e.SetBlobs(store)
+	// Leave the loop stopped: a lookup cannot complete, even for an empty ID.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	result, err := e.HumanReplyFiles(ctx, 1, nil, "fixture-empty-reply")
+	if result != nil || err != nil {
+		t.Fatalf("empty reply should return without querying the writer: result=%v error=%v", result, err)
+	}
+	if state.Serial != 0 || len(state.Agents) != 0 || len(state.Messages) != 0 || len(state.Blobs) != 0 ||
+		len(ledger.ops) != 0 || store.freeCalls.Load() != 0 || store.putCalls.Load() != 0 {
+		t.Fatal("empty reply performed identity, ledger, or file work")
+	}
+}
+
+func assertHumanFileRefusal(t *testing.T, result core.Result, err error) {
+	t.Helper()
+	var refusal *core.Error
+	if result != nil || !errors.As(err, &refusal) || refusal.Code != "E_HUMAN_AUTHORITY" || refusal.Hint == "" {
+		t.Errorf("expected an authority refusal before file prework: result=%v error=%v", result, err)
 	}
 }
 
@@ -150,6 +230,7 @@ func newHumanFileAuthorityFixture(t *testing.T, store Store, protected bool) (*E
 
 type humanFileState struct {
 	human                                     string
+	cached                                    bool
 	serial, transferNext                      uint64
 	agents, blobs, messages, records, staging int
 }
@@ -158,8 +239,11 @@ func humanFileAuthorityState(t *testing.T, ctx context.Context, e *Engine, ledge
 	t.Helper()
 	var state humanFileState
 	if _, err := e.query(ctx, func() core.Result {
+		e.human.mu.Lock()
+		cached := e.human.agent != "" || e.human.token != ""
+		e.human.mu.Unlock()
 		state = humanFileState{
-			human: e.humanIdentityLocked(), serial: e.state.Serial, transferNext: e.transferNext,
+			human: e.humanIdentityLocked(), cached: cached, serial: e.state.Serial, transferNext: e.transferNext,
 			agents: len(e.state.Agents), blobs: len(e.state.Blobs), messages: len(e.state.Messages),
 			records: len(ledger.ops), staging: len(e.transfers),
 		}
