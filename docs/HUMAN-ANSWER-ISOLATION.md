@@ -301,7 +301,7 @@ production cutover is authorized by this document.
 ## Stage-one ingress inventory: B1 plus B2 draft
 
 Production protection remains OFF. B1 implements the listed shared engine/MCP
-boundaries. B2-WIRED marks relay HTTP entry checks added in the B2 draft; B2 as
+boundaries. B2-WIRED marks adapter entry checks added in the B2 draft; B2 as
 a whole is unfinished. The remaining HTTP/native/file work and store-order
 qualification precede C's remaining grouped real-surface refusal controls.
 
@@ -317,9 +317,22 @@ existing OFF-mode property, not a new protected-rule proof. Native file/presence
 attestation, Linux runtime, independent H/T enrollment and remaining B2 routes
 are not qualified by these controls.
 
+The native HTTP group classifies fixed read, answer/upload and device actions
+before the handler's cached-peer checks, code-identity verification, body decode
+or downstream identity/file/session work. The owner-authenticated listener still
+acquires kernel connection evidence **before HTTP dispatch**, outside the writer;
+this change neither skips nor moves that work. Kernel/code identity alone remains
+legacy evidence, not independent enrollment.
+Its pre-implementation baseline has observed failures for seven unknown-peer
+HTTP cases on Linux and macOS, plus seven macOS owner-socket cases with a
+substituted code-identity verifier. The owner-socket fixture asserts its kernel
+connection evidence before testing the real handlers. It does not qualify the
+installed notifier, independent H/T, cross-UID custody or native UX. The
+native wiring is present and disabled.
+
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
-that earlier adapter work is admitted. B2-WIRED means that relay handler now
-checks before body/password/key/nonce/session work; it is not H/T proof or
+that earlier adapter work is admitted. B2-WIRED means that adapter now checks
+before the prework stated in its row; qualification remains separate. It is not H/T proof or
 completion of B2. B2 means not yet covered there; C means
 deferred custody/restore qualification. FACTORY is recipient/delivery machinery,
 not permission to act as the person. OBSERVE/SETUP/COORD are explicitly not
@@ -386,8 +399,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.HumanRelays` | OBSERVE | Relay count, not authority. |
 | `engine.Engine.HumanUploadLimits` | OBSERVE | Configuration limits only. |
 | `engine.Engine.HumanTouch` | B2 | Browser attribution/activity path. |
-| `engine.Engine.HumanPutBlob` | B2 | Admission before blob/file work. |
-| `engine.Engine.HumanReplyFiles` | B2 | Admission before attachment work. |
+| `engine.Engine.HumanPutBlob` | B2-WIRED | Admission before blob/file work. |
+| `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
 | `engine.Engine.NativeHumanQueue` | B2 | Native read authority, not only answer admission. |
 | `engine.Engine.NativeHumanMessage` | B2 | Native private-message read. |
 | `engine.Engine.AttachHumanRelay` | B2 | Relay attachment needs admitted session. |
@@ -417,15 +430,15 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.humanAPI.initialHumanNotices` | B2 | Initial projection/delivery side effects. |
 | `dibd.humanAPI.answer` | B2-WIRED | Before session/key lookup, revocation or answer work. |
 | `dibd.humanAPI.delivery` | B2-WIRED | Before session/key lookup or receipt attribution. |
-| `dibd.nativeHumanAPI.attest` | B2 | Existing peer attestation is not independent H/T enrollment. |
-| `dibd.nativeHumanAPI.message` | B2 | Native message/queue reads. |
-| `dibd.nativeHumanAPI.answer` | B2 | Engine answer covered; earlier transport/body work pending. |
-| `dibd.nativeHumanAPI.media` | B2 | Native media reads. |
-| `dibd.nativeHumanAPI.upload` | B2 | Admission before file writes. |
-| `dibd.nativeHumanAPI.deviceRequest` | B2 | Native device-admin request boundary. |
-| `dibd.nativeHumanAPI.grantDevice` | B2 | Key-store write. |
-| `dibd.nativeHumanAPI.listDevices` | B2 | Key-store read. |
-| `dibd.nativeHumanAPI.revokeDevice` | B2 | Store removal and session revocation. |
+| `dibd.nativeHumanAPI.attest` | B2-WIRED | Fixed action admitted before handler peer checks/code verification; listener evidence still precedes HTTP. |
+| `dibd.nativeHumanAPI.message` | B2-WIRED | Native-read admission before peer checks, decode or message/queue lookup. |
+| `dibd.nativeHumanAPI.answer` | B2-WIRED | Native-answer admission before peer checks, decode, lookup, answer or files. |
+| `dibd.nativeHumanAPI.media` | B2-WIRED | Native-read admission before peer checks, decode or attachment reads. |
+| `dibd.nativeHumanAPI.upload` | B2-WIRED | Native-answer admission before peer checks, decode, identity or blob work. |
+| `dibd.nativeHumanAPI.deviceRequest` | B2-WIRED | Native-device admission before peer checks and body decode. |
+| `dibd.nativeHumanAPI.grantDevice` | B2-WIRED | Common device request admits before key-store write. |
+| `dibd.nativeHumanAPI.listDevices` | B2-WIRED | Common device request admits before key-store read. |
+| `dibd.nativeHumanAPI.revokeDevice` | B2-WIRED | Common device request admits before store removal and session revocation. |
 | `dibd.authGate.wrap` | B2 | Inline bootstrap/redemption, board and admin classification. |
 | `dibd.authGate.adminHash` | B2 | Password-store reads remain outside writer and after admission. |
 | `dibd.authGate.mintBootstrap` | B2 | Legacy token issuance. |
@@ -485,13 +498,13 @@ claim that future semantic entry points can be discovered statically.
 | `route:GET /api/human/stream` | B2-WIRED | Before session lookup/stream attachment. |
 | `route:POST /api/human/answer` | B2-WIRED | Before session lookup/revocation/answer. |
 | `route:POST /api/human/delivery` | B2-WIRED | Before session lookup/receipt. |
-| `route:POST /api/human/native/message` | B2 | Native read/queue proof. |
-| `route:POST /api/human/native/answer` | B2 | Native answer proof before engine method. |
-| `route:POST /api/human/native/media` | B2 | Native media read. |
-| `route:POST /api/human/native/upload` | B2 | Native file write. |
-| `route:POST /api/human/native/devices` | B2 | Device enrollment/store write. |
-| `route:POST /api/human/native/devices/list` | B2 | Device store read. |
-| `route:POST /api/human/native/devices/revoke` | B2 | Device/session revocation. |
+| `route:POST /api/human/native/message` | B2-WIRED | Admission before native peer checks and private read/queue work. |
+| `route:POST /api/human/native/answer` | B2-WIRED | Admission before native peer checks and answer/file work. |
+| `route:POST /api/human/native/media` | B2-WIRED | Admission before native peer checks and media reads. |
+| `route:POST /api/human/native/upload` | B2-WIRED | Admission before native peer checks and file staging. |
+| `route:POST /api/human/native/devices` | B2-WIRED | Admission before native peer checks and key-store write. |
+| `route:POST /api/human/native/devices/list` | B2-WIRED | Admission before native peer checks and key-store read. |
+| `route:POST /api/human/native/devices/revoke` | B2-WIRED | Admission before native peer checks and store/session revocation. |
 | `route:GET /api/hosts` | COORD | Existing host metadata transport. |
 | `route:GET /api/client-transports` | COORD | Transport diagnostics, not human proof. |
 | `route:POST /api/wake-result` | COORD | Existing enrolled-host wake receipt. |

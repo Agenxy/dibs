@@ -84,6 +84,7 @@ func (s *State) applyAdoptAgent(op *Op, l *Agent, now time.Time) (Result, []Even
 	if op.AdoptionRecovery {
 		evs = append(evs, s.completeAdoption(from, into, now)...)
 	}
+	s.recordSeatHold(op, into, "adoption")
 	serial := s.finish(&evs, now)
 	return Result{
 		"ok": true, "from": from.ID, "into": into.ID, "messages": moved,

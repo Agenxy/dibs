@@ -599,6 +599,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 				// token came back to life. A rotated credential returning from the
 				// dead is the worst shape this can take, and the documented
 				// nonce-recovery path is exactly the case it broke.
+				s.recordSeatHold(op, l, "nonce")
 				evs := []Event{{Type: "agent.reattached", Agent: l.ID, Data: map[string]any{
 					"via": "nonce",
 				}}}
@@ -734,6 +735,7 @@ func (s *State) applyRegister(op *Op, now time.Time) (Result, []Event, error) {
 	if nonce != "" {
 		s.Nonces[nonce] = id
 	}
+	s.recordSeatHold(op, l, "register")
 	evs = append(evs, Event{Type: "agent.registered", Agent: id, Data: map[string]any{
 		"name": op.Name, "kind": kind, "description": op.Description,
 	}})
@@ -1756,12 +1758,14 @@ func (s *State) applyRespond(l *Agent, op *Op, now time.Time) (Result, []Event, 
 	}
 	if st == MsgStateApproved && m.Recovery != nil {
 		recovered, events := s.applyRecovery(m.Recovery, op.RecoveryActor, op.RecoveryDeclarationTimes, now)
+		s.recordSeatHold(op, s.Agents[m.Recovery.Into], "recovery")
 		res["recovered"] = recovered
 		evs[0].Data["recovered_from"], evs[0].Data["recovered_into"] = m.Recovery.From, m.Recovery.Into
 		evs = append(evs, events...)
 	}
 	if st == MsgStateApproved && m.Merge != nil {
 		merged, events := s.mergeSupported(m.Merge.From, m.Merge.Into, op.MergeActor, now)
+		s.recordSeatHold(op, s.Agents[m.Merge.Into], "merge")
 		closed, err := s.resolveMergeAdoptions(op, m.Merge.From, m.Merge.Into, now)
 		if err != nil {
 			return nil, nil, err

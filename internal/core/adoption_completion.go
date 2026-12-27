@@ -25,6 +25,7 @@ func (s *State) applyRequestedAdoption(
 		m.PriorAdoptionSerial = 0 // this approval performed a fresh move
 		evs = append(evs, s.completeAdoption(from, into, now)...)
 	}
+	s.recordSeatHold(op, into, "adoption")
 	return append(evs, Event{
 		Type: "agent.updated", Agent: into.ID,
 		Data: map[string]any{"adopted_from": from.ID, "messages": moved, "via": "approved_request"},

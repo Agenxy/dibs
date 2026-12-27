@@ -274,8 +274,10 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// release_session: whether THIS update gives up the caller's own session
 		// bindings. The repair for a binding that is already wrong, and only ever
 		// the caller's own, so it can strand nothing but itself.
-		"release_session": true,
-		"bind_if_unbound": true,
+		"release_session":     true,
+		"close_session_route": true, // one-way session route closure
+		"record_seat_hold":    true, // additive observation changes no historic fold
+		"bind_if_unbound":     true,
 		// v7_semantics: which version's fold semantics this op was written
 		// under. Two v0.0.7 repairs changed what an existing op does, so
 		// replaying an older ledger through them would reconstruct a different
@@ -512,7 +514,12 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preRetentionOp := map[string]bool{}
 	preFoldOp := map[string]bool{}
 	preHumanBindingOp := map[string]bool{}
+	preSeatHoldOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "record_seat_hold" || key == "close_session_route" {
+			continue
+		}
+		preSeatHoldOp[key] = true
 		if key == "human_binding" {
 			continue
 		}
@@ -543,6 +550,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		default:
 			legacyOp[key] = true
 		}
+	}
+	if got := fingerprint(preSeatHoldOp); got != "sha256:3f2b1bc3407ae1c3" {
+		t.Fatalf("existing op tags changed with seat hold: %s", got)
 	}
 	if got := fingerprint(preHumanBindingOp); got != frozenPreHumanBindingOpFingerprint {
 		t.Fatalf("pre-operator-binding op tags changed: %s", got)
@@ -618,7 +628,7 @@ const (
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
 	// Fold inputs add one more; the complete #908 vocabulary stays independent.
-	frozenOpFingerprint                = "sha256:3f2b1bc3407ae1c3"
+	frozenOpFingerprint                = "sha256:4fc1747de1b9c860"
 	frozenPreHumanBindingOpFingerprint = "sha256:9485ed0a6816ec3c"
 	frozenEnvelopeFingerprint          = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the

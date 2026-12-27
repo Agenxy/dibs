@@ -1994,9 +1994,34 @@ an unfinished request and maps its tracked task to `cancelled`, with a factual
 result and optional replacement reference. Task listeners publish this terminal
 snapshot and stop following it. Neither operation stops an agent process.
 
-**Tools (65).** All take `token` except `register`, `resume`,
+**Tools (66).** All take `token` except `register`, `resume`,
 `hook_poll` and `guard_path` (the last two are lifecycle-hook surfaces and have
 no token to give: see SECURITY.md).
+
+`seat_status(token, agent)` is read-only and accepts an ordinary agent token
+and one stable agent ID or unambiguous name. It fails with a corrective hint
+when the agent is missing or the name is ambiguous. Its fields are:
+
+| Field | Meaning |
+|---|---|
+| `agent_id`, `created_serial` | Stable seat ID and the ledger serial of this incarnation. |
+| `last_opened_by` | `register`, `nonce`, `resume`, `session_id`, `merge`, `recovery`, `adoption`, `credential_rotation`, `operator_binding`, or `unknown`. |
+| `last_opened_serial`, `generation` | The serial and count of recorded openings for this incarnation. The first recorded opening is generation 1. Both fields are 0 when the last opening was not recorded. |
+| `session_route` | `open` when the core rule can use a known binding, `closed` when a nonce is required or the seat cannot reattach by session, and `unknown` when no binding establishes that route. Host, role and other admission rules still apply. |
+
+The writer records opening metadata in the same transition that opens or
+changes the seat. Merges and approved transfers count on the receiving seat.
+An unchanged registration retry and an approval acknowledging an already
+completed adoption do not count. Old operations without a recorded opening
+leave it unknown. Replay and compaction preserve the record. These fields
+describe the method and give no evidence about who holds the seat. Using a
+copied token or nonce does not identify the person using it.
+
+`update(close_session_route:true)` makes an existing generated nonce required
+for self-service recovery. Keep the saved nonce before closing: the choice is
+one-way and leaves any wake binding in place. A seat with no nonce gets a
+corrective refusal. Coordinator and operator recovery remain available. The
+writer fences older readers before the first recorded opening or closure.
 
 `service_senders(token, action, service?, name?, recipients?, may_alert_human?)` is admin-only
 add/remint/list/revoke for background producers. Add always generates a random
@@ -2852,7 +2877,7 @@ binaries (`dibd` and `dibs`) both CGO_ENABLED=0 and byte-reproducible.
 ledgered wake transitions; ephemeral + persistent agents; resume; awareness gate
 per activation; mailbox (full state machine, read_mail, op_id dedup,
 dormant-recipient semantics); claims (§9 matrix); bounded liveness with bounded
-restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (65 tools);
+restart grace; limits incl. state GC; MCP 2026-07-28 dual-version surface (66 tools);
 local access secret + Origin validation; CLI (board/messages/log/verify/mcp-config);
 SSE web board; static binaries (`dibd` + `dibs`, no cgo, no runtime deps).
 

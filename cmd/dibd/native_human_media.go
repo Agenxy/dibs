@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/agenxy/dibs/internal/core"
 )
 
 const nativeHumanImageLimit = 16 << 20
 
 func (h *nativeHumanAPI) media(w http.ResponseWriter, r *http.Request) {
-	if !h.attest(w, r) {
+	if !h.attest(w, r, core.HumanAuthorityNativeRead) {
 		return
 	}
 	var req struct {
@@ -57,7 +59,7 @@ func (h *nativeHumanAPI) media(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *nativeHumanAPI) upload(w http.ResponseWriter, r *http.Request) {
-	if !h.attest(w, r) {
+	if !h.attest(w, r, core.HumanAuthorityNativeAnswer) {
 		return
 	}
 	maxBytes, _ := h.eng.HumanUploadLimits()

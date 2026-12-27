@@ -104,7 +104,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing those three names restores 9ce55600576057b6.
 	// Operator binding adds State.HumanBinding and the three HumanBinding fields.
 	// Removing just those four names restores e1a205c4585a05a8.
-	const want = "sha256:7615fe6a5bb74e19"
+	// Seat observations add Agent.SeatHold and its three fields.
+	// Removing just those four names restores 7615fe6a5bb74e19.
+	const want = "sha256:b9cf7d9ac47d7405"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -116,6 +118,10 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 			"Keep the old Go name, or make the daemon refuse old snapshots on purpose. "+
 			"An ADDED field is safe: update the fingerprint.\n%s",
 			got, want, strings.Join(sorted, "\n"))
+	}
+	removeSeatHoldSnapshotFields(names)
+	if got := fingerprint(names); got != "sha256:7615fe6a5bb74e19" {
+		t.Fatalf("existing snapshot fields changed with seat hold: %s", got)
 	}
 	removeHumanBindingSnapshotFields(names)
 	if got := fingerprint(names); got != "sha256:e1a205c4585a05a8" {
@@ -135,6 +141,7 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	names := map[string]bool{}
 	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
+	removeSeatHoldSnapshotFields(names)
 	removeHumanBindingSnapshotFields(names)
 	removeIncidentSnapshotFields(names)
 	removeAgentCredentialSnapshotFields(names)
@@ -152,6 +159,12 @@ func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	}
 	if got := fingerprint(names); got != "sha256:e7d01893e10ca61d" {
 		t.Fatalf("non-service snapshot fields changed: %s", got)
+	}
+}
+
+func removeSeatHoldSnapshotFields(names map[string]bool) {
+	for _, name := range []string{"core.Agent.SeatHold", "core.SeatHold.Method", "core.SeatHold.Serial", "core.SeatHold.Generation"} {
+		delete(names, name)
 	}
 }
 

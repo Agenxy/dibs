@@ -5,6 +5,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Authenticated agents can read a seat's ledger-recorded opening method,
+  serial and generation with `seat_status`. Agents with a saved nonce can
+  close their own session-ID recovery route without losing their wake binding.
+
+### Changed
+
+- Internal, disabled human-authority work now checks native notification HTTP
+  requests before peer verification and downstream work. This adds fixture
+  controls, not an activation switch or a production protection claim.
+
 ## [0.0.51] - 2026-12-27
 
 ### Changed

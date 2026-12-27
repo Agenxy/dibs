@@ -141,7 +141,14 @@ func humanRefuse(w http.ResponseWriter, status int, why, hint string) {
 // independent helper/seat proof. Admit in the HTTP goroutine before decoding,
 // password/key-file I/O or nonce/session changes. Production remains OFF.
 func (h *humanAPI) admitAuthority(w http.ResponseWriter, action core.HumanAuthorityAction) bool {
-	err := h.eng.AdmitLegacyHumanAuthority(action)
+	return admitLegacyHumanAuthority(w, h.eng, action)
+}
+
+// Share the adapter's refusal encoding without moving credential, kernel or
+// code-identity verification onto the writer. Existing doors still present
+// legacy evidence; none enrolls an independent helper/seat by reaching here.
+func admitLegacyHumanAuthority(w http.ResponseWriter, eng *engine.Engine, action core.HumanAuthorityAction) bool {
+	err := eng.AdmitLegacyHumanAuthority(action)
 	if err == nil {
 		return true
 	}
