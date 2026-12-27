@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.14
+          version: 2026.12.20
           experimental: true
       - name: closed repository, exact candidate, unique tag; refuse before build/sign
         run: go run ./tools/releaseflow -phase full-publication-validate

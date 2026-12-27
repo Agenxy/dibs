@@ -25,7 +25,7 @@ bun = "1.5.0"
 # A release chain that has never been run is a claim, not a guarantee, and the
 # docs/INSTALL.md advertises reproducible builds + cosign + SBOM as facts.
 # Declarative cask steps support the current GoReleaser schema.
-goreleaser = "2.20.6"
+goreleaser = "2.20.7"
 syft = "1.58.0"
 # Cosign 3, matching the --bundle signing config in .goreleaser.yml.
 #
