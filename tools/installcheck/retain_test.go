@@ -82,6 +82,14 @@ func TestInstallcheckCommandRetainsLastAdmittedWriter(t *testing.T) {
 		}
 	})
 	t.Run("space demand refuses before copying", func(t *testing.T) {
+		if runtime.GOOS != "darwin" {
+			// The safe control is an unreadable optional file, and only a Mac
+			// install has one. An unreadable dibs or dibd stops the command
+			// before the space check; a readable one would fill the disk if
+			// the check were gone. The check itself is tested on every system
+			// by TestRetainedRecordBoundsAndSpaceRefusal.
+			t.Skip("no optional payload file on this system to carry the demand")
+		}
 		if os.Geteuid() == 0 {
 			t.Skip("root bypasses mode 000: this sparse control must be unreadable to bound its I/O safely")
 		}

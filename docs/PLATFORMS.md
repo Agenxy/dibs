@@ -1,6 +1,8 @@
 ## Platform
 
-The complete CI gate, including the desktop end-to-end suites, runs on macOS.
+The complete CI gate, including the desktop parts, runs on macOS. The
+`linux-e2e` job runs the end-to-end suites on Linux: panel, web, claim guard,
+spaces, wake commands, joined machines and the human actions.
 The native Linux `linux` job runs the race suite and the kernel peer-identity
 test. Require `linux` alongside `gate` in the main branch ruleset.
 

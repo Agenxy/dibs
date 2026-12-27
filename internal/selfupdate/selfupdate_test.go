@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -402,4 +403,14 @@ func tarball(t *testing.T, files map[string]string) []byte {
 		t.Fatal(err)
 	}
 	return []byte(buf.String())
+}
+
+// The Linux archive carries the Mac files; a Linux install must not.
+func TestOnlyAMacInstallsTheMacFiles(t *testing.T) {
+	if got := payloadFor("linux"); !slices.Equal(got, []string{"dibs", "dibd"}) {
+		t.Errorf("linux payload = %v", got)
+	}
+	if got := payloadFor("darwin"); !slices.Equal(got, KnownPayload()) || len(got) != 4 {
+		t.Errorf("darwin payload = %v", got)
+	}
 }
