@@ -429,15 +429,16 @@ func TestHumanPresenterConcurrentAttachAndSendKeepsOneSettlement(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := make(chan struct{})
-			attached := make(chan (<-chan HumanNotice), 1)
+			type attachment struct {
+				feed <-chan HumanNotice
+				err  error
+			}
+			attached := make(chan attachment, 1)
 			go func() {
 				<-start
 				feed, detach, relayAttachErr := e.AttachHumanRelay()
-				if relayAttachErr != nil {
-					t.Fatal(relayAttachErr)
-				}
 				defer detach()
-				attached <- feed
+				attached <- attachment{feed: feed, err: relayAttachErr}
 				<-ctx.Done()
 			}()
 			close(start)
@@ -445,7 +446,11 @@ func TestHumanPresenterConcurrentAttachAndSendKeepsOneSettlement(t *testing.T) {
 			serial := sent["msg_serial"].(uint64)
 			var feed <-chan HumanNotice
 			select {
-			case feed = <-attached:
+			case result := <-attached:
+				if result.err != nil {
+					t.Fatal(result.err)
+				}
+				feed = result.feed
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
