@@ -10,6 +10,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The test gate checks engine call paths for attempts to acquire a mutex
   already held by the caller.
 - CI runs the end-to-end suites on Linux as well as macOS.
+- Internal, disabled human-authority work now checks native notification HTTP
+  requests before peer verification and downstream work. This adds fixture
+  controls, not an activation switch or a production protection claim.
 
 ### Fixed
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/humanask"
 	"github.com/agenxy/dibs/internal/localtransport"
@@ -36,7 +37,14 @@ func registerNativeHumanAPI(mux *http.ServeMux, eng *engine.Engine, human *human
 	return h
 }
 
-func (h *nativeHumanAPI) attest(w http.ResponseWriter, r *http.Request) bool {
+func (h *nativeHumanAPI) attest(w http.ResponseWriter, r *http.Request, action core.HumanAuthorityAction) bool {
+	// A current installed peer is not an independently enrolled source.
+	// The listener has already acquired kernel connection evidence off-writer.
+	// Classify at the handler, never from JSON, and admit before inspecting
+	// that evidence, code-identity checks or downstream body/file/session work.
+	if !admitLegacyHumanAuthority(w, h.eng, action) {
+		return false
+	}
 	audit := localtransport.PeerAuditToken(r.Context())
 	if !localtransport.IsLocal(r.Context()) || len(audit) != 32 {
 		humanRefuse(w, http.StatusUnauthorized, "no native peer audit token",
@@ -62,7 +70,7 @@ type nativeHumanRequest struct {
 }
 
 func (h *nativeHumanAPI) message(w http.ResponseWriter, r *http.Request) {
-	if !h.attest(w, r) {
+	if !h.attest(w, r, core.HumanAuthorityNativeRead) {
 		return
 	}
 	var req nativeHumanRequest
@@ -100,7 +108,7 @@ func (h *nativeHumanAPI) message(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *nativeHumanAPI) answer(w http.ResponseWriter, r *http.Request) {
-	if !h.attest(w, r) {
+	if !h.attest(w, r, core.HumanAuthorityNativeAnswer) {
 		return
 	}
 	var req nativeHumanRequest

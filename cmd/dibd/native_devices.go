@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/humankey"
 )
 
@@ -65,7 +66,7 @@ func deviceView(k humankey.Key) nativeDevice {
 // another board is refused, never applied here.
 func (h *nativeHumanAPI) deviceRequest(w http.ResponseWriter, r *http.Request) (nativeDeviceRequest, bool) {
 	var req nativeDeviceRequest
-	if !h.attest(w, r) || !decodeBody(w, r, &req) {
+	if !h.attest(w, r, core.HumanAuthorityNativeDevices) || !decodeBody(w, r, &req) {
 		return req, false
 	}
 	if req.Node != h.eng.NodeID() {
