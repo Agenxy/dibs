@@ -15,15 +15,19 @@ func (e *Engine) senderQueuedNoticeWithToolWait(
 	return text
 }
 
-// Read-time advice uses the same verified activity evidence as contact
-// deferral. It neither schedules a wake nor asserts that approval is required.
+// The advice uses the same verified activity evidence as contact deferral. It
+// neither schedules a wake nor asserts that approval is required.
+//
+// It is also composed into socket notices, and buildWakePlan does that with
+// e.wakers.mu held. So it reads only what the writer owns: taking that lock
+// here parks the writer for good, and every call to the board times out.
 func (e *Engine) senderToolWaitNote(recipient string, started, now time.Time) string {
 	l := e.state.Agents[recipient]
 	if l == nil {
 		return ""
 	}
-	turn := e.retainedQueueTurn(l)
-	if !turn.StartedAt.Equal(started) || !e.recentWakeTurn(turn, now) ||
+	turn := e.runningSenderWakeTurn(l, now)
+	if !turn.StartedAt.Equal(started) ||
 		turn.OpenToolCallAt.IsZero() || now.Sub(turn.OpenToolCallAt) < 30*time.Minute {
 		return ""
 	}
