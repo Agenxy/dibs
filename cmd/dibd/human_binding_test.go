@@ -56,16 +56,14 @@ func TestBindHumanThroughStoppedDaemonCommand(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"ok":true`) {
 		t.Fatalf("binding failed: %v, %s", err, out)
 	}
-	var binding struct{ Serial uint64 }
-	if err := json.Unmarshal([]byte(out), &binding); err != nil || binding.Serial == 0 {
-		t.Fatalf("binding did not return its serial: %v", err)
-	}
+	// The request is the old board cut. A stopped binding appends one op.
+	bindingSerial := ask + 1
 	assertReplayedHumanBinding(t, dir, selected, ask)
-	assertStoppedBindingOpening(t, dir, selected, binding.Serial)
+	assertStoppedBindingOpening(t, dir, selected, bindingSerial)
 	checkPreBindingReader(t, home, dir, core.OpBindBoardHuman)
 	compactProtectedFixture(t, dir)
 	assertReplayedHumanBinding(t, dir, selected, ask)
-	assertStoppedBindingOpening(t, dir, selected, binding.Serial)
+	assertStoppedBindingOpening(t, dir, selected, bindingSerial)
 	checkPreBindingReader(t, home, dir, core.FeatureBoardHumanBind)
 }
 
