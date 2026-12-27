@@ -7,12 +7,17 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- The test gate checks engine call paths for attempts to acquire a mutex
-  already held by the caller.
-- CI runs the end-to-end suites on Linux as well as macOS.
 - Internal, disabled human-authority work now checks native notification HTTP
   requests before peer verification and downstream work. This adds fixture
   controls, not an activation switch or a production protection claim.
+
+## [0.0.51] - 2026-12-27
+
+### Changed
+
+- The test gate checks engine call paths for attempts to acquire a mutex
+  already held by the caller.
+- CI runs the end-to-end suites on Linux as well as macOS.
 
 ### Fixed
 
@@ -21,6 +26,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   confirmation fails, the warning gives the query error or the two build
   versions. Recovery before the copy is published also uses the readiness
   address to confirm the previous build is serving.
+- After a daemon restart, `events_since` and `await_events` report
+  `E_CURSOR_TOO_OLD` for an older position from the first call. Until the first
+  new event they returned an empty answer, so a caller could miss that earlier
+  events were lost.
 - On Linux, an upgrade of an install made from the release archive keeps the
   serving build for the next upgrade. It failed with `fork/exec
   /usr/bin/ditto` because the archive also carries the Mac app. Linux
@@ -29,6 +38,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   executable path belongs to another user, such as `sshd`.
 - A message that arrives just as another computer connects no longer wakes
   its ChatGPT recipient twice.
+- Dibs keeps counting a ChatGPT agent's consecutive failed turns when it
+  starts watching during a turn. The count restarted at one, so an agent
+  failing at every wake could stay below the three failures that report it
+  as stuck.
 
 ## [0.0.50] - 2026-12-26
 
