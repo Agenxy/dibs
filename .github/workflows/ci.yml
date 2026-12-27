@@ -29,20 +29,8 @@ jobs:
   # Job-level exclusion keeps normal main/PR/fork triggers and check names intact.
   gate:
     if: github.repository != 'Agenxy/dibs-release-rehearsal'
-    # macOS only, deliberately, and this is narrower than it was.
-    #
-    # internal/liveness inspects other processes by shelling out to `ps`, and
-    # the flags it needs. `ps eww -p` for a process's environment, `ps -axo`
-    # for the table: are BSD spellings whose GNU equivalents differ. None of
-    # that has been verified on a GNU userland. Running the suite on Linux
-    # anyway would not have made it work; it would only have made the badge
-    # report a platform nobody had tested, and a red badge on an untouched
-    # repository teaches a passer-by that the project is broken rather than
-    # that it is honest about its scope.
-    #
-    # The cross-compile step below still builds every target, so "it compiles
-    # for Linux" stays proven on every push. What is not claimed is that it
-    # BEHAVES there. CONTRIBUTING.md says what evidence a patch would need.
+    # The complete gate, with the desktop parts only macOS has. `linux` and
+    # `linux-e2e` below run the Go tests and the end-to-end suites on Linux.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -16,6 +16,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,8 +42,28 @@ const maxAsset = 256 << 20
 // published archive for several versions.
 var payload = []string{"dibs", "dibd", "dibs-presence", "Dibs.app"}
 
-// Payload is what an install consists of.
-func Payload() []string { return append([]string(nil), payload...) }
+// macOnly names the payload no other system can run.
+var macOnly = []string{"dibs-presence", "Dibs.app"}
+
+// Payload is what an install consists of on this machine.
+//
+// EVERY ARCHIVE CARRIES THE MAC FILES, the Linux ones included, so their
+// presence says nothing about the platform. Installing them on Linux made
+// every later upgrade there fail to keep the serving build: the copy found a
+// Dibs.app and ran ditto, which exists only on macOS.
+func Payload() []string {
+	return payloadFor(runtime.GOOS)
+}
+
+func payloadFor(goos string) []string {
+	return slices.DeleteFunc(KnownPayload(), func(name string) bool {
+		return goos != "darwin" && slices.Contains(macOnly, name)
+	})
+}
+
+// KnownPayload is every name an install has ever consisted of, on any system.
+// A journal written by an earlier build may name all of them.
+func KnownPayload() []string { return slices.Clone(payload) }
 
 // Fetch downloads one release, proves it is the one the project published,
 // and lays its payload out in dest.
@@ -180,8 +202,8 @@ func usableCosign(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", errors.New("cosign is not installed, so the release's signature cannot " +
 			"be checked, and a checksum served beside the file it describes proves only " +
-			"that the download arrived intact. `brew install cosign`, then run this " +
-			"again. Signature-backed release evidence cannot be created without it")
+			"that the download arrived intact. Install cosign (`brew install cosign`, or " +
+			"https://docs.sigstore.dev/cosign/system_config/installation/), then run this again. Signature-backed release evidence cannot be created without it")
 	}
 	// #nosec G204 -- no shell; the path is whatever LookPath resolved.
 	if out, err := procexec.Command(ctx, path, "version").CombinedOutput(); err != nil {

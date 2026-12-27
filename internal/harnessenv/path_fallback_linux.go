@@ -27,4 +27,9 @@ func platformPathFallback(_ context.Context, pid int) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// The kernel refuses the exe link of another user's process on every Linux
+// machine, sshd above a session included, and the read above starts nothing.
+// That is ordinary, so it is not reported as a command fallback.
+const pathFallbackRunsCommand = false
+
 var _ = psPathFallback // the non-Linux fallback; kept in the shared file
