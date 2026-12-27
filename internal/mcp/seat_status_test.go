@@ -157,7 +157,7 @@ func TestSeatStatusClosesSessionRouteOnceAndKeepsNonceRecovery(t *testing.T) {
 		t.Fatalf("closing failed or counted as reopening: %v", closed)
 	}
 	stop()
-	compactSeatClosure(t, dir)
+	compactSeatFence(t, dir)
 	srv, _, _ = restartableQueueServer(t, dir)
 	assertSeatReplay(t, closed, seatView(t, srv, version, observer, id))
 	if got := call("register", args); got["agent_id"] == id {
@@ -169,7 +169,44 @@ func TestSeatStatusClosesSessionRouteOnceAndKeepsNonceRecovery(t *testing.T) {
 	}
 }
 
-func compactSeatClosure(t *testing.T, dir string) {
+func TestSeatStatusFencesTheFirstOpeningBeforeAppend(t *testing.T) {
+	dir := t.TempDir()
+	srv, _, stop := restartableQueueServer(t, dir)
+	registered := toolCall(t, srv, "register", map[string]any{"name": "first-opening", "nonce": "opening-fixture-nonce"})
+	if registered["token"] == nil {
+		t.Fatal("fixture did not record the first opening")
+	}
+	stop()
+	path := filepath.Join(dir, "ledger.jsonl")
+	box, err := ledger.LoadKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := ledger.OpenReadOnly(path, "fixture", box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := core.NewState("fixture", core.DefaultLimits())
+	var fence, opening uint64
+	journal.OnRecord = func(serial uint64, kind, _ string) {
+		if kind == core.OpRequireV24Features && slices.Contains(state.RequiredFeatures, core.FeatureSeatHold) {
+			fence = serial
+		}
+		if kind == core.OpRegister {
+			opening = serial
+		}
+	}
+	_, replayErr := journal.Replay(state)
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if replayErr != nil || fence == 0 || opening <= fence || float64(opening) != registered["serial"] {
+		t.Fatalf("reader marker must precede the recorded opening: fence %d, opening %d, replay %v", fence, opening, replayErr)
+	}
+	compactSeatFence(t, dir)
+}
+
+func compactSeatFence(t *testing.T, dir string) {
 	t.Helper()
 	box, err := ledger.LoadKey(filepath.Join(dir, "key"))
 	if err != nil {

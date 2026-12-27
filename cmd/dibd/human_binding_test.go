@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,11 +57,11 @@ func TestBindHumanThroughStoppedDaemonCommand(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"ok":true`) {
 		t.Fatalf("binding failed: %v, %s", err, out)
 	}
-	// The request is the old board cut. A stopped binding appends one op.
-	bindingSerial := ask + 1
+	// The request is the old board cut. The stopped writer fences the opening, then binds.
+	bindingSerial := ask + 2
 	assertReplayedHumanBinding(t, dir, selected, ask)
 	assertStoppedBindingOpening(t, dir, selected, bindingSerial)
-	checkPreBindingReader(t, home, dir, core.OpBindBoardHuman)
+	checkPreBindingReader(t, home, dir, core.FeatureSeatHold)
 	compactProtectedFixture(t, dir)
 	assertReplayedHumanBinding(t, dir, selected, ask)
 	assertStoppedBindingOpening(t, dir, selected, bindingSerial)
@@ -167,6 +168,9 @@ func replayHumanFixture(t *testing.T, dir string, readOnly bool, use func(*core.
 func assertStoppedBindingOpening(t *testing.T, dir, selected string, serial uint64) {
 	t.Helper()
 	replayHumanFixture(t, dir, true, func(s *core.State, _ *ledger.Ledger) {
+		if !slices.Contains(s.RequiredFeatures, core.FeatureSeatHold) {
+			t.Fatal("the stopped writer did not fence readers before binding")
+		}
 		hold := s.Agents[selected].SeatHold
 		if hold == nil || hold.Method != "operator_binding" || hold.Generation != 1 || hold.Serial != serial {
 			t.Fatalf("stopped operator binding did not record its seat opening at serial %d: %+v", serial, hold)
@@ -243,10 +247,14 @@ func humanBindingFixtureCommand(ctx context.Context, image, home, dir string, ar
 func checkPreBindingReader(t *testing.T, home, dir, refusal string) {
 	t.Helper()
 	reader := os.Getenv("DIBS_TEST_PRE_HUMAN_BINDING_READER")
-	if reader == "" {
-		return
+	if reader != "" {
+		checkPreviousBoardReader(t, reader, home, dir, refusal)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+}
+
+func checkPreviousBoardReader(t *testing.T, reader, home, dir, refusal string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := procexec.Command(ctx, reader, "-dir", dir, "-check")
 	cmd.Env = nativeProbeEnv(home, "", "")

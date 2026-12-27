@@ -8,9 +8,12 @@ package main
 import (
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
@@ -45,4 +48,35 @@ func TestSeatStatusSurvivesRealDaemonRestart(t *testing.T) {
 	if after := call("seat_status", query); !maps.Equal(before, after) {
 		t.Fatalf("real daemon restart changed the seat record: %v → %v", before, after)
 	}
+}
+
+func TestSeatStatusFirstOpeningRefusesActualPredecessor(t *testing.T) {
+	reader := os.Getenv("DIBS_TEST_PRE_SEAT_HOLD_READER")
+	if reader == "" {
+		t.Skip("set DIBS_TEST_PRE_SEAT_HOLD_READER to a predecessor built before seat_status")
+	}
+	dir, home := qShortDir(t), qShortDir(t)
+	writeQBoardConfig(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "node_id"), []byte("seat-reader-fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "key"), make([]byte, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ledger.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checkPreviousBoardReader(t, reader, home, dir, "")
+	addr, stop := qStartBoard(t, dir)
+	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil), Timeout: 5 * time.Second}
+	t.Cleanup(client.CloseIdleConnections)
+	registered := backupFixtureTool(t, t.Context(), client, "http://"+addr, "register",
+		map[string]any{"name": "first-seat", "nonce": "predecessor-fixture-nonce"})
+	if registered["token"] == nil {
+		t.Fatal("fixture did not record a new opening")
+	}
+	stop()
+	checkPreviousBoardReader(t, reader, home, dir, core.FeatureSeatHold)
+	compactProtectedFixture(t, dir)
+	checkPreviousBoardReader(t, reader, home, dir, core.FeatureSeatHold)
 }

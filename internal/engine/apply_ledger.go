@@ -103,6 +103,7 @@ func (e *Engine) applyAndLedgerWithReceipt(
 		))
 	}
 	if e.state.Serial != before {
+		e.checkSeatHoldFence(op)
 		appended := beginSendStage(op, "ledger append")
 		fsyncStage := attempt.StartStage("fsync")
 		e.requestStage.mark("persistence")

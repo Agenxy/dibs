@@ -136,6 +136,9 @@ func (s *State) FeatureData() []string {
 	if s.HasCanonicalPreviewData() {
 		features = append(features, FeatureCanonicalPreviewCollections)
 	}
+	if s.HasSeatHoldData() {
+		features = append(features, FeatureSeatHold)
+	}
 	if len(s.ServiceSenders) != 0 {
 		features = append(features, FeatureServiceSenders)
 	}

@@ -3,8 +3,10 @@
 
 package core
 
-// FeatureSeatHold protects recorded seat observations in snapshots and keeps
-// older readers from ignoring a session-route closure in the ledger tail.
+import "time"
+
+// FeatureSeatHold fences older readers before the first recorded opening or
+// session-route closure and protects those facts after compaction.
 const FeatureSeatHold = "seat-hold/v1"
 
 // SeatHold describes a board transition. It does not attest to a person's
@@ -13,6 +15,50 @@ type SeatHold struct {
 	Method     string
 	Serial     uint64
 	Generation uint64
+}
+
+// NeedsSeatHoldFence predicts whether a prepared opening can record a new
+// observation. A version marker must precede that record, but a credential
+// retry must keep its existing no-write behavior. Only used before the fence
+// exists. The actual observation is still recorded by the transition.
+func (s *State) NeedsSeatHoldFence(op *Op, now time.Time) bool {
+	if !op.RecordSeatHold {
+		return false
+	}
+	switch op.Kind {
+	case OpRegister:
+		return s.registrationOpensSeat(op, now)
+	case OpResume:
+		agent := s.Agents[s.Nonces[op.Nonce]]
+		return agent != nil && agent.Status != StatusClosed && op.ResumeID != "" && s.resumeRetryReceipt(agent, op) == nil
+	case OpRotateAgentCredentials:
+		agent := s.AgentByToken(op.Token)
+		return agent != nil && !rotationAlreadyCommitted(agent, op)
+	case OpRespond:
+		return s.approvalOpensSeat(op)
+	default:
+		return true
+	}
+}
+
+func (s *State) approvalOpensSeat(op *Op) bool {
+	msg := s.Messages[op.MsgSerial]
+	actor := s.AgentByToken(op.Token)
+	return msg != nil && actor != nil && msg.To == actor.ID &&
+		(!msg.Terminal() || msg.State == MsgStateQueued) && op.PriorAdoptionSerial == 0
+}
+
+func (s *State) registrationOpensSeat(op *Op, now time.Time) bool {
+	id, known := s.Nonces[op.Nonce]
+	if !known || op.Nonce == "" {
+		return true
+	}
+	agent := s.Agents[id]
+	if liveRegisterRetry(agent, now, op.registerTTL(s)) {
+		_, changed, _ := agent.resumeWork(op)
+		return changed && op.V7Semantics || !changed && op.ReattachParentCreated != 0
+	}
+	return agent != nil && agent.Name == op.Name
 }
 
 func (s *State) recordSeatHold(op *Op, agent *Agent, method string) {

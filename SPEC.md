@@ -2021,7 +2021,7 @@ copied token or nonce does not identify the person using it.
 for self-service recovery. Keep the saved nonce before closing: the choice is
 one-way and leaves any wake binding in place. A seat with no nonce gets a
 corrective refusal. Coordinator and operator recovery remain available. The
-writer fences older readers before recording the first closure.
+writer fences older readers before the first recorded opening or closure.
 
 `service_senders(token, action, service?, name?, recipients?, may_alert_human?)` is admin-only
 add/remint/list/revoke for background producers. Add always generates a random

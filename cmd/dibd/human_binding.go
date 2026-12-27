@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
@@ -157,15 +158,28 @@ func appendHumanBinding(
 		return err
 	}
 	now := time.Now()
-	result, _, err := state.Apply(op, now)
-	if err != nil {
-		return err
+	if !slices.Contains(state.RequiredFeatures, core.FeatureSeatHold) {
+		fence := &core.Op{
+			Kind: core.OpRequireV24Features, AgentID: id, RequiredFeatures: []string{core.FeatureSeatHold},
+		}
+		if _, err := appendStoppedBindingOp(log, state, fence, now); err != nil {
+			return err
+		}
 	}
-	if err := log.Append(state.Serial, now, op); err != nil {
+	result, err := appendStoppedBindingOp(log, state, op, now)
+	if err != nil {
 		return err
 	}
 	result["serial"] = state.Serial
 	return json.NewEncoder(out).Encode(result)
+}
+
+func appendStoppedBindingOp(log *ledger.Ledger, state *core.State, op *core.Op, now time.Time) (core.Result, error) {
+	result, _, err := state.Apply(op, now)
+	if err != nil {
+		return nil, err
+	}
+	return result, log.Append(state.Serial, now, op)
 }
 
 func registerHumanBindingStatus(mux *http.ServeMux, eng *engine.Engine) {
