@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.51] - 2026-12-27
+
 ### Changed
 
 - The test gate checks engine call paths for attempts to acquire a mutex
