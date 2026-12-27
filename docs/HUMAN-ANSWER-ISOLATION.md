@@ -298,14 +298,29 @@ production cutover is authorized by this document.
 
 <!-- human-authority-entry-inventory -->
 
-## Stage-one ingress inventory: B1 checkpoint
+## Stage-one ingress inventory: B1 plus B2 draft
 
-Production protection remains OFF. B1 implements only the listed shared engine
-and MCP boundaries; B2 brings the remaining HTTP/native/file work and store-order
-tests, then C brings the remaining grouped real-surface refusal controls.
+Production protection remains OFF. B1 implements the listed shared engine/MCP
+boundaries. B2-WIRED marks relay HTTP entry checks added in the B2 draft; B2 as
+a whole is unfinished. The remaining HTTP/native/file work and store-order
+qualification precede C's remaining grouped real-surface refusal controls.
+
+The relay group has fixture controls for all seven handlers through actual
+HTTP (twelve legacy/joined route cases), valid legacy enrollment material,
+poisoned password/key stores, nonce preservation and legacy-session preservation.
+Removing the entry checks makes the route controls fail. A separate OFF-mode
+FIFO fixture delays each of the password, legacy-key and joined-key stores at
+the real gate/mux boundary while an ordinary engine `check_in` progresses.
+It observes the file reader before asserting progress; deliberately moving the
+password read onto the writer makes that control fail. This preserves an
+existing OFF-mode property, not a new protected-rule proof. Native file/presence
+attestation, Linux runtime, independent H/T enrollment and remaining B2 routes
+are not qualified by these controls.
 
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
-that earlier adapter work is admitted. B2 means not yet covered there; C means
+that earlier adapter work is admitted. B2-WIRED means that relay handler now
+checks before body/password/key/nonce/session work; it is not H/T proof or
+completion of B2. B2 means not yet covered there; C means
 deferred custody/restore qualification. FACTORY is recipient/delivery machinery,
 not permission to act as the person. OBSERVE/SETUP/COORD are explicitly not
 independent human proof. Existing sign-ins never become H/T, and no protected
@@ -389,18 +404,19 @@ claim that future semantic entry points can be discovered statically.
 | `invites.Service.Human` | B2 | Gate before store reads/writes or nonce export. |
 | `invites.Service.Handle` | B2 | Existing C permissions plus saved-bearer/file-order qualification. |
 | `dibd.humanAPI.registerJoinedRoutes` | SETUP | Registers routes; does not authenticate a seat. |
-| `dibd.humanAPI.enroll` | B2 | Legacy admin enrollment and key store. |
-| `dibd.humanAPI.enrollHost` | B2 | Host credential is not independent seat proof. |
+| `dibd.humanAPI.admitAuthority` | B2-WIRED | Pure admission in HTTP goroutine, before store access. |
+| `dibd.humanAPI.enroll` | B2-WIRED | Before legacy admin-password read or key write. |
+| `dibd.humanAPI.enrollHost` | B2-WIRED | Host credential remains legacy, never independent seat proof. |
 | `dibd.humanAPI.relayKey` | B2 | Must not read key files before admission. |
-| `dibd.humanAPI.challenge` | B2 | Key read and nonce issuance. |
+| `dibd.humanAPI.challenge` | B2-WIRED | Before key read or nonce issuance. |
 | `dibd.humanAPI.signed` | B2 | Existing signature is legacy source evidence only. |
-| `dibd.humanAPI.session` | B2 | Session issuance. |
+| `dibd.humanAPI.session` | B2-WIRED | Before key read, nonce redemption or session issuance. |
 | `dibd.humanAPI.sessionKey` | B2 | Session/key lookup order. |
 | `dibd.humanAPI.revokeMissingLegacySession` | B2 | Revocation on lookup failure. |
-| `dibd.humanAPI.stream` | B2 | Admitted private human-mail stream. |
+| `dibd.humanAPI.stream` | B2-WIRED | Before session/key lookup or private stream attachment. |
 | `dibd.humanAPI.initialHumanNotices` | B2 | Initial projection/delivery side effects. |
-| `dibd.humanAPI.answer` | B2 | Engine answer is covered; earlier key/session work is not. |
-| `dibd.humanAPI.delivery` | B2 | Legacy session receipt attribution. |
+| `dibd.humanAPI.answer` | B2-WIRED | Before session/key lookup, revocation or answer work. |
+| `dibd.humanAPI.delivery` | B2-WIRED | Before session/key lookup or receipt attribution. |
 | `dibd.nativeHumanAPI.attest` | B2 | Existing peer attestation is not independent H/T enrollment. |
 | `dibd.nativeHumanAPI.message` | B2 | Native message/queue reads. |
 | `dibd.nativeHumanAPI.answer` | B2 | Engine answer covered; earlier transport/body work pending. |
@@ -462,13 +478,13 @@ claim that future semantic entry points can be discovered statically.
 | `route:POST /api/folder-access/request` | B2 | Browser/native file access prework. |
 | `route:GET /api/guest-status` | B2 | Observer/guest authority classification. |
 | `route:GET /api/transfer-status` | B2 | Observer/file authority classification. |
-| `route:POST /api/human/enroll` | B2 | Legacy admin enrollment. |
-| `route:POST /api/human/host-enroll` | B2 | Legacy host enrollment. |
-| `route:POST /api/human/challenge` | B2 | Nonce/key-store order. |
-| `route:POST /api/human/session` | B2 | Session issuance. |
-| `route:GET /api/human/stream` | B2 | Private human-mail stream. |
-| `route:POST /api/human/answer` | B2 | Relay proof before engine answer. |
-| `route:POST /api/human/delivery` | B2 | Relay receipt proof. |
+| `route:POST /api/human/enroll` | B2-WIRED | Before legacy password/key store access. |
+| `route:POST /api/human/host-enroll` | B2-WIRED | Before legacy host-key store access. |
+| `route:POST /api/human/challenge` | B2-WIRED | Before nonce/key-store work. |
+| `route:POST /api/human/session` | B2-WIRED | Before nonce/key/session work. |
+| `route:GET /api/human/stream` | B2-WIRED | Before session lookup/stream attachment. |
+| `route:POST /api/human/answer` | B2-WIRED | Before session lookup/revocation/answer. |
+| `route:POST /api/human/delivery` | B2-WIRED | Before session lookup/receipt. |
 | `route:POST /api/human/native/message` | B2 | Native read/queue proof. |
 | `route:POST /api/human/native/answer` | B2 | Native answer proof before engine method. |
 | `route:POST /api/human/native/media` | B2 | Native media read. |
