@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
@@ -73,15 +74,34 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 		}
 		if !backup {
 			board := filepath.Join(workspace, "board 'quoted' & <kept>")
-			doctor := "sudo -u " + shellArg("board_svc") + " /usr/bin/env HOME=" + shellArg(filepath.Join(workspace, "home")) +
+			store := shellArg(boardbackup.UpgradeStore(board))
+			account := shellArg("board_svc")
+			serviceTest := "sudo -u " + account + " -g " + account + " /bin/test"
+			doctor := "sudo -u " + account + " /usr/bin/env HOME=" + shellArg(filepath.Join(workspace, "home")) +
 				" DIBS_DIR=" + shellArg(board) + " " + shellArg(filepath.Join(workspace, "programs", "dibs")) + " doctor --json"
 			for _, want := range []string{
 				"Before bootstrap", shellArg(filepath.Join(board, "dibd.log")), doctor,
+				"before bootstrap, including for a new board",
+				"On its first start, a new protected board records its initial incident floor",
 				"20 MiB", "three older files", "not a hard byte cap", "Fallback and launchd logs are not rotated",
+				"sudo /usr/bin/install -d -o " + account + " -g " + account + " -m 0700 " + store,
+				"reviewed service UID and GID", "every\n  ancestor are real directories",
+				"Run install only if the exact entry is missing.", "A dangling symlink counts as",
+				"Require a real directory with the reviewed service UID and GID, mode 0700",
+				"Correct every failed check before bootstrap.",
+				serviceTest + " -r " + shellArg(workspace), serviceTest + " -x " + shellArg(workspace),
+				serviceTest + " '!' -w " + shellArg(workspace), serviceTest + " -d " + store,
+				serviceTest + " -x " + store, serviceTest + " -w " + store,
 			} {
 				if !strings.Contains(stderr.String(), want) {
 					t.Errorf("server procedure omitted %q", want)
 				}
+			}
+			inspect := "/bin/ls -ldne " + store
+			before, after := strings.Index(stderr.String(), inspect), strings.LastIndex(stderr.String(), inspect)
+			install := strings.Index(stderr.String(), "sudo /usr/bin/install -d -o "+account+" -g "+account+" -m 0700 "+store)
+			if before < 0 || install <= before || after <= install {
+				t.Error("copy-directory setup must inspect the exact sibling before and after install")
 			}
 			if strings.Contains(stderr.String(), "no built-in size cap") {
 				t.Error("printed procedure still denies the daemon's rotation policy")
@@ -91,6 +111,9 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 			if stopFirst < 0 || readAfter < stopFirst || !strings.Contains(stderr.String()[max(0, stopFirst):max(0, readAfter)], "launchctl bootout system/"+label) {
 				t.Error("refused-start procedure did not stop KeepAlive before reading the log")
 			}
+		}
+		if backup && strings.Contains(stderr.String(), "PRE-UPGRADE COPY DIRECTORY") {
+			t.Error("daily backup plan included a server-startup prerequisite")
 		}
 		if _, err := os.Lstat(workspace); !os.IsNotExist(err) {
 			t.Fatalf("real print command touched nonexistent workspace: %v", err)

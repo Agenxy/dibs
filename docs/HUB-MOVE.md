@@ -1032,6 +1032,29 @@ The service-file review must cover:
 - `UserName` and `GroupName` select the dedicated account, never root, an
   administrator, wheel or any sudo policy. Audit actual membership and policy,
   not merely the spelling of its name. Its home and board are account-owned 0700.
+- Before bootstrap, prepare the board's private sibling for pre-upgrade
+  copies, including for a new, empty board. For `<parent>/board` it is
+  `<parent>/.board-upgrade-cuts`. Resolve the service user and group names
+  to the reviewed UID and GID. Check that the parent and every ancestor are
+  real directories with the reviewed ownership and modes and no extra ACL
+  grants. The service account needs read and search access to the parent
+  and must have no write access. For example, use
+  `root:<service-group>` at 0750.
+  Inspect the exact sibling without following symlinks, using the printed
+  `ls -ldne` command. A dangling symlink is an existing entry. Run the printed
+  `install -d` command only if the exact entry is missing. Skip it if the
+  sibling already exists. For both cases, inspect the sibling again and
+  require a real directory owned by the reviewed service UID and GID with
+  mode 0700 and no extra ACL grants. Run the printed directory, search, and
+  write checks as the service user and group. Correct any failed check before
+  bootstrap.
+  Dibs uses this location to save a verified copy before it writes new reader
+  requirements. On its first start, a new protected board records its initial
+  incident floor before the copy check, so it can need the sibling immediately.
+  If the job is already retrying startup because it cannot create or use the
+  sibling, boot it out first, correct the directory, and then bootstrap the
+  reviewed job again. `dibs doctor` reports the sibling path even when the
+  system daemon has failed to start.
 - The verified matching `dibs` and `dibd` programs and **every ancestor folder**
   are root-controlled, not writable by the service account through permissions,
   ACLs or aliases. Keep the program out of any account-writable checkout.
@@ -1094,8 +1117,14 @@ the service account with explicit HOME and board, not as root:
 sudo -u <service-account> /usr/bin/env HOME=<absolute-service-home> DIBS_DIR=<absolute-board-dir> <absolute-root-controlled-matching-dibs> doctor --json
 ```
 
-It reports system mode and reads the exact loaded system job. It checks the
-running PID's actual uid/gid and directory-service group membership, compares
+Use the PID reported by `/bin/launchctl print system/org.agenxy.dibs.system`
+to verify that the reviewed `dibd` executable is running for this board.
+When looking for duplicate writers, count only `dibd` processes serving the
+selected board. macOS can also run its `/usr/sbin/distnoted` helper under the
+service UID during a healthy installation.
+
+Doctor reports system mode and reads the exact loaded system job. It checks
+the running PID's actual uid/gid and directory-service group membership, compares
 the loaded fields it can observe with the file, checks program ancestors,
 and checks board, backup keys and log privacy. Root/admin/wheel, mismatches,
 unsafe ownership or a second per-user pin naming the same board are faults.

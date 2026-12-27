@@ -131,6 +131,85 @@ func testDirectUpgradeStartCut(t *testing.T, firstSerial uint64) {
 	}
 }
 
+func TestEmptySystemBoardFirstStartWithReadOnlyParent(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to the fixture's read-only parent")
+	}
+	for _, tc := range []struct {
+		name      string
+		protected bool
+		prepared  bool
+	}{
+		{name: "ordinary without sibling"},
+		{name: "protected without sibling", protected: true},
+		{name: "protected with prepared sibling", protected: true, prepared: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent, err := filepath.EvalSymlinks(privateDaemonFixtureDir(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(parent, "board")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			store := boardbackup.UpgradeStore(dir)
+			if tc.prepared {
+				if err := os.Mkdir(store, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(parent, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(parent, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
+			home := privateDaemonFixtureDir(t)
+			switch {
+			case !tc.protected:
+				bootIncidentFixture(t, home, dir, "")
+				if _, err := os.Lstat(store); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("ordinary genesis unexpectedly needed the copy store: %v", err)
+				}
+			case !tc.prepared:
+				bootIncidentFixture(t, home, dir,
+					"could not protect this board before writing reader requirements: mkdir "+store+": permission denied",
+					"-require-incident-floor")
+			default:
+				bootIncidentFixture(t, home, dir, "", "-require-incident-floor")
+				assertProtectedGenesisCut(t, store)
+			}
+		})
+	}
+}
+
+func assertProtectedGenesisCut(t *testing.T, store string) {
+	t.Helper()
+	cuts, err := filepath.Glob(filepath.Join(store, "cut-*", "upgrade-cut.json"))
+	if err != nil || len(cuts) != 1 {
+		t.Fatalf("first protected start did not publish one cut: %v %v", cuts, err)
+	}
+	body, err := os.ReadFile(cuts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cut boardbackup.UpgradeCut
+	if err := json.Unmarshal(body, &cut); err != nil {
+		t.Fatal(err)
+	}
+	saved := cut.Check.Cut
+	state, _, err := boardbackup.ReplayUpgradeCut(filepath.Dir(cuts[0]), saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Serial != 1 || state.IncidentFloor == nil || len(cut.Check.Missing) == 0 {
+		t.Fatalf("copy did not preserve the genesis floor before the reader fence: %+v", cut.Check)
+	}
+}
+
 func TestDirectUpgradeStartRefusesBeforeAppendingWhenCutFails(t *testing.T) {
 	dir, ledgerPath, before := unfencedUpgradeBoard(t, 1)
 	if err := os.WriteFile(filepath.Join(dir, "unclassified-test-file"), nil, 0o600); err != nil {
