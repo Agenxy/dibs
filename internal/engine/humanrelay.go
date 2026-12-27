@@ -68,7 +68,7 @@ type humanRelays struct {
 }
 
 // AttachHumanRelay registers a relay and returns its feed and a detach func.
-func (e *Engine) AttachHumanRelay() (<-chan HumanNotice, func()) {
+func (e *Engine) AttachHumanRelay() (<-chan HumanNotice, func(), error) {
 	r := &e.relays
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -86,7 +86,7 @@ func (e *Engine) AttachHumanRelay() (<-chan HumanNotice, func()) {
 			delete(r.subs, id)
 			close(c)
 		}
-	}
+	}, nil
 }
 
 // HumanRelays is how many relays are attached right now.

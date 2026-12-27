@@ -221,7 +221,10 @@ func TestHumanHandoffHasNoAgentWakeFailureThroughMCP(t *testing.T) {
 			t.Cleanup(func() { close(release) })
 			eng.SetHumanNotifier(desktopFixture{available: route == "desktop", ask: func(humanask.Message) (humanask.Answer, error) { <-release; return humanask.Answer{}, nil }})
 			if route == "relay" {
-				_, detach := eng.AttachHumanRelay()
+				_, detach, relayAttachErr := eng.AttachHumanRelay()
+				if relayAttachErr != nil {
+					t.Fatal(relayAttachErr)
+				}
 				t.Cleanup(detach)
 			}
 			token := toolCall(t, srv, "register", map[string]any{"name": "sender"})["token"].(string)

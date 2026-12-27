@@ -148,7 +148,10 @@ func (h *humanAPI) admitAuthority(w http.ResponseWriter, action core.HumanAuthor
 // code-identity verification onto the writer. Existing doors still present
 // legacy evidence; none enrolls an independent helper/seat by reaching here.
 func admitLegacyHumanAuthority(w http.ResponseWriter, eng *engine.Engine, action core.HumanAuthorityAction) bool {
-	err := eng.AdmitLegacyHumanAuthority(action)
+	return humanAuthorityResult(w, eng.AdmitLegacyHumanAuthority(action))
+}
+
+func humanAuthorityResult(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return true
 	}
@@ -368,7 +371,10 @@ func (h *humanAPI) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	// Attach BEFORE reading what is pending, so nothing that arrives between
 	// the two is lost. A notice can then arrive twice, which a relay drops.
-	feed, detach := h.eng.AttachHumanRelay()
+	feed, detach, err := h.eng.AttachHumanRelay()
+	if !humanAuthorityResult(w, err) {
+		return
+	}
 	defer detach()
 	pending, err := h.initialHumanNotices(r.Context())
 	if err != nil {

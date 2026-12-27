@@ -18,7 +18,10 @@ func TestExitedUnboundRegistrationReportsRecovery(t *testing.T) {
 	prober := &contactProber{}
 	prober.alive.Store(true)
 	srv, eng, _ := newServerWithProber(t, prober)
-	notices, detach := eng.AttachHumanRelay()
+	notices, detach, relayAttachErr := eng.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 
 	reg := toolCallWithMeta(t, srv, "register", map[string]any{

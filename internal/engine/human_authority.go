@@ -27,9 +27,13 @@ func NewWithHumanAuthorityForTest(
 // This check does no I/O and never enters the writer. OFF preserves all existing
 // downstream permission checks. There is no product activation route in Part B.
 func (e *Engine) AdmitLegacyHumanAuthority(action core.HumanAuthorityAction) error {
-	return core.AdmitHumanAuthority(e.humanAuthorityPolicy,
+	err := core.AdmitHumanAuthority(e.humanAuthorityPolicy,
 		core.HumanAuthorityPrincipal{Kind: core.HumanAuthorityLegacy},
 		core.HumanAuthorityRequest{Action: action}, core.HumanAuthorityFacts{})
+	if e.humanAuthorityObserver != nil {
+		e.humanAuthorityObserver(action)
+	}
+	return err
 }
 
 // The reserved nonce index identifies ownership even when the run's human

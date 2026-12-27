@@ -94,3 +94,55 @@ func TestHumanAuthorityHasNoProductionActivation(t *testing.T) {
 		t.Fatalf("guard inspected %d constructors and %d policy input fields, want one of each", constructors, fields)
 	}
 }
+
+// This is a static restriction on assigning or exporting an observation hook,
+// not a claim about conditional runtime admission or decision counts.
+func TestHumanAuthorityObserverIsTestOnly(t *testing.T) {
+	fset := token.NewFileSet()
+	fields := 0
+	walk(t, repoRoot(t), func(rel, abs string) {
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+			return
+		}
+		f, err := parser.ParseFile(fset, abs, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, _ := decl.(*ast.FuncDecl)
+			reader := fn != nil && rel == "internal/engine/human_authority.go" && fn.Name.Name == "AdmitLegacyHumanAuthority"
+			ast.Inspect(decl, func(n ast.Node) bool {
+				var targets []ast.Expr
+				switch n := n.(type) {
+				case *ast.AssignStmt:
+					targets = n.Lhs
+				case *ast.UnaryExpr:
+					if n.Op == token.AND {
+						targets = []ast.Expr{n.X}
+					}
+				}
+				for _, target := range targets {
+					ast.Inspect(target, func(n ast.Node) bool {
+						if id, ok := n.(*ast.Ident); ok && id.Name == "humanAuthorityObserver" {
+							t.Errorf("%s: product code cannot assign or export the test observer", fset.Position(id.Pos()))
+						}
+						return true
+					})
+				}
+				id, ok := n.(*ast.Ident)
+				if !ok || id.Name != "humanAuthorityObserver" {
+					return true
+				}
+				if _, declaration := decl.(*ast.GenDecl); declaration && rel == "internal/engine/engine.go" {
+					fields++
+				} else if !reader {
+					t.Errorf("%s: observer is only declared and read, never configured by product code", fset.Position(id.Pos()))
+				}
+				return true
+			})
+		}
+	})
+	if fields != 1 {
+		t.Fatalf("found %d observer fields, want one", fields)
+	}
+}

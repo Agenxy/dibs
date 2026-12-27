@@ -115,9 +115,15 @@ func TestHumanDecisionsCleanEveryRelayAndRebuildAfterRestart(t *testing.T) {
 			if err != nil || reg["token"] == nil {
 				t.Fatalf("setup sender: %v %v", reg, err)
 			}
-			a, detachA := e.AttachHumanRelay()
+			a, detachA, relayAttachErr := e.AttachHumanRelay()
+			if relayAttachErr != nil {
+				t.Fatal(relayAttachErr)
+			}
 			defer detachA()
-			b, detachB := e.AttachHumanRelay()
+			b, detachB, relayAttachErr := e.AttachHumanRelay()
+			if relayAttachErr != nil {
+				t.Fatal(relayAttachErr)
+			}
 			defer detachB()
 			kind := core.MsgRequest
 			if disposition == "answer" {
@@ -277,7 +283,10 @@ func TestHumanCleanupDoesNotActOnNonhumanOrRefusedDecisions(t *testing.T) {
 		return r["token"].(string)
 	}
 	sender, worker := register("sender"), register("worker")
-	feed, detach := e.AttachHumanRelay()
+	feed, detach, relayAttachErr := e.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	send := func(to string) uint64 {
 		t.Helper()

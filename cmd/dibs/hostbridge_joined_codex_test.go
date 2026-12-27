@@ -235,7 +235,10 @@ func verifyJoinedCodexTurnFailures(t *testing.T, busy bool, skew time.Duration) 
 		cancel()
 		hub.Close()
 	}()
-	human, detach := eng.AttachHumanRelay()
+	human, detach, relayAttachErr := eng.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	b := newWakeBridge(hub.URL, credential["credential"].(string), host, map[string]boardconfig.WakeExec{
 		"codex": {Argv: []string{"codex", "queue", "--thread", "{thread}", "--message", "{message}"}},

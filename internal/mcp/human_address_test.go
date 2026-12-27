@@ -33,7 +33,10 @@ func TestSendToHumanCreatesAnOSOwnedMailboxAndNotifiesTheRelay(t *testing.T) {
 	go func() { eng.Run(ctx); close(done) }()
 	srv := httptest.NewServer(New(eng))
 	t.Cleanup(func() { srv.Close(); cancel(); <-done; _ = led.Close() })
-	feed, detach := eng.AttachHumanRelay()
+	feed, detach, relayAttachErr := eng.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	t.Cleanup(detach)
 	registered := toolCall(t, srv, "register", map[string]any{"name": "requester", "nonce": "human-address-requester-fixture"})
 	token, ok := registered["token"].(string)
