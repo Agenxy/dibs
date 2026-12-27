@@ -130,6 +130,28 @@ reply before turn completion, and recognized the terminal event. Both the
 snapshot and append paths agreed. The runtime measurement covers the stdio
 MCP function call in a private `CODEX_HOME`.
 
+### Harness survey, 2026-12-27 UTC
+
+For the 0.0.50 release, the source column records the fetched `origin/HEAD`
+revisions. The installed column records CLI version output from temporary
+profiles and version metadata from the installed desktop bundles.
+Wire and wake measurements retain their original dates.
+
+| Harness | Fetched source | Installed inspection |
+|---|---|---|
+| Codex | `57b4f222c3` retains the separate third-party and hosted-app flags, `mcp_2026_07_28` and `codex_apps_mcp_2026_07_28`. The session still wires `CoreHookMcpExecutor`. The rollout schemas and persistence policy match the December 26 survey. [Features](https://github.com/openai/codex/blob/57b4f222c3bfeef192c998d28e20a769d102f86e/codex-rs/features/src/lib.rs) · [Hook wiring](https://github.com/openai/codex/blob/57b4f222c3bfeef192c998d28e20a769d102f86e/codex-rs/core/src/session/session.rs) | PATH **0.177.4**. ChatGPT **26.1218.51550** bundles CLI **0.180.0-alpha.5.1**. |
+| Claude Desktop | Installed bundle inspection | Claude Desktop **19.56994.1**. Claude Code on PATH **2.1.310**. |
+| opencode | `feb5081958` keeps `auto` for configured servers and `legacy` for attached connections without a protocol. Configured `auto` probes 2026-07-28 before legacy fallback. [Client](https://github.com/sst/opencode/blob/feb5081958f5aa1bc909d1153dcca5b7487799a3/packages/core/src/mcp/client.ts) · [Schema](https://github.com/sst/opencode/blob/feb5081958f5aa1bc909d1153dcca5b7487799a3/packages/schema/src/mcp.ts) | `opencode --version` reported **local**. |
+| pi-mono | `295ba95efc` still requests 2025-11-25 when it sends `initialize`. The client supports explicit 2026-07-28 discovery and tries discovery after a qualifying initialization rejection in `auto` mode. [Protocol constants](https://github.com/badlogic/pi-mono/blob/295ba95efc37a1096fe9aea1f6ee518447968008/packages/mcp/src/protocol/types.ts) · [Client](https://github.com/badlogic/pi-mono/blob/295ba95efc37a1096fe9aea1f6ee518447968008/packages/mcp/src/client.ts) | **0.84.2**. |
+| Antigravity desktop | Installed bundle inspection | **2.43.1**. |
+| Gemini CLI | `65067659da` pins `@modelcontextprotocol/sdk` **1.32.2**. A literal `2026-07-28` search under `packages/core/src` found zero hits. The hook types carry `session_id` and `transcript_path` and expose BeforeAgent additional context. [Core dependencies](https://github.com/google-gemini/gemini-cli/blob/65067659da4db7a7f354379b7aa118b3cf2b749a/packages/core/package.json) · [Hook types](https://github.com/google-gemini/gemini-cli/blob/65067659da4db7a7f354379b7aa118b3cf2b749a/packages/core/src/hooks/types.ts) | **0.54.0-nightly.20260722.gf743ab579**. |
+| Hermes | `9365f4c0ff` still pins `mcp==2.3.0`. [Dependency manifest](https://github.com/NousResearch/hermes-agent/blob/9365f4c0ff07ca48fd4aada27f4c186cfee82788/pyproject.toml) | No runnable `hermes` launcher on the survey shell's PATH. |
+
+Extension source was checked separately. [ext-apps `28501ce9f6`](https://github.com/modelcontextprotocol/ext-apps/blob/28501ce9f6db6f3adf170915ebdbb2dac6915da3/package.json)
+declares **2.2.0** and keeps split client, core and server SDK 2.x peers.
+[ext-tasks](https://github.com/modelcontextprotocol/ext-tasks/commit/09781e83a0ff0367b7df591ceb21ad9562d0e229)
+remains at `09781e83a0`.
+
 ### Codex hook continuity during upgrades, 2026-12-15
 
 The isolation test used Dibs 0.0.27, a main build, a private `CODEX_HOME`,

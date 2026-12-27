@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.50] - 2026-12-26
+
 ### Fixed
 
 - The board no longer stops answering when an agent is woken while its message
