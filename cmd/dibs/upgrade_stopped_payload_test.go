@@ -4,9 +4,11 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
@@ -15,6 +17,123 @@ import (
 )
 
 func TestConfigureStoppedRetainedWriterProducesPairedCut(t *testing.T) {
+	f, candidate := newStoppedRetainedAppFixture(t)
+	old := executeAppServiceCommand
+	t.Cleanup(func() { executeAppServiceCommand = old })
+	var daemon *exec.Cmd
+	executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte, error) {
+		out, err := old(cmd)
+		if err == nil && len(cmd.Args) == 2 && cmd.Args[1] == "--service-register" {
+			daemon = procexec.Command(t.Context(), candidate, "-dir", f.dir, "-addr", f.addr, "-allow-parallel")
+			daemon.Env = append(os.Environ(), "DIBS_NOTIFY=off")
+			err = daemon.Start()
+		}
+		return out, err
+	}
+	t.Cleanup(func() {
+		if daemon != nil && daemon.Process != nil {
+			_ = daemon.Process.Kill()
+			_ = daemon.Wait()
+		}
+	})
+	assertStoppedAppBoard(t, f)
+	var installErr error
+	output := capturedUpgradeOutput(t, func() { installErr = serviceCommand(nil) })
+	if installErr != nil {
+		t.Fatalf("actual stopped configure: %v\n%s", installErr, output)
+	}
+	current, err := daemonBuildAt(origin())
+	if err != nil || current.Version != "0.0.16" {
+		t.Fatalf("the installed candidate does not answer at the verified origin: %+v %v", current, err)
+	}
+	if !strings.Contains(output, "upgraded:") || strings.Contains(output, "earlier copies were kept") {
+		t.Fatalf("install did not confirm the running candidate for cut retention:\n%s", output)
+	}
+	cuts, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(f.dir), "cut-*"))
+	if err != nil || len(cuts) != 1 {
+		t.Fatalf("real startup must reuse one paired cut, not add a weaker copy: %v %v", cuts, err)
+	}
+	cut, err := boardbackup.ReadUpgradeCut(cuts[0])
+	if err != nil || !cut.PreviousVerified || cut.PreviousVersion != "0.0.15" || cut.Previous != "payload" {
+		t.Fatalf("stopped configure lost the previous software: %+v %v", cut, err)
+	}
+}
+
+func TestStoppedAppUpgradeConfirmsPreviousWriterAfterCutFailure(t *testing.T) {
+	f, _ := newStoppedRetainedAppFixture(t)
+	f.legacy(t, "")
+	if err := os.WriteFile(f.state, []byte("not-found"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DIBS_NOTIFY", "off")
+	t.Cleanup(func() {
+		if runningDaemon(f.dir).pid > 0 {
+			if err := stopDaemon(f.dir); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	assertStoppedAppBoard(t, f)
+
+	// The legacy LaunchAgent may need removal even with no registered writer.
+	// Remove the scratch candidate after preflight at the bootout boundary,
+	// so the stopped recheck refuses before publication. The retained pair
+	// remains available to the real reader recovery path.
+	previousLaunchctl := runAppLaunchctl
+	t.Cleanup(func() { runAppLaunchctl = previousLaunchctl })
+	var events []string
+	runAppLaunchctl = func(args ...string) ([]byte, error) {
+		events = append(events, args[0])
+		switch args[0] {
+		case "bootout":
+			if err := os.Remove(f.root); err != nil {
+				t.Fatal(err)
+			}
+			return nil, nil
+		case "print":
+			return []byte("Could not find service"), errors.New("fixture legacy job absent")
+		default:
+			t.Fatalf("unexpected launchctl operation during previous-reader recovery: %v", args)
+			return nil, nil
+		}
+	}
+
+	var installErr error
+	output := capturedUpgradeOutput(t, func() { installErr = serviceCommand(nil) })
+	if installErr == nil || !strings.Contains(installErr.Error(), "stopped board or candidate no longer matches") {
+		t.Fatalf("upgrade did not fail at the stopped check: %v\n%s", installErr, output)
+	}
+	if strings.Join(events, ",") != "bootout,print" {
+		t.Fatalf("upgrade did not remove exactly the previous supervisor: %v", events)
+	}
+	cuts, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(f.dir), "cut-*"))
+	if err != nil || len(cuts) != 0 {
+		t.Fatalf("failed upgrade published a cut: %v %v", cuts, err)
+	}
+	current, err := daemonBuildAt(origin())
+	if err != nil || current.Version != "0.0.15" {
+		t.Fatalf("the retained previous daemon did not resume serving: %+v %v", current, err)
+	}
+	if !strings.Contains(installErr.Error(), "the previous daemon is serving again") {
+		t.Fatalf("the failed upgrade did not confirm the serving previous daemon: %v\n%s", installErr, output)
+	}
+}
+
+func assertStoppedAppBoard(t *testing.T, f *appServiceTestFixture) {
+	t.Helper()
+
+	// Source install calls this same configure entry point. Its previous
+	// writer is already stopped, with its ledger and previous pair on disk.
+	if before := runningDaemon(f.dir); before.pid != 0 || before.addr != "" || before.unknown {
+		t.Fatalf("fixture has a registered writer before install: %+v", before)
+	}
+	if _, err := fleetSnapshotAt(""); err == nil {
+		t.Fatal("fixture is already serving before install")
+	}
+}
+
+func newStoppedRetainedAppFixture(t *testing.T) (*appServiceTestFixture, string) {
+	t.Helper()
 	f := newAppServiceTestFixture(t)
 	f.server.Close()
 	if err := os.WriteFile(f.state, []byte("enabled"), 0o600); err != nil {
@@ -49,36 +168,7 @@ func TestConfigureStoppedRetainedWriterProducesPairedCut(t *testing.T) {
 	if err := copyUpgradeExecutable(filepath.Join(previous, "dibd"), appDaemon, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	candidate := installRealServiceCandidate(t, f)
-	old := executeAppServiceCommand
-	t.Cleanup(func() { executeAppServiceCommand = old })
-	var daemon *exec.Cmd
-	executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte, error) {
-		out, err := old(cmd)
-		if err == nil && len(cmd.Args) == 2 && cmd.Args[1] == "--service-register" {
-			daemon = procexec.Command(t.Context(), candidate, "-dir", f.dir, "-addr", f.addr, "-allow-parallel")
-			daemon.Env = append(os.Environ(), "DIBS_NOTIFY=off")
-			err = daemon.Start()
-		}
-		return out, err
-	}
-	t.Cleanup(func() {
-		if daemon != nil && daemon.Process != nil {
-			_ = daemon.Process.Kill()
-			_ = daemon.Wait()
-		}
-	})
-	if err := serviceCommand(nil); err != nil {
-		t.Fatal("actual stopped configure:", err)
-	}
-	cuts, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(f.dir), "cut-*"))
-	if err != nil || len(cuts) != 1 {
-		t.Fatalf("real startup must reuse one paired cut, not add a weaker copy: %v %v", cuts, err)
-	}
-	cut, err := boardbackup.ReadUpgradeCut(cuts[0])
-	if err != nil || !cut.PreviousVerified || cut.PreviousVersion != "0.0.15" || cut.Previous != "payload" {
-		t.Fatalf("stopped configure lost the previous software: %+v %v", cut, err)
-	}
+	return f, installRealServiceCandidate(t, f)
 }
 
 func installRealServiceCandidate(t *testing.T, f *appServiceTestFixture) string {
