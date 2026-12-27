@@ -87,6 +87,14 @@ func checkHistoryWriterDoor(t *testing.T, failedSync bool) {
 	if _, _, err := eng.SubscribeInfo(ctx, ""); err != nil {
 		t.Fatal("setup: startup barrier", err)
 	}
+	// Let the first registration establish any reader requirements. The
+	// registration below measures one real agent append, including its Sync.
+	opened, err := eng.Do(ctx, &core.Op{
+		Kind: core.OpRegister, Name: "existing-seat", Nonce: "history-activity-existing-seat",
+	})
+	if err != nil || opened["token"] == nil {
+		t.Fatalf("setup: first seat registration failed: %v", err)
+	}
 	writes, syncs := f.writes.Load(), f.syncs.Load()
 	result, err := eng.Do(ctx, &core.Op{
 		Kind: core.OpRegister, Name: "activity", NewToken: "activity", PID: 1,
