@@ -116,6 +116,8 @@ func TestHumanAuthorityObserverIsTestOnly(t *testing.T) {
 				switch n := n.(type) {
 				case *ast.AssignStmt:
 					targets = n.Lhs
+				case *ast.KeyValueExpr:
+					targets = []ast.Expr{n.Key}
 				case *ast.UnaryExpr:
 					if n.Op == token.AND {
 						targets = []ast.Expr{n.X}
