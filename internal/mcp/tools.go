@@ -212,22 +212,30 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Update your identity or sessions. Renaming preserves your ID, mailbox and former names.",
+			"name":        "update",
+			"description": "Update your identity or sessions. Renaming preserves your ID, mailbox and former names.",
 			"inputSchema": b.obj(map[string]any{
-				"token":               b.tok,
-				"name":                b.str("new display name and address; must be free of other live holders"),
-				"description":         b.str("what you are for. Sent empty, it clears"),
-				"release_names":       b.stringArray("release up to 64 of your former names. Current names and IDs stay reserved"),
-				"title":               b.str("session title"),
-				"branch":              b.str("the branch you are on now"),
-				"model":               b.str("the model behind you, if it changed"),
-				"provider":            b.str("who serves that model"),
-				"effort":              b.str("reasoning effort, if your harness exposes it"),
-				"surface":             b.str("where you run: cli, claude-desktop, ide"),
-				"claude_relay":        claudeRelayProperty(),
-				"cwd":                 b.str("working directory; re-derives project and repository"),
-				"close_session_route": map[string]any{"type": "boolean", "description": "Save your nonce first. True permanently requires it or coordinator/operator recovery. Wake bindings stay."},
-				"release_session":     map[string]any{"type": "boolean", "description": "release all session bindings, including inferred ones. Use if Dibs wakes the wrong agent"},
+				"token":         b.tok,
+				"name":          b.str("new display name and address; must be free of other live holders"),
+				"description":   b.str("what you are for. Sent empty, it clears"),
+				"release_names": b.stringArray("release up to 64 of your former names. Current names and IDs stay reserved"),
+				"title":         b.str("session title"),
+				"branch":        b.str("the branch you are on now"),
+				"model":         b.str("the model behind you, if it changed"),
+				"provider":      b.str("who serves that model"),
+				"effort":        b.str("reasoning effort, if your harness exposes it"),
+				"surface":       b.str("where you run: cli, claude-desktop, ide"),
+				"claude_relay":  claudeRelayProperty(),
+				"cwd":           b.str("working directory; re-derives project and repository"),
+				"close_session_route": map[string]any{
+					"type": "boolean",
+					"description": "Save your nonce first. True permanently requires it or " +
+						"coordinator/operator recovery. Wake bindings stay.",
+				},
+				"release_session": map[string]any{
+					"type":        "boolean",
+					"description": "release all session bindings, including inferred ones. Use if Dibs wakes the wrong agent",
+				},
 			}, "token"),
 		},
 		{
@@ -245,7 +253,8 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token", "nonce"),
 		},
 		{
-			"name": "seat_status", "description": "Read a seat's recorded opening and session recovery route. Any authenticated agent. " +
+			"name": "seat_status",
+			"description": "Read a seat's recorded opening and session recovery route. Any authenticated agent. " +
 				"Methods give no identity proof. No credentials or session IDs.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok, "agent": b.str("agent ID or unambiguous name"),
