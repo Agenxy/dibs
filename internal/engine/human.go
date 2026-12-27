@@ -47,9 +47,10 @@ import (
 // (cmd/dibd/guard.go). Reaching this code means that already happened, so the
 // token below is handed out on that basis and never leaves the daemon.
 type humanState struct {
-	mu    sync.Mutex
-	token string
-	agent string
+	mu          sync.Mutex
+	token       string
+	agent       string
+	legacyNonce string
 }
 
 // HumanIdentity reports the human's agent id WITHOUT creating one.
@@ -89,49 +90,32 @@ func (e *Engine) HumanIdentity() string {
 // loop, where re-entering would deadlock). One function could not be correct for
 // both, and it was the off-loop callers that were quietly wrong.
 func (e *Engine) humanIdentityLocked() string {
-	e.human.mu.Lock()
-	defer e.human.mu.Unlock()
-	if e.human.token != "" {
-		if e.state.AgentByToken(e.human.token) != nil {
-			return e.human.agent
-		}
-		e.human.token, e.human.agent = "", ""
-	}
-	// The token is this daemon RUN's; the identity is the board's.
-	//
-	// Holding only the token meant the human stopped being the human at every
-	// restart, until they unlocked again. Everything keyed off this then went
-	// quiet: the board stopped marking their row, and mail addressed to them
-	// stopped raising a notification, which is the one path that exists because
-	// the person is not in a loop to notice its absence.
-	//
-	// The registration itself is durable: it is in the ledger, minted with a
-	// known nonce. Recovering the id from that is reading what is already
-	// there, not registering anybody, so the rule above still holds: opening
-	// the board makes nobody a participant.
-	if id, ok := e.state.Nonces[humanNonce()]; ok {
-		if l := e.state.Agents[id]; l != nil && l.Status != core.StatusArchived {
-			return id
-		}
+	id := e.humanRowLocked()
+	if id != "" && e.state.Agents[id].Status != core.StatusArchived {
+		return id
 	}
 	return ""
 }
 
-// humanRowLocked is the human's agent id whatever state that row is in.
-//
-// Separate from humanIdentityLocked, which answers "who may act as the human"
-// and rightly says nobody once the row is archived. Ownership is not the same
-// question as authority: an archived human still owns the mail in their
-// mailbox, and for the week the row survives retention, asking the authority
-// question about ownership let a coordinator adopt it.
+// humanRowLocked resolves ownership, including a retained archived mailbox.
+// A recorded binding takes precedence over local account spelling.
 func (e *Engine) humanRowLocked() string {
-	return e.rowForNonce(humanNonce())
+	if e.state == nil {
+		return ""
+	}
+	if e.state.HumanBinding != nil {
+		if row := e.state.BoundHuman(); row != nil {
+			return row.ID
+		}
+		return ""
+	}
+	return e.rowForNonce(e.human.legacyNonce)
 }
 
 // dibsRowLocked is the daemon's OWN reporting row, whatever state it is in.
 //
-// Reserved on the same terms as the human's and for the same reason stated at
-// wouldTakeHumanIdentity: `dibs` is what says "Dibs found a fault", on a board
+// Reserved on the same terms as the operator's: `dibs` is what says
+// "Dibs found a fault", on a board
 // where an agent reading that has no way to check who wrote it. That guard
 // covers the row while a nonce is presented; this one covers it when none is,
 // which is the case a v0.0.6 archive-and-recovery creates by blanking the
@@ -210,7 +194,15 @@ func (e *Engine) humanAgentLocked(now time.Time) (agent, token string, err error
 		return cachedID, cachedTok, nil
 	}
 
-	name := humanName()
+	if e.humanRowLocked() == "" && e.humanBindingHealthLocked().BlocksActions {
+		return "", "", humanBindingRequired()
+	}
+	nonce := e.human.legacyNonce
+	name, session := humanLabel(strings.TrimPrefix(nonce, "human:")), nonce
+	if binding := e.state.HumanBinding; binding != nil {
+		nonce = binding.Nonce
+		session = e.state.Agents[binding.Row].SessionID
+	}
 	// The OS name is the initial label, not the recovery key. A renamed row
 	// still belongs to this person through the reserved nonce. Re-registering
 	// its old label after dormancy/restart is E_NONCE_IN_USE; recover the row's
@@ -225,8 +217,8 @@ func (e *Engine) humanAgentLocked(now time.Time) (agent, token string, err error
 		HumanMint:   true,
 		Description: "the human at the board",
 		AgentKind:   core.KindPersistent,
-		Nonce:       humanNonce(),
-		SessionID:   humanNonce(),
+		Nonce:       nonce,
+		SessionID:   session,
 		// No pid, deliberately. A person is not a process, and this used to be
 		// the DAEMON's pid: after a restart the sweep probed a dead process and
 		// reported the operator as `process_exited`. Their liveness is silence,
@@ -331,10 +323,7 @@ func (e *Engine) RepairHumanProcess(ctx context.Context) {
 	ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	res, err := e.query(ctx2, func() core.Result {
-		id, ok := e.state.Nonces[humanNonce()]
-		if !ok {
-			return core.Result{}
-		}
+		id := e.humanRowLocked()
 		l := e.state.Agents[id]
 		if l == nil || l.Status == core.StatusArchived || l.PID == 0 {
 			return core.Result{}
@@ -390,11 +379,6 @@ func (e *Engine) HumanTouch(ctx context.Context) {
 		return core.Result{}
 	})
 }
-
-// humanName supplies the initial label. The display label may change later.
-// The OS username is the default because an agent reading
-// "ada asked you to stop" learns something, and "human-1" does not.
-func humanName() string { return humanLabel(humanOSName()) }
 
 // humanLabel refuses an OS username that is already a system address. A
 // Linux board run by a dedicated `dibs` account, which is the setup we
@@ -738,55 +722,6 @@ func whoIs(l *core.Agent) string {
 // Not forever: a request nobody answers has to end, or the board fills with
 // asks whose context is long gone and whose askers have moved on.
 const humanDeadline = 24 * time.Hour
-
-// wouldTakeHumanIdentity reports whether a caller's op would land on the
-// operator's own agent.
-//
-// Split from exec so the decision is testable: on a zero-value Engine
-// e.query() blocks forever rather than failing, so anything reachable only
-// through the wrapper is effectively untested. See AGENTS.md.
-//
-// Two ways in, and both are closed. The nonce may RESOLVE to the human's row on
-// a board where it already exists, and it may simply BE the mint credential on
-// a board where it does not: pre-creating the row on a fresh daemon is the same
-// takeover a day earlier. The (name, session_id) path needs no guard, because
-// it refuses any agent that already holds a nonce and the human always does.
-func (e *Engine) wouldTakeHumanIdentity(op *core.Op) bool {
-	if op == nil || (op.Kind != core.OpRegister && op.Kind != core.OpResume) {
-		return false
-	}
-	if op.Nonce == "" {
-		return false
-	}
-	if op.Nonce == humanNonce() {
-		return true
-	}
-	// The daemon's OWN reporting identity is reserved on the same terms.
-	//
-	// `dibs` registers lazily with the fixed nonce "system:dibs", which is a
-	// constant in this repository and therefore public. An agent presenting it
-	// is handed a rotated token and speaks as the thing that reports faults: a
-	// trusted source, on a board where an agent reading "Dibs found a fault"
-	// has no way to check who wrote it. Registering some OTHER name against
-	// that nonce is worse in a quieter way, because the daemon's own later
-	// registration then fails with E_NONCE_IN_USE and ReportFault logs and
-	// drops the one-shot report, so the diagnostics go silent and nothing says
-	// why.
-	//
-	// The guard existed and covered one identity. Two identities are minted by
-	// this daemon and only one of them was reserved, which is the kind of gap
-	// that comes from fixing an instance instead of a class. Found by a
-	// pre-release review.
-	if op.Nonce == dibsNonce() {
-		return true
-	}
-	if h := e.humanIdentityLocked(); h != "" {
-		if id, ok := e.state.Nonces[op.Nonce]; ok && id == h {
-			return true
-		}
-	}
-	return false
-}
 
 // refuseEmptyAdoption rejects an adoption whose source mailbox holds nothing.
 //

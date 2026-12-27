@@ -245,6 +245,7 @@ func (d *diagnosis) runUserLocal(dir string, verbose bool) error {
 	checkPublicTLS(client, sec, ok, warn)
 	checkMatching(client, sec, ok, warn)
 	d.checkAgentCredentialInventory()
+	d.checkHumanBinding()
 	wakeBoard := boardOrNil()
 	if wakeBoard != nil && wakeBoard.Node != "" && !servedFromHere(dir, wakeBoard.Node) {
 		d.noteJoinedHub(wakeBoard)

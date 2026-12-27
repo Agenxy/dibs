@@ -245,7 +245,9 @@ acceptance is not a person seeing a banner or a turn in the visible app.
 2. While the original hub is reachable, verify the source binding and complete
    the binding for any existing destination joined profile over verified HTTPS.
    For a joined destination, record both HostIDs and verify they differ and
-   name the same board. Then select the source board explicitly and stop it:
+   name the same board. If the destination daemon will run under a different
+   OS account, record the exact operator row ID from the source board alongside
+   the expected-state receipt. Then select the source board explicitly and stop it:
 
 ```console
 env DIBS_DIR=<source-dir> dibs doctor
@@ -309,8 +311,28 @@ find . -type f ! -path './lock' ! -path './out/*' ! -name '*.log' -exec shasum -
    identity files from different copies. Exclude runtime sockets/locks/logs,
    temporary uploads and derived `out/` views. Inventory external references
    before copying: a whole directory alone cannot capture an external key.
-5. With source still fenced, on destination start the same version once,
-   explicitly declaring the different physical machine:
+5. With the source still fenced, bind the operator mailbox if the destination
+   daemon will run under a different OS account and the source has an operator
+   row. Run both commands as the destination serving account on the verified,
+   stopped destination copy:
+
+```console
+dibd -dir <destination-dir> -preview-human-binding <operator-row-id>
+dibd -dir <destination-dir> -bind-human <operator-row-id> -human-binding-cut <cut-from-preview>
+```
+
+   Check the preview against the source receipt, including the row ID and its
+   open mail. If it reports open requests or questions on a different
+   current-account row, resolve those envelopes from that mailbox or have the
+   senders withdraw them before retrying. Starting a new preview is required
+   after any change to the destination cut. Binding keeps the selected mailbox
+   and its existing message serials, including when returning to the original
+   account. Use a build that understands the binding for subsequent starts,
+   restores and returns. Same-account moves and boards with no operator row
+   need no binding step.
+
+   Then start the destination explicitly declaring the different physical
+   machine:
 
 ```console
 dibd -relocate -dir <destination-dir> -addr <destination-listen-address>

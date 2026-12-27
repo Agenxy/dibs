@@ -131,9 +131,11 @@ type Op struct {
 	AdoptionRecovery    bool   `json:"adoption_recovery,omitempty"`
 	PriorAdoptionSerial uint64 `json:"prior_adoption_serial,omitempty"`
 
-	// HumanMint marks the ONE registration that may create or reattach the
-	// operator's own agent. An ingress decision like the two above, and the
-	// reasoning is with the guard that reads it (engine.wouldTakeHumanIdentity).
+	HumanBinding        *HumanBinding `json:"human_binding,omitempty"`
+	HumanBindingOffline bool          `json:"-"`
+
+	// HumanMint marks the daemon's own registrations for the operator and
+	// its reporting identity.
 	//
 	// No json name, deliberately: it is neither ledgered nor settable by a
 	// caller, so replay sees the ordinary registration it always was.

@@ -155,7 +155,7 @@ func (e *Engine) registerCapacitySnapshot(incoming *core.Op) (*registerCapacityP
 func (e *Engine) displacementCandidates(persistent bool) []displacementEvidence {
 	var candidates []displacementEvidence
 	for _, row := range e.state.Agents {
-		if row.Status != core.StatusDormant || row.IsCoordinator() || e.isTheHuman(row.ID) ||
+		if row.Status != core.StatusDormant || row.IsCoordinator() || e.state.ReservedIdentityRow(row.ID) ||
 			(persistent && row.Kind != core.KindPersistent) {
 			continue
 		}
@@ -199,7 +199,7 @@ func (e *Engine) admitRegisterCapacity(op *core.Op, plan *registerCapacityPlan) 
 
 func (e *Engine) displacementStillValid(row *core.Agent, picked *displacementEvidence, persistent bool) bool {
 	if row == nil || row.CreatedSerial != picked.recorded.CreatedSerial || row.Status != core.StatusDormant ||
-		row.IsCoordinator() || e.isTheHuman(row.ID) || (persistent && row.Kind != core.KindPersistent) ||
+		row.IsCoordinator() || e.state.ReservedIdentityRow(row.ID) || (persistent && row.Kind != core.KindPersistent) ||
 		row.PID != picked.pid || row.ProcStart != picked.start || displacementHost(row) != picked.host ||
 		e.ownsHost(row) != picked.local || (picked.local && e.sessionMovedProcess(row)) {
 		return false
