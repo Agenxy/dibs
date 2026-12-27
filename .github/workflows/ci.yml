@@ -111,6 +111,30 @@ jobs:
         run: mise exec -- go run ./tools/clishards -stamp 0.0.10
       - name: native local-route classification and isolated offline namespace
         run: mise exec -- go test -race -count=1 -timeout=2m -v ./internal/bridgeoutage -run '^TestLinux'
+  # The end-to-end suites on Linux. `linux` above runs the Go tests; these
+  # drive the built daemon through a browser, the stdio bridge, wake commands
+  # and two joined data directories, as the macOS gate does. Each suite gets
+  # its own runner so one failure does not hide the others.
+  linux-e2e:
+    if: github.repository != 'Agenxy/dibs-release-rehearsal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [smoke, 'test:panel', 'test:web', 'test:guard', 'test:space', 'test:wake', 'test:remote', 'test:human', 'test:minimal', 'test:sidecar', 'test:dev']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.14
+          experimental: true
+      - name: Playwright browser
+        run: mise exec -- task e2e:deps
+      - name: ${{ matrix.suite }}
+        run: mise exec -- task "${{ matrix.suite }}"
   linux-riscv64:
     if: github.repository != 'Agenxy/dibs-release-rehearsal'
     runs-on: ubuntu-latest
