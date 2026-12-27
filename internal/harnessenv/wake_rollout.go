@@ -135,7 +135,7 @@ func openWakeCursor(
 	if follow {
 		now = laterTime(now, time.Now())
 	}
-	turn, pending, tools := scanWakeRollout(ctx, f, info.Size(), limit, now)
+	turn, pending, tools := scanWakeRollout(ctx, f, info.Size(), limit, now, follow)
 	turn.ObservedAt = observed
 	return wakeRolloutCursor{path: path, info: info, offset: info.Size(), turn: turn, pending: pending, tools: tools}, true
 }
@@ -143,11 +143,12 @@ func openWakeCursor(
 // Long turns may have tens of MiB of activity after their start. Scan a
 // verified snapshot backward once while retaining only a bounded record
 // fragment at a chunk boundary, then fold a running turn's call metadata.
-// No call content leaves the reader.
+// No call content leaves the reader. With history, a running turn also keeps
+// the completed turns before it, as a cursor that watched them would.
 func scanWakeRollout(
-	ctx context.Context, f io.ReaderAt, size, limit int64, now time.Time,
+	ctx context.Context, f io.ReaderAt, size, limit int64, now time.Time, history bool,
 ) (WakeTurn, wakeRolloutLine, wakeToolCalls) {
-	reverse := reverseWakeRollout{turn: WakeTurn{TurnActivity: TurnActivity{State: TurnUnknown}}}
+	reverse := reverseWakeRollout{history: history, turn: WakeTurn{TurnActivity: TurnActivity{State: TurnUnknown}}}
 	floor := max(int64(0), size-limit)
 	buf := make([]byte, min(size, codexTurnTailBytes))
 	boundedHistory := false
@@ -180,6 +181,8 @@ type reverseWakeRollout struct {
 	turn           WakeTurn
 	carry, pending wakeRolloutLine
 	completeLine   bool
+	history        bool // keep looking for completed turns behind a running one
+	running        bool // the newest lifecycle row started a turn
 	completions    int
 	startOffset    int64
 }
@@ -211,8 +214,12 @@ func (r *reverseWakeRollout) scan(chunk []byte, offset int64, now time.Time) boo
 			r.carry.prepend(chunk)
 			return false
 		}
-		if r.visit(chunk[end+1:], now) {
+		located := r.running
+		done := r.visit(chunk[end+1:], now)
+		if r.running && !located {
 			r.startOffset = offset + int64(end+1)
+		}
+		if done {
 			return true
 		}
 		chunk = chunk[:end]
@@ -238,18 +245,13 @@ func (r *reverseWakeRollout) visit(prefix []byte, now time.Time) bool {
 
 func (r *reverseWakeRollout) track(row codexTurnRecord) bool {
 	if row.Payload.Type == "turn_aborted" {
-		if r.completions == 0 {
+		if r.completions == 0 && !r.running {
 			r.turn.apply(row)
 		}
 		return true // an abort interrupts the streak of typed completions
 	}
 	if r.completions == 0 {
-		r.turn.apply(row)
-		if r.turn.State == TurnInProgress {
-			return true
-		}
-		r.completions = 1
-		return false
+		return r.trackNewest(row)
 	}
 	current := &r.turn.Completed[r.completions-1]
 	if wakeLifecycleStarts(row) {
@@ -257,7 +259,7 @@ func (r *reverseWakeRollout) track(row codexTurnRecord) bool {
 			return true // a different lifecycle boundary ends the evidence
 		}
 		current.StartedAt = row.Timestamp
-		if r.completions == 1 {
+		if r.completions == 1 && !r.running {
 			r.turn.StartedAt = row.Timestamp
 		}
 		return !current.Failed() || r.completions == len(r.turn.Completed)
@@ -274,6 +276,25 @@ func (r *reverseWakeRollout) track(row codexTurnRecord) bool {
 	}
 	r.turn.Completed[r.completions] = row.wakeCompletion(time.Time{})
 	r.completions++
+	return false
+}
+
+// trackNewest reads backward to the newest completion. A running turn has
+// none of its own, so with history the search continues behind its start.
+func (r *reverseWakeRollout) trackNewest(row codexTurnRecord) bool {
+	switch {
+	case !r.running:
+		r.turn.apply(row)
+		if r.turn.State == TurnInProgress {
+			r.running = true
+			return !r.history
+		}
+	case wakeLifecycleStarts(row):
+		return row.Payload.TurnID != r.turn.ID // an earlier turn left no terminal row
+	default:
+		r.turn.Completed[0] = row.wakeCompletion(time.Time{})
+	}
+	r.completions = 1
 	return false
 }
 

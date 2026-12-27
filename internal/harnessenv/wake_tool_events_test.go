@@ -29,7 +29,7 @@ func TestWakePersistedToolEndsCloseWithoutRawOutput(t *testing.T) {
 					"type": tc.event, "call_id": tc.id, "turn_id": turnID, "result": "PRIVATE-RESULT",
 				})
 				rows := prefix + request + end
-				turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows), int64(len(rows)), wakeTurnLookback, now)
+				turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows), int64(len(rows)), wakeTurnLookback, now, true)
 				if got := !turn.OpenToolCallAt.IsZero(); got != (turnID != "one") {
 					t.Fatalf("completion metadata lost correlation: turnID=%s open=%v %+v", turnID, got, turn)
 				}
@@ -47,7 +47,7 @@ func TestWakeTransientToolBeginsDoNotInventUnansweredCalls(t *testing.T) {
 	} {
 		rows := wakeToolJSON(t, call.Add(-time.Hour), "event_msg", map[string]any{"type": "task_started", "turn_id": "one"}) +
 			wakeToolJSON(t, call, "event_msg", map[string]any{"type": kind, "call_id": "call", "turn_id": "one"})
-		turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows), int64(len(rows)), wakeTurnLookback, now)
+		turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows), int64(len(rows)), wakeTurnLookback, now, true)
 		if !turn.OpenToolCallAt.IsZero() {
 			t.Fatalf("transient %s invented durable unanswered-call evidence: %+v", kind, turn)
 		}

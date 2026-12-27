@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,7 +131,7 @@ func TestWakeRolloutCursorReadsOnlyAppendsAndCompletesPartialRecord(t *testing.T
 	finish := `{"type":"event_msg","timestamp":"` + stamp + `","payload":{"type":"turn_completed","turn_id":"one"}}` + "\n"
 	half := len(finish) / 2
 	snapshot := start + finish[:half]
-	turn, pending, _ := scanWakeRollout(t.Context(), strings.NewReader(snapshot), int64(len(snapshot)), wakeTurnLookback, now)
+	turn, pending, _ := scanWakeRollout(t.Context(), strings.NewReader(snapshot), int64(len(snapshot)), wakeTurnLookback, now, true)
 	if turn.State != TurnInProgress {
 		t.Fatalf("snapshot treated an incomplete record as a completion: %+v", turn)
 	}
@@ -143,7 +144,7 @@ func TestWakeRolloutCursorReadsOnlyAppendsAndCompletesPartialRecord(t *testing.T
 		t.Fatalf("append did not complete the original turn: %+v", c.turn)
 	}
 
-	before, _, _ := scanWakeRollout(t.Context(), strings.NewReader(start), int64(len(start)), int64(len(start))/2, now)
+	before, _, _ := scanWakeRollout(t.Context(), strings.NewReader(start), int64(len(start)), int64(len(start))/2, now, true)
 	if before.State != TurnUnknown {
 		t.Fatalf("reverse scan crossed its budget to accept a partial lifecycle: %+v", before)
 	}
@@ -254,5 +255,90 @@ func TestWakeRolloutCursorKeepsRowsAppendedAfterTheReadBegan(t *testing.T) {
 	}
 	if cursor.turn.ID != "late" || !cursor.turn.StartedAt.Equal(started.UTC()) {
 		t.Fatalf("a row appended after the read began was dropped: %+v", cursor.turn)
+	}
+}
+
+// A watch opened while a turn runs must still know the failures before it.
+// The daemon opens one when the app accepts a wake, so the new turn's start is
+// often already in the file. Losing the earlier failures restarted the count
+// at every wake, and a thread failing each turn never counted as stuck.
+func TestWatchOpenedDuringATurnKeepsEarlierFailures(t *testing.T) {
+	const thread = "019ffe52-0eaf-7f60-81cc-6ab1298d76ec"
+	type event struct{ kind, id string }
+	failed := func(id string) []event { return []event{{"task_started", id}, {"task_complete", id}} }
+	for _, tc := range []struct {
+		name   string
+		before []event
+		want   []string // completed turns, newest first
+	}{
+		{"two failures", append(failed("one"), failed("two")...), []string{"now", "two", "one"}},
+		{"an interrupted turn ends the evidence", append(append(failed("one"), event{"turn_aborted", "two"}), failed("three")...), []string{"now", "three"}},
+		{"no earlier turn", nil, []string{"now"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CODEX_HOME", t.TempDir())
+			dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Create(filepath.Join(dir, "rollout-midturn-"+thread+".jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.Close() }()
+			enc := json.NewEncoder(f)
+			at := time.Now().UTC().Add(-time.Hour)
+			write := func(ev event) {
+				t.Helper()
+				at = at.Add(time.Second)
+				payload := map[string]any{"type": ev.kind, "turn_id": ev.id}
+				if ev.kind == "task_complete" {
+					payload["last_agent_message"], payload["error"] = nil, map[string]any{"codex_error_info": "usage_limit_exceeded"}
+				}
+				if err := enc.Encode(map[string]any{"type": "event_msg", "timestamp": at, "payload": payload}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := enc.Encode(map[string]any{"type": "session_meta", "payload": map[string]string{"id": thread}}); err != nil {
+				t.Fatal(err)
+			}
+			for _, ev := range tc.before {
+				write(ev)
+			}
+			write(event{"task_started", "now"})
+			started := at
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			var first, last WakeTurn
+			err = WatchWakeTurn(ctx, thread, func(turn WakeTurn) {
+				if first.ID == "" {
+					first = turn
+					write(event{"task_complete", "now"})
+				}
+				if last = turn; turn.State == TurnBetween {
+					cancel()
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first.State != TurnInProgress || first.ID != "now" || !first.StartedAt.Equal(started) {
+				t.Fatalf("setup: the watch did not open during the running turn: %+v", first)
+			}
+			var got []string
+			for _, c := range last.Completed {
+				if c.ID == "" {
+					continue
+				}
+				if !c.Failed() || c.StartedAt.IsZero() {
+					t.Fatalf("a completed turn lost its outcome or start: %+v", c)
+				}
+				got = append(got, c.ID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("completed turns = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
