@@ -13,6 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The disabled human-authority policy also checks direct engine native message
+  and queue reads before querying private mail. Ordinary production behavior
+  remains unchanged; this does not enable protection.
 - Internal, disabled human-authority work now checks native notification HTTP
   requests before peer verification and downstream work. This adds fixture
   controls, not an activation switch or a production protection claim.

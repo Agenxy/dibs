@@ -330,8 +330,18 @@ connection evidence before testing the real handlers. It does not qualify the
 installed notifier, independent H/T, cross-UID custody or native UX. The
 native wiring is present and disabled.
 
+The direct engine `NativeHumanMessage` and `NativeHumanQueue` entry points also
+admit the fixed native-read action before entering the writer or constructing a
+private projection. Their fixtures call these methods independently of HTTP,
+preserve OFF-mode message/queue and wrong-board behavior, and require an empty
+result with an actionable refusal under the protected test policy. A cancelled
+context discriminates admission before query dispatch from filtering after the
+query. The same assertions failed before wiring on Linux and macOS. These are
+legacy-principal refusal controls, not installed notifier or independent H/T
+qualification; the remaining relay/delivery and browser boundaries stay B2.
+
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
-that earlier adapter work is admitted. B2-WIRED means that adapter now checks
+that earlier adapter work is admitted. B2-WIRED means that entry point now checks
 before the prework stated in its row; qualification remains separate. It is not H/T proof or
 completion of B2. B2 means not yet covered there; C means
 deferred custody/restore qualification. FACTORY is recipient/delivery machinery,
@@ -401,8 +411,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.HumanTouch` | B2 | Browser attribution/activity path. |
 | `engine.Engine.HumanPutBlob` | B2-WIRED | Admission before blob/file work. |
 | `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
-| `engine.Engine.NativeHumanQueue` | B2 | Native read authority, not only answer admission. |
-| `engine.Engine.NativeHumanMessage` | B2 | Native private-message read. |
+| `engine.Engine.NativeHumanQueue` | B2-WIRED | Fixed native-read admission before writer/query and queue projection. |
+| `engine.Engine.NativeHumanMessage` | B2-WIRED | Fixed native-read admission before writer/query and private-message projection. |
 | `engine.Engine.AttachHumanRelay` | B2 | Relay attachment needs admitted session. |
 | `engine.Engine.PendingForHuman` | B2 | Relay read/delivery projection needs admitted caller. |
 | `engine.Engine.HumanNoticeFor` | B2 | Shared human-mail view is not an authority grant. |
