@@ -62,7 +62,7 @@ func Configure(dir, name string) {
 	}
 	f = stable
 	var current *rotation
-	if name == "dibd.log" && warning == nil {
+	if (name == "dibd.log" || name == BridgeLogName) && warning == nil {
 		limit, err := strconv.ParseInt(rotationThreshold, 10, 64)
 		if err != nil || limit < 1 {
 			limit = ThresholdBytes
