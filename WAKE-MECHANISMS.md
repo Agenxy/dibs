@@ -597,6 +597,14 @@ and cleared it before the turn ended. These checks used a private
 `CODEX_HOME`. Earlier GUI and wire measurements keep their dates.
 [Source, installed versions and probe details](docs/PROTOCOL.md#harness-survey-2026-12-26-utc)
 
+**Release survey, 2026-12-27 UTC, for 0.0.50.** Fetched source was
+Codex `57b4f222c3`, opencode `feb5081958`, pi-mono `295ba95efc`,
+Gemini `65067659da` and Hermes `9365f4c0ff`. Installed CLI and desktop
+bundle versions matched the December 26 survey. This inspection covered
+source, version output and bundle metadata. Earlier wire and native
+delivery measurements retain their dates.
+[Source and installed survey](docs/PROTOCOL.md#harness-survey-2026-12-27-utc)
+
 The complete compatibility table is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 These measurements qualify catalog negotiation, not wake delivery.
 
