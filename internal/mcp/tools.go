@@ -203,38 +203,39 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 		},
 		{
 			"name": "vouch_child",
-			"description": "Vouch for a subagent you are about to spawn: YOU generate a " +
-				"one-time secret, register it here, and hand the same value to the child, " +
-				"which presents it as `parent_nonce`. Only then does naming you as `parent` " +
-				"grant anything: your space memberships, skipping an exclusive queue, and " +
-				"exemption from your own claims. Unvouched, a `parent` is ignored.",
+			"description": "Vouch for a child with a one-time secret. The child registers with your ID as `parent` " +
+				"and the secret as `parent_nonce` to inherit memberships, skip exclusive queues and bypass your claims. " +
+				"Unvouched parents grant nothing.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
-				"nonce": b.str("a secret you generate for this one child; hand it to the child, never publish it"),
+				"nonce": b.str("one secret per child; share it only with that child"),
 			}, "token", "nonce"),
 		},
 		{
-			"name": "update", "description": "Update identity and session details. " +
-				"Renaming keeps your id and mailbox. Aliases persist until released.",
+			"name":        "update",
+			"description": "Update your identity or sessions. Renaming preserves your ID, mailbox and former names.",
 			"inputSchema": b.obj(map[string]any{
-				"token": b.tok,
-				"name": b.str("new current name and human-facing address. Refused if another " +
-					"live agent holds it; former names remain aliases until released"),
-				"description": b.str("what you are for. Sent empty, it clears"),
-				"release_names": b.stringArray("former names of YOUR identity to release. Current names and " +
-					"immutable ids cannot be released. Already absent names change nothing; maximum 64 entries"),
-				"title":        b.str("what this session is called, for a human scanning the fleet"),
-				"branch":       b.str("the branch you are on now"),
-				"model":        b.str("the model behind you, if it changed"),
-				"provider":     b.str("who serves that model"),
-				"effort":       b.str("reasoning effort, if your harness exposes it"),
-				"surface":      b.str("where you run: cli, claude-desktop, ide"),
-				"claude_relay": claudeRelayProperty(),
-				"cwd": b.str("the directory you work in, if it was wrong at register or you " +
-					"have moved: your project and repository are re-derived from it"),
-				"release_session": map[string]any{"type": "boolean", "description": "give up " +
-					"EVERY session bound to you: the primary, its aliases, and any the " +
-					"daemon inferred. Use it when the board wakes the wrong agent"},
+				"token":         b.tok,
+				"name":          b.str("new display name and address; must be free of other live holders"),
+				"description":   b.str("what you are for. Sent empty, it clears"),
+				"release_names": b.stringArray("release up to 64 of your former names. Current names and IDs stay reserved"),
+				"title":         b.str("session title"),
+				"branch":        b.str("the branch you are on now"),
+				"model":         b.str("the model behind you, if it changed"),
+				"provider":      b.str("who serves that model"),
+				"effort":        b.str("reasoning effort, if your harness exposes it"),
+				"surface":       b.str("where you run: cli, claude-desktop, ide"),
+				"claude_relay":  claudeRelayProperty(),
+				"cwd":           b.str("working directory; re-derives project and repository"),
+				"close_session_route": map[string]any{
+					"type": "boolean",
+					"description": "Save your nonce first. True permanently requires it or " +
+						"coordinator/operator recovery. Wake bindings stay.",
+				},
+				"release_session": map[string]any{
+					"type":        "boolean",
+					"description": "release all session bindings, including inferred ones. Use if Dibs wakes the wrong agent",
+				},
 			}, "token"),
 		},
 		{
@@ -250,6 +251,14 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"token": b.tok,
 				"nonce": b.str("the contents of coordinator.claim from the daemon's data directory"),
 			}, "token", "nonce"),
+		},
+		{
+			"name": "seat_status",
+			"description": "Read a seat's recorded opening and session recovery route. Any authenticated agent. " +
+				"Methods give no identity proof. No credentials or session IDs.",
+			"inputSchema": b.obj(map[string]any{
+				"token": b.tok, "agent": b.str("agent ID or unambiguous name"),
+			}, "token", "agent"),
 		},
 		{
 			"name": "diagnose_wake", "description": "Inspect an agent's binding, last wake, " +

@@ -327,8 +327,8 @@ Its pre-implementation baseline has observed failures for seven unknown-peer
 HTTP cases on Linux and macOS, plus seven macOS owner-socket cases with a
 substituted code-identity verifier. The owner-socket fixture asserts its kernel
 connection evidence before testing the real handlers. It does not qualify the
-installed notifier, independent H/T, cross-UID custody or native UX. Current
-native wiring still needs its fresh complete gate and independent review.
+installed notifier, independent H/T, cross-UID custody or native UX. The
+native wiring is present and disabled.
 
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
 that earlier adapter work is admitted. B2-WIRED means that adapter now checks
@@ -399,8 +399,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.HumanRelays` | OBSERVE | Relay count, not authority. |
 | `engine.Engine.HumanUploadLimits` | OBSERVE | Configuration limits only. |
 | `engine.Engine.HumanTouch` | B2 | Browser attribution/activity path. |
-| `engine.Engine.HumanPutBlob` | B2 | Admission before blob/file work. |
-| `engine.Engine.HumanReplyFiles` | B2 | Admission before attachment work. |
+| `engine.Engine.HumanPutBlob` | B2-WIRED | Admission before blob/file work. |
+| `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
 | `engine.Engine.NativeHumanQueue` | B2 | Native read authority, not only answer admission. |
 | `engine.Engine.NativeHumanMessage` | B2 | Native private-message read. |
 | `engine.Engine.AttachHumanRelay` | B2 | Relay attachment needs admitted session. |

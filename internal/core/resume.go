@@ -125,6 +125,7 @@ func (s *State) resumeLiveAgent(l *Agent, op *Op, now time.Time) (Result, []Even
 	held, changed, restoreNonce := l.resumeWork(op)
 	if op.ReattachParentCreated != 0 && !changed {
 		s.applyReattachVouch(l, op)
+		s.recordSeatHold(op, l, "resume")
 		evs := []Event{{Type: "agent.resumed", Agent: l.ID, Data: map[string]any{"via": "nonce"}}}
 		serial := s.finish(&evs, now)
 		return Result{"agent_id": l.ID, "token": l.Token, "serial": serial, "resumed": true}, evs
@@ -200,6 +201,7 @@ func (s *State) resumeLiveAgent(l *Agent, op *Op, now time.Time) (Result, []Even
 		// the old TTL booted the agent stale despite a registration on disk
 		// seconds old. Found by the pre-release review, round three.
 		l.LastCoordination = now
+		s.recordSeatHold(op, l, "resume")
 		evs := []Event{{Type: "agent.resumed", Agent: l.ID, Data: map[string]any{
 			"via": "nonce", "session_bound": true,
 		}}}
@@ -274,6 +276,36 @@ func (a *Agent) takeActivation(op *Op) bool {
 	return true
 }
 
+// Generation-aware idempotent retry (SPEC §5): same resume_id returns the
+// original token iff the generation is unchanged; else superseded.
+//
+// AND ONLY WHILE THE ROW STILL HOLDS THAT TOKEN. Archival clears the
+// token and leaves the activation alone, so a resume retried after the
+// agent was archived (StaleGrace after dormancy for an ephemeral one,
+// well inside DedupWindow) matched on the activation, answered
+// "resumed: true" with a token the board had stopped tracking, and left
+// the row archived: the next call failed E_BAD_TOKEN and named the very
+// recovery that had just reported success. A record whose token is gone
+// is not a replay; it falls through to a fresh activation. Ungated for
+// the reason the archived branch above is: the replay branch advances
+// no serial, so no ledger holds a resume that took it. Round sixteen of
+// the pre-release review.
+func (s *State) resumeRetryReceipt(l *Agent, op *Op) Result {
+	id := l.ID
+	if rec, exists := s.Dedup[dedupKey(id, op.ResumeID)]; exists {
+		switch {
+		case rec.Activation != l.Activation:
+			return Result{"agent_id": id, "superseded": true, "activation": rec.Activation}
+		case l.Token == rec.Token:
+			return Result{
+				"agent_id": id, "token": rec.Token, "activation": l.Activation,
+				"serial": s.Serial, "resumed": true,
+			}
+		}
+	}
+	return nil
+}
+
 // applyResume is the explicit activation op for standing roles (SPEC §5):
 // a complete activation boundary: atomic wake + rotation at one serial.
 func (s *State) applyResume(op *Op, now time.Time) (Result, []Event, error) {
@@ -312,30 +344,8 @@ func (s *State) applyResume(op *Op, now time.Time) (Result, []Event, error) {
 	if l.Status == StatusClosed {
 		return nil, nil, errf("E_AGENT_CLOSED", "register a new agent", "agent %s is closed", id)
 	}
-	// Generation-aware idempotent retry (SPEC §5): same resume_id returns the
-	// original token iff the generation is unchanged; else superseded.
-	//
-	// AND ONLY WHILE THE ROW STILL HOLDS THAT TOKEN. Archival clears the
-	// token and leaves the activation alone, so a resume retried after the
-	// agent was archived (StaleGrace after dormancy for an ephemeral one,
-	// well inside DedupWindow) matched on the activation, answered
-	// "resumed: true" with a token the board had stopped tracking, and left
-	// the row archived: the next call failed E_BAD_TOKEN and named the very
-	// recovery that had just reported success. A record whose token is gone
-	// is not a replay; it falls through to a fresh activation. Ungated for
-	// the reason the archived branch above is: the replay branch advances
-	// no serial, so no ledger holds a resume that took it. Round sixteen of
-	// the pre-release review.
-	if rec, exists := s.Dedup[dedupKey(id, op.ResumeID)]; exists {
-		switch {
-		case rec.Activation != l.Activation:
-			return Result{"agent_id": id, "superseded": true, "activation": rec.Activation}, nil, nil
-		case l.Token == rec.Token:
-			return Result{
-				"agent_id": id, "token": rec.Token, "activation": l.Activation,
-				"serial": s.Serial, "resumed": true,
-			}, nil, nil
-		}
+	if retry := s.resumeRetryReceipt(l, op); retry != nil {
+		return retry, nil, nil
 	}
 	// A RESUME IS AN ACTIVATION IN A NEW SESSION, and this bound none of it.
 	//
@@ -399,6 +409,7 @@ func (s *State) applyResume(op *Op, now time.Time) (Result, []Event, error) {
 		Agent: id, ID: op.ResumeID, Activation: l.Activation, Token: op.NewToken, At: now,
 	}
 	l.LastCoordination = now
+	s.recordSeatHold(op, l, "resume")
 	evs := []Event{{Type: "agent.resumed", Agent: id, Data: map[string]any{"activation": l.Activation}}}
 	serial := s.finish(&evs, now)
 	return Result{

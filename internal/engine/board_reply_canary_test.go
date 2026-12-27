@@ -17,6 +17,8 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
+var boardReplyCanaryFeatures = []string{core.FeatureFoldInputs, core.FeatureRetentionInputs, core.FeatureSeatHold}
+
 func TestLiveBoardReplyProjectionPreservesBytesAndFold(t *testing.T) {
 	now := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
 	e := New(core.NewState("reply-canary", core.DefaultLimits()), &memLedger{}, deadProber{})
@@ -25,7 +27,7 @@ func TestLiveBoardReplyProjectionPreservesBytesAndFold(t *testing.T) {
 	// new marker shifting every later serial. The dormant-step counterweight
 	// below tests the UNNORMALISED writer against exactly one explicit marker
 	// followed by the legacy fold; every historical hash remains unchanged.
-	e.state.RequiredFeatures = []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}
+	e.state.RequiredFeatures = slices.Clone(boardReplyCanaryFeatures)
 	empty := []uint64{}
 	type step struct {
 		name string
@@ -127,8 +129,8 @@ func boardReplyHash(t *testing.T, value any) string {
 // the daemon's configuration for them, so neither is a ledger output.
 func foldWithoutNewConfiguredLimits(t *testing.T, st *core.State) json.RawMessage {
 	t.Helper()
-	if !slices.Equal(st.RequiredFeatures, []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}) {
-		t.Fatal("canary normalisation may omit exactly the new fold and retention requirements, nothing else")
+	if !slices.Equal(st.RequiredFeatures, boardReplyCanaryFeatures) {
+		t.Fatal("canary normalisation may omit exactly the fold, retention and seat requirements")
 	}
 	copy := *st
 	copy.RequiredFeatures = nil
@@ -160,10 +162,10 @@ func assertRetentionCanaryFenceDelta(t *testing.T, before *Engine, op core.Op, a
 		if err := gob.NewDecoder(&buf).Decode(&state); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(state.RequiredFeatures, []string{core.FeatureFoldInputs, core.FeatureRetentionInputs}) {
+		if !slices.Equal(state.RequiredFeatures, boardReplyCanaryFeatures) {
 			t.Fatal("setup: counterweight must remove only the preseeded fold and retention requirements")
 		}
-		state.RequiredFeatures = nil
+		state.RequiredFeatures = []string{core.FeatureSeatHold}
 		return &state
 	}
 	// Expected delta is explicit, not a new golden hash: one requirement op,

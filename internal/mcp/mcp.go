@@ -927,19 +927,20 @@ type toolArgs struct {
 	Value   string `json:"value"`
 	// Into is the agent RECEIVING something, distinct from AgentRef, which is
 	// the one being acted on.
-	Into           string   `json:"into"`
-	Limit          int      `json:"limit"`
-	Topic          string   `json:"topic"`
-	Exclusive      bool     `json:"exclusive"`
-	ReleaseSession bool     `json:"release_session"`
-	Score          float64  `json:"score"`
-	Threshold      float64  `json:"threshold"`
-	ScorerID       string   `json:"scorer_id"`
-	ScorerVer      string   `json:"scorer_version"`
-	Evidence       []string `json:"evidence"`
-	Auto           bool     `json:"auto"`
-	Parent         string   `json:"parent"`
-	ParentNonce    string   `json:"parent_nonce"`
+	Into              string   `json:"into"`
+	Limit             int      `json:"limit"`
+	Topic             string   `json:"topic"`
+	Exclusive         bool     `json:"exclusive"`
+	ReleaseSession    bool     `json:"release_session"`
+	CloseSessionRoute bool     `json:"close_session_route"`
+	Score             float64  `json:"score"`
+	Threshold         float64  `json:"threshold"`
+	ScorerID          string   `json:"scorer_id"`
+	ScorerVer         string   `json:"scorer_version"`
+	Evidence          []string `json:"evidence"`
+	Auto              bool     `json:"auto"`
+	Parent            string   `json:"parent"`
+	ParentNonce       string   `json:"parent_nonce"`
 }
 
 // argErr turns a json decode failure into something an agent can act on.
@@ -1247,6 +1248,7 @@ func (s *Server) run(
 		op.Kind, op.Name, op.Description = core.OpUpdate, a.Name, a.Description
 		op.Agent = selfReported(a, params)
 		op.ReleaseSession = a.ReleaseSession
+		op.CloseSessionRoute = a.CloseSessionRoute
 		op.ReleaseNames = a.ReleaseNames
 		// A CORRECTED cwd, which had no way in at all.
 		//
@@ -1286,6 +1288,8 @@ func (s *Server) run(
 		op.Kind, op.To = core.OpPruneOwn, a.AgentRef
 	case "relocate":
 		return s.eng.Relocate(ctx, a.Token, a.AgentRef, a.Environment)
+	case "seat_status":
+		return s.eng.SeatStatus(ctx, a.Token, a.AgentRef)
 	case "diagnose_wake":
 		return s.eng.DiagnoseWake(ctx, a.Token, a.AgentRef)
 	case "retry_antigravity_quota":

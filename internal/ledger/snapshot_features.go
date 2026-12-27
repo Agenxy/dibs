@@ -440,6 +440,11 @@ var snapshotFeatures = []snapshotFeature{
 		},
 		present: (*core.State).HasMailboxRecoveryData,
 	},
+	{
+		name:    core.FeatureSeatHold,
+		fields:  []string{"core.Agent.SeatHold", "core.SeatHold.Method", "core.SeatHold.Serial", "core.SeatHold.Generation"},
+		present: (*core.State).HasSeatHoldData,
+	},
 }
 
 // configuredSnapshotFields are written into a snapshot and never read back

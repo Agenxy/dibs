@@ -130,6 +130,7 @@ func (s *State) applyHumanBinding(op *Op, now time.Time) (Result, []Event, error
 	row.Nonce, row.Token, row.NonceMinted = b.Nonce, op.NewToken, false
 	s.HumanBinding = &b
 	s.Nonces[b.Nonce] = b.Row
+	s.recordSeatHold(op, row, "operator_binding")
 	events := []Event{}
 	s.finish(&events, now)
 	return Result{"ok": true, "row": b.Row}, events, nil
