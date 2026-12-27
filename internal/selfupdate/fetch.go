@@ -203,7 +203,8 @@ func usableCosign(ctx context.Context) (string, error) {
 		return "", errors.New("cosign is not installed, so the release's signature cannot " +
 			"be checked, and a checksum served beside the file it describes proves only " +
 			"that the download arrived intact. Install cosign (`brew install cosign`, or " +
-			"https://docs.sigstore.dev/cosign/system_config/installation/), then run this again. Signature-backed release evidence cannot be created without it")
+			"https://docs.sigstore.dev/cosign/system_config/installation/), then run " +
+			"this again. Signature-backed release evidence cannot be created without it")
 	}
 	// #nosec G204 -- no shell; the path is whatever LookPath resolved.
 	if out, err := procexec.Command(ctx, path, "version").CombinedOutput(); err != nil {
