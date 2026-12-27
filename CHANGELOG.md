@@ -11,6 +11,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   contact alert after the app adds context to that turn, such as open browser
   tabs or an automation run. Dibs mistook that record for an unreadable tool
   result and lost track of the open call for the rest of the turn.
+- Moving a board to a different serving account can preserve the operator's
+  original mailbox through an explicit stopped-board binding. Startup and
+  `dibs doctor` report when that step is needed.
 - A joined ChatGPT host checks its own turn and open tool call before the hub
   raises an unread-mail contact alert. If cold fallback queues input and
   cannot open the thread, the host checks the retained input and reports a

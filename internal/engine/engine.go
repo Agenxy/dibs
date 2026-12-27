@@ -301,8 +301,6 @@ type Engine struct {
 	// humanAuthorityPolicy is immutable after construction. New leaves it off;
 	// only the guarded fixture constructor may supply a protected policy.
 	humanAuthorityPolicy core.HumanAuthorityPolicy
-	// Resolve OS identity before Run, never during protected writer admission.
-	humanAuthorityNonce string
 	// privileged is the set of names the operator's [roles] table declares:
 	// rows bearing one are recovered by nonce only. See
 	// refuseRecoveringAPrivilegedRowWithoutItsNonce.
@@ -367,6 +365,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 		wokeFor: map[string]time.Time{}, hinted: map[string]time.Time{},
 		reminded:   map[string]time.Time{},
 		humanRoles: map[string]bool{},
+		human:      humanState{legacyNonce: humanNonce()},
 	}
 	e.initMailHistory(led)
 	// HERE, not in the daemon, so nobody has to remember.
@@ -576,22 +575,10 @@ func (e *Engine) execWithReceipt(
 		return nil, err
 	}
 
-	// The operator's own agent is not registrable from a tool call.
-	//
-	// THE HOLE THIS CLOSES, reproduced end to end before it was written: the
-	// human's recovery nonce was `human:<OS username>`, and registration
-	// reattaches on a matching nonce and hands back the token. So any agent
-	// that could run `whoami` could become the person at the keyboard, and then
-	// approve its own coordinator grant. Touch ID protects the board session
-	// and was never reached, because approving a request never asks for it.
-	//
-	// It has to be HERE. `internal/core` has no notion of the human, so the
-	// fold cannot tell that row from any other, and a rule added to Apply would
-	// bind every register op already in the ledger, including the legitimate
-	// ones that minted the identity in the first place. This is the same
-	// placement, and the same reasoning, as ClaimVerified and AdoptAuthorised
-	// directly above.
-	if !op.HumanMint && e.wouldTakeHumanIdentity(op) {
+	// Grouped recovery has selected one credential. Check the resolved row
+	// before any registration or resume preparation can mutate it.
+	if !op.HumanMint && (op.Kind == core.OpRegister || op.Kind == core.OpResume) &&
+		e.state.ReservedIdentityRow(e.state.Nonces[op.Nonce]) {
 		return nil, core.ErrHumanIdentity
 	}
 	if err := e.prepareDormantRegistration(op); err != nil {
@@ -1869,7 +1856,7 @@ func (e *Engine) refuseRecoveringAPrivilegedRowWithoutItsNonce(op *core.Op) erro
 	// agent, not onto whoever can guess its session. Found by the pre-release
 	// review, round sixty-five.
 	holdsAdopted := e.state.HoldsAdoptedMail(target.ID)
-	if !holdsRole && !pendingEffect && !isHuman && !isDibs && !holdsAdopted {
+	if !holdsRole && !pendingEffect && !isHuman && !isDibs && !holdsAdopted && !e.state.ReservedIdentityRow(target.ID) {
 		return nil
 	}
 	if isHuman {
@@ -1889,6 +1876,9 @@ func (e *Engine) refuseRecoveringAPrivilegedRowWithoutItsNonce(op *core.Op) erro
 				"would be speaking as the machine. Register under your own name; a name and " +
 				"a session id are both public and prove nothing",
 		}
+	}
+	if e.state.ReservedIdentityRow(target.ID) {
+		return core.ErrHumanIdentity
 	}
 	because := "holds a role, and a role is recovered by its nonce only"
 	switch {

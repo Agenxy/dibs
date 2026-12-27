@@ -20,6 +20,9 @@ func (s *State) admitAgentCredentialRotation(op *Op) error {
 	if agent == nil || agent.ID != op.To || agent.Status == StatusClosed {
 		return ErrBadToken
 	}
+	if s.ReservedIdentityRow(agent.ID) {
+		return ErrHumanIdentity
+	}
 	if _, held := s.StreamStanding(op.Token, op.SessionID); op.SessionID == "" || !held {
 		return errf("E_CREDENTIAL_SESSION", "retry through this mailbox's current bridge",
 			"rotation needs the current session")

@@ -127,6 +127,8 @@ func (s *State) Apply(op *Op, now time.Time) (Result, []Event, error) {
 	// Strip before BOTH comparisons and storage, through the one mutation door.
 	now = now.Round(0)
 	switch op.Kind {
+	case OpBindBoardHuman:
+		return s.applyHumanBinding(op, now)
 	case OpRecordIncidentFloor:
 		return s.applyIncidentFloor(op, now)
 	case OpServiceAdd, OpServiceRevoke:

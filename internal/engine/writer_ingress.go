@@ -12,6 +12,9 @@ func (e *Engine) admitWriterOpLocked(op *core.Op) error {
 	if err := e.admitHumanAuthorityOpLocked(op); err != nil {
 		return err
 	}
+	if op.Kind == core.OpBindBoardHuman {
+		return humanBindingRequired()
+	}
 	if core.ReaderRequirement(op.Kind) {
 		return &core.Error{
 			Code: "E_NOT_PERMITTED", Msg: "reader requirements are written only by the daemon",

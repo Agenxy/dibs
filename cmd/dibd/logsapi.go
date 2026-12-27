@@ -131,6 +131,7 @@ func registerAdminAPI(mux *http.ServeMux, eng *engine.Engine) {
 // `dibs doctor` reads this; so does anyone debugging a fleet that is quietly
 // not coordinating.
 func registerMatchStatusAPI(mux *http.ServeMux, eng *engine.Engine) {
+	registerHumanBindingStatus(mux, eng)
 	mux.HandleFunc("GET /api/hook-health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(eng.HookHealth())

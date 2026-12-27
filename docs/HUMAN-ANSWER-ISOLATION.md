@@ -365,6 +365,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.Relocate` | B2 | Same prework limitation for a saved bearer. |
 | `engine.Engine.HumanAgent` | FACTORY | Retained for recipient creation; B2 gates remaining authority exports. |
 | `engine.Engine.HumanIdentity` | OBSERVE | Does not create an identity or prove authority. |
+| `engine.Engine.HumanBindingHealth` | OBSERVE | Readiness and aggregate counts only. |
+| `engine.LegacyServingHumanNonce` | SETUP | Selects the legacy account spelling for a stopped-board preview. |
 | `engine.Engine.AgentNamesAndHuman` | OBSERVE | Presentation labels, not proof. |
 | `engine.Engine.HumanRelays` | OBSERVE | Relay count, not authority. |
 | `engine.Engine.HumanUploadLimits` | OBSERVE | Configuration limits only. |
@@ -481,6 +483,7 @@ claim that future semantic entry points can be discovered statically.
 | `route:POST /api/index` | COORD | Existing coordination/index permissions. |
 | `route:GET /api/hook-health` | COORD | Hook diagnostics. |
 | `route:GET /api/match-status` | COORD | Matching diagnostics. |
+| `route:GET /api/human-binding-status` | COORD | Operator mailbox readiness and an aggregate count of other reserved rows. |
 | `route:GET /livez` | OBSERVE | Public liveness only. |
 | `route:GET /help` | OBSERVE | Help presentation. |
 | `route:GET /grain.svg` | OBSERVE | Static asset. |
