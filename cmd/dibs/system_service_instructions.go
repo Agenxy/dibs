@@ -6,6 +6,8 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+
+	"github.com/agenxy/dibs/internal/boardbackup"
 )
 
 func (p systemServicePlan) instructions() string {
@@ -42,7 +44,7 @@ PROTECTED STARTUP PREREQUISITE (not checked):
   the stopped board. Restart protected and verify a backup before relying on it.
 `
 	}
-	return protection + p.startupInstructions() + fmt.Sprintf(`
+	return protection + p.upgradeStoreInstructions() + p.startupInstructions() + fmt.Sprintf(`
 PRINT ONLY. Nothing was checked on this computer. Nothing was changed.
 Save stdout as %s in your review directory, then review the XML and prerequisites.
 
@@ -95,6 +97,51 @@ docs/HUB-MOVE.md before any update; this renderer is not a privileged updater.
 		shellArg(file), shellArg(target), shellArg(target), p.label(),
 		shellArg(file), shellArg(target), shellArg(file), shellArg(target), shellArg(file), shellArg(target),
 		shellArg(target), p.label(), stop, p.label(), p.label(), shellArg(target))
+}
+
+func (p systemServicePlan) upgradeStoreInstructions() string {
+	if p.backup {
+		return ""
+	}
+	store := boardbackup.UpgradeStore(p.dir)
+	parent := shellArg(filepath.Dir(store))
+	account, group := shellArg(p.user), shellArg(p.group)
+	serviceTest := "sudo -u " + account + " -g " + group + " /bin/test"
+	return fmt.Sprintf(`
+PRE-UPGRADE COPY DIRECTORY (not checked):
+  Prepare this private sibling before bootstrap, including for a new board:
+    %[1]s
+  On its first start, a new protected board records its initial incident floor
+  before startup checks whether to save a verified pre-upgrade copy.
+  If the job is already retrying startup, boot it out before correcting the
+  directory.
+
+  Before install, verify that user %[3]s and group %[4]s resolve to the
+  reviewed service UID and GID. Verify that the parent %[2]s and every
+  ancestor are real directories with the reviewed ownership and modes and
+  no extra ACL grants. The service account must be able to read and traverse
+  the parent and must have no write access. For example, the parent can be
+  root-owned with the service group at 0750. These checks must exit zero:
+    %[5]s -r %[2]s
+    %[5]s -x %[2]s
+    %[5]s '!' -w %[2]s
+
+  Inspect the exact sibling without following symlinks:
+    /bin/ls -ldne %[1]s
+  Run install only if the exact entry is missing. If it exists, skip install
+  and proceed to the same verification below. A dangling symlink counts as
+  an existing entry. Resolve any other inspection error before continuing.
+    sudo /usr/bin/install -d -o %[3]s -g %[4]s -m 0700 %[1]s
+
+  Verify the sibling, whether new or existing:
+    /bin/ls -ldne %[1]s
+  Require a real directory with the reviewed service UID and GID, mode 0700,
+  and no extra ACL grants. These service-user checks must also exit zero:
+    %[5]s -d %[1]s
+    %[5]s -x %[1]s
+    %[5]s -w %[1]s
+  Correct every failed check before bootstrap.
+`, shellArg(store), parent, account, group, serviceTest)
 }
 
 func (p systemServicePlan) startupInstructions() string {

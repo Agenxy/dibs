@@ -5,8 +5,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.50] - 2026-12-26
+
 ### Fixed
 
+- The board no longer stops answering when an agent is woken while its message
+  waits behind a running ChatGPT turn. Version 0.0.49 took one lock twice while
+  composing that notice. Every call then timed out until the daemon was
+  restarted. Messages refused during the hang returned an error and were not
+  stored.
+- A ChatGPT turn waiting for a long tool call no longer raises an unread-mail
+  contact alert after the app adds context to that turn, such as open browser
+  tabs or an automation run. Dibs mistook that record for an unreadable tool
+  result and lost track of the open call for the rest of the turn.
 - Moving a board to a different serving account can preserve the operator's
   original mailbox through an explicit stopped-board binding. Startup and
   `dibs doctor` report when that step is needed.
@@ -20,6 +31,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   during watch registration or a temporary rollout is renamed during that
   registration. The watcher keeps reading turn activity used for unread-mail
   contact alerts.
+- The macOS system-service checklist and doctor identify the private sibling
+  directory needed for pre-upgrade board copies.
 
 ## [0.0.49] - 2026-12-26
 
