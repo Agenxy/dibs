@@ -151,6 +151,9 @@ func (s *State) admit(op *Op, capacityPending bool) error {
 	if err := s.admitBlobLimits(op); err != nil {
 		return err
 	}
+	if err := s.admitSeatRouteClosure(op); err != nil {
+		return err
+	}
 	if op.Kind != OpUpdate || op.Name == "" {
 		return nil
 	}

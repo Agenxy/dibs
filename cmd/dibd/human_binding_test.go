@@ -174,6 +174,10 @@ func assertReplayedHumanBinding(t *testing.T, dir, selected string, ask uint64) 
 			t.Fatalf("request %d replayed to %q in state %q, want open on %q", ask, msg.To, msg.State, selected)
 		}
 		assertFixtureBindingRows(t, s, selected)
+		if hold := row.SeatHold; hold == nil || hold.Method != "operator_binding" ||
+			hold.Generation != 1 || hold.Serial <= row.CreatedSerial {
+			t.Fatalf("stopped operator binding did not record its seat opening: %+v", hold)
+		}
 		if s.AgentByToken("old-operator-fixture") != nil || s.Nonces[s.HumanBinding.Nonce] != selected {
 			t.Fatal("replay did not replace the operator's credential")
 		}

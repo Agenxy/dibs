@@ -80,6 +80,7 @@ func (s *State) reattachBySessionID(op *Op, now time.Time) (Result, []Event) {
 	// returns no events never advances the serial, so the engine never writes it
 	// down and replay does not reattach: after a restart the agent is stale
 	// again, the new token does not work, and the OLD one comes back to life.
+	s.recordSeatHold(op, l, "session_id")
 	evs := []Event{{Type: "agent.reattached", Agent: l.ID, Data: map[string]any{
 		"via": "session_id",
 	}}}
@@ -180,7 +181,7 @@ func (s *State) pickReattachTarget(op *Op) *Agent {
 // the old answer, and no shipped register carries one, so no ledger replays
 // differently. Round eighteen of the pre-release review.
 func reattachable(l *Agent, op *Op) bool {
-	if l.Nonce != "" && !l.NonceMinted {
+	if l.reattachRequiresNonce() {
 		return false
 	}
 	if l.Name != op.Name || !l.holdsSession(op.SessionID) {

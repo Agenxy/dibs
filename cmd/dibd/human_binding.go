@@ -148,7 +148,7 @@ func appendHumanBinding(
 	}
 	nonce, token := randomSessionToken(), randomSessionToken()
 	op := &core.Op{
-		Kind: core.OpBindBoardHuman, HumanBindingOffline: true,
+		Kind: core.OpBindBoardHuman, HumanBindingOffline: true, RecordSeatHold: true,
 		AgentID:      id,
 		HumanBinding: &core.HumanBinding{Row: id, Created: created},
 		MintedNonce:  "human:" + nonce, NewToken: token,

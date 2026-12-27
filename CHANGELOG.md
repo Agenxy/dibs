@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Authenticated agents can read a seat's ledger-recorded opening method,
+  serial and generation with `seat_status`. Agents with a saved nonce can
+  close their own session-ID recovery route without losing their wake binding.
+
 ### Changed
 
 - The test gate checks engine call paths for attempts to acquire a mutex

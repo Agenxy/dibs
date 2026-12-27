@@ -125,6 +125,7 @@ func (s *State) resumeLiveAgent(l *Agent, op *Op, now time.Time) (Result, []Even
 	held, changed, restoreNonce := l.resumeWork(op)
 	if op.ReattachParentCreated != 0 && !changed {
 		s.applyReattachVouch(l, op)
+		s.recordSeatHold(op, l, "resume")
 		evs := []Event{{Type: "agent.resumed", Agent: l.ID, Data: map[string]any{"via": "nonce"}}}
 		serial := s.finish(&evs, now)
 		return Result{"agent_id": l.ID, "token": l.Token, "serial": serial, "resumed": true}, evs
@@ -200,6 +201,7 @@ func (s *State) resumeLiveAgent(l *Agent, op *Op, now time.Time) (Result, []Even
 		// the old TTL booted the agent stale despite a registration on disk
 		// seconds old. Found by the pre-release review, round three.
 		l.LastCoordination = now
+		s.recordSeatHold(op, l, "resume")
 		evs := []Event{{Type: "agent.resumed", Agent: l.ID, Data: map[string]any{
 			"via": "nonce", "session_bound": true,
 		}}}
@@ -399,6 +401,7 @@ func (s *State) applyResume(op *Op, now time.Time) (Result, []Event, error) {
 		Agent: id, ID: op.ResumeID, Activation: l.Activation, Token: op.NewToken, At: now,
 	}
 	l.LastCoordination = now
+	s.recordSeatHold(op, l, "resume")
 	evs := []Event{{Type: "agent.resumed", Agent: id, Data: map[string]any{"activation": l.Activation}}}
 	serial := s.finish(&evs, now)
 	return Result{

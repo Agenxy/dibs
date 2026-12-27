@@ -43,6 +43,7 @@ func (s *State) applyMerge(op *Op, now time.Time) (Result, []Event, error) {
 			return nil, nil, err
 		}
 		evs = append(evs, closed...)
+		s.recordSeatHold(op, s.Agents[op.MergeInto], "merge")
 		res["serial"] = s.finish(&evs, now)
 		return res, evs, nil
 	}
@@ -71,6 +72,7 @@ func (s *State) applyMerge(op *Op, now time.Time) (Result, []Event, error) {
 
 	from.Status, from.Token = StatusClosed, ""
 	from.MergedInto = into.ID
+	s.recordSeatHold(op, into, "merge")
 	evs := []Event{{Type: "agent.merged", Agent: into.ID, Data: map[string]any{
 		"from": from.ID, "messages": moved, "claims": claims, "spaces": spaces,
 	}}}

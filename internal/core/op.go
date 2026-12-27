@@ -469,6 +469,11 @@ type Op struct {
 	// the one participant that can always tell whether an id is really its
 	// session.
 	ReleaseSession bool `json:"release_session,omitempty"`
+	// CloseSessionRoute converts a generated nonce into a required recovery
+	// credential. Its writer records a reader fence before the first closure.
+	CloseSessionRoute bool `json:"close_session_route,omitempty"`
+	// RecordSeatHold is set by the live writer, never inferred on replay.
+	RecordSeatHold bool `json:"record_seat_hold,omitempty"`
 
 	// V7Semantics says this op was written by a build that applies v0.0.7's
 	// mailbox and prune repairs, and may therefore have them applied on replay.

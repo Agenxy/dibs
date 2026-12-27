@@ -104,10 +104,22 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 	if err := e.requireReaderVersion(core.OpRequireV20Features, v20Requirements(op), now); err != nil {
 		return err
 	}
-	if err := e.requireReaderVersion(core.OpRequireV24Features, v24Requirements(op), now); err != nil {
+	features24 := append(v24Requirements(op), e.seatRouteRequirements(op)...)
+	if err := e.requireReaderVersion(core.OpRequireV24Features, features24, now); err != nil {
 		return err
 	}
 	return e.requireReaderFeatures(features, now)
+}
+
+// A reader that ignores the update's new field would restore session-only
+// recovery. Fence the first real closure before applying it.
+func (e *Engine) seatRouteRequirements(op *core.Op) []string {
+	if op.Kind == core.OpUpdate && op.CloseSessionRoute {
+		if a := e.state.AgentByToken(op.Token); a != nil && a.NonceMinted {
+			return []string{core.FeatureSeatHold}
+		}
+	}
+	return nil
 }
 
 func v24Requirements(op *core.Op) []string {

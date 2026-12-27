@@ -7,34 +7,12 @@ package core
 // Admission of new name rules stays separate from this historical fold.
 
 func (s *State) applyUpdate(l *Agent, op *Op) (Result, []Event, error) {
-	if unchangedBridgeSurface(l, op) {
-		return Result{"ok": true, "changed": false}, nil, nil
+	if unchanged := unchangedUpdate(l, op); unchanged != nil {
+		return unchanged, nil, nil
 	}
 	// The size bounds for this op are in Admit, not here. A bound in the fold is
 	// retroactive, and this one was found by the test that asserts Apply folds
 	// whatever Admit rejects, once that test learned about update.
-	// A RELEASE OF NOTHING IS NOT AN EVENT. Rule 2: an op is ledgered iff it
-	// changed replayable state, and the engine ledgers exactly when the serial
-	// advanced, so the two must never disagree.
-	//
-	// release_session cleared the primary, the aliases and the provenance and
-	// then said session_released: true whatever it found, so calling it against
-	// an agent with nothing bound advanced the serial and appended an op that
-	// changed nothing, and told the caller a binding had been taken away. Its
-	// test only ever exercised a populated binding. Found by the pre-release
-	// review.
-	//
-	// Checked FIRST because everything below mutates, and gated on V7Semantics
-	// because a fold that stops advancing where it used to is retroactive: an
-	// older ledger holding one of these expects the serial to move.
-	if op.V7Semantics && op.ReleaseSession && bareRelease(op, l) && !l.hasSessionBinding() {
-		return Result{
-			"ok": true, "id": l.ID, "name": l.Name, "description": l.Description,
-			"session_released": false,
-			"session": "nothing to release: no session id, alias or guess was bound " +
-				"to you, so nothing changed and nothing was recorded",
-		}, nil, nil
-	}
 	res := Result{"ok": true, "id": l.ID}
 	// Taking a live agent's name is refused, not suffixed. Register suffixes
 	// because a new agent has no history to protect; here both agents already
@@ -94,6 +72,12 @@ func (s *State) applyUpdate(l *Agent, op *Op) (Result, []Event, error) {
 			"an agent binds them again, and the sessions they belong to can claim " +
 			"them back. Re-register or check_in from that session to bind your own"
 	}
+	if op.CloseSessionRoute {
+		l.NonceMinted = false
+		res["session_route"] = "closed"
+		res["session_route_note"] = "keep your saved nonce: reopening now requires it " +
+			"or recovery with a coordinator or operator"
+	}
 	res["name"], res["description"] = l.Name, l.Description
 	data := map[string]any{"name": l.Name, "created_serial": l.CreatedSerial}
 	if previous, ok := res["renamed_from"].(string); ok {
@@ -104,6 +88,38 @@ func (s *State) applyUpdate(l *Agent, op *Op) (Result, []Event, error) {
 		res["released_names"] = append([]string(nil), op.ReleaseNames...)
 	}
 	return res, []Event{{Type: "agent.updated", Agent: l.ID, Data: data}}, nil
+}
+
+func unchangedUpdate(l *Agent, op *Op) Result {
+	if op.CloseSessionRoute && l.NonceMinted {
+		return nil
+	}
+	if unchangedBridgeSurface(l, op) {
+		return Result{"ok": true, "changed": false}
+	}
+	// A RELEASE OF NOTHING IS NOT AN EVENT. Rule 2: an op is ledgered iff it
+	// changed replayable state, and the engine ledgers exactly when the serial
+	// advanced, so the two must never disagree.
+	//
+	// release_session cleared the primary, the aliases and the provenance and
+	// then said session_released: true whatever it found, so calling it against
+	// an agent with nothing bound advanced the serial and appended an op that
+	// changed nothing, and told the caller a binding had been taken away. Its
+	// test only ever exercised a populated binding. Found by the pre-release
+	// review.
+	//
+	// Checked FIRST because everything below mutates, and gated on V7Semantics
+	// because a fold that stops advancing where it used to is retroactive: an
+	// older ledger holding one of these expects the serial to move.
+	if op.V7Semantics && op.ReleaseSession && bareRelease(op, l) && !l.hasSessionBinding() {
+		return Result{
+			"ok": true, "id": l.ID, "name": l.Name, "description": l.Description,
+			"session_released": false,
+			"session": "nothing to release: no session id, alias or guess was bound " +
+				"to you, so nothing changed and nothing was recorded",
+		}
+	}
+	return nil
 }
 
 func unchangedBridgeSurface(l *Agent, op *Op) bool {

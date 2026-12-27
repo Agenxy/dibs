@@ -6,7 +6,9 @@ package mcp
 import (
 	"maps"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +157,7 @@ func TestSeatStatusClosesSessionRouteOnceAndKeepsNonceRecovery(t *testing.T) {
 		t.Fatalf("closing failed or counted as reopening: %v", closed)
 	}
 	stop()
+	compactSeatClosure(t, dir)
 	srv, _, _ = restartableQueueServer(t, dir)
 	assertSeatReplay(t, closed, seatView(t, srv, version, observer, id))
 	if got := call("register", args); got["agent_id"] == id {
@@ -166,17 +169,82 @@ func TestSeatStatusClosesSessionRouteOnceAndKeepsNonceRecovery(t *testing.T) {
 	}
 }
 
+func compactSeatClosure(t *testing.T, dir string) {
+	t.Helper()
+	box, err := ledger.LoadKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := ledger.Open(filepath.Join(dir, "ledger.jsonl"), "fixture", box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := journal.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	journal.KeepHistory(time.Nanosecond)
+	state := core.NewState("fixture", core.DefaultLimits())
+	if _, err := journal.Replay(state); err != nil {
+		t.Fatal(err)
+	}
+	anchor, present := journal.Anchor()
+	if !present || !slices.Contains(state.RequiredFeatures, core.FeatureSeatHold) ||
+		!slices.Contains(anchor.Features, core.FeatureSeatHold) {
+		t.Fatal("the writer and snapshot must both fence readers that would reopen the closed route")
+	}
+}
+
+func TestSeatStatusRejectsAmbiguousName(t *testing.T) {
+	const version = "2026-07-28"
+	srv, _, _ := restartableQueueServer(t, t.TempDir())
+	observer := toolCall(t, srv, "register", map[string]any{"name": "observer"})["token"]
+	const label = "Seat Fixture"
+	var ids []string
+	for _, nonce := range []string{"seat-fixture-left", "seat-fixture-right"} {
+		reg := toolCall(t, srv, "register", map[string]any{"name": label, "nonce": nonce})
+		id, ok := reg["agent_id"].(string)
+		if !ok || slices.Contains(ids, id) {
+			t.Fatal("setup did not create two seats sharing a name")
+		}
+		ids = append(ids, id)
+	}
+	if got := seatView(t, srv, version, observer, label); got["code"] != "E_AMBIGUOUS_AGENT" {
+		t.Fatalf("ambiguous name was not refused: %v", got)
+	}
+	for _, id := range ids {
+		assertSeatHold(t, seatView(t, srv, version, observer, id), id, "register", 1)
+	}
+}
+
 func TestSeatStatusTracksMergeSurvivor(t *testing.T) {
-	for _, route := range []string{"direct", "approved-recovery"} {
+	for _, route := range []string{"direct", "approved-merge", "approved-recovery"} {
 		t.Run(route, func(t *testing.T) {
 			const version = "2026-07-28"
 			f := newSupportedMerge(t, version)
-			if route == "direct" {
+			switch route {
+			case "direct":
 				args := f.args()
 				plan := f.call("merge_agents", args)
 				args["dry_run"], args["fence"] = false, plan["fence"]
 				f.call("merge_agents", args)
-			} else {
+			case "approved-merge":
+				_, token, err := f.e.HumanAgent(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.call("check_in", map[string]any{"token": token})
+				plan := f.call("merge_agents", f.args())
+				request := f.call("send", map[string]any{
+					"token": f.lead["token"], "to": "human", "type": "request", "body": "merge fixture",
+					"merge": map[string]any{"from": f.source["agent_id"], "into": f.into["agent_id"], "fence": plan["fence"]},
+				})
+				approved := f.call("respond", map[string]any{"token": token, "msg_serial": request["msg_serial"], "disposition": "approve"})
+				if approved["merged"] == nil {
+					t.Fatalf("fixture did not approve merge: %v", approved)
+				}
+			case "approved-recovery":
 				f.call("update", map[string]any{"token": f.into["token"], "name": "worker-recovery"})
 				serial := coordinatorRecoveryRequest(f)
 				f.call("check_in", map[string]any{"token": f.into["token"]})
@@ -263,47 +331,23 @@ func TestSeatStatusTracksCredentialRotation(t *testing.T) {
 func TestSeatStatusDoesNotInventOldOpenings(t *testing.T) {
 	const version = "2026-07-28"
 	dir := t.TempDir()
-	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "ledger.jsonl")
-	journal, err := ledger.Open(path, "fixture", box)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = journal.Close() }()
-	state := core.NewState("fixture", core.DefaultLimits())
-	now := time.Now()
-	for _, entry := range []struct {
-		name string
-		at   time.Time
-	}{{"old-snapshot-seat", now.Add(-48 * time.Hour)}, {"old-tail-seat", now}} {
-		op := &core.Op{Kind: core.OpRegister, Name: entry.name, NewToken: entry.name + "-credential", SessionID: entry.name + "-session"}
-		if _, _, err := state.Apply(op, entry.at); err != nil {
+	// Produced by the baseline 872e7411 writer and compactor. This published
+	// fixture uses an all-zero test key and contains only synthetic seats.
+	for _, name := range []string{"ledger.jsonl", ledger.SnapshotName} {
+		data, err := os.ReadFile(filepath.Join("testdata", "pre-seat-hold", name))
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := journal.Append(state.Serial, entry.at, op); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := journal.Close(); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "key"), make([]byte, 32), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	journal, err = ledger.Open(path, "fixture", box)
-	if err != nil {
-		t.Fatal(err)
-	}
-	journal.KeepHistory(24 * time.Hour)
-	state = core.NewState("fixture", core.DefaultLimits())
-	if _, err := journal.Replay(state); err != nil {
-		t.Fatal(err)
-	}
-	if anchor, present := journal.Anchor(); !present || anchor.Serial != 1 || state.Serial != 2 {
-		t.Fatalf("fixture did not build a snapshot plus an old tail: %+v, serial %d", anchor, state.Serial)
-	}
-	if err := journal.Close(); err != nil {
-		t.Fatal(err)
+	anchor, present, err := ledger.SnapshotAnchor(filepath.Join(dir, "ledger.jsonl"))
+	if err != nil || !present || anchor.Serial != 1 || slices.Contains(anchor.Features, core.FeatureSeatHold) {
+		t.Fatalf("invalid pre-feature fixture: %+v, %v", anchor, err)
 	}
 	srv, _, _ := restartableQueueServer(t, dir)
 	observer := toolCall(t, srv, "register", map[string]any{"name": "seat-observer"})["token"]

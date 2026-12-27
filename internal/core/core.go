@@ -616,6 +616,9 @@ type Agent struct {
 	// False for every agent in every existing ledger, which is exactly today's
 	// behaviour, so this needs no replay gate of its own.
 	NonceMinted bool `json:"-"`
+	// SeatHold is snapshot state. Only the explicit seat_status projection
+	// exposes it, and nil means the last opening was not recorded.
+	SeatHold *SeatHold `json:"-"`
 }
 
 // burnChildNonce reports whether n is a secret this agent issued, consuming it.

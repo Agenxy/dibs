@@ -86,7 +86,7 @@ var readerRequirements = map[string][]string{
 		FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
 		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
 		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
-		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections,
+		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections, FeatureSeatHold,
 	},
 }
 

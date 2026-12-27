@@ -232,6 +232,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"claude_relay": claudeRelayProperty(),
 				"cwd": b.str("the directory you work in, if it was wrong at register or you " +
 					"have moved: your project and repository are re-derived from it"),
+				"close_session_route": map[string]any{"type": "boolean", "description": "true permanently requires " +
+					"your saved nonce or coordinator/operator recovery to reopen this seat. Save the nonce first. " +
+					"The seat keeps its existing session binding and false does not reopen the route"},
 				"release_session": map[string]any{"type": "boolean", "description": "give up " +
 					"EVERY session bound to you: the primary, its aliases, and any the " +
 					"daemon inferred. Use it when the board wakes the wrong agent"},
@@ -250,6 +253,12 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"token": b.tok,
 				"nonce": b.str("the contents of coordinator.claim from the daemon's data directory"),
 			}, "token", "nonce"),
+		},
+		{
+			"name": "seat_status", "description": "Read a seat's stable ID, creation serial, last ledger-recorded " +
+				"opening and generation, and session-only recovery route. Any authenticated agent. " +
+				"Describes the method, not the person behind the seat. Returns no credentials or session IDs.",
+			"inputSchema": b.obj(map[string]any{"token": b.tok, "agent": b.str("one agent id or unambiguous name")}, "token", "agent"),
 		},
 		{
 			"name": "diagnose_wake", "description": "Inspect an agent's binding, last wake, " +

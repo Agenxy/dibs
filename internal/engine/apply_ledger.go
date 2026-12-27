@@ -26,6 +26,14 @@ func (e *Engine) prepareAppend(op *core.Op, now time.Time) error {
 	op.Retention = core.PlanRetentionInputs(op, e.state.Limits)
 	op.Fold = core.PlanFoldInputs(op, e.state.Limits)
 	e.stampReviewRetention(op, now)
+	switch op.Kind {
+	case core.OpRegister, core.OpResume, core.OpMergeAgents, core.OpAdoptAgent, core.OpRotateAgentCredentials:
+		op.RecordSeatHold = true
+	case core.OpRespond:
+		if message := e.state.Messages[op.MsgSerial]; op.Disposition == "approve" && message != nil {
+			op.RecordSeatHold = message.Adopt != "" || message.Merge != nil || message.Recovery != nil
+		}
+	}
 	if err := core.AdmitRecordSize(op); err != nil {
 		return err
 	}
