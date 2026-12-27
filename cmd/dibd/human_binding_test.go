@@ -56,10 +56,16 @@ func TestBindHumanThroughStoppedDaemonCommand(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"ok":true`) {
 		t.Fatalf("binding failed: %v, %s", err, out)
 	}
+	var binding struct{ Serial uint64 }
+	if err := json.Unmarshal([]byte(out), &binding); err != nil || binding.Serial == 0 {
+		t.Fatalf("binding did not return its serial: %v", err)
+	}
 	assertReplayedHumanBinding(t, dir, selected, ask)
+	assertStoppedBindingOpening(t, dir, selected, binding.Serial)
 	checkPreBindingReader(t, home, dir, core.OpBindBoardHuman)
 	compactProtectedFixture(t, dir)
 	assertReplayedHumanBinding(t, dir, selected, ask)
+	assertStoppedBindingOpening(t, dir, selected, binding.Serial)
 	checkPreBindingReader(t, home, dir, core.FeatureBoardHumanBind)
 }
 
@@ -160,6 +166,16 @@ func replayHumanFixture(t *testing.T, dir string, readOnly bool, use func(*core.
 	use(st, log)
 }
 
+func assertStoppedBindingOpening(t *testing.T, dir, selected string, serial uint64) {
+	t.Helper()
+	replayHumanFixture(t, dir, true, func(s *core.State, _ *ledger.Ledger) {
+		hold := s.Agents[selected].SeatHold
+		if hold == nil || hold.Method != "operator_binding" || hold.Generation != 1 || hold.Serial != serial {
+			t.Fatalf("stopped operator binding did not record its seat opening at serial %d: %+v", serial, hold)
+		}
+	})
+}
+
 func assertReplayedHumanBinding(t *testing.T, dir, selected string, ask uint64) {
 	t.Helper()
 	replayHumanFixture(t, dir, true, func(s *core.State, _ *ledger.Ledger) {
@@ -174,10 +190,6 @@ func assertReplayedHumanBinding(t *testing.T, dir, selected string, ask uint64) 
 			t.Fatalf("request %d replayed to %q in state %q, want open on %q", ask, msg.To, msg.State, selected)
 		}
 		assertFixtureBindingRows(t, s, selected)
-		if hold := row.SeatHold; hold == nil || hold.Method != "operator_binding" ||
-			hold.Generation != 1 || hold.Serial <= row.CreatedSerial {
-			t.Fatalf("stopped operator binding did not record its seat opening: %+v", hold)
-		}
 		if s.AgentByToken("old-operator-fixture") != nil || s.Nonces[s.HumanBinding.Nonce] != selected {
 			t.Fatal("replay did not replace the operator's credential")
 		}
