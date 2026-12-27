@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The board no longer stops answering when an agent is woken while its message
+  waits behind a running ChatGPT turn. Version 0.0.49 took one lock twice while
+  composing that notice. Every call then timed out until the daemon was
+  restarted. Messages refused during the hang returned an error and were not
+  stored.
 - A ChatGPT turn waiting for a long tool call no longer raises an unread-mail
   contact alert after the app adds context to that turn, such as open browser
   tabs or an automation run. Dibs mistook that record for an unreadable tool

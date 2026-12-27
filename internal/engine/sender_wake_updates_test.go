@@ -12,6 +12,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/harnessenv"
+	"github.com/agenxy/dibs/internal/testcodexipc"
 )
 
 func TestSenderWakeQueueUpdatesSettle(t *testing.T) {
@@ -223,6 +224,49 @@ func TestWakeDigestUnderTheWakersLockReadsMailboxPollAdvice(t *testing.T) {
 	case digest := <-done:
 		if !strings.Contains(digest, "next inbox poll (last poll ") {
 			t.Fatalf("setup: the digest never reached the mailbox-poll advice: %q", digest)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("planning a wake under the wakers lock deadlocked the writer")
+	}
+}
+
+// THE SAME LOCK, THROUGH THE OTHER BRANCH OF THE SAME LINE.
+//
+// Without a recent mailbox poll the queued-wake line carries the age of the
+// recipient's open tool call instead, and v0.0.49 read that through a helper
+// that takes e.wakers.mu. The first Claude agent woken while its message sat
+// behind a running ChatGPT turn stopped the board two minutes after the
+// install. The fixture has an open call, so the digest has to reach the note.
+func TestWakeDigestUnderTheWakersLockReadsToolWaitAdvice(t *testing.T) {
+	now := time.Now().UTC()
+	started, called := now.Add(-2*time.Hour), now.Add(-40*time.Minute)
+	prior := wakeAppLifetimeProbe.Load()
+	wakeAppLifetimeProbe.Store(func() harnessenv.WakeAppLifetime {
+		return harnessenv.WakeAppLifetime{Known: true, StartedAt: started.Add(-time.Hour), ObservedAt: time.Now()}
+	})
+	t.Cleanup(func() { wakeAppLifetimeProbe.Store(prior) })
+	f := newAcceptedContactFixture(t)
+	f.send(t, core.MsgRequest, 1)
+	writeOpenToolContactRollout(t, started, called, "running")
+	turn := harnessenv.ReadWakeTurn(testcodexipc.Thread, time.Now())
+	if !turn.OpenToolCallAt.Equal(called) {
+		t.Fatalf("setup: unanswered call missing: %+v", turn)
+	}
+	waitOpenToolRollout(t, f, turn)
+	f.requireQueuedUpdates(t, 1)
+	done := make(chan string, 1)
+	go func() {
+		_, _ = f.e.query(f.ctx, func() core.Result {
+			f.e.wakers.mu.Lock()
+			defer f.e.wakers.mu.Unlock()
+			done <- f.e.socketNotice(f.e.state.Agents["sender"], "worker", core.MsgNotify)
+			return nil
+		})
+	}()
+	select {
+	case digest := <-done:
+		if !strings.Contains(digest, "its current tool call has been open since "+wakeTime(called)) {
+			t.Fatalf("setup: the digest never reached the tool-wait advice: %q", digest)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("planning a wake under the wakers lock deadlocked the writer")
