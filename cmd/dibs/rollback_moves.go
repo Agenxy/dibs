@@ -103,7 +103,7 @@ func (j *rollbackJournal) validMoves() bool {
 	seen := make(map[string]bool)
 	for _, move := range j.Moves[:len(j.Moves)-1] {
 		name := filepath.Base(move.Live)
-		if !slices.Contains(selfupdate.Payload(), name) || seen[name] || !j.validPayloadMove(name, move) {
+		if !slices.Contains(selfupdate.KnownPayload(), name) || seen[name] || !j.validPayloadMove(name, move) {
 			return false
 		}
 		seen[name] = true
