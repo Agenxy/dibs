@@ -28,7 +28,7 @@ func TestHumanAuthorityEntryInventoryMatchesStaticCandidates(t *testing.T) {
 	if !found {
 		t.Fatal("design has no human-authority entry inventory")
 	}
-	rows := regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (B1|B2|C|FACTORY|OBSERVE|SETUP|COORD) \\|")
+	rows := regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (B1|B2-WIRED|B2|C|FACTORY|OBSERVE|SETUP|COORD) \\|")
 	documented := map[string]bool{}
 	for _, row := range rows.FindAllStringSubmatch(inventory, -1) {
 		if documented[row[1]] {
