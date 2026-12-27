@@ -497,9 +497,18 @@ func (p *plan) pruneReaderCuts() {
 	if p.readerCut == nil || p.readerCut.published == "" {
 		return
 	}
-	current, err := daemonBuildAt(runningOrigin(p))
-	if err != nil || current.Version != p.checked {
-		fmt.Fprintln(os.Stderr, "could not confirm the upgraded build; earlier copies were kept")
+	// Verify the same endpoint that passed the readiness check. An offline
+	// start has no former registry address, so it uses the configured origin.
+	current, err := daemonBuildAt(originFor(p.running.addr))
+	if err != nil {
+		fmt.Fprintf(os.Stderr,
+			"could not confirm the upgraded build %q because the version query failed (%v), so earlier copies were kept\n",
+			p.checked, err)
+		return
+	}
+	if current.Version != p.checked {
+		fmt.Fprintf(os.Stderr, "the daemon reported build %q, expected %q, so earlier copies were kept\n",
+			current.Version, p.checked)
 		return
 	}
 	if err := boardbackup.PruneUpgradeCuts(p.readerCut.store, p.upgradeCheck.Cut.Node, p.readerCut.published); err != nil {

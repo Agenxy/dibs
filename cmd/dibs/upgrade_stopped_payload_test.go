@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
@@ -68,8 +69,25 @@ func TestConfigureStoppedRetainedWriterProducesPairedCut(t *testing.T) {
 			_ = daemon.Wait()
 		}
 	})
-	if err := serviceCommand(nil); err != nil {
-		t.Fatal("actual stopped configure:", err)
+	// Source install calls this same configure entry point. Its previous
+	// writer is already stopped, with its ledger and previous pair on disk.
+	if before := runningDaemon(f.dir); before.pid != 0 || before.addr != "" || before.unknown {
+		t.Fatalf("fixture has a registered writer before install: %+v", before)
+	}
+	if _, err := fleetSnapshotAt(""); err == nil {
+		t.Fatal("fixture is already serving before install")
+	}
+	var installErr error
+	output := capturedUpgradeOutput(t, func() { installErr = serviceCommand(nil) })
+	if installErr != nil {
+		t.Fatalf("actual stopped configure: %v\n%s", installErr, output)
+	}
+	current, err := daemonBuildAt(origin())
+	if err != nil || current.Version != "0.0.16" {
+		t.Fatalf("the installed candidate does not answer at the verified origin: %+v %v", current, err)
+	}
+	if !strings.Contains(output, "upgraded:") || strings.Contains(output, "earlier copies were kept") {
+		t.Fatalf("install did not confirm the running candidate for cut retention:\n%s", output)
 	}
 	cuts, err := filepath.Glob(filepath.Join(boardbackup.UpgradeStore(f.dir), "cut-*"))
 	if err != nil || len(cuts) != 1 {
