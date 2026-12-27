@@ -231,8 +231,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 			}, "token"),
 		},
 		{
-			"name": "sign_off", "description": "Permanently close your identity, revoke its token and release claims. Return with a new identity and nonce. " +
-				"Use undeclare for finished work. Coordinators retire spaces with close_space and the agent ID.",
+			"name": "sign_off", "description": "Close yourself permanently, revoke your token and release claims. " +
+				"Your identity becomes unreachable. As a persistent agent, use undeclare when finishing a task. " +
+				"Returning needs a new identity and nonce. Coordinators retire spaces with close_space and the agent id.",
 			"inputSchema": b.obj(map[string]any{"token": b.tok}, "token"),
 		},
 		{
