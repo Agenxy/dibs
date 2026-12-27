@@ -60,6 +60,12 @@ measurements above retain their original dates.
 | Gemini CLI | `65067659da` pins `@modelcontextprotocol/sdk` **1.32.2**. The literal `2026-07-28` search under `packages/core/src` had zero hits. [Core dependencies](https://github.com/google-gemini/gemini-cli/blob/65067659da4db7a7f354379b7aa118b3cf2b749a/packages/core/package.json) | `gemini --version` reported **0.54.0-nightly.20260722.gf743ab579**. |
 | Hermes | `02ab9d952e` pins `mcp==2.3.0`. [Dependency manifest](https://github.com/NousResearch/hermes-agent/blob/02ab9d952e4d39236f5c7d88e04b5b64df03b294/pyproject.toml) | `command -v hermes` found no launcher on the survey shell's PATH. |
 
+Re-checked **2026-12-27 (UTC)** before v0.0.51 at Codex `b78f3a165`,
+opencode `51b58b1b98`, pi-mono `295ba95ef`, Gemini `6506765`, Hermes
+`95e707d1a2`, ext-apps `28501ce` and ext-tasks `09781e8`. Every source
+predicate above reads as before, and the installed versions are unchanged.
+No wire session was re-measured, so the rows keep their dates.
+
 #### Codex delivery probe, 2026-12-24 UTC
 
 I ran each installed CLI against Dibs built from `ee2aee2f`, using a private

@@ -1411,10 +1411,12 @@ func (e *Engine) SetRingCap(n int) {
 	}
 }
 
-// ringFloor is the oldest serial still served from the ring (0 = ring empty).
+// ringFloor is the oldest serial still served from the ring. An empty ring
+// serves none that has happened, so its floor is the next one: after a restart
+// a floor of 0 told every returning cursor that nothing had been missed.
 func (e *Engine) ringFloor() uint64 {
 	if len(e.ring) == 0 {
-		return 0
+		return e.state.Serial + 1
 	}
 	return e.ring[0].Serial
 }
