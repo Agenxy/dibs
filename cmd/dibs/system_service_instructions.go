@@ -108,8 +108,10 @@ func (p systemServicePlan) upgradeStoreInstructions() string {
 	account, folder := shellArg(p.user), shellArg(store)
 	return fmt.Sprintf(`
 PRE-UPGRADE COPY DIRECTORY (not checked):
-  An existing board may need a verified rollback copy before startup can
-  write reader requirements. Its private sibling directory is %s.
+  Prepare this private sibling before bootstrap, including for a new board:
+    %s
+  On its first start, a new protected board records its initial incident floor
+  before startup checks whether to save a verified pre-upgrade copy.
   The service account must be able to read and traverse the parent %s.
   A root-owned parent can stay protected (for example root:%s, mode 0750).
   Have an administrator inspect the parent and exact destination for aliases

@@ -80,6 +80,8 @@ func TestSystemServiceRealCLIPrintsXMLAndAdminPlanWithoutEffects(t *testing.T) {
 				" DIBS_DIR=" + shellArg(board) + " " + shellArg(filepath.Join(workspace, "programs", "dibs")) + " doctor --json"
 			for _, want := range []string{
 				"Before bootstrap", shellArg(filepath.Join(board, "dibd.log")), doctor,
+				"before bootstrap, including for a new board",
+				"On its first start, a new protected board records its initial incident floor",
 				"20 MiB", "three older files", "not a hard byte cap", "Fallback and launchd logs are not rotated",
 				"sudo /usr/bin/install -d -o " + account + " -g " + account + " -m 0700 " + store,
 				"sudo -u " + account + " /bin/test -r " + shellArg(workspace),

@@ -1011,19 +1011,22 @@ The service-file review must cover:
   administrator, wheel or any sudo policy. Audit actual membership and policy,
   not merely the spelling of its name. Its home and board are account-owned 0700.
 - Before bootstrap, prepare the board's private sibling for pre-upgrade
-  copies. For `<parent>/board` it is `<parent>/.board-upgrade-cuts`. The
-  service account owns the sibling, with mode 0700 and no extra ACL grants.
-  The account must be able to read and traverse `<parent>`. A root-owned
+  copies, including for a new, empty board. For `<parent>/board` it is
+  `<parent>/.board-upgrade-cuts`. The service account owns the sibling, with
+  mode 0700 and no extra ACL grants. The account must be able to read and
+  traverse `<parent>`. A root-owned
   parent can stay protected, for example `root:<service-group>` at 0750.
   If the sibling is absent, the administrator can create just that directory
   with the printed `install -d` command after checking the exact path and its
   ancestors for aliases. Inspect any existing directory before changing it.
   Run the printed read, search and write checks as the service account.
   Dibs uses this location to save a verified copy before it writes new reader
-  requirements. If the job is already retrying startup because it cannot create
-  or use the sibling, boot it out first, correct the directory, and then
-  bootstrap the reviewed job again. `dibs doctor` reports the sibling path
-  even when the system daemon has failed to start.
+  requirements. On its first start, a new protected board records its initial
+  incident floor before the copy check, so it can need the sibling immediately.
+  If the job is already retrying startup because it cannot create or use the
+  sibling, boot it out first, correct the directory, and then bootstrap the
+  reviewed job again. `dibs doctor` reports the sibling path even when the
+  system daemon has failed to start.
 - The verified matching `dibs` and `dibd` programs and **every ancestor folder**
   are root-controlled, not writable by the service account through permissions,
   ACLs or aliases. Keep the program out of any account-writable checkout.
