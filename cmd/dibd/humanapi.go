@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/humankey"
 	"github.com/agenxy/dibs/internal/notify"
@@ -87,6 +88,9 @@ func (h *humanAPI) registerJoinedRoutes(mux *http.ServeMux) {
 // A receipt proves only what the relay reports about its own OS. It grants
 // nothing, answers no mail and shares the existing authenticated relay session.
 func (h *humanAPI) delivery(w http.ResponseWriter, r *http.Request) {
+	if !h.admitAuthority(w, core.HumanAuthoritySession) {
+		return
+	}
 	key, ok := h.sessionKey(r)
 	if !ok {
 		humanRefuse(w, http.StatusUnauthorized, "no relay session",
@@ -133,6 +137,24 @@ func humanRefuse(w http.ResponseWriter, status int, why, hint string) {
 	humanJSON(w, status, map[string]string{"error": why, "hint": hint})
 }
 
+// Existing relay credentials and host enrollment are legacy evidence, never
+// independent helper/seat proof. Admit in the HTTP goroutine before decoding,
+// password/key-file I/O or nonce/session changes. Production remains OFF.
+func (h *humanAPI) admitAuthority(w http.ResponseWriter, action core.HumanAuthorityAction) bool {
+	err := h.eng.AdmitLegacyHumanAuthority(action)
+	if err == nil {
+		return true
+	}
+	var domain *core.Error
+	if errors.As(err, &domain) {
+		publicError(w, http.StatusForbidden, domain.Code, domain.Msg, domain.Hint)
+	} else {
+		publicError(w, http.StatusInternalServerError, "E_HUMAN_AUTHORITY", "human authority admission failed",
+			"report this admission failure to the board administrator; no relay action was admitted")
+	}
+	return false
+}
+
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return decodeBodyLimit(w, r, v, 1<<16)
 }
@@ -147,6 +169,9 @@ func decodeBodyLimit(w http.ResponseWriter, r *http.Request, v any, limit int64)
 }
 
 func (h *humanAPI) enroll(w http.ResponseWriter, r *http.Request) {
+	if !h.admitAuthority(w, core.HumanAuthorityOldPasswordEnrollment) {
+		return
+	}
 	if status, why, wait := h.gate.checkAdmin(r.Header.Get("X-Dibs-Admin")); status != 0 {
 		if wait > 0 {
 			w.Header().Set("Retry-After", strconvItoa(int(wait.Seconds())+1))
@@ -174,6 +199,9 @@ func (h *humanAPI) enroll(w http.ResponseWriter, r *http.Request) {
 // enrollHost trusts only the already-enrolled HTTPS host, never the local
 // coordination secret, an agent token, or a host name supplied in JSON.
 func (h *humanAPI) enrollHost(w http.ResponseWriter, r *http.Request) {
+	if !h.admitAuthority(w, core.HumanAuthorityOldHostEnrollment) {
+		return
+	}
 	p, ok := engine.HostPrincipalFrom(r.Context())
 	if !ok || r.Context().Err() != nil {
 		humanRefuse(w, http.StatusUnauthorized, "no joined host issuance",
@@ -216,6 +244,9 @@ func (h *humanAPI) relayKey(r *http.Request, id string) (humankey.Key, error) {
 }
 
 func (h *humanAPI) challenge(w http.ResponseWriter, r *http.Request) {
+	if !h.admitAuthority(w, core.HumanAuthoritySession) {
+		return
+	}
 	var req struct {
 		Key string `json:"key"`
 	}
@@ -252,6 +283,9 @@ func (h *humanAPI) signed(r *http.Request, keyID, nonce, sig string, msg []byte)
 }
 
 func (h *humanAPI) session(w http.ResponseWriter, r *http.Request) {
+	if !h.admitAuthority(w, core.HumanAuthoritySession) {
+		return
+	}
 	var req struct {
 		Key       string `json:"key"`
 		Nonce     string `json:"nonce"`
@@ -312,6 +346,9 @@ func (h *humanAPI) revokeMissingLegacySession(r *http.Request, authority string,
 var heartbeat = 25 * time.Second
 
 func (h *humanAPI) stream(w http.ResponseWriter, r *http.Request) {
+	if !h.admitAuthority(w, core.HumanAuthoritySession) {
+		return
+	}
 	if _, ok := h.sessionKey(r); !ok {
 		humanRefuse(w, http.StatusUnauthorized, "no relay session",
 			"open one: POST /api/human/challenge, sign it, POST /api/human/session")
@@ -382,6 +419,9 @@ func (h *humanAPI) initialHumanNotices(ctx context.Context) ([]engine.HumanNotic
 }
 
 func (h *humanAPI) answer(w http.ResponseWriter, r *http.Request) {
+	if !h.admitAuthority(w, core.HumanAuthorityAnswer) {
+		return
+	}
 	key, ok := h.sessionKey(r)
 	if !ok {
 		humanRefuse(w, http.StatusUnauthorized, "no relay session",

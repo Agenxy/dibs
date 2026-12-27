@@ -248,7 +248,7 @@ func placePayload(from, into string) error {
 		src := filepath.Join(from, name)
 		if _, err := os.Stat(src); err != nil {
 			if name == "dibs-presence" || name == "Dibs.app" {
-				continue // macOS only; a Linux archive carries neither
+				continue // an archive older than the helper or the app
 			}
 			return fmt.Errorf("the release archive did not contain %s, so nothing has "+
 				"been replaced", name)

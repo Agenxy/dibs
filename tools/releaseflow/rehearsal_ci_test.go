@@ -25,7 +25,7 @@ func rehearsalCIBoundary(body string) error {
 		return errors.New("CI jobs missing")
 	}
 	starts := workflowJobStart.FindAllStringIndex(jobs, -1)
-	want := map[string]bool{"gate": true, "linux": true, "linux-riscv64": true, "windows": true}
+	want := map[string]bool{"gate": true, "linux": true, "linux-e2e": true, "linux-riscv64": true, "windows": true}
 	if len(starts) != len(want) {
 		return errors.New("CI check inventory changed")
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
@@ -379,6 +380,53 @@ func TestAnAttachingBridgeWakesTheMailItsAgentsWereOwed(t *testing.T) {
 		t.Fatal("the bridge attached and was never asked to wake the agent whose question " +
 			"had been waiting: the refusal before the attach scheduled no retry")
 	}
+}
+
+// The attach scan runs after the bridge is already usable, so a message can
+// arrive in between and start its own wake. The scan must not start another:
+// an app thread takes a second notice while the first is still being sent.
+func TestTheAttachScanLeavesMailThatFoundTheBridgeAlone(t *testing.T) {
+	t.Setenv("DIBS_NOTIFY", "off")
+	e := New(core.NewState("hub-node", core.DefaultLimits()), &memLedger{}, deadProber{})
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); e.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-stopped })
+	do := func(op *core.Op) core.Result {
+		t.Helper()
+		r, err := e.Do(ctx, op)
+		if err != nil {
+			t.Fatal("setup:", err)
+		}
+		return r
+	}
+	do(&core.Op{Kind: core.OpRegister, Name: "far", SessionID: remoteThread, Agent: &core.AgentInfo{
+		Harness: "Codex", Surface: harnessenv.ChatGPTApp, HostID: "laptop",
+	}})
+	sender, _ := do(&core.Op{Kind: core.OpRegister, Name: "sender"})["token"].(string)
+	reqs, release, err := e.AttachHostBridgeCapabilities("laptop", []string{"codex"}, nil, 3, true, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	e.hostWakes.mu.Lock()
+	bridge := e.hostWakes.bridges["laptop"]
+	e.hostWakes.mu.Unlock()
+
+	do(&core.Op{Kind: core.OpSendMessage, Token: sender, To: "far", MsgType: core.MsgQuestion, Body: "ready?"})
+	var first WakeRequest
+	select {
+	case first = <-reqs:
+	case <-time.After(5 * time.Second):
+		t.Fatal("setup: the message did not wake its recipient")
+	}
+	e.rearmHostWakes("laptop", bridge) // the attach goroutine, scheduled late
+	select {
+	case again := <-reqs:
+		t.Errorf("the attach scan started a second wake (%d) beside the first (%d)", again.ID, first.ID)
+	case <-time.After(300 * time.Millisecond):
+	}
+	e.ReportWakeResult(WakeResult{ID: first.ID, Host: "laptop", OK: true, NativeDelivery: "accepted"})
 }
 
 // A REMOTE AGENT THAT JUST CHECKED IN IS NOT WOKEN AGAINST ITS RUNNING THREAD.
