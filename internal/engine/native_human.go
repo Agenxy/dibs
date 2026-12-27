@@ -57,6 +57,9 @@ type NativeHumanQueue struct {
 // NativeHumanQueue reads only human-addressed questions and requests, after
 // transport attestation, and never another board's.
 func (e *Engine) NativeHumanQueue(ctx context.Context, node string, serial uint64) (NativeHumanQueue, error) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityNativeRead); err != nil {
+		return NativeHumanQueue{}, err
+	}
 	var q NativeHumanQueue
 	_, err := e.query(ctx, func() core.Result {
 		if node != e.state.NodeID {
@@ -102,6 +105,9 @@ func queueAround(open []uint64, serial uint64) NativeHumanQueue {
 
 // NativeHumanMessage reads only human-addressed mail, after transport attestation.
 func (e *Engine) NativeHumanMessage(ctx context.Context, node string, serial uint64) (NativeHumanView, error) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityNativeRead); err != nil {
+		return NativeHumanView{}, err
+	}
 	var view NativeHumanView
 	var fault error
 	_, err := e.query(ctx, func() core.Result {
