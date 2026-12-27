@@ -1095,8 +1095,14 @@ the service account with explicit HOME and board, not as root:
 sudo -u <service-account> /usr/bin/env HOME=<absolute-service-home> DIBS_DIR=<absolute-board-dir> <absolute-root-controlled-matching-dibs> doctor --json
 ```
 
-It reports system mode and reads the exact loaded system job. It checks the
-running PID's actual uid/gid and directory-service group membership, compares
+Use the PID reported by `/bin/launchctl print system/org.agenxy.dibs.system`
+to verify that the reviewed `dibd` executable is running for this board.
+When looking for duplicate writers, count only `dibd` processes serving the
+selected board. macOS can also run its `/usr/sbin/distnoted` helper under the
+service UID during a healthy installation.
+
+Doctor reports system mode and reads the exact loaded system job. It checks
+the running PID's actual uid/gid and directory-service group membership, compares
 the loaded fields it can observe with the file, checks program ancestors,
 and checks board, backup keys and log privacy. Root/admin/wheel, mismatches,
 unsafe ownership or a second per-user pin naming the same board are faults.
