@@ -17,6 +17,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   confirmation fails, the warning gives the query error or the two build
   versions. Recovery before the copy is published also uses the readiness
   address to confirm the previous build is serving.
+- After a daemon restart, `events_since` and `await_events` report
+  `E_CURSOR_TOO_OLD` for an older position from the first call. Until the first
+  new event they returned an empty answer, so a caller could miss that earlier
+  events were lost.
 
 ## [0.0.50] - 2026-12-26
 
