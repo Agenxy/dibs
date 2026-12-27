@@ -85,6 +85,9 @@ func sameMergeIdentity(a, b *Agent) bool {
 
 // MergeSafety is current ingress policy, NEVER a new replay condition.
 func (s *State) MergeSafety(from, into string) error {
+	if err := s.admitReservedMerge(from, into); err != nil {
+		return err
+	}
 	if from == into {
 		return errf("E_BAD_TARGET", "choose two different agents", "cannot merge an agent into itself")
 	}

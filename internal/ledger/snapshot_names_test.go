@@ -102,7 +102,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// and a retirement class. Removing exactly those restores b0ce4f7b1150b382.
 	// Protected startup adds only State.IncidentFloor and its Number/Binding fields.
 	// Removing those three names restores 9ce55600576057b6.
-	const want = "sha256:e1a205c4585a05a8"
+	// Operator binding adds State.HumanBinding and the three HumanBinding fields.
+	// Removing just those four names restores e1a205c4585a05a8.
+	const want = "sha256:7615fe6a5bb74e19"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -114,6 +116,10 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 			"Keep the old Go name, or make the daemon refuse old snapshots on purpose. "+
 			"An ADDED field is safe: update the fingerprint.\n%s",
 			got, want, strings.Join(sorted, "\n"))
+	}
+	removeHumanBindingSnapshotFields(names)
+	if got := fingerprint(names); got != "sha256:e1a205c4585a05a8" {
+		t.Fatalf("existing snapshot fields changed with the operator binding: %s", got)
 	}
 	removeIncidentSnapshotFields(names)
 	removeAgentCredentialSnapshotFields(names)
@@ -129,6 +135,7 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	names := map[string]bool{}
 	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
+	removeHumanBindingSnapshotFields(names)
 	removeIncidentSnapshotFields(names)
 	removeAgentCredentialSnapshotFields(names)
 	delete(names, "core.CodexTurnReport.HostID") // added after the service fields
@@ -145,6 +152,14 @@ func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	}
 	if got := fingerprint(names); got != "sha256:e7d01893e10ca61d" {
 		t.Fatalf("non-service snapshot fields changed: %s", got)
+	}
+}
+
+func removeHumanBindingSnapshotFields(names map[string]bool) {
+	for _, name := range []string{
+		"core.State.HumanBinding", "core.HumanBinding.Row", "core.HumanBinding.Created", "core.HumanBinding.Nonce",
+	} {
+		delete(names, name)
 	}
 }
 

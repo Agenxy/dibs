@@ -167,7 +167,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		"retain_until": true,
 		"kind":         true, "agent": true, "name": true, "pid": true, "token": true,
 		"nonce": true, "agent_kind": true, "session_id": true, "agent_id": true,
-		"host_credential": true, "incident_floor": true,
+		"host_credential": true, "incident_floor": true, "human_binding": true,
 		// A nonce the DAEMON generated for a caller that sent none, used only
 		// if the registration creates an agent. Added in v0.0.7 when persistent became the default
 		// and every agent started getting a nonce whether it asked or not: it is
@@ -511,7 +511,12 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preBothOp := map[string]bool{}
 	preRetentionOp := map[string]bool{}
 	preFoldOp := map[string]bool{}
+	preHumanBindingOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "human_binding" {
+			continue
+		}
+		preHumanBindingOp[key] = true
 		if key == "incident_floor" {
 			continue // added after the older fingerprints below
 		}
@@ -538,6 +543,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		default:
 			legacyOp[key] = true
 		}
+	}
+	if got := fingerprint(preHumanBindingOp); got != frozenPreHumanBindingOpFingerprint {
+		t.Fatalf("pre-operator-binding op tags changed: %s", got)
 	}
 	if got := fingerprint(preFoldOp); got != "sha256:7b3b3f59c9d7f0a3" {
 		t.Fatalf("pre-fold-input op tags changed: %s", got)
@@ -610,8 +618,9 @@ const (
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
 	// Fold inputs add one more; the complete #908 vocabulary stays independent.
-	frozenOpFingerprint       = "sha256:9485ed0a6816ec3c"
-	frozenEnvelopeFingerprint = "sha256:fa4924db73ff6cd9"
+	frozenOpFingerprint                = "sha256:3f2b1bc3407ae1c3"
+	frozenPreHumanBindingOpFingerprint = "sha256:9485ed0a6816ec3c"
+	frozenEnvelopeFingerprint          = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
 	// same file as the tags it is guarding. A sweep that renames `json:"grant"`
 	// renames the adjacent `"grant": true` with it and this test goes on
@@ -872,6 +881,7 @@ func TestOpKindStringsAreFrozen(t *testing.T) {
 		"OpLinkConfirm":               {core.OpLinkConfirm, "link_confirm"},
 		"OpLinkRevoke":                {core.OpLinkRevoke, "link_revoke"},
 		"OpRecordIncidentFloor":       {core.OpRecordIncidentFloor, "record_incident_floor"},
+		"OpBindBoardHuman":            {core.OpBindBoardHuman, "bind_board_human"},
 		"OpHostCredentialAdd":         {core.OpHostCredentialAdd, "host_credential_add"},
 		"OpHostCredentialRevoke":      {core.OpHostCredentialRevoke, "host_credential_revoke"},
 		"OpResume":                    {core.OpResume, "resume"},

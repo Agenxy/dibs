@@ -149,7 +149,7 @@ func (s *State) admitDisplacement(op *Op, total, persistent bool) error {
 	d := op.Displaced
 	victim := s.Agents[d.ID]
 	if op.FullBoardPolicy != FullBoardDisplaceIdle || (!total && !persistent) || s.KnownRegistration(op) ||
-		victim == nil || victim.Status != StatusDormant || victim.IsCoordinator() || victim.ID == op.CapacityHuman ||
+		victim == nil || victim.Status != StatusDormant || s.protectedDisplacement(victim, op.CapacityHuman) ||
 		d.CreatedSerial != victim.CreatedSerial || d.LastActivity.Before(victim.LastCoordination) ||
 		!validDisplacementProcess(d.Process) ||
 		(persistent && victim.Kind != KindPersistent) || len(d.Human) > s.Limits.MaxIDBytes {
@@ -157,6 +157,10 @@ func (s *State) admitDisplacement(op *Op, total, persistent bool) error {
 			"invalid recorded displacement")
 	}
 	return nil
+}
+
+func (s *State) protectedDisplacement(victim *Agent, humanID string) bool {
+	return victim.IsCoordinator() || victim.ID == humanID || s.ReservedIdentityRow(victim.ID)
 }
 
 func validDisplacementProcess(v string) bool { return v == ProcessDead || v == ProcessUnknown }

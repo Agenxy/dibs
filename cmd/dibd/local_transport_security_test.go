@@ -201,15 +201,25 @@ func (l *qDaemonLogs) String() string {
 
 func qStartBoardCaptured(t *testing.T, dir string, env ...string) (string, func(), func() string) {
 	t.Helper()
+	writeQBoardConfig(t, dir)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestQDaemonChild$")
+	return qStartBoardProcess(t, cmd, dir, t.TempDir(), env...)
+}
+
+func writeQBoardConfig(t *testing.T, dir string) {
+	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "local.secret"), []byte(qFixtureSecret), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "dibs.toml"), []byte("[wake]\nsockets = false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func qStartBoardProcess(t *testing.T, cmd *exec.Cmd, dir, home string, env ...string) (string, func(), func() string) {
+	t.Helper()
 	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
-	cmd := exec.Command(os.Args[0], "-test.run=^TestQDaemonChild$")
-	cmd.Env = append(nativeProbeEnv(t.TempDir(), "", ""), "DIBS_Q_DAEMON_CHILD=1", "DIBS_DIR="+dir, "DIBS_ADDR="+port.Addr)
+	cmd.Env = append(nativeProbeEnv(home, "", ""), "DIBS_Q_DAEMON_CHILD=1", "DIBS_DIR="+dir, "DIBS_ADDR="+port.Addr)
 	cmd.Env = append(cmd.Env, env...)
 	var logs qDaemonLogs
 	cmd.Stdout, cmd.Stderr = &logs, &logs
