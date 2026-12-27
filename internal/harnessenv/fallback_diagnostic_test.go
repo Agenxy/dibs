@@ -67,6 +67,12 @@ func TestNativePathFallbackDiagnostic(t *testing.T) {
 	if fallbacks != 33 || commands != 0 {
 		t.Fatalf("diagnostics changed fallback decisions or prepared commands: fallbacks=%d commands=%d", fallbacks, commands)
 	}
+	if !pathFallbackRunsCommand {
+		if logs.Len() != 0 {
+			t.Fatalf("a refusal answered without a command was reported as a command fallback: %s", logs.Bytes())
+		}
+		return
+	}
 	warnings, debug := 0, 0
 	for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte{'\n'}) {
 		var record struct {

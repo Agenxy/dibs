@@ -15,6 +15,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The test gate checks engine call paths for attempts to acquire a mutex
   already held by the caller.
+- CI runs the end-to-end suites on Linux as well as macOS.
 
 ### Fixed
 
@@ -23,6 +24,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   confirmation fails, the warning gives the query error or the two build
   versions. Recovery before the copy is published also uses the readiness
   address to confirm the previous build is serving.
+- On Linux, an upgrade of an install made from the release archive keeps the
+  serving build for the next upgrade. It failed with `fork/exec
+  /usr/bin/ditto` because the archive also carries the Mac app. Linux
+  installs no longer place the Mac-only files beside the binaries.
+- On Linux, `dibs doctor` and the daemon no longer warn about a process whose
+  executable path belongs to another user, such as `sshd`.
+- A message that arrives just as another computer connects no longer wakes
+  its ChatGPT recipient twice.
 
 ## [0.0.50] - 2026-12-26
 
