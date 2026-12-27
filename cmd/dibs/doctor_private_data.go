@@ -229,7 +229,7 @@ func isPrivateServiceLog(name string) bool {
 	if name == privatelog.RotationLockName || name == privatelog.BridgeLogName+".lock" {
 		return true // same private, one-link metadata contract, not log contents
 	}
-	if slices.Contains(privatelog.ServiceLogNames(), name) || slices.Contains(privatelog.BridgeLogNames(), name) {
+	if slices.Contains(privatelog.ManagedLogNames(), name) {
 		return true
 	}
 	return name == "backup.log" ||

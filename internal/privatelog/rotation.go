@@ -24,6 +24,7 @@ const ThresholdBytes int64 = 20 << 20
 // RetainedFiles counts older logs for each managed service log.
 const RetainedFiles = 3
 
+// BridgeLogName is the host bridge's private service log basename.
 const BridgeLogName = "host-bridge.log"
 
 // Set only in disposable fixture builds to exercise the real daemon. Empty
@@ -79,8 +80,9 @@ func (r *rotation) check() {
 		name := filepath.Base(r.path)
 		// Never recurse through Writer while holding its lock. The warning is
 		// itself an allowed single-write overshoot; serving keeps the old sink.
+		hint := fmt.Sprintf("inspect %s, its numbered archives and %s.lock", name, name)
 		slog.New(slog.NewTextHandler(r.file, nil)).Warn("private service log rotation failed",
-			"err", err, "hint", fmt.Sprintf("inspect %s, its numbered archives and %s.lock; serving continues on the existing log", name, name))
+			"err", err, "hint", hint+"; serving continues on the existing log")
 	}
 }
 
@@ -90,8 +92,9 @@ func ServiceLogNames() []string {
 	return retainedNames("dibd.log")
 }
 
-func BridgeLogNames() []string {
-	return retainedNames(BridgeLogName)
+// ManagedLogNames lists the daemon and host bridge logs and their exact archives.
+func ManagedLogNames() []string {
+	return append(ServiceLogNames(), retainedNames(BridgeLogName)...)
 }
 
 func retainedNames(base string) []string {

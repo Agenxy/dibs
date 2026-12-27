@@ -173,7 +173,7 @@ func classification(name string) (fileClass, bool) {
 	if class, ok := dataFiles[name]; ok {
 		return class, true
 	}
-	if slices.Contains(privatelog.ServiceLogNames(), name) || slices.Contains(privatelog.BridgeLogNames(), name) {
+	if slices.Contains(privatelog.ManagedLogNames(), name) {
 		return fileClass{omitted, "regenerable service log"}, true
 	}
 	if strings.HasPrefix(name, "rollback-") || strings.HasPrefix(name, ".rollback-") {

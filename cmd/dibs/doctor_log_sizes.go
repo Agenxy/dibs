@@ -20,7 +20,7 @@ func (d *diagnosis) auditServiceLogSizes(dir string) {
 	var total int64
 	var sizes []string
 	unknown := false
-	for _, name := range append(privatelog.ServiceLogNames(), privatelog.BridgeLogNames()...) {
+	for _, name := range privatelog.ManagedLogNames() {
 		path := filepath.Join(dir, name)
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
