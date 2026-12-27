@@ -301,7 +301,7 @@ production cutover is authorized by this document.
 ## Stage-one ingress inventory: B1 plus B2 draft
 
 Production protection remains OFF. B1 implements the listed shared engine/MCP
-boundaries. B2-WIRED marks adapter entry checks added in the B2 draft; B2 as
+boundaries. B2-WIRED marks named entry point checks added in the B2 draft; B2 as
 a whole is unfinished. The remaining HTTP/native/file work and store-order
 qualification precede C's remaining grouped real-surface refusal controls.
 
@@ -331,8 +331,8 @@ installed notifier, independent H/T, cross-UID custody or native UX. The
 native wiring is present and disabled.
 
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
-that earlier adapter work is admitted. B2-WIRED means that adapter now checks
-before the prework stated in its row; qualification remains separate. It is not H/T proof or
+that earlier adapter work is admitted. B2-WIRED means the named entry point
+checks before the prework stated in its row; qualification remains separate. It is not H/T proof or
 completion of B2. B2 means not yet covered there; C means
 deferred custody/restore qualification. FACTORY is recipient/delivery machinery,
 not permission to act as the person. OBSERVE/SETUP/COORD are explicitly not
@@ -477,18 +477,18 @@ claim that future semantic entry points can be discovered statically.
 | `route:POST /api/act/{what}` | B2 | Generic browser actions, including inline authority effects. |
 | `route:POST /api/upload` | B2 | Gate before file writes. |
 | `route:GET /api/messages/{serial}/attachments/{index}` | B2 | Gate before file reads. |
-| `route:POST /api/admin/role` | B2 | Engine final admission exists; HTTP prework pending. |
+| `route:POST /api/admin/role` | B2-WIRED | Before legacy admin proof, body decoding and role updates. |
 | `route:POST /api/admin/permission` | B2 | Same admin boundary. |
-| `route:POST /api/admin/relocate` | B2 | Admin proof and relocation prework. |
+| `route:POST /api/admin/relocate` | B2-WIRED | Before legacy admin proof, CLI step-up, body decoding and relocation planning. |
 | `route:POST /api/admin/prune` | B2 | Generic admin effect. |
-| `route:POST /api/admin/host-credentials` | B2 | Engine boundary exists; HTTP proof/prework pending. |
+| `route:POST /api/admin/host-credentials` | B2-WIRED | Before legacy admin proof, body decoding and host credential work. |
 | `route:POST /api/admin/service-senders` | B2 | Same admin boundary. |
 | `route:POST /api/admin/invites` | B2 | Invitation store/nonce-export ordering. |
 | `route:POST /api/admin/links` | B2 | Enrollment/admin effect. |
 | `route:POST /api/admin/desktop-approvals` | B2 | Desktop human-action policy. |
 | `route:GET /api/admin/agent-credentials` | B2 | Human/admin credential access. |
 | `route:GET /api/agent-credentials` | B2 | Caller credential/observer classification. |
-| `route:POST /api/folder-access/request` | B2 | Browser/native file access prework. |
+| `route:POST /api/folder-access/request` | B2-WIRED | Before the browser request starts local folder acquisition. |
 | `route:GET /api/guest-status` | B2 | Observer/guest authority classification. |
 | `route:GET /api/transfer-status` | B2 | Observer/file authority classification. |
 | `route:POST /api/human/enroll` | B2-WIRED | Before legacy password/key store access. |
