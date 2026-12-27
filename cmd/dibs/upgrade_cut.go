@@ -486,7 +486,7 @@ func (p *plan) confirmPreviousReader(dir string) error {
 	if _, err := waitForBoard(p.running.addr, 90*time.Second, nil); err != nil {
 		return err
 	}
-	info, err := daemonBuildAt(runningOrigin(p))
+	info, err := daemonBuildAt(originFor(p.running.addr))
 	if err != nil || info.Version != p.readerCut.version {
 		return fmt.Errorf("the board did not confirm the previous build %s", p.readerCut.version)
 	}

@@ -15,7 +15,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - After upgrading a stopped board, Dibs checks the replacement's build at
   the same address as its readiness check before pruning old copies. If
   confirmation fails, the warning gives the query error or the two build
-  versions.
+  versions. Recovery before the copy is published also uses the readiness
+  address to confirm the previous build is serving.
 
 ## [0.0.50] - 2026-12-26
 
