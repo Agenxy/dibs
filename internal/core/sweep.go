@@ -439,9 +439,10 @@ func (s *State) gcWithLimits(now time.Time, purgeMail, clampWatermark, keepOwed 
 	}
 
 	// Archived agents past retention: remove agent, nonce, dedup records.
+	boundHuman := s.BoundHuman()
 	for _, id := range sortedKeys(s.Agents) {
 		l := s.Agents[id]
-		if l.Status != StatusArchived {
+		if l.Status != StatusArchived || l == boundHuman {
 			continue
 		}
 		// Retention counts from the ledgered archival itself (replayable),

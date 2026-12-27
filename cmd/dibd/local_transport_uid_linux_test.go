@@ -204,6 +204,9 @@ func TestLocalIPCKernelRejectsOtherUID(t *testing.T) {
 	}
 	qCheckPOSIXACLMask(t, uid, gid, image)
 	qCheckForeignDirectoryStartup(t, uid, gid, bin)
+	t.Run("operator mailbox move and return", func(t *testing.T) {
+		qHumanBindingAcrossUIDs(t, uid, gid, name, image)
+	})
 }
 
 // The ordinary runner builds this image before sudo. The privileged parent

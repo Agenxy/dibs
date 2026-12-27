@@ -204,7 +204,7 @@ func (e *Engine) noteInviteClosures(evs []core.Event) {
 
 func (e *Engine) ownsInvitation(i *Invitation, l *core.Agent) bool {
 	return l != nil && l.Name == i.Name && l.Agent != nil && l.Agent.HostID == InvitationHost(i.Name) &&
-		(i.AgentID == "" || l.ID == i.AgentID) && l.ID != e.humanIdentityLocked()
+		(i.AgentID == "" || l.ID == i.AgentID) && !e.state.ReservedIdentityRow(l.ID)
 }
 
 func (e *Engine) inviteIdentityAvailable(i *Invitation, nonceID string) bool {

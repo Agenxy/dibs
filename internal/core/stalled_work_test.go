@@ -95,12 +95,13 @@ func newStalledWorkScenario(t *testing.T) stalledWorkScenario {
 	f := stalledWorkScenario{state: NewState("stalled-work", DefaultLimits())}
 	for _, id := range []string{"worker", "lead", "member", "reporter"} {
 		nonce := id + "-nonce"
-		if id == "reporter" {
+		daemonReporter := id == "reporter"
+		if daemonReporter {
 			nonce = DibsNonce
 		}
 		f.apply(t, Op{
 			Kind: OpRegister, Name: id, NewToken: id + "-token", Nonce: nonce,
-			SessionID: id + "-session", AgentKind: KindPersistent,
+			SessionID: id + "-session", AgentKind: KindPersistent, HumanMint: daemonReporter,
 		}, t0)
 		f.apply(t, Op{Kind: OpAckBoard, Token: id + "-token"}, t0)
 	}

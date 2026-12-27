@@ -90,7 +90,7 @@ func TestHumanAuthorityHasNoProductionActivation(t *testing.T) {
 			})
 		}
 	})
-	if constructors != 1 || fields != 2 {
-		t.Fatalf("guard inspected %d constructors and %d policy input fields, want one and two", constructors, fields)
+	if constructors != 1 || fields != 1 {
+		t.Fatalf("guard inspected %d constructors and %d policy input fields, want one of each", constructors, fields)
 	}
 }

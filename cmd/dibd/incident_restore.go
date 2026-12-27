@@ -52,6 +52,8 @@ func registerIncidentRestoreFlags(fs *flag.FlagSet, opts *daemonOpts) {
 
 func runOfflineDaemonCommand(fs *flag.FlagSet, opts *daemonOpts) (bool, error) {
 	switch {
+	case humanBindingRequested(fs):
+		return true, humanBindingCommand(fs, opts, os.Stdout)
 	case incidentRestoreRequested(fs):
 		return true, incidentRestoreCommand(fs, opts)
 	case incidentConversionRequested(fs):
