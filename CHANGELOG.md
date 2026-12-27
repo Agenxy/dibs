@@ -5,6 +5,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The test gate checks engine call paths for attempts to acquire a mutex
+  already held by the caller.
+
+### Fixed
+
+- After upgrading a stopped board, Dibs checks the replacement's build at
+  the same address as its readiness check before pruning old copies. If
+  confirmation fails, the warning gives the query error or the two build
+  versions. Recovery before the copy is published also uses the readiness
+  address to confirm the previous build is serving.
+
 ## [0.0.50] - 2026-12-26
 
 ### Fixed
