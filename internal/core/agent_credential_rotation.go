@@ -83,6 +83,7 @@ func (s *State) applyAgentCredentialRotation(agent *Agent, op *Op) (Result, []Ev
 	s.Nonces[agent.Nonce] = agent.ID
 	agent.CredentialGeneration++
 	agent.CredentialRotationSerial = s.Serial + 1
+	s.recordSeatHold(op, agent, "credential_rotation")
 	events := []Event{{Type: AgentCredentialsRotated, Agent: agent.ID}}
 	return credentialRotationReceipt(agent), events
 }

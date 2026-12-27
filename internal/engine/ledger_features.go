@@ -78,6 +78,11 @@ func (e *Engine) initializeReaderFeatures(now time.Time) {
 			panic(err)
 		}
 	}
+	if e.state.HasSeatHoldData() {
+		if err := e.requireReaderVersion(core.OpRequireV24Features, []string{core.FeatureSeatHold}, now); err != nil {
+			panic(err)
+		}
+	}
 	if err := e.requireReaderFeatures(e.state.FeatureData(), now); err != nil {
 		panic(err)
 	}
@@ -104,10 +109,36 @@ func (e *Engine) requireFeaturesForAppend(op *core.Op, now time.Time) error {
 	if err := e.requireReaderVersion(core.OpRequireV20Features, v20Requirements(op), now); err != nil {
 		return err
 	}
-	if err := e.requireReaderVersion(core.OpRequireV24Features, v24Requirements(op), now); err != nil {
+	features24 := append(v24Requirements(op), e.seatHoldRequirements(op, now)...)
+	if err := e.requireReaderVersion(core.OpRequireV24Features, features24, now); err != nil {
 		return err
 	}
 	return e.requireReaderFeatures(features, now)
+}
+
+// Refuse an older reader before it can drop a recorded opening or ignore a
+// route closure. Retried openings that change nothing require no new marker.
+func (e *Engine) seatHoldRequirements(op *core.Op, now time.Time) []string {
+	if slices.Contains(e.state.RequiredFeatures, core.FeatureSeatHold) {
+		return nil
+	}
+	if e.state.NeedsSeatHoldFence(op, now) {
+		return []string{core.FeatureSeatHold}
+	}
+	if op.Kind == core.OpUpdate && op.CloseSessionRoute {
+		if a := e.state.AgentByToken(op.Token); a != nil && a.NonceMinted {
+			return []string{core.FeatureSeatHold}
+		}
+	}
+	return nil
+}
+
+// Stop before appending if a new opening escaped the writer's prediction.
+func (e *Engine) checkSeatHoldFence(op *core.Op) {
+	if op.RecordSeatHold && !slices.Contains(e.state.RequiredFeatures, core.FeatureSeatHold) &&
+		e.state.HasSeatHoldData() {
+		panic("seat opening must have a durable reader requirement before append")
+	}
 }
 
 func v24Requirements(op *core.Op) []string {
