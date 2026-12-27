@@ -24,6 +24,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   installs no longer place the Mac-only files beside the binaries.
 - On Linux, `dibs doctor` and the daemon no longer warn about a process whose
   executable path belongs to another user, such as `sshd`.
+- A message that arrives just as another computer connects no longer wakes
+  its ChatGPT recipient twice.
 
 ## [0.0.50] - 2026-12-26
 
