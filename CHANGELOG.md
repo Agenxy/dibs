@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.51] - 2026-12-27
+
 ### Changed
 
 - The test gate checks engine call paths for attempts to acquire a mutex
@@ -18,6 +20,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   confirmation fails, the warning gives the query error or the two build
   versions. Recovery before the copy is published also uses the readiness
   address to confirm the previous build is serving.
+- After a daemon restart, `events_since` and `await_events` report
+  `E_CURSOR_TOO_OLD` for an older position from the first call. Until the first
+  new event they returned an empty answer, so a caller could miss that earlier
+  events were lost.
 - On Linux, an upgrade of an install made from the release archive keeps the
   serving build for the next upgrade. It failed with `fork/exec
   /usr/bin/ditto` because the archive also carries the Mac app. Linux

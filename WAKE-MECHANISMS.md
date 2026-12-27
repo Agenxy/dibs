@@ -605,6 +605,12 @@ source, version output and bundle metadata. Earlier wire and native
 delivery measurements retain their dates.
 [Source and installed survey](docs/PROTOCOL.md#harness-survey-2026-12-27-utc)
 
+**Release survey, 2026-12-27 UTC, for 0.0.51.** Fetched source was
+Codex `b78f3a165`, opencode `51b58b1b98`, pi-mono `295ba95ef`, Gemini
+`6506765` and Hermes `95e707d1a2`. Source predicates and installed versions
+matched the 0.0.50 survey. Earlier wire and native delivery measurements
+retain their dates.
+
 The complete compatibility table is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 These measurements qualify catalog negotiation, not wake delivery.
 

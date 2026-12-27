@@ -102,3 +102,60 @@ func TestAFirstCursorIsNotTreatedAsLoss(t *testing.T) {
 		t.Fatalf("a first read must be served from the floor, not refused: %v", err)
 	}
 }
+
+// A restart empties the ring, and an empty ring served nothing below it as
+// "nothing happened": the caller took the current serial and never learned of
+// the gap. SPEC §10 promises the refusal from the first call after a restart.
+func TestACursorFromBeforeARestartIsRefusedWhileTheRingIsEmpty(t *testing.T) {
+	st := core.NewState("test", core.DefaultLimits())
+	before := New(st, &memLedger{}, deadProber{})
+	ctx1, stop := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); before.Run(ctx1) }()
+	res, err := before.Do(ctx1, &core.Op{Kind: core.OpRegister, Name: "alpha"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, _ := res["token"].(string)
+	old, _ := res["serial"].(uint64)
+	if _, err := before.Do(ctx1, &core.Op{Kind: core.OpAckBoard, Token: tok}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := before.Do(ctx1, &core.Op{Kind: core.OpSetSlot, Token: tok, Text: "work"}); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := before.EventsSince(ctx1, tok, old, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, _ := latest["serial"].(uint64)
+	if old == 0 || now <= old {
+		t.Fatalf("setup: serials %d then %d", old, now)
+	}
+	stop()
+	<-stopped
+
+	after := New(st, &memLedger{}, deadProber{})
+	ctx := t.Context()
+	go after.Run(ctx)
+	tooOld := func(err error) bool { return err != nil && strings.Contains(err.Error(), "E_CURSOR_TOO_OLD") }
+	if _, err := after.EventsSince(ctx, tok, old, false); !tooOld(err) {
+		t.Errorf("events_since hid the gap: %v", err)
+	}
+	if _, err := after.AwaitEvents(ctx, tok, old, 50*time.Millisecond, false); !tooOld(err) {
+		t.Errorf("await_events hid the gap: %v", err)
+	}
+	if _, err := after.EventsFrom(ctx, old+1); !tooOld(err) {
+		t.Errorf("a resuming stream was told nothing was missed: %v", err)
+	}
+	// Up to date, and never having looked, are neither of them a loss.
+	if _, err := after.EventsSince(ctx, tok, now, false); err != nil {
+		t.Errorf("a current cursor was refused: %v", err)
+	}
+	if _, err := after.EventsFrom(ctx, now+1); err != nil {
+		t.Errorf("a current stream was refused: %v", err)
+	}
+	if _, err := after.EventsSince(ctx, tok, 0, false); err != nil {
+		t.Errorf("a first read was refused: %v", err)
+	}
+}
