@@ -27,8 +27,10 @@ func TestHumanAuthorityNativeReads(t *testing.T) {
 			if err != nil || reg["token"] == nil {
 				t.Fatalf("sender setup: %v %v", reg, err)
 			}
-			sent, err := e.Do(ctx, &core.Op{Kind: core.OpSendMessage, Token: reg["token"].(string),
-				To: human, MsgType: core.MsgQuestion, Body: "private native read fixture"})
+			sent, err := e.Do(ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: reg["token"].(string),
+				To: human, MsgType: core.MsgQuestion, Body: "private native read fixture",
+			})
 			if err != nil || sent["msg_serial"] == nil {
 				t.Fatalf("human mail setup: %v %v", sent, err)
 			}
@@ -36,8 +38,10 @@ func TestHumanAuthorityNativeReads(t *testing.T) {
 			snapshot := func() core.Result {
 				t.Helper()
 				r, err := e.query(ctx, func() core.Result {
-					return core.Result{"serial": e.state.Serial, "ledger": len(log.ops), "agents": len(e.state.Agents),
-						"message_state": e.state.Messages[serial].State, "human": e.humanIdentityLocked()}
+					return core.Result{
+						"serial": e.state.Serial, "ledger": len(log.ops), "agents": len(e.state.Agents),
+						"message_state": e.state.Messages[serial].State, "human": e.humanIdentityLocked(),
+					}
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -49,20 +53,21 @@ func TestHumanAuthorityNativeReads(t *testing.T) {
 				t.Run(node, func(t *testing.T) {
 					view, readErr := e.NativeHumanMessage(ctx, node, serial)
 					queue, queueErr := e.NativeHumanQueue(ctx, node, serial)
-					if protected {
+					switch {
+					case protected:
 						requireNativeReadAuthorityRefusal(t, readErr)
 						requireNativeReadAuthorityRefusal(t, queueErr)
 						if !reflect.DeepEqual(view, NativeHumanView{}) || queue != (NativeHumanQueue{}) {
 							t.Errorf("protected read exposed a projection: view=%+v queue=%+v", view, queue)
 						}
-					} else if node == "bound-authority-board" {
+					case node == "bound-authority-board":
 						if readErr != nil || view.Notice.Body != "private native read fixture" || !view.Pending {
 							t.Errorf("OFF message changed: %+v %v", view, readErr)
 						}
 						if queueErr != nil || queue != (NativeHumanQueue{Position: 1, Total: 1}) {
 							t.Errorf("OFF queue changed: %+v %v", queue, queueErr)
 						}
-					} else {
+					default:
 						var wrongBoard *core.Error
 						if !errors.As(readErr, &wrongBoard) || wrongBoard.Code != "E_WRONG_BOARD" {
 							t.Errorf("OFF foreign message error changed: %v", readErr)
