@@ -38,6 +38,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   executable path belongs to another user, such as `sshd`.
 - A message that arrives just as another computer connects no longer wakes
   its ChatGPT recipient twice.
+- Dibs keeps counting a ChatGPT agent's consecutive failed turns when it
+  starts watching during a turn. The count restarted at one, so an agent
+  failing at every wake could stay below the three failures that report it
+  as stuck.
 
 ## [0.0.50] - 2026-12-26
 

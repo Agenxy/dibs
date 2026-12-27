@@ -33,7 +33,7 @@ func TestWakeOpenToolsSnapshotAndAppendAgree(t *testing.T) {
 				"type": output, "call_id": "call-a", "id": "item-a", "status": "completed", "output": "PRIVATE-OUTPUT",
 			})
 			for _, rows := range []string{prefix + request, prefix + request + result} {
-				snapshot, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows), int64(len(rows)), wakeTurnLookback, now)
+				snapshot, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows), int64(len(rows)), wakeTurnLookback, now, true)
 				cursor := wakeRolloutCursor{}
 				// Every possible chunk boundary, including inside correlation
 				// IDs and JSON escapes, goes through the production append fold.
@@ -102,7 +102,7 @@ func TestWakeOpenToolsConcurrentAndUncertainRows(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			data := prefix + tc.rows
-			turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(data), int64(len(data)), wakeTurnLookback, now)
+			turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(data), int64(len(data)), wakeTurnLookback, now, true)
 			if got := !turn.OpenToolCallAt.IsZero(); got != tc.open {
 				t.Fatalf("unanswered-call evidence=%v want=%v: %+v", got, tc.open, turn)
 			}
@@ -126,7 +126,7 @@ func TestWakeOpenToolBoundCountsConcurrentCallsNotTurnHistory(t *testing.T) {
 			}
 		}
 		rows.WriteString(wakeToolJSON(t, call, "response_item", map[string]any{"type": "function_call", "call_id": "last"}))
-		turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows.String()), int64(rows.Len()), wakeTurnLookback, now)
+		turn, _, _ := scanWakeRollout(t.Context(), strings.NewReader(rows.String()), int64(rows.Len()), wakeTurnLookback, now, true)
 		if !turn.OpenToolCallAt.IsZero() != closeCalls {
 			t.Fatalf("history/concurrency bound confused: closed=%v turn=%+v", closeCalls, turn)
 		}
