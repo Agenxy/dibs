@@ -77,7 +77,9 @@ func (b *bridgeBootstrap) confirmReplacementToken(
 	}
 	ctx, cancel := context.WithTimeout(b.ctx, 5*time.Second)
 	defer cancel()
-	req = configureCredentialRequest(req.WithContext(ctx), &bridgeCredentialCall{route: call.route, token: token, background: true})
+	req = configureCredentialRequest(req.WithContext(ctx), &bridgeCredentialCall{
+		route: call.route, token: token, background: true,
+	})
 	resp, err := b.client.Do(req)
 	if err != nil {
 		return false
