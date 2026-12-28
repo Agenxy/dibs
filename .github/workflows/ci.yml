@@ -179,6 +179,9 @@ jobs:
           "DIBS_Q_DAEMON=$RUNNER_TEMP/dibs-system-service-daemon"
           "$RUNNER_TEMP/dibs-system-service.test"
           -test.run '^TestLinuxSystemServiceNativeSandbox$' -test.timeout 10m -test.v
+      - name: strict CLI lint
+        if: always()
+        run: mise exec -- golangci-lint run ./cmd/dibs
   windows:
     if: github.repository != 'Agenxy/dibs-release-rehearsal'
     runs-on: windows-latest
