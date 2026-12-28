@@ -117,29 +117,27 @@ func TestManagedMailboxRecoversFromRefusedResume(t *testing.T) {
 		}
 		f.restart()
 		initializeRefusedResumeBridge(t, f)
-		// A refusal of a later attempt does not resolve the earlier lost
-		// reply. The stage still belongs to the original registration.
-		badRetry := custodyFixtureCall(t, f, "register", map[string]any{"name": newName, "kind": "invalid"})
-		if badRetry["code"] != "E_BAD_KIND" {
-			t.Fatal("fixture did not exercise a definitive refusal after the lost registration reply")
-		}
 		beforeChange := f.forwardedRegisters.Load()
-		const alternate = "incorrect-replacement-retry"
+		const alternate = "corrected-after-replacement-retry"
 		wrongName := custodyFixtureCall(t, f, "register", map[string]any{"name": alternate, "kind": "persistent"})
 		if wrongName["rpc_error"] == nil || f.forwardedRegisters.Load() != beforeChange ||
 			recoverySeatsByName(t, f, alternate) != 0 {
-			t.Fatal("a refusal erased the unresolved earlier registration")
+			t.Fatal("an uncertain reply alone allowed changing the staged name")
 		}
-		replacement := custodyFixtureCall(t, f, "register", map[string]any{"name": newName, "kind": "persistent"})
-		if replacement["agent_id"] == nil || replacement["agent_id"] == oldID || replacement["token"] != nil ||
+		badRetry := custodyFixtureCall(t, f, "register", map[string]any{"name": newName, "kind": "invalid"})
+		if !bytes.Contains(marshalFixtureResult(t, badRetry), []byte("unknown agent kind")) {
+			t.Fatal("fixture did not exercise a definitive refusal after the lost registration reply")
+		}
+		replacement := custodyFixtureCall(t, f, "register", map[string]any{"name": alternate, "kind": "persistent"})
+		if replacement["agent_id"] != dropped.agent || replacement["agent_id"] == oldID || replacement["token"] != nil ||
 			replacement["nonce"] != nil || replacement["credential_mode"] != "bridge" ||
-			recoverySeatsByName(t, f, name) != 0 || recoverySeatsByName(t, f, newName) != 1 {
+			recoverySeatsByName(t, f, newName) != 0 || recoverySeatsByName(t, f, alternate) != 1 {
 			t.Fatalf("the replacement retry did not bind the same single new seat: %q", recoveryRefusalHint(replacement))
 		}
 		if hint, _ := replacement["credential_hint"].(string); !strings.Contains(hint, "after adoption is approved, call check_in") {
 			t.Fatal("the registration receipt omitted the post-adoption check-in")
 		}
-		replaced := savedRecoveryCredential(t, f, newName)
+		replaced := savedRecoveryCredential(t, f, alternate)
 		if replaced.NonceRejected || replaced.Replacement != nil || replaced.ResumeID != "" ||
 			replaced.Nonce != staged.Replacement.Nonce {
 			t.Fatal("the confirmed registration did not retire the rejected reservation")
@@ -179,6 +177,11 @@ func TestRefusedMailboxReplacementCanCorrectRejectedName(t *testing.T) {
 	f := newRefusedResumeFixture(t, nil)
 	original := refuseFixtureMailbox(t, f)
 	tooLong := strings.Repeat("x", core.DefaultLimits().MaxNameBytes+1)
+	f.dropBeforeRegister.Store(true)
+	lost := custodyFixtureCall(t, f, "register", map[string]any{"name": tooLong, "kind": "persistent"})
+	if lost["rpc_error"] == nil || recoverySeatsByName(t, f, tooLong) != 0 {
+		t.Fatal("fixture did not lose the invalid register before board contact")
+	}
 	rejected := custodyFixtureCall(t, f, "register", map[string]any{"name": tooLong, "kind": "persistent"})
 	if !bytes.Contains(marshalFixtureResult(t, rejected), []byte("name exceeds")) ||
 		recoverySeatsByName(t, f, tooLong) != 0 {

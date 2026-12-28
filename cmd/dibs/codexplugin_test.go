@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -15,6 +16,8 @@ import (
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 )
+
+const codexFixturePathWarning = "WARNING: fixture Codex PATH alias warning"
 
 // This guard enters through the shipped command, not a setter or source search.
 // The same file on the old commit fails because that command cannot install a
@@ -33,7 +36,7 @@ func TestCodexPluginCommand(t *testing.T) {
 		buildCLIFixture(t, build.output, build.source, "-ldflags=-X github.com/agenxy/dibs/internal/build.Version=0.0.14")
 		testexec.PrepareExecutable(t, exec.Command(build.output, "--version"))
 	}
-	for _, mode := range []string{"dry", "ok", "fail", "late-fail", "partial", "wrong-receipt"} {
+	for _, mode := range []string{"dry", "ok", "warn", "fail", "late-fail", "partial", "wrong-receipt"} {
 		t.Run(mode, func(t *testing.T) {
 			home := t.TempDir()
 			config := []byte("[plugins.\"dibs@dibs\"]\nenabled = true\n")
@@ -54,19 +57,29 @@ func TestCodexPluginCommand(t *testing.T) {
 			}
 			cmd := procexec.Command(t.Context(), dibs, args...)
 			cmd.Env = append(os.Environ(), "CODEX_HOME="+home, "DIBS_ADMIN=1", "DIBS_PLUGIN_FIXTURE="+mode)
-			out, err := cmd.CombinedOutput()
-			if mode == "ok" || mode == "dry" {
+			var diagnostics bytes.Buffer
+			cmd.Stderr = &diagnostics
+			out, err := cmd.Output()
+			installed := mode == "ok" || mode == "warn"
+			if installed || mode == "dry" {
 				if err != nil {
-					t.Fatalf("command failed: %v %s", err, out)
+					t.Fatalf("command failed: %v %s %s", err, out, diagnostics.String())
 				}
 				if !strings.Contains(string(out), "content-tools-") || !strings.Contains(string(out), "running chats retain their tool list") && !strings.Contains(string(out), "Running chats retain their existing tool list") {
 					t.Fatalf("missing version/boundary: %s", out)
 				}
-				if mode == "ok" && !strings.Contains(string(out), "dibs codex-hooks --trust") {
+				if installed && !strings.Contains(string(out), "dibs codex-hooks --trust") {
 					t.Fatalf("verified install omitted the hook trust corrective: %s", out)
 				}
 			} else if err == nil {
 				t.Fatal("unverified installer failure reported success")
+			}
+			if mode == "warn" && (!strings.Contains(diagnostics.String(), codexFixturePathWarning) ||
+				bytes.Contains(out, []byte(codexFixturePathWarning))) {
+				t.Fatalf("Codex's warning did not stay on stderr: %q", diagnostics.String())
+			}
+			if mode == "fail" && !strings.Contains(diagnostics.String(), "fixture Codex could not install the plugin") {
+				t.Fatalf("Codex's failure diagnostic was lost: %q", diagnostics.String())
 			}
 			if mode != "dry" {
 				if _, err := os.Stat(filepath.Join(home, "installer-called")); err != nil {
@@ -82,7 +95,7 @@ func TestCodexPluginCommand(t *testing.T) {
 			if err != nil || len(entries) != 1 {
 				t.Fatalf("ambiguous cache: %v %v", entries, err)
 			}
-			if mode != "ok" {
+			if !installed {
 				got, err := os.ReadFile(filepath.Join(oldRoot, ".mcp.json"))
 				info, statErr := os.Stat(filepath.Join(oldRoot, ".mcp.json"))
 				if err != nil || string(got) != string(old) || statErr != nil ||

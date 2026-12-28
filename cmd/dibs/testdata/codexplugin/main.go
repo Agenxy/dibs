@@ -46,6 +46,7 @@ func main() {
 	}
 	mode := os.Getenv("DIBS_PLUGIN_FIXTURE")
 	if mode == "fail" {
+		_, _ = io.WriteString(os.Stderr, "fixture Codex could not install the plugin\n")
 		os.Exit(4)
 	}
 	source, err := strconv.Unquote(strings.TrimPrefix(os.Args[4], "marketplaces.dibs.source="))
@@ -117,6 +118,9 @@ func main() {
 	}
 	if mode == "other-root-receipt" {
 		receiptRoot = filepath.Dir(root) // exists, but is not this installed directory
+	}
+	if mode == "warn" {
+		_, _ = io.WriteString(os.Stderr, "WARNING: fixture Codex PATH alias warning\n")
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]string{
 		"pluginId": "dibs@dibs", "version": receiptVersion, "installedPath": receiptRoot,
