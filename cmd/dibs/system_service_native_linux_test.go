@@ -44,6 +44,8 @@ func TestLinuxSystemServiceNativeSandbox(t *testing.T) {
 			f.control(t, "start", systemServiceLabel+".service")
 			pid := f.waitServing(t, 0)
 			f.assertProcessProtection(t, pid)
+			f.proveSandboxWrites(t)
+			f.proveSSHBackup(t)
 			process, err := os.FindProcess(pid)
 			if err != nil || process.Kill() != nil {
 				t.Fatal("could not crash fixture daemon", err)
@@ -210,7 +212,9 @@ func (f *nativeSystemFixture) installDaemonPlan(t *testing.T) {
 	})
 	nativeFixtureCommand(t, "/usr/bin/systemd-analyze", "verify", path)
 	nativeFixtureCommand(t, "/usr/bin/systemctl", "--system", "daemon-reload")
-	f.control(t, "reset-failed", systemServiceLabel+".service")
+	if f.job(t)["LoadState"] == "loaded" {
+		f.control(t, "reset-failed", systemServiceLabel+".service")
+	}
 }
 
 func (f *nativeSystemFixture) job(t *testing.T) map[string]string {

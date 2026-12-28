@@ -50,6 +50,13 @@ func TestLinuxBackupRealCLIReadOnlyInputsAndTimer(t *testing.T) {
 			t.Errorf("backup unit omitted %q: %s", want, stdout)
 		}
 	}
+	for _, path := range []string{filepath.Join(root, "uncreated-home", ".dibs-run"),
+		filepath.Join(root, "uncreated-home", ".dibs-run", "incident-floors"), boardbackup.UpgradeStore(board)} {
+		if !strings.Contains(stdout, "BindReadOnlyPaths="+systemdPath(path)) ||
+			strings.Contains(stdout, "ReadWritePaths="+systemdPath(path)) {
+			t.Error("backup must not have writable incident authority/upgrade copies", path, stdout)
+		}
+	}
 	if strings.Contains(stdout, "DIBS_SERVICE_LOG") || strings.Contains(stdout, "Restart=") || strings.Contains(stdout, "-require-incident-floor") {
 		t.Error("backup has daemon flag, file logging or a restart loop")
 	}
