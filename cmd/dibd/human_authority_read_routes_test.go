@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -38,10 +39,10 @@ func TestHumanAuthorityProtectedReadRoutePayloads(t *testing.T) {
 	if err != nil || human == "" {
 		t.Fatal("fixture could not create the board's human identity:", err)
 	}
-	markers := seedObserverPrivateMail(t, eng, senderName, human)
+	markers := seedObserverPrivateMail(t, eng, senderName)
 	for _, tc := range []struct{ path, key, want string }{
 		{"/api/board", "agents", senderName},
-		{"/api/traffic", "traffic", `"notify":1`},
+		{"/api/traffic", "traffic", `"question":1`},
 		{"/api/matching", "repo", repo},
 		{"/api/guest-status", "public_origin", origin},
 		{"/api/transfer-status", "public_origin", origin},
@@ -67,10 +68,11 @@ func TestHumanAuthorityProtectedReadRoutePayloads(t *testing.T) {
 	}
 }
 
-func seedObserverPrivateMail(t *testing.T, eng *engine.Engine, sender, recipient string) map[string]string {
+func seedObserverPrivateMail(t *testing.T, eng *engine.Engine, sender string) map[string]string {
 	t.Helper()
 	const (
 		message  = "observer-fixture-private-body-7e029f"
+		outcome  = "observer-fixture-private-outcome-dde3f1"
 		filename = "observer-fixture-private-name-09e714.txt"
 		content  = "observer-fixture-private-bytes-410eae"
 		nonce    = "observer-fixture-private-nonce-d97fa5"
@@ -81,14 +83,22 @@ func seedObserverPrivateMail(t *testing.T, eng *engine.Engine, sender, recipient
 	if err != nil || token == "" {
 		t.Fatal("fixture failed to register the sender:", err)
 	}
+	reader, err := eng.Do(ctx, &core.Op{
+		Kind: core.OpRegister, Name: "fixture-observer-reader", Nonce: "fixture-observer-reader-nonce",
+	})
+	readerID, _ := reader["agent_id"].(string)
+	readerToken, _ := reader["token"].(string)
+	if err != nil || readerID == "" || readerToken == "" {
+		t.Fatal("fixture failed to register the reader:", err)
+	}
 	stored, err := eng.PutBlob(ctx, token, []byte(content), "", "text/plain")
 	id, _ := stored["blob"].(string)
 	if err != nil || id == "" {
 		t.Fatal("fixture failed to store its attachment:", err)
 	}
 	out, err := eng.Do(ctx, &core.Op{
-		Kind: core.OpSendMessage, Token: token, To: recipient,
-		MsgType: core.MsgNotify, Body: message,
+		Kind: core.OpSendMessage, Token: token, To: readerID,
+		MsgType: core.MsgQuestion, Body: message,
 		// A durable blob has bytes while a fileref carries a sender-supplied name.
 		Attachments: []core.Attachment{{Blob: id}, {Path: "/fixture/" + filename}},
 	})
@@ -96,21 +106,32 @@ func seedObserverPrivateMail(t *testing.T, eng *engine.Engine, sender, recipient
 	if err != nil || serial == 0 {
 		t.Fatal("fixture failed to send private mail:", err)
 	}
+	_, err = eng.Do(ctx, &core.Op{
+		Kind: core.OpRespond, Token: readerToken, MsgSerial: serial, Disposition: "answer", Body: outcome,
+	})
+	if err != nil {
+		t.Fatal("fixture failed to answer the question:", err)
+	}
 	all, err := eng.AllMessages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	messages := all["messages"].([]*core.Message)
-	if len(messages) != 1 || messages[0].Serial != serial || messages[0].Body != message ||
-		len(messages[0].Attachments) != 2 || messages[0].Attachments[1].Path != "/fixture/"+filename {
-		t.Fatal("fixture mail is missing its body or attachment name")
+	index := slices.IndexFunc(messages, func(m *core.Message) bool { return m.Serial == serial })
+	if index < 0 {
+		t.Fatal("fixture question is missing")
+	}
+	m := messages[index]
+	if m.Body != message || m.Response != outcome || len(m.Attachments) != 2 ||
+		m.Attachments[1].Path != "/fixture/"+filename {
+		t.Fatal("fixture mail is missing its body, outcome or attachment name")
 	}
 	file, err := eng.MessageAttachment(ctx, serial, 0, false)
 	if err != nil || string(file.Data) != content {
 		t.Fatal("fixture mail is missing its attachment contents:", err)
 	}
 	return map[string]string{
-		"mail body": message, "attachment name": filename, "attachment content": content,
+		"mail body": message, "private outcome": outcome, "attachment name": filename, "attachment content": content,
 		"attachment content (base64)": base64.StdEncoding.EncodeToString([]byte(content)),
 		"attachment handle":           id, "agent token": token, "recovery nonce": nonce,
 	}

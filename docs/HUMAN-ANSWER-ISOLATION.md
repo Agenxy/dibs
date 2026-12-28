@@ -365,10 +365,12 @@ its operation authorization and desktop step-up methods below.
 
 `TestHumanAuthorityProtectedReadRoutePayloads` checks the entire successful
 response from each of the six browser observer routes on a protected fixture.
-The board holds real mail with a private body, a named file reference and a
-stored attachment. The test checks those markers, the blob handle, the
-sender's token and recovery nonce against each payload. The traffic response
-includes the counted send and matching reports a populated ready state.
+The board holds a real question with a private body, a named file reference,
+a stored attachment and a private answer. The test checks those markers, the
+blob handle, the sender's token and recovery nonce against each payload. The
+traffic response includes the counted question and matching reports a
+populated ready state. The board API uses the operator snapshot directly.
+The root page and event stream add recent event data via a separate view.
 
 `TestHumanAuthorityEntryInventoryMatchesStaticCandidates` checks membership,
 including additions/removals: exported engine names containing `Human`, the
