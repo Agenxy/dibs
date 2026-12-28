@@ -530,7 +530,7 @@ func bearer(r *http.Request) string {
 }
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
-	if req.Method == CredentialRotationMethod {
+	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod {
 		w.Header().Set("Cache-Control", "no-store")
 		return
 	}
@@ -641,6 +641,8 @@ func (s *Server) dispatch(
 	switch req.Method {
 	case CredentialRotationMethod:
 		return s.rotateAgentCredentials(ctx, req.Params)
+	case CredentialConfirmationMethod:
+		return s.confirmBridgeCredential(ctx, bearerToken)
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
 	case "server/discover": // 2026-07-28 primary discovery

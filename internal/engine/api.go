@@ -219,6 +219,21 @@ func (e *Engine) SubscribeInfo(ctx context.Context, token string) (agentID strin
 	return agentID, since, nil
 }
 
+// ConfirmBridgeCredential returns the seat authenticated by this token without
+// refreshing its lease or marking mail delivered.
+func (e *Engine) ConfirmBridgeCredential(ctx context.Context, token string) (core.Result, error) {
+	return e.query(ctx, func() core.Result {
+		agent, refused := e.authObserve(token, time.Now())
+		if refused != nil {
+			return refused
+		}
+		if agent.Status == core.StatusClosed {
+			return core.Result{"error": core.ErrBadToken}
+		}
+		return core.Result{"agent_id": agent.ID, "created_serial": agent.CreatedSerial, "node_id": e.state.NodeID}
+	})
+}
+
 // InboxFor returns the caller's decrypted mailbox for a resources/read of
 // dibs://inbox (marks pending delivered, same as the inbox tool).
 func (e *Engine) InboxFor(ctx context.Context, token string) (core.Result, error) {

@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a rebuildable in-memory membership index. Long-history starts and offline
   checks no longer scan every other mailbox for each historical send. Existing
   capacity, displacement, adoption and retention decisions stay unchanged.
+- A managed bridge can save an explicitly supplied replacement token once the
+  board confirms it belongs to the bridge's saved seat.
 
 ## [0.0.54] - 2026-12-28
 
