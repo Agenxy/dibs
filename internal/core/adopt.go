@@ -162,8 +162,7 @@ func (s *State) readdressMail(from, into *Agent, v7 bool) int {
 				continue
 			}
 			m.AdoptedFrom, m.AdoptedAt = from.ID, s.Serial+1
-			m.To = into.ID
-			s.mailChanged()
+			s.readdressMessage(m, into.ID)
 			moved++
 			continue
 		}

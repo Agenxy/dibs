@@ -20,13 +20,15 @@ import "slices"
 // Built lazily by the first read after an op and DISCARDED by every op
 // (finish drops it), and by the handful of sites in this package that add,
 // delete or readdress a message, so a read later in the SAME op sees the
-// change. A state therefore never carries an index across an op: a live
+// change. A state therefore never carries this SORTED index across an op: a live
 // board and its replay compare equal, as the replay tests require, and the
 // index lives exactly where it pays, in the idle stretch between ops where
 // the daemon reads mail per row per second. The serial and the count are
 // checked as well, as a backstop for a mutation site added later and not
 // marked: such a site can be stale within its own op, never across two.
 // checkMailIndex holds every trusted read to a rebuild in the core tests.
+// The separate unsorted recipientMailIndex retains membership across ops; it
+// does not depend on ordering or mutable message policy and is never stored.
 type mailIndex struct {
 	serial   uint64
 	n        int

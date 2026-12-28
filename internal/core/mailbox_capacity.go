@@ -163,7 +163,7 @@ func (s *State) capacityDisplacementWithLimit(op *Op, limit int) (*Message, bool
 	floor := s.mailFloor(op.To)
 	var oldest, oldestUnread *Message
 	depth, fyis := 0, 0
-	for _, m := range s.Messages {
+	for _, m := range s.capacityCandidates(op.To) {
 		if m.To != op.To {
 			continue
 		}

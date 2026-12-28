@@ -26,8 +26,7 @@ func admitMergeRequest(op *Op, lim Limits) error {
 // adoption leaves settled history, while a merge permanently retires its source.
 func (s *State) moveOwnedMailRecord(m *Message, from, into string) {
 	m.AdoptedFrom, m.AdoptedAt = from, s.Serial+1
-	m.To = into
-	s.mailChanged()
+	s.readdressMessage(m, into)
 }
 
 // mergeSupported does not allocate a serial: an approval and its effect are ONE

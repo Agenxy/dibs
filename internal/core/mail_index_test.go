@@ -20,10 +20,12 @@ func init() {
 }
 
 // sameState is replay equality: the recorded state, without the derived mail
-// index, which a read after the last op builds on one side and not the other.
+// indexes, which reads may build on one side and not the other. Recipient
+// membership survives ops but is still a rebuildable, unencoded derived view.
 func sameState(a, b *State) bool {
 	x, y := *a, *b
 	x.mailIdx, y.mailIdx = nil, nil
+	x.recipientIdx, y.recipientIdx = nil, nil
 	return reflect.DeepEqual(&x, &y)
 }
 

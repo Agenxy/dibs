@@ -282,8 +282,7 @@ func (s *State) applyLinkEnqueue(a *Agent, op *Op, now time.Time) (Result, []Eve
 			Sequence: t.Sequence, Outbound: true, State: "queued",
 		},
 	}
-	s.Messages[m.Serial] = m
-	s.mailChanged()
+	s.putMessage(m)
 	if op.OpID != "" {
 		s.Dedup[dedupKey(a.ID, op.OpID)] = &DedupRec{
 			Agent: a.ID, ID: op.OpID, Digest: digest, Serial: m.Serial, Activation: a.Activation, At: now,
