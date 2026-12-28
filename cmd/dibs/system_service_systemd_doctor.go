@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 )
@@ -56,6 +55,10 @@ func checkLinuxSystemService(dir string, ok reportFn, warn, bad fixFn) bool {
 
 func checkLinuxSystemFile(p systemServicePlan, ok reportFn, bad fixFn) {
 	path := filepath.Join(systemdSystemUnits, p.label()+".service")
+	checkLinuxUnitFile(path, ok, bad)
+}
+
+func checkLinuxUnitFile(path string, ok reportFn, bad fixFn) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		bad("system unit owner not checked", err.Error())
@@ -77,8 +80,10 @@ func checkLinuxSystemFile(p systemServicePlan, ok reportFn, bad fixFn) {
 }
 
 func checkLinuxSystemProperties(job map[string]string, ok reportFn, bad fixFn) {
-	want := map[string]string{"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "tmpfs",
-		"PrivateTmp": "yes", "CapabilityBoundingSet": "", "AmbientCapabilities": ""}
+	want := map[string]string{
+		"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "tmpfs",
+		"PrivateTmp": "yes", "CapabilityBoundingSet": "", "AmbientCapabilities": "",
+	}
 	for key, value := range want {
 		actual, present := job[key]
 		if !present || actual != value {
@@ -127,8 +132,10 @@ func checkLinuxSystemAccount(p systemServicePlan, job map[string]string, ok repo
 	if err := systemProgramProtection(p.program, who); err != nil {
 		bad("system program or ancestor is not protected/not checked", err.Error())
 	}
-	private := []string{p.home, p.dir, filepath.Join(p.home, ".dibs-run"),
-		filepath.Join(p.home, ".dibs-run", "incident-floors"), boardbackup.UpgradeStore(p.dir)}
+	private := []string{
+		p.home, p.dir, filepath.Join(p.home, ".dibs-run"),
+		filepath.Join(p.home, ".dibs-run", "incident-floors"), boardbackup.UpgradeStore(p.dir),
+	}
 	for _, path := range private {
 		reportSystemPrivate(path, who, true, ok, warn, bad)
 	}
@@ -163,8 +170,9 @@ func checkLinuxBackupPlan(server systemServicePlan, ok reportFn, warn, bad fixFn
 		warn("backup effective service not checked", err.Error())
 	}
 	path := filepath.Join(systemdSystemUnits, p.label()+".timer")
-	body, err := os.ReadFile(path)
-	if err != nil || strings.TrimSpace(string(body)) != strings.TrimSpace(p.systemTimer()) {
+	checkLinuxUnitFile(path, ok, bad)
+	body, err := readSystemdUnitBytes(path)
+	if err != nil || string(body) != p.systemTimer() {
 		bad("backup timer missing, unreadable or different from the reviewed plan",
 			"administrator: inspect the exact timer file, loaded calendar and drop-ins; never create a second schedule")
 	}

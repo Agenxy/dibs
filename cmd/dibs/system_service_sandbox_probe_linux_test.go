@@ -46,7 +46,12 @@ func TestLinuxSystemSandboxProbe(t *testing.T) {
 	outside := os.Getenv("DIBS_Q_OUTSIDE")
 	err = os.WriteFile(filepath.Join(outside, "denied"), []byte("must not escape"), 0o600)
 	evidence.OutsideReadOnly = errors.Is(err, syscall.EROFS)
-	homeMarker := filepath.Join(os.Getenv("HOME"), "hidden-marker")
+	// TestMain deliberately replaces HOME/DIBS_DIR for all tests. Retain the
+	// actual unit paths as explicit probe inputs rather than accidentally
+	// measuring the test harness's private temporary home.
+	home := os.Getenv("DIBS_Q_PROBE_HOME")
+	board := os.Getenv("DIBS_Q_PROBE_BOARD")
+	homeMarker := filepath.Join(home, "hidden-marker")
 	if os.Getenv("DIBS_Q_HOME_HIDDEN") == "1" {
 		_, err := os.Lstat(homeMarker)
 		evidence.HomeConstrained = os.IsNotExist(err)
@@ -60,13 +65,13 @@ func TestLinuxSystemSandboxProbe(t *testing.T) {
 	if err := os.WriteFile(marker, []byte("private namespace"), 0o600); err != nil {
 		evidence.PrivateTemporary = false
 	}
-	floor := filepath.Join(os.Getenv("HOME"), ".dibs-run", "incident-floors", "sandbox-write")
+	floor := filepath.Join(home, ".dibs-run", "incident-floors", "sandbox-write")
 	err = os.WriteFile(floor, []byte("fixture"), 0o600)
 	evidence.FloorWritable = err == nil
 	if err == nil {
 		_ = os.Remove(floor)
 	}
-	upgrade := filepath.Join(boardbackup.UpgradeStore(os.Getenv("DIBS_DIR")), "sandbox-write")
+	upgrade := filepath.Join(boardbackup.UpgradeStore(board), "sandbox-write")
 	err = os.WriteFile(upgrade, []byte("fixture"), 0o600)
 	evidence.UpgradeWritable = err == nil
 	if err == nil {
@@ -163,8 +168,11 @@ func (f *nativeSystemFixture) runSandboxProbe(t *testing.T, probe, outside, tmpM
 	if protectedHomePath(f.plan.home) {
 		hidden = "1"
 	}
-	for key, value := range map[string]string{"DIBS_Q_SYSTEM_PROBE": "1", "DIBS_Q_OUTSIDE": outside,
-		"DIBS_Q_HOME_HIDDEN": hidden, "DIBS_Q_TMP_MARKER": tmpMarker, "DIBS_Q_PROBE_OUTPUT": output} {
+	for key, value := range map[string]string{
+		"DIBS_Q_SYSTEM_PROBE": "1", "DIBS_Q_OUTSIDE": outside,
+		"DIBS_Q_HOME_HIDDEN": hidden, "DIBS_Q_TMP_MARKER": tmpMarker, "DIBS_Q_PROBE_OUTPUT": output,
+		"DIBS_Q_PROBE_HOME": f.plan.home, "DIBS_Q_PROBE_BOARD": f.plan.dir,
+	} {
 		unit += "Environment=" + systemdLiteral(key+"="+value) + "\n"
 	}
 	label := "org.agenxy.dibs.system.probe.service"

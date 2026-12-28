@@ -17,10 +17,12 @@ import (
 
 func (f *nativeSystemFixture) installBackupPlan(t *testing.T) {
 	t.Helper()
-	args := []string{"-u", f.plan.user, "--", "/usr/bin/env", "HOME=" + f.plan.home, "DIBS_DIR=" + f.plan.dir,
+	args := []string{
+		"-u", f.plan.user, "--", "/usr/bin/env", "-i", "HOME=" + f.plan.home, "DIBS_DIR=" + f.plan.dir,
 		"PATH=/usr/bin:/bin", f.cli, "backup", "schedule", "--system-service", "--user", f.plan.user,
 		"--group", f.plan.group, "--home", f.plan.home, "--dir", f.plan.dir,
-		"--program", f.cli, "--log-dir", f.plan.logs, "--hour", "3", "--minute", "30"}
+		"--program", f.cli, "--log-dir", f.plan.logs, "--hour", "3", "--minute", "30",
+	}
 	cmd := procexec.Command(t.Context(), "/usr/sbin/runuser", args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

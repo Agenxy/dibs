@@ -38,17 +38,17 @@ func (p *systemServicePlan) prepareLinuxPlan() error {
 func (p systemServicePlan) validateLinuxLayout() error {
 	for _, path := range []string{p.home, p.dir, p.program, boardbackup.UpgradeStore(p.dir)} {
 		if strings.Contains(path, ":") {
-			return errors.New("Linux system service bind paths cannot contain ':'; choose an unambiguous absolute path")
+			return errors.New("linux system service bind paths cannot contain ':'; choose an unambiguous absolute path")
 		}
 	}
 	if protectedHomePath(p.program) {
-		return errors.New("Linux system service program must be outside /home, /root and /run/user; " +
+		return errors.New("linux system service program must be outside /home, /root and /run/user; " +
 			"install the root-controlled pair under /usr/local or /opt")
 	}
 	for _, pair := range [][2]string{{p.home, p.dir}, {p.dir, p.home}} {
 		rel, err := filepath.Rel(pair[0], pair[1])
 		if err == nil && filepath.IsLocal(rel) {
-			return errors.New("Linux service HOME and board must not contain one another; " +
+			return errors.New("linux service HOME and board must not contain one another; " +
 				"keep incident authority outside board copies and the upgrade sibling's parent root-controlled")
 		}
 	}
@@ -141,8 +141,10 @@ type systemdPlanMetadata struct {
 }
 
 func (p systemServicePlan) linuxMetadata() systemdPlanMetadata {
-	return systemdPlanMetadata{p.user, p.group, p.home, p.dir, p.program, p.logs,
-		p.sshKey, p.knownHosts, p.backup, p.requireIncidentFloor, p.hour, p.minute}
+	return systemdPlanMetadata{
+		p.user, p.group, p.home, p.dir, p.program, p.logs,
+		p.sshKey, p.knownHosts, p.backup, p.requireIncidentFloor, p.hour, p.minute,
+	}
 }
 
 func (p systemServicePlan) writeLinuxSandbox(out *strings.Builder) {

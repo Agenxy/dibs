@@ -120,10 +120,14 @@ func newNativeSystemFixture(t *testing.T) *nativeSystemFixture {
 			t.Fatal(err)
 		}
 	}
-	f.plan = systemServicePlan{user: name, group: name, home: f.home, dir: filepath.Join(f.root, "board"),
-		program: f.daemon, logs: filepath.Join(f.root, "unused-logs"), requireIncidentFloor: true}
-	for _, path := range []string{f.home, f.plan.dir, filepath.Join(f.home, ".dibs-run"),
-		filepath.Join(f.home, ".dibs-run", "incident-floors"), boardbackup.UpgradeStore(f.plan.dir)} {
+	f.plan = systemServicePlan{
+		user: name, group: name, home: f.home, dir: filepath.Join(f.root, "board"),
+		program: f.daemon, logs: filepath.Join(f.root, "unused-logs"), requireIncidentFloor: true,
+	}
+	for _, path := range []string{
+		f.home, f.plan.dir, filepath.Join(f.home, ".dibs-run"),
+		filepath.Join(f.home, ".dibs-run", "incident-floors"), boardbackup.UpgradeStore(f.plan.dir),
+	} {
 		if err := os.MkdirAll(path, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -181,9 +185,11 @@ func (f *nativeSystemFixture) control(t *testing.T, verb, label string) {
 
 func (f *nativeSystemFixture) installDaemonPlan(t *testing.T) {
 	t.Helper()
-	args := []string{"configure", "--system-service", "--user", f.plan.user, "--group", f.plan.group,
+	args := []string{
+		"configure", "--system-service", "--user", f.plan.user, "--group", f.plan.group,
 		"--home", f.plan.home, "--dir", f.plan.dir, "--program", f.daemon, "--log-dir", f.plan.logs,
-		"--require-incident-floor"}
+		"--require-incident-floor",
+	}
 	cmd := procexec.Command(t.Context(), f.cli, args...)
 	cmd.Env = diagnosticFixtureEnv(filepath.Join(f.root, "caller-home"), filepath.Join(f.root, "unrelated"), "127.0.0.1:1")
 	var stdout, stderr bytes.Buffer
@@ -212,9 +218,6 @@ func (f *nativeSystemFixture) installDaemonPlan(t *testing.T) {
 	})
 	nativeFixtureCommand(t, "/usr/bin/systemd-analyze", "verify", path)
 	nativeFixtureCommand(t, "/usr/bin/systemctl", "--system", "daemon-reload")
-	if f.job(t)["LoadState"] == "loaded" {
-		f.control(t, "reset-failed", systemServiceLabel+".service")
-	}
 }
 
 func (f *nativeSystemFixture) job(t *testing.T) map[string]string {
@@ -244,8 +247,10 @@ func (f *nativeSystemFixture) waitServing(t *testing.T, oldPID int) int {
 
 func (f *nativeSystemFixture) asAccount(t *testing.T, args ...string) ([]byte, error) {
 	t.Helper()
-	argv := []string{"-u", f.plan.user, "--", "/usr/bin/env", "HOME=" + f.plan.home, "DIBS_DIR=" + f.plan.dir,
-		"PATH=/usr/bin:/bin", f.cli}
+	argv := []string{
+		"-u", f.plan.user, "--", "/usr/bin/env", "-i", "HOME=" + f.plan.home,
+		"DIBS_DIR=" + f.plan.dir, "DIBS_TRANSPORT=local", "PATH=/usr/bin:/bin", f.cli,
+	}
 	return procexec.Command(t.Context(), "/usr/sbin/runuser", append(argv, args...)...).CombinedOutput()
 }
 
@@ -302,6 +307,10 @@ func (f *nativeSystemFixture) assertMissingFloorRefuses(t *testing.T) {
 	if _, err := os.Lstat(floor); !os.IsNotExist(err) {
 		t.Fatal("missing/hidden incident floor was recreated by protected service", err)
 	}
+	// Failed units are retained by systemd. Reset while it is still failed,
+	// not immediately after install: an inactive fresh unit can be garbage
+	// collected between show and reset-failed, so that sequence races itself.
+	f.control(t, "reset-failed", systemServiceLabel+".service")
 	f.control(t, "stop", systemServiceLabel+".service")
 	if err := os.Rename(hidden, floor); err != nil {
 		t.Fatal(err)

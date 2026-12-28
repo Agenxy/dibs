@@ -95,17 +95,33 @@ func linuxSystemJobForBoard(dir string, backup bool, limit time.Duration) (*syst
 
 func readSystemdServiceFile(path string, backup bool) (systemServicePlan, error) {
 	var p systemServicePlan
+	body, err := readSystemdUnitBytes(path)
+	if err != nil {
+		return p, err
+	}
+	return systemdPlanFromBytes(body, backup)
+}
+
+func readSystemdUnitBytes(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return p, err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
-		return p, errors.New("system unit must be a regular non-symlink file no larger than 1 MiB")
+		return nil, errors.New("system unit must be a regular non-symlink file no larger than 1 MiB")
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- fixed-label local unit; no-follow metadata and bounded size above.
 	if err != nil {
-		return p, err
+		return nil, err
 	}
+	if len(body) > 1<<20 {
+		return nil, errors.New("system unit grew beyond 1 MiB while reading; inspect it without changing supervision")
+	}
+	return body, nil
+}
+
+func systemdPlanFromBytes(body []byte, backup bool) (systemServicePlan, error) {
+	var p systemServicePlan
 	line, _, _ := bytes.Cut(body, []byte("\n"))
 	if !bytes.HasPrefix(line, []byte(systemdPlanPrefix)) {
 		return p, errors.New("system unit has no supported Dibs plan receipt; administrator review required")
@@ -116,9 +132,11 @@ func readSystemdServiceFile(path string, backup bool) (systemServicePlan, error)
 	if err := decoder.Decode(&m); err != nil {
 		return p, fmt.Errorf("system unit plan receipt: %w", err)
 	}
-	p = systemServicePlan{user: m.User, group: m.Group, home: m.Home, dir: m.Board, program: m.Program,
+	p = systemServicePlan{
+		user: m.User, group: m.Group, home: m.Home, dir: m.Board, program: m.Program,
 		logs: m.Logs, sshKey: m.SSHKey, knownHosts: m.KnownHosts, backup: m.Backup,
-		requireIncidentFloor: m.Protected, hour: m.Hour, minute: m.Minute}
+		requireIncidentFloor: m.Protected, hour: m.Hour, minute: m.Minute,
+	}
 	if err := p.validate(); err != nil {
 		return p, err
 	}
