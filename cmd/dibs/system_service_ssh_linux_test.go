@@ -173,6 +173,7 @@ func watchNativeVerificationStage(t *testing.T, ctx context.Context, dir string)
 	seen := make(chan struct{}, 1)
 	failure := make(chan error, 1)
 	go func() {
+		created := 0
 		for {
 			select {
 			case event, open := <-watcher.Events:
@@ -180,8 +181,14 @@ func watchNativeVerificationStage(t *testing.T, ctx context.Context, dir string)
 					return
 				}
 				if event.Has(fsnotify.Create) && strings.HasPrefix(filepath.Base(event.Name), boardbackup.StagePrefix) {
-					seen <- struct{}{}
-					return
+					// One is the daemon's capture; the SECOND is the CLI's
+					// plaintext decrypt/replay verification. Seeing only the
+					// first must not count as local verification coverage.
+					created++
+					if created == 2 {
+						seen <- struct{}{}
+						return
+					}
 				}
 			case err, open := <-watcher.Errors:
 				if open {
