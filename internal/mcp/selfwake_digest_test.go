@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/core"
 )
 
 // listenDeclaringSelfWake opens a 2026 listen that says this bridge will deliver
@@ -181,6 +183,75 @@ func TestTheDigestGoesOnlyToTheBridgeThatAskedForIt(t *testing.T) {
 			"  The daemon has NOT stood down for it, so this is a second announcement of "+
 			"one message, and it carries message bodies to a stream that asked for "+
 			"senders and counts", digest)
+	}
+}
+
+func TestApprovedAdoptionKeepsUnboundWakeStreamSilent(t *testing.T) {
+	srv, _ := newServer(t)
+	eng := srv.Config.Handler.(*Server).eng
+	const formerSession = "b832c379-5551-46a7-ba28-778e3abd8154"
+	const replacementSession = "b832c379-5551-46a7-ba28-778e3abd8155"
+	register := func(name, session string) (string, string) {
+		result := toolCall(t, srv, "register", map[string]any{
+			"name": name, "session_id": session, "kind": "persistent",
+		})
+		id, _ := result["agent_id"].(string)
+		token, _ := result["token"].(string)
+		if id == "" || token == "" {
+			t.Fatalf("fixture failed to register %s", name)
+		}
+		return id, token
+	}
+	former, _ := register("former", formerSession)
+	heir, heirToken := register("heir", replacementSession)
+	lead, leadToken := register("lead", "")
+	if _, err := eng.GrantRoleByHuman(t.Context(), lead, core.RoleCoordinator); err != nil {
+		t.Fatal(err)
+	}
+	formerMail := toolCall(t, srv, "send", map[string]any{
+		"token": leadToken, "to": former, "type": "question", "body": "retained question",
+	})
+	if formerMail["msg_serial"] == nil {
+		t.Fatal("fixture did not send mail to the former seat")
+	}
+	ask := toolCall(t, srv, "send", map[string]any{
+		"token": heirToken, "to": lead, "type": "request", "adopt": former, "body": "recover my mail",
+	})
+	if ask["msg_serial"] == nil {
+		t.Fatal("fixture did not create an adoption request")
+	}
+	// The same valid heir credential is present on two connections. Only the
+	// stream serving its registered session is entitled to the digest.
+	good := listenDeclaringSelfWake(t, srv, heirToken, replacementSession)
+	other := httptest.NewServer(srv.Config.Handler)
+	t.Cleanup(other.Close)
+	unbound := listenDeclaringSelfWake(t, other, heirToken, formerSession)
+	if !awaitAck(good) || !awaitAck(unbound) {
+		t.Fatal("fixture did not establish both wake streams")
+	}
+	if _, err := eng.Do(t.Context(), &core.Op{Kind: core.OpSweep, StaleAgents: []string{former}}); err != nil {
+		t.Fatal(err)
+	}
+	approved := toolCall(t, srv, "respond", map[string]any{
+		"token": leadToken, "msg_serial": ask["msg_serial"], "disposition": "approve",
+	})
+	if approved["state"] != core.MsgStateApproved || approved["adopted"] != former {
+		t.Fatalf("fixture did not complete adoption: %v", approved)
+	}
+	later := toolCall(t, srv, "send", map[string]any{
+		"token": leadToken, "to": heir, "type": "question", "body": "question after approval",
+	})
+	if later["msg_serial"] == nil {
+		t.Fatal("fixture did not send later mail to the heir")
+	}
+	if digest, got := digestOnInbox(good); !got || digest == "" {
+		t.Fatal("the bound comparison stream received no wake digest")
+	}
+	if _, got := digestOnInbox(unbound); got {
+		t.Fatal("an unrelated wake stream received the heir's mail after adoption")
+	}
+	if live, held := eng.StreamStanding(t.Context(), heirToken, formerSession); !live || held {
+		t.Fatal("approval changed standing on the former session")
 	}
 }
 

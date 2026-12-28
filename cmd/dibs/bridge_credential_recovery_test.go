@@ -109,6 +109,7 @@ func approveCustodyAdoption(t *testing.T, f *recoveryStdio, old string, heirToke
 		"adopt": old, "body": "Recover synthetic mailbox",
 	})
 	assertCustodyCall(t, request, true)
+	expectAdoptionCheckInHint(t, request["note"])
 	if _, err := f.eng.Do(t.Context(), &core.Op{Kind: core.OpSweep, StaleAgents: []string{old}}); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,20 @@ func approveCustodyAdoption(t *testing.T, f *recoveryStdio, old string, heirToke
 		"disposition": "approve",
 	})
 	assertCustodyCall(t, answer, true)
+	expectAdoptionCheckInHint(t, answer["adopt_note"])
+	inbox := heirCall("inbox", map[string]any{})
+	expectAdoptionCheckInHint(t, string(marshalFixtureResult(t, inbox["agent_updates"])))
 	return answer
+}
+
+func expectAdoptionCheckInHint(t *testing.T, value any) {
+	t.Helper()
+	hint, _ := value.(string)
+	for _, part := range []string{"replacement session", "check_in()", "before Dibs can wake"} {
+		if !strings.Contains(hint, part) {
+			t.Errorf("adoption reply omitted its wake prerequisite %q: %q", part, hint)
+		}
+	}
 }
 
 func marshalFixtureResult(t *testing.T, result any) []byte {
