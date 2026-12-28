@@ -66,6 +66,9 @@ func TestIncidentCustodyInitRefusesUnsafeOrOccupiedDirectories(t *testing.T) {
 	}
 	t.Setenv(machineid.EnvOverride, "private-custodian-refusal-fixture")
 	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	real := filepath.Join(parent, "existing-private")
 	wide := filepath.Join(parent, "existing-wide")
 	occupied := filepath.Join(parent, "existing-occupied")
@@ -124,6 +127,9 @@ func TestIncidentCustodyInitRetriesAnUnfinishedLock(t *testing.T) {
 	}
 	t.Setenv(machineid.EnvOverride, "private-custodian-retry-fixture")
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	lock := filepath.Join(dir, custodyLockName)
 	if err := os.WriteFile(lock, []byte("unrelated data"), 0o600); err != nil {
 		t.Fatal(err)
