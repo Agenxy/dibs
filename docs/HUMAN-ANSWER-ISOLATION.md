@@ -504,7 +504,7 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.authGate.boardPageSession` | HELPER | Exact caller: `wrap`; coordination/asset credential primitive, not H/T enrollment. |
 | `dibd.authGate.pageKeyFor` | HELPER | Exact caller: row-10 redemption in `wrap`; never independent proof. |
 | `dibd.authGate.validSession` | HELPER | Exact callers: `browsableWithSession`, `boardPageSession`, `godViewAuthorized`; private root/events admit before this can prune expired sessions. |
-| `dibd.authGate.godViewAuthorized` | HELPER | Exact caller: `wrap`, including its stream revalidator; the wrapper selects the action before credential reads. Activation C must close old streams. |
+| `dibd.authGate.godViewAuthorized` | HELPER | Exact caller: `wrap`, including its stream revalidator; the wrapper selects the action before credential reads. The board stream revalidates row 09 before sending a frame. |
 | `dibd.authGate.presenceBootstrap` | HELPER | Exact caller: row-10 `wrap`, before a prompt; presence is not independent custody. |
 | `dibd.authGate.checkAdmin` | HELPER | Exact callers: row-02 `humanAPI.enroll` and row-10 `wrap`; share password verification without a second/bootstrap-only admission. |
 | `dibd.authGate.cliAdminAccess` | HELPER | Exact callers: `serveCLIAdminSession`, `authorizeCLIAdminOperation`, both under the wrapper's row-10 boundary. |
@@ -528,7 +528,7 @@ claim that future semantic entry points can be discovered statically.
 | `route:GET /api/messages` | B2 | Private message read classification. |
 | `route:GET /api/traffic` | B2 | Board observer classification. |
 | `route:GET /api/matching` | B2 | Board observer classification. |
-| `route:GET /events` | B2-WIRED | Private read, row 09: event-bearing SSE is not observer-safe. Refuse before old cookie/password access; activation C must close already-open streams. |
+| `route:GET /events` | B2-WIRED | Private read, row 09: event-bearing SSE is not observer-safe. Refuse before old cookie/password access; already-open streams recheck row 09 before sending a frame. |
 | `route:GET /api/me` | B2 | Browser human identity boundary. |
 | `route:POST /api/act/{what}` | B2 | Generic browser actions, including inline authority effects. |
 | `route:POST /api/upload` | B2 | Gate before file writes. |

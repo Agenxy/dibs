@@ -345,7 +345,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 	// it has.
 	sendSnapshot := func() bool {
 		payload, at, err := s.boardJSONAt(r)
-		if err != nil {
+		if err != nil || !stillAuthorized(r.Context()) {
 			return false
 		}
 		// #nosec G705 -- an SSE frame, not HTML; see the note on send below.
@@ -355,7 +355,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 	}
 	send := func(serial uint64) bool {
 		payload, err := s.boardJSON(r)
-		if err != nil {
+		if err != nil || !stillAuthorized(r.Context()) {
 			return false
 		}
 		// SSE frames are newline-delimited, so the JSON must not contain a raw

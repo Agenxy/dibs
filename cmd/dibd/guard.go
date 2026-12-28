@@ -782,7 +782,9 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 			// Long-lived handlers must be able to ask again: the gate runs once,
 			// and an SSE stream outlives it by hours.
 			r = r.WithContext(web.WithRevalidator(r.Context(), func() bool {
-				return g.godViewAuthorized(r)
+				return (g.hostCredentials == nil ||
+					g.hostCredentials.AdmitLegacyHumanAuthority(core.HumanAuthorityHumanWrite) == nil) &&
+					g.godViewAuthorized(r)
 			}))
 		} else if !g.headerSecret(r) && !g.boardPageSession(r) && !browsableWithSession(r, g) {
 			// Coordination tier: the local secret (agents), or a board page

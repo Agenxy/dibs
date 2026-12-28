@@ -24,8 +24,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Disabled human-authority checks cover old browser/CLI bootstrap before legacy
-  credentials or prompts. The event-bearing board page and stream are private
-  reads, not observers. This does not enable protection in production.
+  credentials or prompts. The event-bearing board page and stream require
+  private-read authority. An open stream rechecks it before sending a board
+  frame. This does not enable protection in production.
 - Relay regression checks observe key-store reads directly and cover old-session
   retention on refused requests. Private helper callers are classified and
   guarded; this test-only work does not change product behavior.
