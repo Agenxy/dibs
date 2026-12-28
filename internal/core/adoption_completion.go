@@ -5,6 +5,9 @@ package core
 
 import "time"
 
+// AdoptionWakeHint describes the replacement's first check-in after approval.
+const AdoptionWakeHint = "The replacement session must call check_in() once after approval before Dibs can wake it there."
+
 func (s *State) applyRequestedAdoption(
 	m *Message, op *Op, from *Agent, res Result, evs []Event, now time.Time,
 ) []Event {

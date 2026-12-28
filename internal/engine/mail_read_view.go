@@ -23,6 +23,9 @@ func (e *Engine) projectMailRead(m *core.Message, res core.Result, updates []cor
 		res["updates"] = updates
 		delete(res, "milestone_reviews")
 	}
+	if m.State == core.MsgStateApproved && m.Adopt != "" {
+		res["adopt_wake_hint"] = core.AdoptionWakeHint
+	}
 	if m.LinkMail != nil && m.LinkMail.Refusal != "" {
 		res["link_hint"] = core.LinkDeliveryHint(m.LinkMail.Refusal)
 	}

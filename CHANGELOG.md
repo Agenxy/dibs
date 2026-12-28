@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Mailbox adoption receipts explain that the replacement must call `check_in`
+  after approval to enable wakes in its session.
+
 ## [0.0.53] - 2026-12-28
 
 ### Fixed

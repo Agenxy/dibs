@@ -1497,6 +1497,9 @@ func (s *Server) decorate(
 	ctx context.Context, name string, a *toolArgs,
 	op *core.Op, params json.RawMessage, res core.Result,
 ) core.Result {
+	if name == "send" && a.Type == core.MsgRequest && a.Adopt != "" || name == "respond" && res["adopted"] != nil {
+		res["adopt_wake_hint"] = core.AdoptionWakeHint
+	}
 	if name != "register" && name != "resume" {
 		return res
 	}
