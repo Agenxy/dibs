@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The stdio bridge gives safe retry advice when the TLS handshake times out
+  before sending a call. A timeout waiting for the board's reply still tells
+  the agent to check the outcome before repeating the call.
+
 ## [0.0.53] - 2026-12-28
 
 ### Fixed
