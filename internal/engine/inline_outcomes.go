@@ -307,7 +307,7 @@ func (e *Engine) outcomeHeader(m *core.Message) string {
 		text += approvedGrantBriefing(m.Grant)
 	}
 	if m.State == core.MsgStateApproved && m.Adopt != "" {
-		text += fmt.Sprintf(": %q's mail is now delivered to you; call inbox", m.Adopt)
+		text += fmt.Sprintf(". Mail from %q was moved to you. %s Read it with inbox.", m.Adopt, core.AdoptionWakeHint)
 	}
 	if m.State == core.MsgStateApproved && m.Recovery != nil {
 		text += fmt.Sprintf(": %q was recovered into %q; "+

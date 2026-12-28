@@ -91,25 +91,31 @@ func frozenCapacityDisplacement(s *State, op *Op, limit int) (*Message, bool) {
 func TestCapacityDisplacementMatchesFrozenOracle(t *testing.T) {
 	rng := rand.New(rand.NewPCG(998, 835770))
 	types := []string{MsgNotify, MsgQuestion, MsgRequest, MsgHandoff}
-	states := []string{MsgStatePending, MsgStateDelivered, MsgStateAcked, MsgStateApproved,
+	states := []string{
+		MsgStatePending, MsgStateDelivered, MsgStateAcked, MsgStateApproved,
 		MsgStateQueued, MsgStateAnswered, MsgStateDone, MsgStateDenied, MsgStateDisplaced,
-		MsgStateWithdrawn, MsgStateExpiredSilent}
+		MsgStateWithdrawn, MsgStateExpiredSilent,
+	}
 	limits := []int{-1, 0, 1, 2, 8, 32, 256}
 	for scenario := range 120 {
 		s := NewState("scan", DefaultLimits())
 		s.Serial = 1000
 		for _, id := range []string{"recipient", "other"} {
-			s.Agents[id] = &Agent{ID: id, Status: StatusActive,
-				CreatedSerial: rng.Uint64N(200), TruncatedBefore: rng.Uint64N(400)}
+			s.Agents[id] = &Agent{
+				ID: id, Status: StatusActive,
+				CreatedSerial: rng.Uint64N(200), TruncatedBefore: rng.Uint64N(400),
+			}
 		}
 		for i := uint64(1); i <= 500; i++ {
 			to := "recipient"
 			if rng.IntN(3) != 0 {
 				to = "other"
 			}
-			m := &Message{Serial: i, To: to, From: "sender", Body: "synthetic",
+			m := &Message{
+				Serial: i, To: to, From: "sender", Body: "synthetic",
 				Type: types[rng.IntN(len(types))], State: states[rng.IntN(len(states))],
-				QueueDebt: rng.IntN(2) == 0, Consumed: rng.IntN(4) == 0}
+				QueueDebt: rng.IntN(2) == 0, Consumed: rng.IntN(4) == 0,
+			}
 			if rng.IntN(2) == 0 {
 				m.DeliveredAt = rng.Uint64N(600)
 			}
@@ -174,8 +180,10 @@ func TestSendAdmissionDoesNotBuildSortedMailIndex(t *testing.T) {
 		s.Messages[i] = &Message{Serial: i, To: "reader", From: "sender", Type: MsgNotify, State: MsgStatePending}
 	}
 	s.mailChanged()
-	err := s.Admit(&Op{Kind: OpSendMessage, Token: "ts", To: "reader", MsgType: MsgNotify,
-		Body: "synthetic admission", MailboxCapacity: true, MailboxUnreadOnly: true})
+	err := s.Admit(&Op{
+		Kind: OpSendMessage, Token: "ts", To: "reader", MsgType: MsgNotify,
+		Body: "synthetic admission", MailboxCapacity: true, MailboxUnreadOnly: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
