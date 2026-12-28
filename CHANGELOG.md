@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.53] - 2026-12-28
+
 ### Fixed
 
 - Claude sessions no longer refuse calls with "cannot read bridge credential

@@ -72,6 +72,12 @@ opencode `d538749b77`, pi-mono `295ba95ef`, Gemini `6506765`, Hermes
 predicate above reads as before, and the installed versions are unchanged.
 No wire session was re-measured, so the rows keep their dates.
 
+Re-checked **2026-12-28 (UTC)** before v0.0.53 at Codex `8eb11e410`,
+opencode `beca26e8e1`, pi-mono `d5c6ac060`, Gemini `6506765`, Hermes
+`da55a1bea6`, ext-apps `28501ce` and ext-tasks `09781e8`. Every source
+predicate above reads as before, and the installed versions are unchanged.
+No wire session was re-measured, so the rows keep their dates.
+
 #### Codex delivery probe, 2026-12-24 UTC
 
 I ran each installed CLI against Dibs built from `ee2aee2f`, using a private
