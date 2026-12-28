@@ -176,6 +176,9 @@ func (e *Engine) configureOverride(ctx context.Context, token, key, value string
 		if l == nil {
 			return core.Result{"error": core.ErrBadToken}
 		}
+		if err := e.admitHumanAuthorityActorLocked(l, core.HumanAuthorityAdministration); err != nil {
+			return core.Result{"error": err}
+		}
 		if change && !l.IsAdmin() && (!restartSettingKey(key) || !l.IsCoordinator()) {
 			return core.Result{"error": core.ErrNotAdmin}
 		}

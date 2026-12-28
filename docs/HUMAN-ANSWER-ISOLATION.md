@@ -296,6 +296,35 @@ later helper, plus at least comparable tests and packaging/docs. This replaces
 the earlier underestimate; a privileged updater adds scope. No implementation or
 production cutover is authorized by this document.
 
+The Unix listener's fallback forwards to the private HTTP handler. That
+handler applies each route's listed admission before its own work. Backup
+capture is a separate local route with custody in C. File-transfer byte
+routes use a per-transfer capability, host and attachment access checks.
+The protected MCP path checks admission before it issues one of these
+in-memory capabilities. The two MCP routes share
+the same operation dispatcher. The joined listener verifies the host over
+TLS and limits both methods and tools before dispatch. The service listener
+uses its own notify-only dispatcher.
+
+MCP discovery, catalogs, prompts and static resources require no human
+authority. The board resource and board-only subscriptions are observations.
+Inbox resources, mail tools and agent subscriptions use the engine's agent
+admission. Wake resources and harness hooks use their own scoped transport
+evidence. Task operations use a task-specific capability and return the
+task or acknowledge a protocol update. Credential rotation and bridge
+surface reporting go through the writer with transport checks. The remaining
+tools use the engine writer, agent admission, or the specific recovery,
+administration, invitation or bootstrap boundary named by
+`TestHumanAuthorityMCPToolInventory`. The live settings override admits
+Administration before reading or applying settings through a historical
+human bearer.
+
+The route inventory rejects unclassified HTTP registrations, including
+computed patterns. The tool inventory compares the complete catalog,
+including harness-only tools, with the actual dispatch arms. The dispatcher
+fixtures use the production fallback, local MCP handler and HTTPS join
+listener to check private and coordination entry points.
+
 <!-- human-authority-entry-inventory -->
 
 ## Stage-one ingress inventory: B1 plus B2 draft
@@ -531,9 +560,9 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.authGate.gcLocked` | SETUP | Ephemeral session cleanup. |
 | `dibd.authGate.SetNames` | SETUP | Origin/hostname configuration, not authority. |
 | `dibd.authGate.unauthorized` | OBSERVE | Error response only. |
-| `route:/` | B2 | Mux fallback to application routes, not an authority decision. |
-| `route:/mcp` | B2 | Mixed dispatcher: B1 covers listed calls, not all adapter prework. |
-| `route:POST /mcp` | B2 | Joined dispatcher has the same limitation. |
+| `route:/` | HELPER | Unix listener fallback to the same private HTTP handler. Each application route has its own classification. |
+| `route:/mcp` | HELPER | Shared MCP transport dispatcher. Classify tools and protocol methods at their operation boundaries. |
+| `route:POST /mcp` | HELPER | Verified host scope and per-tool restrictions precede the shared MCP authority boundaries. |
 | `route:/api/logs` | B2-WIRED | Administration admission before the log-ring read for every method. |
 | `route:GET /{$}` | B2-WIRED | Private read, row 09: event-bearing HTML is not observer-safe. Refuse before old cookie/password access; OFF payload witness measured, new refusal controls pending qualification. |
 | `route:GET /api/board` | OBSERVE | Board snapshot and coordination metadata. |
@@ -573,6 +602,8 @@ claim that future semantic entry points can be discovered statically.
 | `route:POST /api/human/native/devices` | B2-WIRED | Admission before native peer checks and key-store write. |
 | `route:POST /api/human/native/devices/list` | B2-WIRED | Admission before native peer checks and key-store read. |
 | `route:POST /api/human/native/devices/revoke` | B2-WIRED | Admission before native peer checks and store/session revocation. |
+| `route:GET /api/host-identity` | COORD | Verified joined-host identity metadata. |
+| `route:POST /local/backup/capture` | C | Local backup authority and custody qualification. |
 | `route:GET /api/hosts` | COORD | Existing host metadata transport. |
 | `route:GET /api/client-transports` | COORD | Transport diagnostics, not human proof. |
 | `route:POST /api/wake-result` | COORD | Existing enrolled-host wake receipt. |
