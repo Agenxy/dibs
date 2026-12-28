@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,129 @@ import (
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 )
+
+func TestIncidentCustodyInitCreatesOnlyMissingLeaf(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("offline custody requires private Unix storage")
+	}
+	t.Setenv(machineid.EnvOverride, "private-custodian-init-fixture")
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "new-custodian")
+	if _, err := IncidentCustodyStatus(dir); err == nil {
+		t.Fatal("status accepted missing custody")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("status touched the missing directory: %v", err)
+	}
+	status, err := InitIncidentCustodian(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 || !status.Active || status.Pin == "" {
+		t.Fatalf("init did not create active private custody: %+v, %v", status, err)
+	}
+	before, err := IncidentCustodyStatus(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InitIncidentCustodian(dir); err == nil || !strings.Contains(err.Error(), "backup custody status") {
+		t.Fatalf("reinitializing custody did not name the status command: %v", err)
+	}
+	after, err := IncidentCustodyStatus(dir)
+	if err != nil || after.Pin != before.Pin || after.Checkpoint != before.Checkpoint {
+		t.Fatalf("refused init changed the active custodian: %+v, %v", after, err)
+	}
+}
+
+func TestIncidentCustodyInitRefusesUnsafeOrOccupiedDirectories(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("offline custody requires private Unix storage")
+	}
+	t.Setenv(machineid.EnvOverride, "private-custodian-refusal-fixture")
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(parent, "existing-private")
+	wide := filepath.Join(parent, "existing-wide")
+	occupied := filepath.Join(parent, "existing-occupied")
+	untrusted := filepath.Join(parent, "untrusted-parent")
+	for dir, mode := range map[string]os.FileMode{real: 0o700, wide: 0o755, occupied: 0o700, untrusted: 0o777} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unrelated := filepath.Join(occupied, "unrelated.txt")
+	if err := os.WriteFile(unrelated, []byte("preserve me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "linked-custodian")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, dir, hint string }{
+		{"missing parent", filepath.Join(parent, "missing-parent", "leaf"), "mkdir "},
+		{"untrusted parent", filepath.Join(untrusted, "leaf"), "backup custody init --dir"},
+		{"wide permissions", wide, "chmod 700"},
+		{"symlink", link, "ls -ld"},
+		{"existing content", occupied, "backup custody init --dir"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := InitIncidentCustodian(tc.dir); err == nil || !strings.Contains(err.Error(), tc.hint) {
+				t.Fatalf("init did not refuse with the corrective command %q: %v", tc.hint, err)
+			}
+			if _, err := os.Stat(filepath.Join(tc.dir, custodyStateName)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("refused init wrote state: %v", err)
+			}
+		})
+	}
+	for _, path := range []string{filepath.Join(parent, "missing-parent"), filepath.Join(untrusted, "leaf")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("refused init created %s: %v", path, err)
+		}
+	}
+	if info, err := os.Stat(wide); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("refused init changed existing permissions: %v", err)
+	}
+	if content, err := os.ReadFile(unrelated); err != nil || string(content) != "preserve me" {
+		t.Fatalf("refused init changed existing content: %v", err)
+	}
+	if entries, err := os.ReadDir(occupied); err != nil || len(entries) != 1 {
+		t.Fatalf("refused init added files to occupied directory: %v, %v", entries, err)
+	}
+}
+
+func TestIncidentCustodyInitRetriesAnUnfinishedLock(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("offline custody requires private Unix storage")
+	}
+	t.Setenv(machineid.EnvOverride, "private-custodian-retry-fixture")
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, custodyLockName)
+	if err := os.WriteFile(lock, []byte("unrelated data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InitIncidentCustodian(dir); err == nil {
+		t.Fatal("init accepted a nonempty lock file")
+	}
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := InitIncidentCustodian(dir)
+	if err != nil || !status.Active {
+		t.Fatalf("init could not retry with an empty private lock: %v", err)
+	}
+}
 
 func TestIncidentCustodyColdTakeoverNeedsCurrentCheckpoint(t *testing.T) {
 	if !localtransport.Supported() {

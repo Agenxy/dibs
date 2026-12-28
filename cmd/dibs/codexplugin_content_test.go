@@ -101,7 +101,7 @@ func testCodexPluginRefreshPreservesRoot(t *testing.T, changedSchema bool) {
 		first.source = filepath.Join(home, "dibs-marketplace", first.version)
 	}
 	var out bytes.Buffer
-	if err := first.install(&out); err != nil {
+	if err := first.install(&out, &out); err != nil {
 		t.Fatal("setup install:", err)
 	}
 	if !first.current() {
@@ -123,7 +123,7 @@ func testCodexPluginRefreshPreservesRoot(t *testing.T, changedSchema bool) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := second.install(&out); err != nil {
+	if err := second.install(&out, &out); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {

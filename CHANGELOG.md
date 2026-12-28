@@ -16,8 +16,27 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A start with a long mail history is several times faster: mailbox-capacity
+  checks scan retained messages once instead of rebuilding the global sorted
+  mail index for each send during admission and ledger replay.
+  Historical debt, read-watermark and displacement rules stay unchanged.
+- Mailbox adoption receipts explain that the replacement must call `check_in`
+  after approval to enable wakes in its session.
 - `dibs admin lock` removes its local CLI session even if the daemon refuses
   revocation, and says clearly when server revocation is unconfirmed.
+- The stdio bridge gives safe retry advice when the TLS handshake times out
+  before sending a call. A timeout waiting for the board's reply still tells
+  the agent to check the outcome before repeating the call.
+- A managed Claude session can follow a saved nonce to a board-confirmed
+  merge survivor. If the board rejects the saved nonce, the bridge offers a
+  new managed registration and, when it knows a possible former mailbox,
+  names it for coordinator-approved adoption.
+- Codex plugin installation verifies the receipt from stdout and displays
+  stderr diagnostics separately. A Codex warning no longer rolls back a
+  successful install.
+- `dibs backup custody init --dir` creates a missing private directory under
+  an existing trusted parent and gives corrective commands for unsafe or
+  occupied destinations.
 
 ### Changed
 

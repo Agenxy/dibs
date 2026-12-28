@@ -6,6 +6,7 @@ package harnessenv
 import (
 	"errors"
 	"math"
+	"math/bits"
 	"os"
 	"strconv"
 	"strings"
@@ -55,17 +56,17 @@ func linuxProcessStart(stat, system []byte, ticksPerSecond uint64) (time.Time, e
 	if err != nil {
 		return time.Time{}, err
 	}
-	var boot int64
+	var boot uint64
 	for _, line := range strings.Split(string(system), "\n") {
 		parts := strings.Fields(line)
 		if len(parts) == 2 && parts[0] == "btime" {
-			boot, err = strconv.ParseInt(parts[1], 10, 64)
+			boot, err = strconv.ParseUint(parts[1], 10, 63)
 			break
 		}
 	}
-	seconds := ticks / ticksPerSecond
-	if err != nil || boot <= 0 || seconds > uint64(math.MaxInt64-boot) {
+	started, carry := bits.Add64(boot, ticks/ticksPerSecond, 0)
+	if err != nil || boot == 0 || carry != 0 || started > math.MaxInt64 {
 		return time.Time{}, errors.New("boot time or process start time invalid")
 	}
-	return time.Unix(boot+int64(seconds), 0), nil
+	return time.Unix(int64(started), 0), nil
 }

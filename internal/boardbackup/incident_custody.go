@@ -32,6 +32,7 @@ import (
 
 const (
 	custodyStateName  = "custodian-state.json"
+	custodyLockName   = "custody.lock"
 	custodyStateLimit = 16 << 20
 )
 
@@ -63,13 +64,24 @@ type CustodyStatus struct {
 // InitIncidentCustodian creates a new, machine-bound offline issuer.
 // The key and issuance state are one durable custody unit.
 func InitIncidentCustodian(dir string) (CustodyStatus, error) {
-	dir, unlock, err := lockCustodian(dir)
-	if err != nil {
+	if err := checkCustodianLocation(dir); err != nil {
 		return CustodyStatus{}, err
 	}
+	if err := localtransport.EnsurePrivateDirectoryLeaf(dir); err != nil {
+		return CustodyStatus{}, fmt.Errorf("%w; then rerun dibs backup custody init --dir %s", err, custodyPathArg(dir))
+	}
+	if err := checkCustodianInitContents(dir); err != nil {
+		return CustodyStatus{}, err
+	}
+	lockedDir, unlock, err := lockCustodian(dir)
+	if err != nil {
+		return CustodyStatus{}, fmt.Errorf("lock custodian directory: %w; run dibs backup custody status --dir %s "+
+			"before retrying init", err, custodyPathArg(dir))
+	}
 	defer unlock()
-	if _, err := os.Lstat(filepath.Join(dir, custodyStateName)); !errors.Is(err, os.ErrNotExist) {
-		return CustodyStatus{}, errors.New("custodian state already exists or cannot be inspected")
+	dir = lockedDir
+	if err := checkCustodianInitContents(dir); err != nil {
+		return CustodyStatus{}, err
 	}
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -85,6 +97,37 @@ func InitIncidentCustodian(dir string) (CustodyStatus, error) {
 		return CustodyStatus{}, err
 	}
 	return state.status(dir)
+}
+
+func checkCustodianInitContents(dir string) error {
+	entries, err := os.ReadDir(dir) // #nosec G304 -- validated private custodian directory.
+	if err != nil {
+		return fmt.Errorf("inspect custody directory: %w; check it with ls -ld %s", err, custodyPathArg(dir))
+	}
+	for _, entry := range entries {
+		if entry.Name() == custodyStateName {
+			return fmt.Errorf("custodian state already exists; run dibs backup custody status --dir %s", custodyPathArg(dir))
+		}
+		if entry.Name() != custodyLockName {
+			return occupiedCustodianDirectory()
+		}
+		// An unfinished init can leave its empty lock. The lock opener verifies
+		// ownership, permissions and ACL before it lets init resume.
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+			return occupiedCustodianDirectory()
+		}
+	}
+	return nil
+}
+
+func occupiedCustodianDirectory() error {
+	return errors.New("custodian directory contains files from another use; " +
+		"choose a new dedicated directory with dibs backup custody init --dir NEW_DIRECTORY")
+}
+
+func custodyPathArg(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", "'\\''") + "'"
 }
 
 // IncidentCustodyStatus reads the current public checkpoint without activating the issuer.
@@ -595,9 +638,16 @@ func (s *custodyState) board(id string) (*custodyBoard, error) {
 	return b, nil
 }
 
-func lockCustodian(dir string) (string, func(), error) {
+func checkCustodianLocation(dir string) error {
 	if !filepath.IsAbs(dir) || machineid.Fingerprint() == "" {
-		return "", nil, errors.New("select an absolute private custody directory on a machine with a stable identity")
+		return errors.New("select an absolute private custody directory on a machine with a stable identity")
+	}
+	return nil
+}
+
+func lockCustodian(dir string) (string, func(), error) {
+	if err := checkCustodianLocation(dir); err != nil {
+		return "", nil, err
 	}
 	dir = paths.Canonical(dir)
 	if err := localtransport.CheckDirectoryBoundary(dir); err != nil {
@@ -606,7 +656,7 @@ func lockCustodian(dir string) (string, func(), error) {
 	if err := rejectBoardCustodian(dir); err != nil {
 		return "", nil, err
 	}
-	lock, err := localtransport.OpenPrivateLock(filepath.Join(dir, "custody.lock"))
+	lock, err := localtransport.OpenPrivateLock(filepath.Join(dir, custodyLockName))
 	if err != nil {
 		return "", nil, err
 	}

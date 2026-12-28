@@ -10,8 +10,12 @@ Served over MCP as `dibs://skills`, so you can read it without the repository.
 just their ordinary arguments. The qualified Claude Code bridge holds your
 mailbox credentials. If your cached schema requires a `token` or lifecycle
 `nonce`, use `use-dibs-bridge`. After a stale credential refusal, call
-`resume(nonce: "use-dibs-bridge")` and then `check_in()`. Keep using explicit
-credentials if your bridge returns them, including when you register a
+`resume(nonce: "use-dibs-bridge")` and then `check_in()` if it succeeds.
+If the board says it does not recognize the saved recovery nonce, follow
+the hint to register with a new name and no nonce. If the hint names a
+possible former mailbox, ask the coordinator to review an adoption of it.
+Once adoption is approved, call `check_in()` to bind your session for wakes.
+Keep using explicit credentials if your bridge returns them, including when you register a
 separate agent in the same harness. With Claude Code 2.1.310 or newer, the
 bridge advertises managed credentials when it verifies the session. Omit
 `nonce` for your own mailbox. An explicit nonce still selects explicit

@@ -47,7 +47,11 @@ type custodyFlags struct {
 
 func newCustodyFlags(action string) custodyFlags {
 	fs := flag.NewFlagSet("dibs backup custody "+action, flag.ContinueOnError)
-	return custodyFlags{fs, fs.String("dir", "", "existing absolute private custodian directory")}
+	description := "existing absolute private custodian directory"
+	if action == "init" {
+		description = "absolute custodian directory, new under an existing trusted parent or empty and private"
+	}
+	return custodyFlags{fs, fs.String("dir", "", description)}
 }
 
 func (f custodyFlags) parse(args []string) error {

@@ -75,7 +75,7 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 				home: home, bin: bin, version: version, files: files,
 				source: filepath.Join(home, "dibs-marketplace", version),
 			}
-			if err := p.install(io.Discard); err != nil {
+			if err := p.install(io.Discard, io.Discard); err != nil {
 				t.Fatal(err)
 			}
 			if tc.approved {
@@ -102,7 +102,7 @@ func TestPluginInstallCarriesOnlyPriorApprovalForUnchangedHooks(t *testing.T) {
 				t.Setenv("DIBS_PLUGIN_FIXTURE", "late-fail")
 			}
 			var out bytes.Buffer
-			installErr := p.install(&out)
+			installErr := p.install(&out, &out)
 			if (installErr != nil) != tc.fail {
 				t.Fatalf("install error = %v, want failure %t", installErr, tc.fail)
 			}

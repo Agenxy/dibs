@@ -307,7 +307,7 @@ func guestDoWithGrace(client *http.Client, req *http.Request, body []byte) (*htt
 }
 
 func guestTransportReply(line []byte, err error) []byte {
-	return guestHint(unreachableReply(line, err))
+	return guestHint(unreachableReply(line, err, false))
 }
 
 // Rewrite only bridge-generated diagnostic hints, never a genuine server's
