@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/paths"
 )
@@ -29,9 +30,23 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	if err != nil {
 		return nil, nil, custodyReadRefusal(line, err)
 	}
+	if !call.secondary && record.NonceRejected {
+		switch {
+		case in.tool == "register" && nonce == "" && !in.explicitLifecycle():
+			return in.prepareReplacementMailbox(line, call, record, name)
+		case in.tool == "resume" && !in.separateMailbox(record, name, nonce):
+			return nil, nil, rejectedMailboxRefusal(line, record)
+		}
+	}
 	if call.secondary || in.separateMailbox(record, name, nonce) {
 		return in.prepareExplicitLifecycle(line, call, record, name, nonce)
 	}
+	return in.prepareManagedLifecycle(line, call, record, name)
+}
+
+func (in bridgeCredentialInput) prepareManagedLifecycle(
+	line []byte, call bridgeCredentialCall, record bridgeCredential, name string,
+) ([]byte, *bridgeCredentialCall, []byte) {
 	if refusal := in.lifecycleRefusal(line, record); refusal != nil {
 		return nil, nil, refusal
 	}
@@ -52,7 +67,7 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	if err != nil {
 		return nil, nil, credentialRefusal(line, "cannot save bridge recovery intent", resumeBridgeHint)
 	}
-	call.lifecycle, call.nonce, call.resumeID = true, record.Nonce, record.ResumeID
+	call.lifecycle, call.nonce, call.resumeID, call.savedAgent = true, record.Nonce, record.ResumeID, record.Agent
 	call.privateCredential = record.PrivateOrigin || record.Generation != 0
 	call.priorName = record.Name
 	delete(in.args, "nonce")
@@ -76,10 +91,81 @@ func (in bridgeCredentialInput) lifecycleRefusal(line []byte, record bridgeCrede
 }
 
 func (in bridgeCredentialInput) separateMailbox(record bridgeCredential, name, nonce string) bool {
-	return in.args["parent"] != nil || in.args["parent_nonce"] != nil ||
-		in.args["recover_from"] != nil || in.args["recovery_nonces"] != nil ||
+	return in.explicitLifecycle() ||
 		(record.Nonce != "" && name != "" && name != record.Name) ||
 		(nonce != "" && nonce != bridgeCredentialValue && !record.ownsRecoveryNonce(nonce))
+}
+
+func (in bridgeCredentialInput) explicitLifecycle() bool {
+	return in.args["parent"] != nil || in.args["parent_nonce"] != nil ||
+		in.args["recover_from"] != nil || in.args["recovery_nonces"] != nil
+}
+
+func (in bridgeCredentialInput) prepareReplacementMailbox(
+	line []byte, call bridgeCredentialCall, prior bridgeCredential, name string,
+) ([]byte, *bridgeCredentialCall, []byte) {
+	if name == "" || name == prior.Name {
+		return nil, nil, rejectedMailboxRefusal(line, prior)
+	}
+	saved, err := call.store.change(func(current *bridgeCredential) (bool, error) {
+		if !current.NonceRejected || current.Nonce != prior.Nonce || current.Agent != prior.Agent {
+			return false, errors.New("saved mailbox changed")
+		}
+		if current.Replacement != nil {
+			return false, nil
+		}
+		nonce := mintNonce()
+		if nonce == "" {
+			return false, errors.New("could not generate a replacement recovery nonce")
+		}
+		current.Replacement = &bridgeMailboxReplacement{Name: name, Nonce: nonce}
+		return true, nil
+	})
+	if err != nil {
+		return nil, nil, custodyReadRefusal(line, err)
+	}
+	if saved.Replacement.Name != name {
+		return nil, nil, rejectedMailboxRefusal(line, saved)
+	}
+	call.lifecycle, call.privateCredential = true, true
+	call.nonce, call.priorName, call.savedAgent = saved.Replacement.Nonce, name, saved.Agent
+	call.replacement, call.resumeID = saved.Replacement, saved.ResumeID
+	call.rejectedNonce = saved.Nonce
+	delete(in.args, "nonce")
+	// The former explicit mailbox can still hold the harness session. A
+	// new registration uses its own scope and leaves that holder alone.
+	// The receipt still installs this pair in the primary bridge cache.
+	in.setCredentialSession(call.secondarySession(name))
+	return encodeCredentialCall(line, in, call)
+}
+
+func rejectedMailboxRefusal(line []byte, record bridgeCredential) []byte {
+	hint := "call register with a new name and no nonce"
+	if record.Replacement != nil {
+		hint = "retry register with name " + strconv.Quote(record.Replacement.Name) + " and no nonce"
+	}
+	if id := possiblePriorMailbox(record); id != "" {
+		hint += "; then ask the coordinator to review possible mailbox " + strconv.Quote(id) +
+			" with send(to:\"coordinator\", type:\"request\", adopt:" + strconv.Quote(id) + ")"
+	} else {
+		hint += "; ask the coordinator to review an adoption if you need an earlier mailbox"
+	}
+	hint += "; after any adoption approval, call check_in without a token"
+	return credentialRefusal(line, "the board does not recognize the saved recovery nonce", hint)
+}
+
+func possiblePriorMailbox(record bridgeCredential) string {
+	if record.Agent != "" {
+		return record.Agent
+	}
+	one := ""
+	for _, id := range record.Explicit {
+		if one != "" && one != id {
+			return ""
+		}
+		one = id
+	}
+	return one
 }
 
 func (in bridgeCredentialInput) prepareExplicitLifecycle(
@@ -186,37 +272,66 @@ var publicCustodyFields = []string{
 	"token_rotated", "gate", "waiting", "status", "superseded",
 }
 
+var errUnprovedMailboxMerge = errors.New("board did not prove the mailbox merge")
+
 func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe bool) {
 	if !matchingCredentialReply(line, reply) {
 		return credentialRefusal(line, "the bridge could not match the reply to this call",
 			"confirm the last result before retrying"), false
 	}
-	code := credentialErrorCode(reply)
-	if c.joinedCache != nil && joinCredentialError(code) {
+	failure := readCredentialFailure(reply)
+	if c.joinedCache != nil && joinCredentialError(failure.Code) {
 		c.joinedCache.clear()
 	}
 	id, token := agentIDIn(reply), agentTokenIn(reply)
 	switch {
 	case c.secondary:
 		return c.finishExplicit(line, reply, id, token)
+	case c.lifecycle && c.resumeID != "" && c.replacement == nil &&
+		failure.Code == "E_BAD_NONCE" && failure.Message == "unknown nonce":
+		return c.finishUnknownNonce(line)
 	case c.lifecycle && id != "" && token != "":
-		name := readCredentialNameReply(reply).nameFor(toolNameOf(line), id)
-		if err := c.commit(id, token, name); err != nil {
-			return credentialRefusal(line, "the board answered but its bridge credential could not be saved",
-				resumeBridgeHint), true
-		}
-		saved := scrubCredentialLifecycle(reply)
-		if saved == nil {
-			return credentialRefusal(line, "the bridge could not render the registration receipt",
-				"call check_in with no token"), true
-		}
-		return saved, true
+		return c.finishConfirmedLifecycle(line, reply, id, token)
 	case c.lifecycle:
-		return c.publicReply(line, reply, code, "the board did not confirm the managed registration"), false
+		return c.publicReply(line, reply, failure.Code, "the board did not confirm the managed registration"), false
 	default:
 		c.rememberBoardName(toolNameOf(line), reply)
-		return c.publicReply(line, reply, code, "the board did not accept the managed call"), true
+		return c.publicReply(line, reply, failure.Code, "the board did not accept the managed call"), true
 	}
+}
+
+func (c *bridgeCredentialCall) finishConfirmedLifecycle(line, reply []byte, id, token string) ([]byte, bool) {
+	receipt := readCredentialNameReply(reply)
+	name := receipt.nameFor(toolNameOf(line), id)
+	err := c.commit(id, token, name, receipt.ResumeMerge)
+	if errors.Is(err, errUnprovedMailboxMerge) {
+		return credentialRefusal(line, "the board did not prove the saved mailbox's merge",
+			"ask the coordinator to review the old mailbox before recovering it"), false
+	}
+	if err != nil {
+		return credentialRefusal(line, "the board answered but its bridge credential could not be saved",
+			resumeBridgeHint), true
+	}
+	saved := scrubCredentialLifecycle(reply, c.replacement != nil)
+	if saved == nil {
+		return credentialRefusal(line, "the bridge could not render the registration receipt",
+			"call check_in with no token"), true
+	}
+	return saved, true
+}
+
+func (c *bridgeCredentialCall) finishUnknownNonce(line []byte) ([]byte, bool) {
+	record, err := c.store.change(func(current *bridgeCredential) (bool, error) {
+		if current.Nonce != c.nonce || current.ResumeID != c.resumeID || current.Agent != c.savedAgent {
+			return false, errors.New("saved mailbox changed before its refusal arrived")
+		}
+		current.NonceRejected = true
+		return true, nil
+	})
+	if err != nil {
+		return custodyReadRefusal(line, err), false
+	}
+	return rejectedMailboxRefusal(line, record), false
 }
 
 func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token string) ([]byte, bool) {
@@ -234,11 +349,26 @@ func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token stri
 	return reply, true
 }
 
-func (c *bridgeCredentialCall) commit(id, token string, name credentialName) error {
+func (c *bridgeCredentialCall) commit(id, token string, name credentialName, proof *core.ResumeMergeProof) error {
 	_, err := c.store.change(func(current *bridgeCredential) (bool, error) {
-		if current.Nonce != c.nonce || current.ResumeID != c.resumeID ||
-			(current.Agent != "" && current.Agent != id) {
+		if c.savedReceipt(current, id, token) {
+			return false, nil // another bridge saved exactly this receipt
+		}
+		if c.replacement != nil {
+			if !c.matchesReplacement(current, id) {
+				return false, errors.New("replacement mailbox changed before it was saved")
+			}
+			*current = bridgeCredential{Nonce: c.nonce, Name: c.priorName, PrivateOrigin: true, Explicit: current.Explicit}
+		} else if current.Nonce != c.nonce || current.ResumeID != c.resumeID ||
+			current.Agent != c.savedAgent || current.NonceRejected {
 			return false, errors.New("credential recovery changed before it was saved")
+		}
+		if current.Agent != "" && current.Agent != id {
+			if !c.matchesMerge(proof, id) {
+				return false, errUnprovedMailboxMerge
+			}
+			current.Generation = proof.Generation
+			current.RotateOnAttach, current.Rotation, current.RetiredNonceDigest = false, nil, ""
 		}
 		current.Agent, current.Token, current.Transport = id, token, c.route.activation()
 		name.save(current, c.priorName)
@@ -248,6 +378,23 @@ func (c *bridgeCredentialCall) commit(id, token string, name credentialName) err
 		return true, nil
 	})
 	return err
+}
+
+func (c *bridgeCredentialCall) savedReceipt(current *bridgeCredential, id, token string) bool {
+	return current.Nonce == c.nonce && current.Agent == id && current.Token == token &&
+		current.Transport == c.route.activation() && current.ResumeID == "" && !current.NonceRejected
+}
+
+func (c *bridgeCredentialCall) matchesReplacement(current *bridgeCredential, id string) bool {
+	return current.NonceRejected && current.Nonce == c.rejectedNonce &&
+		current.Agent == c.savedAgent && current.ResumeID == c.resumeID &&
+		current.Replacement != nil && *current.Replacement == *c.replacement &&
+		id != current.Agent && possiblePriorMailbox(*current) != id
+}
+
+func (c *bridgeCredentialCall) matchesMerge(proof *core.ResumeMergeProof, id string) bool {
+	return c.resumeID != "" && proof != nil &&
+		proof.Board == c.route.board && proof.From == c.savedAgent && proof.Into == id
 }
 
 func (s bridgeCredentialStore) rememberExplicit(id, token string) error {
@@ -269,7 +416,7 @@ func (s bridgeCredentialStore) rememberExplicit(id, token string) error {
 	return err
 }
 
-func scrubCredentialLifecycle(reply []byte) []byte {
+func scrubCredentialLifecycle(reply []byte, replacement bool) []byte {
 	var envelope struct {
 		ID     json.RawMessage `json:"id"`
 		Result struct {
@@ -283,9 +430,13 @@ func scrubCredentialLifecycle(reply []byte) []byte {
 	if json.Unmarshal([]byte(envelope.Result.Content[0].Text), &body) != nil {
 		return nil
 	}
+	hint := "the bridge holds your credentials; omit token and nonce"
+	if replacement {
+		hint += "; after adoption is approved, call check_in so the board can bind this session for wakes"
+	}
 	out := map[string]any{
 		"credential_mode": "bridge",
-		"credential_hint": "the bridge holds your credentials; omit token and nonce",
+		"credential_hint": hint,
 	}
 	for _, field := range publicCustodyFields {
 		if value, ok := body[field]; ok {
@@ -325,10 +476,16 @@ func (c *bridgeCredentialCall) publicReply(line, reply []byte, code, message str
 	return reply
 }
 
-func credentialErrorCode(reply []byte) string {
+type credentialFailure struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func readCredentialFailure(reply []byte) credentialFailure {
 	var envelope struct {
 		Error struct {
-			Data struct{ Code string } `json:"data"`
+			Message string            `json:"message"`
+			Data    credentialFailure `json:"data"`
 		} `json:"error"`
 		Result struct {
 			IsError bool
@@ -336,16 +493,16 @@ func credentialErrorCode(reply []byte) string {
 		} `json:"result"`
 	}
 	if json.Unmarshal(reply, &envelope) != nil {
-		return ""
+		return credentialFailure{}
 	}
 	if code := envelope.Error.Data.Code; code != "" {
-		return code
+		return credentialFailure{Code: code, Message: envelope.Error.Message}
 	}
-	var body struct{ Code string }
+	var body credentialFailure
 	if envelope.Result.IsError && len(envelope.Result.Content) == 1 {
 		_ = json.Unmarshal([]byte(envelope.Result.Content[0].Text), &body)
 	}
-	return body.Code
+	return body
 }
 
 func credentialLiteralIn(reply []byte, value string) bool {

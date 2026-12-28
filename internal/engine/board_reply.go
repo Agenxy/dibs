@@ -21,10 +21,7 @@ func (e *Engine) projectReplyBoard(op *core.Op, res core.Result) {
 		if res["superseded"] == true {
 			return
 		}
-		id, _ := res["agent_id"].(string)
-		if projects := e.state.SuggestedProjects(e.state.Agents[id]); len(projects) > 0 {
-			res["suggested_projects"] = projects
-		}
+		e.projectLifecycleReceipt(op, res)
 	case core.OpAckBoard:
 	case core.OpActivityCheckpoint:
 		if op.MailboxSerials == nil {
@@ -58,4 +55,16 @@ func (e *Engine) projectReplyBoard(op *core.Op, res core.Result) {
 	e.decorateReconnectPending(b)
 	e.decorateBridgeBuildDrift(b)
 	res["board"] = b
+}
+
+func (e *Engine) projectLifecycleReceipt(op *core.Op, res core.Result) {
+	id, _ := res["agent_id"].(string)
+	if op.Kind == core.OpResume && op.BridgeCredentialCustody {
+		if proof := e.state.ResumeMerge(op.Nonce, id); proof != nil {
+			res["resume_merge"] = proof
+		}
+	}
+	if projects := e.state.SuggestedProjects(e.state.Agents[id]); len(projects) > 0 {
+		res["suggested_projects"] = projects
+	}
 }

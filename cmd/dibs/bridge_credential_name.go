@@ -6,6 +6,8 @@ package main
 import (
 	"encoding/json"
 	"log/slog"
+
+	"github.com/agenxy/dibs/internal/core"
 )
 
 type credentialName struct {
@@ -14,12 +16,13 @@ type credentialName struct {
 }
 
 type credentialNameReply struct {
-	OK      bool   `json:"ok"`
-	ID      string `json:"id"`
-	AgentID string `json:"agent_id"`
-	Name    string `json:"name"`
-	Serial  uint64 `json:"serial"`
-	Board   struct {
+	OK          bool                   `json:"ok"`
+	ID          string                 `json:"id"`
+	AgentID     string                 `json:"agent_id"`
+	Name        string                 `json:"name"`
+	Serial      uint64                 `json:"serial"`
+	ResumeMerge *core.ResumeMergeProof `json:"resume_merge,omitempty"`
+	Board       struct {
 		Serial uint64 `json:"serial"`
 		Agents []struct {
 			ID   string `json:"id"`
