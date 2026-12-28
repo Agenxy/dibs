@@ -222,7 +222,7 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 		select {
 		case b := <-read:
 			return b
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second): // longer than a writer waits for the cache lock
 			t.Fatal("actual bridge did not answer before deadline")
 			return nil
 		}

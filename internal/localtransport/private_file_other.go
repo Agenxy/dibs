@@ -20,3 +20,8 @@ func OpenPrivateLock(string) (*os.File, error) { return nil, errors.New(Unsuppor
 
 // ReadPrivateSingleFile is unavailable without private single-file checks.
 func ReadPrivateSingleFile(string) ([]byte, error) { return nil, errors.New(UnsupportedHint) }
+
+// OpenPrivateSingleFile is unavailable without private single-file checks.
+func OpenPrivateSingleFile(string) (*os.File, os.FileInfo, error) {
+	return nil, nil, errors.New(UnsupportedHint)
+}

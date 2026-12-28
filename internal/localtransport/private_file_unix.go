@@ -27,12 +27,35 @@ func ReadPrivateSingleFile(path string) ([]byte, error) {
 }
 
 func readPrivateFile(path string, requireSingleLink bool) ([]byte, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	f, _, err := openPrivateFile(path, requireSingleLink)
 	if err != nil {
 		return nil, err
 	}
-	f := os.NewFile(uintptr(fd), path)
 	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
+}
+
+// OpenPrivateSingleFile applies ReadPrivateSingleFile's checks and returns the
+// checked descriptor with its metadata. The caller closes it.
+func OpenPrivateSingleFile(path string) (*os.File, os.FileInfo, error) {
+	return openPrivateFile(path, true)
+}
+
+func openPrivateFile(path string, requireSingleLink bool) (*os.File, os.FileInfo, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	info, err := checkPrivateFile(path, f, requireSingleLink)
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func checkPrivateFile(path string, f *os.File, requireSingleLink bool) (os.FileInfo, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -45,10 +68,7 @@ func readPrivateFile(path string, requireSingleLink bool) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if err := checkCredentialDescriptorACL(f); err != nil {
-		return nil, err
-	}
-	return io.ReadAll(f)
+	return info, checkCredentialDescriptorACL(f)
 }
 
 // TightenPrivateFile repairs read-only exposure of a known Dibs-owned file,

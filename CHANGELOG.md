@@ -5,6 +5,20 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.53] - 2026-12-28
+
+### Fixed
+
+- Claude sessions no longer refuse calls with "cannot read bridge credential
+  custody" when several sessions share a large recovery cache. A bridge reads
+  an unchanged credential without the writers' lock and decodes the cache again
+  only after it changed. Writers wait longer for each other. A refusal now says
+  that the call was not sent and may be repeated.
+- A session whose managed registration was refused can use the explicit token of
+  a mailbox it registered afterwards.
+- The opening instructions say that only seats in bridge credential mode omit
+  their token.
+
 ## [0.0.52] - 2026-12-27
 
 ### Fixed

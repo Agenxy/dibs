@@ -22,7 +22,7 @@ import (
 // remains inside it for old bridges, but its timed unlocked fallback cannot
 // allow two NEW claimers to transfer one legacy credential.
 func lockScopedNonceStore(path string) (func(), error) {
-	release, err := paths.LockNonceScope(path)
+	release, err := paths.LockNonceScopeForWrite(path)
 	if err != nil {
 		return nil, err
 	}

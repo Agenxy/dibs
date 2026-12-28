@@ -1606,7 +1606,8 @@ const explicitRegistrationInstructions = "Start: register(name, description, pid
 func BridgeManagedInstructions(instructions string) string {
 	return strings.Replace(instructions, explicitRegistrationInstructions,
 		"Start: register(name, description, pid). Omit nonce. Your bridge keeps the mailbox credentials. "+
-			"In bridge mode, call check_in without token at every activation. Use an explicit token if returned.", 1)
+			"check_in at every activation. Omit token only if register or resume answered credential_mode bridge. "+
+			"If it returned a token, pass that token on every call.", 1)
 }
 
 // truthy reads a flag that may arrive as a bool or as the string a hook
