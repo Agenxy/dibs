@@ -156,6 +156,32 @@ jobs:
           path: ${{ runner.temp }}/riscv-tests.jsonl
           if-no-files-found: warn
           retention-days: 7
+  linux-system-service:
+    if: github.repository != 'Agenxy/dibs-release-rehearsal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.20
+          experimental: true
+      - name: compile before privilege change
+        run: mise exec -- go test -race -c -o "$RUNNER_TEMP/dibs-system-service.test" ./cmd/dibs
+      - name: fixture CLI
+        run: mise exec -- go build -o "$RUNNER_TEMP/dibs-system-service-cli" ./cmd/dibs
+      - name: fixture daemon
+        run: mise exec -- go build -o "$RUNNER_TEMP/dibs-system-service-daemon" ./cmd/dibd
+      - name: actual disposable system-manager lifecycle and floor controls
+        run: >-
+          sudo -n env GITHUB_ACTIONS=true DIBS_Q_SYSTEM_SERVICE=1
+          "DIBS_Q_CLI=$RUNNER_TEMP/dibs-system-service-cli"
+          "DIBS_Q_DAEMON=$RUNNER_TEMP/dibs-system-service-daemon"
+          "$RUNNER_TEMP/dibs-system-service.test"
+          -test.run '^TestLinuxSystemServiceNativeSandbox$' -test.timeout 10m -test.v
+      - name: strict CLI lint
+        if: always()
+        run: mise exec -- golangci-lint run ./cmd/dibs
   windows:
     if: github.repository != 'Agenxy/dibs-release-rehearsal'
     runs-on: windows-latest

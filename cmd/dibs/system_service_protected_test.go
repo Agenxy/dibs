@@ -21,6 +21,9 @@ import (
 )
 
 func TestProtectedSystemServiceRealCLIPlan(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Skip("native Linux protected CLI is covered by TestLinuxSystemServiceRealCLIPrintOnly; frozen XML renderer remains covered on every Unix host")
+	}
 	root := t.TempDir()
 	binary := filepath.Join(root, "dibs")
 	if runtime.GOOS == "windows" {

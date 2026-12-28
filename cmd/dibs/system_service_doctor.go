@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ func (d *diagnosis) runSystemLocal(dir string) (bool, error) {
 }
 
 func checkSystemService(dir string, ok reportFn, warn, bad fixFn) bool {
+	if runtime.GOOS == "linux" {
+		return checkLinuxSystemService(dir, ok, warn, bad)
+	}
 	p, err := systemServiceOrBackupWithin(dir, systemDiagnosticProbeLimit)
 	if err != nil {
 		if isSystemProbeUncertain(err) {

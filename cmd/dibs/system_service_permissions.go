@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,19 @@ var systemACLCheck = checkSystemACL
 func checkSystemACL(path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	if runtime.GOOS == "linux" {
+		out, err := procexec.Command(ctx, "/usr/bin/getfacl",
+			"--absolute-names", "--omit-header", "--no-effective", "--", path).Output()
+		if err != nil {
+			return fmt.Errorf("POSIX ACL not checked: %w; install getfacl or have the administrator inspect the exact path", err)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if !strings.HasPrefix(line, "user::") && !strings.HasPrefix(line, "group::") && !strings.HasPrefix(line, "other::") {
+				return errors.New("extended/default POSIX ACL not checked; administrator review required")
+			}
+		}
+		return nil
+	}
 	out, err := procexec.Command(ctx, "/bin/ls", "-lde", path).Output()
 	if err != nil {
 		return fmt.Errorf("ACL not checked: %w", err)

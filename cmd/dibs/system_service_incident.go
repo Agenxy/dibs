@@ -6,6 +6,7 @@ package main
 import (
 	"net/http"
 	"path/filepath"
+	"runtime"
 
 	"github.com/agenxy/dibs/internal/incidentfloor"
 	"github.com/agenxy/dibs/internal/paths"
@@ -26,6 +27,9 @@ func (d *diagnosis) checkSystemIncidentProtection(dir string, headers http.Heade
 			"the authenticated endpoint did not report a recognized startup mode; do not assume ordinary or protected")
 	}
 	p, err := readSystemServiceFile(filepath.Join(systemLaunchDaemons, systemServiceLabel+".plist"), false)
+	if runtime.GOOS == "linux" {
+		p, err = readSystemdServiceFile(filepath.Join(systemdSystemUnits, systemServiceLabel+".service"), false)
+	}
 	if err != nil || paths.Canonical(p.dir) != paths.Canonical(dir) {
 		d.warn("system service-file startup protection not checked",
 			"the selected board's reviewed server plan could not be read and matched; inspect it without changing services")
@@ -33,7 +37,7 @@ func (d *diagnosis) checkSystemIncidentProtection(dir string, headers http.Heade
 	}
 	if p.requireIncidentFloor && mode != "protected" {
 		d.bad("system startup protection differs from service file: protected startup is required but not verified",
-			"administrator: compare the exact loaded job and authenticated daemon with the reviewed protected plist; "+
+			"administrator: compare the exact loaded job and authenticated daemon with the reviewed protected system file; "+
 				"do not bootstrap an ordinary copy")
 	} else if !p.requireIncidentFloor && mode == "protected" {
 		d.bad("system startup protection differs from service file: "+

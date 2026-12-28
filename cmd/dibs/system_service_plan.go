@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -24,18 +25,21 @@ type systemServicePlan struct {
 	backup                                bool
 	requireIncidentFloor                  bool
 	hour, minute                          int
+	sshKey, knownHosts                    string
 }
 
-const systemServiceHelp = `Print a macOS system LaunchDaemon plan; change nothing.
+const systemServiceHelp = `Print a macOS LaunchDaemon or Linux systemd system-service plan; change nothing.
 
   dibs configure --system-service --user NAME --group NAME --home ABSOLUTE
     --dir ABSOLUTE --program ABSOLUTE_DIBD --log-dir ABSOLUTE [--require-incident-floor]
   dibs backup schedule --system-service --user NAME --group NAME --home ABSOLUTE
     --dir ABSOLUTE --program ABSOLUTE_DIBS --log-dir ABSOLUTE [--hour 3 --minute 30]
 
-XML goes to stdout. Unchecked prerequisites and exact admin commands go to stderr.
+The native unit goes to stdout. Prerequisites and exact admin commands go to stderr.
+Linux backup plans read the existing backup configuration and SSH key path metadata
+to bind only those read-only files; they refuse missing or unsafe configuration.
 All paths and the dedicated non-admin account are explicit. Nothing on this
-computer is inspected, installed, stopped or created. An administrator must review
+computer is installed, stopped or created. An administrator must review
 the plan, prepare private storage, verify the account and install it. See
 docs/HUB-MOVE.md and docs/BACKUP.md for update, rollback and qualification.
 `
@@ -49,6 +53,14 @@ func systemServiceCommand(args []string, backup bool) error {
 		fmt.Print(systemServiceHelp)
 		return nil
 	}
+	if runtime.GOOS == "linux" {
+		if err := p.prepareLinuxPlan(); err != nil {
+			return err
+		}
+		fmt.Print(p.systemUnit())
+		fmt.Fprint(os.Stderr, p.linuxInstructions())
+		return nil
+	}
 	fmt.Print(p.plist())
 	fmt.Fprint(os.Stderr, p.instructions())
 	return nil
@@ -57,7 +69,7 @@ func systemServiceCommand(args []string, backup bool) error {
 func parseSystemServicePlan(args []string, backup bool) (systemServicePlan, bool, error) {
 	p := systemServicePlan{backup: backup}
 	fs := flag.NewFlagSet("dibs system-service plan", flag.ContinueOnError)
-	mode := fs.Bool("system-service", false, "print a macOS system service; never install it")
+	mode := fs.Bool("system-service", false, "print a native system service; never install it")
 	help := false
 	fs.BoolVar(&help, "help", false, "show the print-only contract")
 	fs.BoolVar(&help, "h", false, "show the print-only contract")
