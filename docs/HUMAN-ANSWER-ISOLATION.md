@@ -423,7 +423,7 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.SetHumanNotifier` | SETUP | Outbound adapter, not independent helper enrollment. |
 | `engine.Engine.SetHumanPostingStore` | SETUP | Daemon-owned delivery recovery store. |
 | `mcp.Server.humanUnlock` | B1 | Actual modern/legacy dispatch refused before presence or bearer export. |
-| `web.Server.apiAct` | B2 | Gate before browser identity creation and dispatch. |
+| `web.Server.apiAct` | B2-WIRED | Browser human-write admission before body decoding, identity creation, merge or action dispatch. |
 | `invites.Service.Human` | B2-WIRED | Invitation admission before store reads/writes or nonce export. |
 | `invites.Service.Handle` | B2-WIRED | Resolve the issuer and admit Invitation before authenticated contact, store access or export. Existing coordination permissions apply. |
 | `dibd.humanAPI.registerJoinedRoutes` | SETUP | Registers routes; does not authenticate a seat. |
@@ -480,14 +480,14 @@ claim that future semantic entry points can be discovered statically.
 | `route:/api/logs` | B2 | Human/admin read classification. |
 | `route:GET /{$}` | B2 | Browser bootstrap/page session. |
 | `route:GET /api/board` | B2 | Board/god-view classification. |
-| `route:GET /api/messages` | B2 | Private message read classification. |
+| `route:GET /api/messages` | B2-WIRED | Browser human-write admission before private message and announcement projection. |
 | `route:GET /api/traffic` | B2 | Board observer classification. |
 | `route:GET /api/matching` | B2 | Board observer classification. |
 | `route:GET /events` | B2 | Board observer stream. |
 | `route:GET /api/me` | B2 | Browser human identity boundary. |
-| `route:POST /api/act/{what}` | B2 | Generic browser actions, including inline authority effects. |
-| `route:POST /api/upload` | B2 | Gate before file writes. |
-| `route:GET /api/messages/{serial}/attachments/{index}` | B2 | Gate before file reads. |
+| `route:POST /api/act/{what}` | B2-WIRED | Browser human-write admission before handler body, identity and action prework. |
+| `route:POST /api/upload` | B2-WIRED | Browser human-write admission before MIME validation, body reads and file staging. |
+| `route:GET /api/messages/{serial}/attachments/{index}` | B2-WIRED | Browser human-write admission before attachment lookup and decryption, including HEAD. |
 | `route:POST /api/admin/role` | B2-WIRED | Before legacy admin proof, body decoding and role updates. |
 | `route:POST /api/admin/permission` | B2-WIRED | Before legacy admin proof, body decoding and permission changes. |
 | `route:POST /api/admin/relocate` | B2-WIRED | Before legacy admin proof, CLI step-up, body decoding and relocation planning. |
