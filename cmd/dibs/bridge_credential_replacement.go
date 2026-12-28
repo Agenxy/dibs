@@ -31,7 +31,7 @@ func (b *bridgeBootstrap) prepareTokenReplacement(
 	}
 	if !saved.canConfirmReplacement(call.route.activation()) || !b.confirmReplacementToken(call, saved, token) {
 		return nil, nil, credentialRefusal(line, "the board did not confirm a replacement token for this bridge's seat",
-			resumeBridgeHint)
+			"omit token and retry; if check_in refuses the saved credential, "+resumeBridgeHint)
 	}
 	current, err := credentialRouteFor(b.route)
 	if err != nil || current != call.route {
