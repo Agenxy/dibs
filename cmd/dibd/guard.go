@@ -578,14 +578,24 @@ func (g *authGate) presenceBootstrap(w http.ResponseWriter, r *http.Request) {
 // These browser routes carry legacy authority. Decide before the wrapper can
 // consult credentials, start a CLI step-up, or dispatch to a handler.
 func (g *authGate) admitBrowserAuthority(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method != http.MethodPost || g.hostCredentials == nil {
+	if g.hostCredentials == nil {
 		return true
 	}
-	switch path.Clean("/" + r.URL.Path) {
-	case "/api/admin/role", "/api/admin/relocate":
+	clean := path.Clean("/" + r.URL.Path)
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && clean == "/api/admin/agent-credentials" {
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
+	}
+	if r.Method != http.MethodPost {
+		return true
+	}
+	switch clean {
+	case "/api/admin/role", "/api/admin/relocate", "/api/admin/permission", "/api/admin/prune",
+		"/api/admin/service-senders", "/api/admin/links", "/api/admin/desktop-approvals":
 		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
 	case "/api/admin/host-credentials":
 		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityHostCredential)
+	case "/api/admin/invites":
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityInvitation)
 	case "/api/folder-access/request":
 		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityHumanWrite)
 	default:

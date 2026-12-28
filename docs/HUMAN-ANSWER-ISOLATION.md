@@ -424,8 +424,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.SetHumanPostingStore` | SETUP | Daemon-owned delivery recovery store. |
 | `mcp.Server.humanUnlock` | B1 | Actual modern/legacy dispatch refused before presence or bearer export. |
 | `web.Server.apiAct` | B2 | Gate before browser identity creation and dispatch. |
-| `invites.Service.Human` | B2 | Gate before store reads/writes or nonce export. |
-| `invites.Service.Handle` | B2 | Existing C permissions plus saved-bearer/file-order qualification. |
+| `invites.Service.Human` | B2-WIRED | Invitation admission before store reads/writes or nonce export. |
+| `invites.Service.Handle` | B2-WIRED | Resolve the issuer and admit Invitation before authenticated contact, store access or export. Existing coordination permissions apply. |
 | `dibd.humanAPI.registerJoinedRoutes` | SETUP | Registers routes; does not authenticate a seat. |
 | `dibd.humanAPI.admitAuthority` | B2-WIRED | Pure admission in HTTP goroutine, before store access. |
 | `dibd.humanAPI.enroll` | B2-WIRED | Before legacy admin-password read or key write. |
@@ -450,7 +450,7 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.nativeHumanAPI.listDevices` | B2-WIRED | Common device request admits before key-store read. |
 | `dibd.nativeHumanAPI.revokeDevice` | B2-WIRED | Common device request admits before store removal and session revocation. |
 | `dibd.authGate.wrap` | B2 | Inline bootstrap/redemption, board and admin classification. |
-| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks role, relocate, host credential and folder access POSTs before legacy proof or handler work. |
+| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks the named admin and folder access routes before legacy proof or handler work. |
 | `dibd.authGate.adminHash` | B2 | Password-store reads remain outside writer and after admission. |
 | `dibd.authGate.mintBootstrap` | B2 | Legacy token issuance. |
 | `dibd.authGate.redeemBootstrap` | B2 | Legacy redemption/session issuance. |
@@ -489,16 +489,16 @@ claim that future semantic entry points can be discovered statically.
 | `route:POST /api/upload` | B2 | Gate before file writes. |
 | `route:GET /api/messages/{serial}/attachments/{index}` | B2 | Gate before file reads. |
 | `route:POST /api/admin/role` | B2-WIRED | Before legacy admin proof, body decoding and role updates. |
-| `route:POST /api/admin/permission` | B2 | Same admin boundary. |
+| `route:POST /api/admin/permission` | B2-WIRED | Before legacy admin proof, body decoding and permission changes. |
 | `route:POST /api/admin/relocate` | B2-WIRED | Before legacy admin proof, CLI step-up, body decoding and relocation planning. |
-| `route:POST /api/admin/prune` | B2 | Generic admin effect. |
+| `route:POST /api/admin/prune` | B2-WIRED | Before legacy admin proof, body decoding and pruning. |
 | `route:POST /api/admin/host-credentials` | B2-WIRED | Before legacy admin proof, body decoding and host credential work. |
-| `route:POST /api/admin/service-senders` | B2 | Same admin boundary. |
-| `route:POST /api/admin/invites` | B2 | Invitation store/nonce-export ordering. |
-| `route:POST /api/admin/links` | B2 | Enrollment/admin effect. |
-| `route:POST /api/admin/desktop-approvals` | B2 | Desktop human-action policy. |
-| `route:GET /api/admin/agent-credentials` | B2 | Human/admin credential access. |
-| `route:GET /api/agent-credentials` | B2 | Caller credential/observer classification. |
+| `route:POST /api/admin/service-senders` | B2-WIRED | Before legacy admin proof, body decoding and service credential work. |
+| `route:POST /api/admin/invites` | B2-WIRED | Invitation admission before legacy admin proof, body decoding, store access and nonce export. |
+| `route:POST /api/admin/links` | B2-WIRED | Before legacy admin proof, body decoding and link work. |
+| `route:POST /api/admin/desktop-approvals` | B2-WIRED | Before legacy admin proof, body decoding and desktop policy work. |
+| `route:GET /api/admin/agent-credentials` | B2-WIRED | Administration before legacy admin proof and the shared inventory read; includes HEAD. |
+| `route:GET /api/agent-credentials` | B2-WIRED | Shared handler admits Administration before the board-wide inventory read. Under protection doctor reports the inventory check as incomplete. |
 | `route:POST /api/folder-access/request` | B2-WIRED | Before the browser request starts local folder acquisition. |
 | `route:GET /api/guest-status` | B2 | Observer/guest authority classification. |
 | `route:GET /api/transfer-status` | B2 | Observer/file authority classification. |

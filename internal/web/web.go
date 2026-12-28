@@ -20,6 +20,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -150,6 +151,19 @@ func (s *Server) Register(mux *http.ServeMux) {
 }
 
 func (s *Server) apiCredentialInventory(w http.ResponseWriter, r *http.Request) {
+	if err := s.eng.AdmitLegacyHumanAuthority(core.HumanAuthorityAdministration); err != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		var refusal *core.Error
+		if errors.As(err, &refusal) {
+			writeActJSON(w, http.StatusForbidden, map[string]string{
+				"code": refusal.Code, "message": refusal.Msg, "hint": refusal.Hint,
+			})
+		} else {
+			http.Error(w, "credential inventory admission failed; report this to the board administrator",
+				http.StatusInternalServerError)
+		}
+		return
+	}
 	inventory, err := s.eng.AgentCredentialInventory(r.Context())
 	if err != nil {
 		http.Error(w, "credential inventory unavailable", http.StatusServiceUnavailable)

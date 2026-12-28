@@ -86,11 +86,12 @@ func doctor(args []string) error {
 		// a monitoring script's threshold is its own business, and the checks
 		// keep the order the prose prints them in.
 		if perr := printJSON(doctorReport{
-			DataDir:  d.dataDir,
-			Checks:   d.checks,
-			Problems: d.probs,
-			Warnings: d.warns,
-			Healthy:  d.probs == 0,
+			DataDir:    d.dataDir,
+			Checks:     d.checks,
+			Problems:   d.probs,
+			Warnings:   d.warns,
+			Healthy:    d.probs == 0 && !d.restrictedInventory,
+			Incomplete: d.restrictedInventory,
 		}); perr != nil {
 			return perr
 		}
@@ -100,12 +101,14 @@ func doctor(args []string) error {
 
 // doctorReport is `dibs doctor --json`: the same checks the prose prints,
 // as one document a monitoring probe can hold onto.
+// Incomplete identifies a check deliberately withheld by the board.
 type doctorReport struct {
-	DataDir  string        `json:"data_dir"`
-	Checks   []doctorCheck `json:"checks"`
-	Problems int           `json:"problems"`
-	Warnings int           `json:"warnings"`
-	Healthy  bool          `json:"healthy"`
+	DataDir    string        `json:"data_dir"`
+	Checks     []doctorCheck `json:"checks"`
+	Problems   int           `json:"problems"`
+	Warnings   int           `json:"warnings"`
+	Healthy    bool          `json:"healthy"`
+	Incomplete bool          `json:"incomplete,omitempty"`
 }
 
 // doctorCheck is one verdict: ok, warning or problem, with the fix beside the
@@ -121,13 +124,14 @@ type doctorCheck struct {
 // document cannot carry a different diagnosis from the prose: formatting
 // twice is how they drift.
 type diagnosis struct {
-	privatePaths   []string
-	dataDir        string
-	requestFolders bool
-	json           bool
-	ipcPreflight   bool
-	checks         []doctorCheck
-	probs, warns   int
+	privatePaths        []string
+	dataDir             string
+	requestFolders      bool
+	json                bool
+	ipcPreflight        bool
+	restrictedInventory bool
+	checks              []doctorCheck
+	probs, warns        int
 }
 
 func (d *diagnosis) ok(what string) {
@@ -277,20 +281,27 @@ func (d *diagnosis) runUserLocal(dir string, verbose bool) error {
 		// document on stdout is the whole diagnosis.
 		return earlyDoctorResult(d.probs, d.warns)
 	}
+	d.printSummary()
+	return doctorResult(d.probs, d.warns)
+}
+
+func (d *diagnosis) printSummary() {
 	fmt.Println()
+	if d.restrictedInventory {
+		fmt.Println(ui.Dim("checks incomplete"))
+	}
 	switch {
-	case d.probs > 0:
+	case d.probs > 0 || d.restrictedInventory && d.warns > 0:
 		fmt.Println(ui.Tally([]ui.Count{
-			{Label: "problem(s)", N: d.probs, Tone: "alarm", Always: true},
+			{Label: "problem(s)", N: d.probs, Tone: "alarm"},
 			{Label: "warning(s)", N: d.warns, Tone: "attn"},
 		}))
 	case d.warns > 0:
 		fmt.Println(ui.Good("no problems") + ui.Dim("; ") +
 			ui.Attn(fmt.Sprintf("%d warning(s)", d.warns)) + ui.Dim(": all optional features"))
-	default:
+	case !d.restrictedInventory:
 		fmt.Println(ui.Good("no problems found"))
 	}
-	return doctorResult(d.probs, d.warns)
 }
 
 // doctorResult is the machine-readable half of the report. Warnings describe
