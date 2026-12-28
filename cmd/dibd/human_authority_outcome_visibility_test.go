@@ -19,8 +19,10 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 )
 
-const outcomePrivateLabel = "PRIVATE-MILESTONE-outcome-fixture"
-const outcomePrivateArtifact = "https://fixture.invalid/PRIVATE-ARTIFACT-outcome-fixture.pdf"
+const (
+	outcomePrivateLabel    = "PRIVATE-MILESTONE-outcome-fixture"
+	outcomePrivateArtifact = "https://fixture.invalid/PRIVATE-ARTIFACT-outcome-fixture.pdf"
+)
 
 // Three unrelated agents on an isolated OFF board. The third registers
 // through an actual TLS/host-credential gate, not a forged host context.

@@ -105,6 +105,7 @@ func TestHumanAuthorityProtectedCLIStepUpRefusesBeforeBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = response.Body.Close() }()
 	requireBootstrapHTTPRefusal(t, response)
 }
 
@@ -143,6 +144,7 @@ func TestHumanAuthorityProtectedBrowserNeverOpensPasswordStore(t *testing.T) {
 				t.Fatal("refused browser handler did not finish")
 			}
 			response := out.Result()
+			defer func() { _ = response.Body.Close() }()
 			requireBootstrapHTTPRefusal(t, response)
 		})
 	}

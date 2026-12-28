@@ -109,6 +109,7 @@ func TestHumanAuthorityProtectedPrivateBoardRefusesLegacyProof(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				defer func() { _ = response.Body.Close() }()
 				requireBootstrapHTTPRefusal(t, response)
 				if proof != "password" {
 					gate.mu.Lock()
@@ -125,7 +126,6 @@ func TestHumanAuthorityProtectedPrivateBoardRefusesLegacyProof(t *testing.T) {
 
 func requireBootstrapHTTPRefusal(t *testing.T, response *http.Response) {
 	t.Helper()
-	defer func() { _ = response.Body.Close() }()
 	out := map[string]any{}
 	if response.Header.Get("Content-Type") == "application/json" {
 		if err := json.NewDecoder(response.Body).Decode(&out); err != nil {
