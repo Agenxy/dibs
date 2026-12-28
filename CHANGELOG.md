@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a rebuildable in-memory membership index. Long-history starts and offline
   checks no longer scan every other mailbox for each historical send. Existing
   capacity, displacement, adoption and retention decisions stay unchanged.
+- Reading one inbox sorts only that inbox. Every recorded check-in used to sort
+  every mailbox on the board, which dominated starts with many check-ins.
 - A managed bridge can save an explicitly supplied replacement token once the
   board confirms it belongs to the bridge's saved seat.
 - A Claude Desktop relay seat's wake names the session its notice is for. Before,

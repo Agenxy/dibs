@@ -3,7 +3,11 @@
 
 package core
 
-import "slices"
+import (
+	"cmp"
+	"maps"
+	"slices"
+)
 
 // mailIndex is Messages grouped by addressee and by sender, in serial order.
 //
@@ -17,7 +21,9 @@ import "slices"
 // board: that loop was the whole of the daemon's idle CPU.
 //
 // Unexported, so gob never sees it and the snapshot format does not change.
-// Built lazily by the first read after an op and DISCARDED by every op
+// Built lazily, one mailbox at a time, by the first read of it after an op: a
+// check-in reads only its own inbox, and replay repeats every one of them. The
+// from side is built whole when first asked for. DISCARDED by every op
 // (finish drops it), and by the handful of sites in this package that add,
 // delete or readdress a message, so a read later in the SAME op sees the
 // change. A state therefore never carries this SORTED index across an op: a live
@@ -30,9 +36,10 @@ import "slices"
 // The separate unsorted recipientMailIndex retains membership across ops; it
 // does not depend on ordering or mutable message policy and is never stored.
 type mailIndex struct {
-	serial   uint64
-	n        int
-	to, from map[string][]*Message
+	serial uint64
+	n      int
+	to     map[string][]*Message // only the mailboxes asked for
+	from   map[string][]*Message // nil until asked for
 }
 
 // mailChanged marks Messages membership or addressing as changed. Call it
@@ -41,7 +48,7 @@ func (s *State) mailChanged() { s.mailIdx = nil }
 
 // checkMailIndex is set by this package's tests only: it is handed every
 // cached index the moment it is trusted, and fails the test if a rebuild
-// would differ. So every fold in the core suite checks the invalidation rule,
+// of what it holds would differ. So every fold in the core suite checks the invalidation rule,
 // not one test written for it.
 var checkMailIndex func(s *State, cached *mailIndex)
 
@@ -52,42 +59,38 @@ func (s *State) mail() *mailIndex {
 		}
 		return x
 	}
-	x := s.buildMailIndex()
-	s.mailIdx = x
-	return x
+	s.mailIdx = &mailIndex{serial: s.Serial, n: len(s.Messages), to: map[string][]*Message{}}
+	return s.mailIdx
 }
 
-func (s *State) buildMailIndex() *mailIndex {
-	x := &mailIndex{
-		serial: s.Serial, n: len(s.Messages),
-		to: map[string][]*Message{}, from: map[string][]*Message{},
-	}
-	for _, m := range s.Messages {
-		x.to[m.To] = append(x.to[m.To], m)
-		x.from[m.From] = append(x.from[m.From], m)
-	}
-	bySerial := func(a, b *Message) int {
-		switch {
-		case a.Serial < b.Serial:
-			return -1
-		case a.Serial > b.Serial:
-			return 1
-		}
-		return 0
-	}
-	for _, ms := range x.to {
-		slices.SortFunc(ms, bySerial)
-	}
-	for _, ms := range x.from {
-		slices.SortFunc(ms, bySerial)
-	}
-	return x
-}
+func bySerial(a, b *Message) int { return cmp.Compare(a.Serial, b.Serial) }
 
 // MailTo is every retained message addressed to agent, oldest first, whatever
 // its state. The slice is shared: callers must not modify it.
-func (s *State) MailTo(agent string) []*Message { return s.mail().to[agent] }
+func (s *State) MailTo(agent string) []*Message {
+	x := s.mail()
+	mail, asked := x.to[agent]
+	if !asked {
+		if held := s.recipients().to[agent]; len(held) > 0 {
+			mail = slices.SortedFunc(maps.Values(held), bySerial)
+		}
+		x.to[agent] = mail
+	}
+	return mail
+}
 
 // MailFrom is every retained message agent sent, oldest first. Shared, as
 // MailTo.
-func (s *State) MailFrom(agent string) []*Message { return s.mail().from[agent] }
+func (s *State) MailFrom(agent string) []*Message {
+	x := s.mail()
+	if x.from == nil {
+		x.from = map[string][]*Message{}
+		for _, m := range s.Messages {
+			x.from[m.From] = append(x.from[m.From], m)
+		}
+		for _, sent := range x.from {
+			slices.SortFunc(sent, bySerial)
+		}
+	}
+	return x.from[agent]
+}

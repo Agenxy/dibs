@@ -9,21 +9,27 @@ package core
 // Unexported and never encoded. Losing it (including a snapshot reload) merely
 // rebuilds it from Messages. Tests exclude it from recorded-state equality and
 // compare every trusted recipient bucket against a fresh rebuild.
+// The count is a backstop for a write that skipped the helpers, as in mailIndex.
 type recipientMailIndex struct {
+	n  int
 	to map[string]map[uint64]*Message
 }
 
 var checkCapacityCandidates func(*State, string, map[uint64]*Message)
 
-func (s *State) capacityCandidates(agent string) map[uint64]*Message {
-	if s.recipientIdx == nil {
+func (s *State) recipients() *recipientMailIndex {
+	if s.recipientIdx == nil || s.recipientIdx.n != len(s.Messages) {
 		x := &recipientMailIndex{to: map[string]map[uint64]*Message{}}
 		for serial, m := range s.Messages {
 			x.add(serial, m)
 		}
 		s.recipientIdx = x
 	}
-	candidates := s.recipientIdx.to[agent]
+	return s.recipientIdx
+}
+
+func (s *State) capacityCandidates(agent string) map[uint64]*Message {
+	candidates := s.recipients().to[agent]
 	if checkCapacityCandidates != nil {
 		checkCapacityCandidates(s, agent, candidates)
 	}
@@ -34,10 +40,16 @@ func (x *recipientMailIndex) add(serial uint64, m *Message) {
 	if x.to[m.To] == nil {
 		x.to[m.To] = map[uint64]*Message{}
 	}
+	if x.to[m.To][serial] == nil {
+		x.n++
+	}
 	x.to[m.To][serial] = m
 }
 
 func (x *recipientMailIndex) remove(serial uint64, to string) {
+	if x.to[to][serial] != nil {
+		x.n--
+	}
 	delete(x.to[to], serial)
 	if len(x.to[to]) == 0 {
 		delete(x.to, to)
