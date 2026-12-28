@@ -158,8 +158,16 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 	//
 	// Sorted, like every other loop here that emits: expiring several messages in
 	// one sweep produced them in map order, which differs per process, so the
-	// audit stream reordered itself on replay.
-	for _, serial := range sortedKeys(s.Messages) {
+	// audit stream reordered itself on replay. Only mail that can expire is
+	// sorted: most of a board's retained mail is finished or expects nothing.
+	var expiring []uint64
+	for serial, m := range s.Messages {
+		if !m.Terminal() && m.Expecting() {
+			expiring = append(expiring, serial)
+		}
+	}
+	slices.Sort(expiring)
+	for _, serial := range expiring {
 		m := s.Messages[serial]
 		if m.Terminal() || !m.Expecting() {
 			continue
