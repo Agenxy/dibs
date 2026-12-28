@@ -41,7 +41,21 @@ func systemdSystemJob(label string, limit time.Duration) ([]byte, error) {
 		"--property=LoadState,FragmentPath,DropInPaths,NeedDaemonReload,MainPID,ActiveState,SubState,User,Group,"+
 			"Environment,NoNewPrivileges,ProtectSystem,ProtectHome,PrivateTmp,CapabilityBoundingSet,AmbientCapabilities")
 	cmd.WaitDelay = time.Second
-	return executeAppServiceDiagnostic(cmd)
+	var stdout, stderr appServiceDiagnosticOutput
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		job, parseErr := parseSystemdProperties(stdout.Bytes())
+		if parseErr == nil && systemdJobAbsent(job) {
+			return stdout.Bytes(), nil // explicit properties, not an arbitrary failed command
+		}
+		return nil, fmt.Errorf("read system unit: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+func systemdJobAbsent(job map[string]string) bool {
+	return job["LoadState"] == "not-found" && job["MainPID"] == "0" &&
+		job["FragmentPath"] == "" && job["DropInPaths"] == ""
 }
 
 func linuxSystemJobForBoard(dir string, backup bool, limit time.Duration) (*systemServicePlan, error) {
@@ -60,7 +74,7 @@ func linuxSystemJobForBoard(dir string, backup bool, limit time.Duration) (*syst
 		if parseErr != nil {
 			return nil, parseErr
 		}
-		if job["LoadState"] == "not-found" && job["MainPID"] == "0" && job["FragmentPath"] == "" && job["DropInPaths"] == "" {
+		if systemdJobAbsent(job) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("system unit %s exists without its reviewed file; "+
