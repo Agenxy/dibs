@@ -85,6 +85,28 @@ func TestHumanAuthorityProtectedRemainingAdminHTTPPrework(t *testing.T) {
 	}
 }
 
+func TestHumanAuthorityProtectedCredentialInventorySharedHandler(t *testing.T) {
+	f := newAuthorityRelayFixture(t, false)
+	mux := http.NewServeMux()
+	ui, err := web.New(f.eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui.Register(mux)
+	for _, path := range []string{"/api/agent-credentials", "/api/admin/agent-credentials"} {
+		t.Run(path, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			mux.ServeHTTP(res, httptest.NewRequest(http.MethodGet, path, nil))
+			var refusal struct{ Code, Hint string }
+			if err := json.Unmarshal(res.Body.Bytes(), &refusal); err != nil ||
+				res.Code != http.StatusForbidden || refusal.Code != "E_HUMAN_AUTHORITY" ||
+				refusal.Hint == "" || res.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("shared inventory handler did not return the authority refusal, HTTP %d code %q", res.Code, refusal.Code)
+			}
+		})
+	}
+}
+
 func TestHumanAuthorityInvitationStorePrework(t *testing.T) {
 	f := newAuthorityRelayFixture(t, false)
 	ctx := t.Context()
