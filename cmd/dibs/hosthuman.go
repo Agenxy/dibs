@@ -31,7 +31,7 @@ type bridgeHumanUI struct {
 
 func defaultBridgeHumanUI() *bridgeHumanUI {
 	return &bridgeHumanUI{
-		available: hostHumanAvailable,
+		available: hostHumanAvailability(hostHumanReach),
 		key:       func() (signer, error) { return deviceKey{file: filepath.Join(paths.DataDir(), "host-human.key")}, nil },
 		ask:       humanask.Ask,
 	}
@@ -39,10 +39,10 @@ func defaultBridgeHumanUI() *bridgeHumanUI {
 
 // No posting, permission request, admin password or presence prompt. A GUI
 // domain existing somewhere is insufficient: this bridge must run in it.
-func hostHumanAvailable(ctx context.Context) bool {
+func hostHumanReach(ctx context.Context) (bool, string) {
 	joined, err := joinedHostProfile(paths.DataDir())
 	if err != nil || !joined {
-		return false
+		return false, ""
 	}
 	switch runtime.GOOS {
 	case "darwin":
@@ -50,20 +50,34 @@ func hostHumanAvailable(ctx context.Context) bool {
 		defer cancel()
 		out, err := procexec.Command(probe, "/bin/launchctl", "managername").Output()
 		if err != nil || strings.TrimSpace(string(out)) != "Aqua" {
-			return false
+			return false, "this bridge is outside the Aqua session"
 		}
 	case "linux":
 		if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-			return false
+			return false, "this bridge has no graphical session"
 		}
 	default:
-		return false
+		return false, ""
 	}
-	ok, why := notify.Reach()
-	if !ok {
-		slog.Info("host bridge has no human presenter; mail remains pending", "reason", why)
+	return notify.Reach()
+}
+
+// One observer belongs to one bridge's human worker, so checks during the
+// same unavailability only log when the reason changes.
+func hostHumanAvailability(reach func(context.Context) (bool, string)) func(context.Context) bool {
+	var lastReason string
+	return func(ctx context.Context) bool {
+		ok, reason := reach(ctx)
+		switch {
+		case ok && lastReason != "":
+			slog.Info("host bridge human presenter is available again")
+			lastReason = ""
+		case !ok && reason != "" && reason != lastReason:
+			slog.Info("host bridge has no human presenter; mail remains pending", "reason", reason)
+			lastReason = reason
+		}
+		return ok
 	}
-	return ok
 }
 
 // Started once by follow and owned by the bridge lifetime, independently of

@@ -5,6 +5,7 @@ package privatelog
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -20,8 +21,11 @@ import (
 // descriptor writes are observed at the next managed write (or process start).
 const ThresholdBytes int64 = 20 << 20
 
-// RetainedFiles counts older logs; the current file is always dibd.log.
+// RetainedFiles counts older logs for each managed service log.
 const RetainedFiles = 3
+
+// BridgeLogName is the host bridge's private service log basename.
+const BridgeLogName = "host-bridge.log"
 
 // Set only in disposable fixture builds to exercise the real daemon. Empty
 // selects ThresholdBytes. Keep a literal initializer: -X cannot replace a
@@ -52,7 +56,7 @@ type rotation struct {
 }
 
 // Writer is the daemon's ordinary stderr writer, with a post-write rotation
-// check only when Configure selected the normal private dibd.log. Console,
+// check only when Configure selected a managed private service log. Console,
 // journald, help and read-only invocations do not acquire a file sink.
 func Writer() io.Writer { return &serviceOutput }
 
@@ -73,20 +77,30 @@ func (r *rotation) check() {
 	}
 	if !r.warned {
 		r.warned = true
+		name := filepath.Base(r.path)
 		// Never recurse through Writer while holding its lock. The warning is
 		// itself an allowed single-write overshoot; serving keeps the old sink.
+		hint := fmt.Sprintf("inspect %s, its numbered archives and %s.lock", name, name)
 		slog.New(slog.NewTextHandler(r.file, nil)).Warn("private service log rotation failed",
-			"err", err, "hint", "inspect the private log directory and exact dibd.log.1 through dibd.log.3 files; "+
-				"check dibd.log.lock too; serving continues on the existing log")
+			"err", err, "hint", hint+"; serving continues on the existing log")
 	}
 }
 
 // ServiceLogNames is the exact reserved set. Never glob or delete similarly
 // named operator files, fallback files, or another program's logs.
 func ServiceLogNames() []string {
-	names := []string{"dibd.log"}
+	return retainedNames("dibd.log")
+}
+
+// ManagedLogNames lists the daemon and host bridge logs and their exact archives.
+func ManagedLogNames() []string {
+	return append(ServiceLogNames(), retainedNames(BridgeLogName)...)
+}
+
+func retainedNames(base string) []string {
+	names := []string{base}
 	for i := 1; i <= RetainedFiles; i++ {
-		names = append(names, "dibd.log."+strconv.Itoa(i))
+		names = append(names, base+"."+strconv.Itoa(i))
 	}
 	return names
 }
@@ -124,7 +138,7 @@ func (r *rotation) validate(dir, path string) error {
 	if err := localtransport.CheckDir(dir, false); err != nil {
 		return err
 	}
-	for _, name := range ServiceLogNames() {
+	for _, name := range retainedNames(filepath.Base(path)) {
 		candidate := filepath.Join(dir, name)
 		if err := localtransport.PrivateLog(candidate); err != nil {
 			if candidate != path && errors.Is(err, os.ErrNotExist) {

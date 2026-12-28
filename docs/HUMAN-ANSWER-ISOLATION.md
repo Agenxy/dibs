@@ -301,7 +301,7 @@ production cutover is authorized by this document.
 ## Stage-one ingress inventory: B1 plus B2 draft
 
 Production protection remains OFF. B1 implements the listed shared engine/MCP
-boundaries. B2-WIRED marks adapter entry checks added in the B2 draft; B2 as
+boundaries. B2-WIRED marks named entry point checks added in the B2 draft; B2 as
 a whole is unfinished. The remaining HTTP/native/file work and store-order
 qualification precede C's remaining grouped real-surface refusal controls.
 
@@ -330,9 +330,19 @@ connection evidence before testing the real handlers. It does not qualify the
 installed notifier, independent H/T, cross-UID custody or native UX. The
 native wiring is present and disabled.
 
+The direct engine `NativeHumanMessage` and `NativeHumanQueue` entry points also
+admit the fixed native-read action before entering the writer or constructing a
+private projection. Their fixtures call these methods independently of HTTP,
+preserve OFF-mode message/queue and wrong-board behavior, and require an empty
+result with an actionable refusal under the protected test policy. A cancelled
+context discriminates admission before query dispatch from filtering after the
+query. The same assertions failed before wiring on Linux and macOS. These are
+legacy-principal refusal controls, not installed notifier or independent H/T
+qualification; the remaining relay/delivery and browser boundaries stay B2.
+
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
-that earlier adapter work is admitted. B2-WIRED means that adapter now checks
-before the prework stated in its row; qualification remains separate. It is not H/T proof or
+that earlier adapter work is admitted. B2-WIRED means the named entry point
+checks before the prework stated in its row; qualification remains separate. It is not H/T proof or
 completion of B2. B2 means not yet covered there; C means
 deferred custody/restore qualification. FACTORY is recipient/delivery machinery,
 not permission to act as the person. OBSERVE/SETUP/COORD are explicitly not
@@ -401,8 +411,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.HumanTouch` | B2 | Browser attribution/activity path. |
 | `engine.Engine.HumanPutBlob` | B2-WIRED | Admission before blob/file work. |
 | `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
-| `engine.Engine.NativeHumanQueue` | B2 | Native read authority, not only answer admission. |
-| `engine.Engine.NativeHumanMessage` | B2 | Native private-message read. |
+| `engine.Engine.NativeHumanQueue` | B2-WIRED | Fixed native-read admission before writer/query and queue projection. |
+| `engine.Engine.NativeHumanMessage` | B2-WIRED | Fixed native-read admission before writer/query and private-message projection. |
 | `engine.Engine.AttachHumanRelay` | B2 | Relay attachment needs admitted session. |
 | `engine.Engine.PendingForHuman` | B2 | Relay read/delivery projection needs admitted caller. |
 | `engine.Engine.HumanNoticeFor` | B2 | Shared human-mail view is not an authority grant. |
@@ -440,6 +450,7 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.nativeHumanAPI.listDevices` | B2-WIRED | Common device request admits before key-store read. |
 | `dibd.nativeHumanAPI.revokeDevice` | B2-WIRED | Common device request admits before store removal and session revocation. |
 | `dibd.authGate.wrap` | B2 | Inline bootstrap/redemption, board and admin classification. |
+| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks role, relocate, host credential and folder access POSTs before legacy proof or handler work. |
 | `dibd.authGate.adminHash` | B2 | Password-store reads remain outside writer and after admission. |
 | `dibd.authGate.mintBootstrap` | B2 | Legacy token issuance. |
 | `dibd.authGate.redeemBootstrap` | B2 | Legacy redemption/session issuance. |
@@ -477,18 +488,18 @@ claim that future semantic entry points can be discovered statically.
 | `route:POST /api/act/{what}` | B2 | Generic browser actions, including inline authority effects. |
 | `route:POST /api/upload` | B2 | Gate before file writes. |
 | `route:GET /api/messages/{serial}/attachments/{index}` | B2 | Gate before file reads. |
-| `route:POST /api/admin/role` | B2 | Engine final admission exists; HTTP prework pending. |
+| `route:POST /api/admin/role` | B2-WIRED | Before legacy admin proof, body decoding and role updates. |
 | `route:POST /api/admin/permission` | B2 | Same admin boundary. |
-| `route:POST /api/admin/relocate` | B2 | Admin proof and relocation prework. |
+| `route:POST /api/admin/relocate` | B2-WIRED | Before legacy admin proof, CLI step-up, body decoding and relocation planning. |
 | `route:POST /api/admin/prune` | B2 | Generic admin effect. |
-| `route:POST /api/admin/host-credentials` | B2 | Engine boundary exists; HTTP proof/prework pending. |
+| `route:POST /api/admin/host-credentials` | B2-WIRED | Before legacy admin proof, body decoding and host credential work. |
 | `route:POST /api/admin/service-senders` | B2 | Same admin boundary. |
 | `route:POST /api/admin/invites` | B2 | Invitation store/nonce-export ordering. |
 | `route:POST /api/admin/links` | B2 | Enrollment/admin effect. |
 | `route:POST /api/admin/desktop-approvals` | B2 | Desktop human-action policy. |
 | `route:GET /api/admin/agent-credentials` | B2 | Human/admin credential access. |
 | `route:GET /api/agent-credentials` | B2 | Caller credential/observer classification. |
-| `route:POST /api/folder-access/request` | B2 | Browser/native file access prework. |
+| `route:POST /api/folder-access/request` | B2-WIRED | Before the browser request starts local folder acquisition. |
 | `route:GET /api/guest-status` | B2 | Observer/guest authority classification. |
 | `route:GET /api/transfer-status` | B2 | Observer/file authority classification. |
 | `route:POST /api/human/enroll` | B2-WIRED | Before legacy password/key store access. |

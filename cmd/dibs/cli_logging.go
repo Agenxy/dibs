@@ -12,6 +12,13 @@ import (
 // JSON-RPC for mcp-stdio), so diagnostics always use stderr.
 func configureCLILogging() {
 	if os.Getenv("DIBS_LOG_DEBUG") != "" {
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, cliLogOptions())))
 	}
+}
+
+func cliLogOptions() *slog.HandlerOptions {
+	if os.Getenv("DIBS_LOG_DEBUG") != "" {
+		return &slog.HandlerOptions{Level: slog.LevelDebug}
+	}
+	return nil
 }

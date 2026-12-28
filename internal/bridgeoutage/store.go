@@ -35,7 +35,10 @@ type Record struct {
 // before mutation, so an old monitor cannot overwrite a newly switched profile.
 type Store struct {
 	Dir, Binding string
-	Current      func() (string, error)
+	// LegacyBinding is the previous public-trust digest for the same profile
+	// selection. Carry its latch until recovery commits the current binding.
+	LegacyBinding string
+	Current       func() (string, error)
 }
 
 func validBinding(key string) bool {
@@ -63,7 +66,7 @@ func (s Store) Load() (Record, error) {
 		return Record{}, err
 	}
 	record, err := Inspect(s.Dir)
-	if errors.Is(err, os.ErrNotExist) || err == nil && record.Binding != s.Binding {
+	if errors.Is(err, os.ErrNotExist) || err == nil && record.Binding != s.Binding && record.Binding != s.LegacyBinding {
 		// A deliberately changed trust/profile binding starts fresh grace.
 		return Record{Version: 1, Binding: s.Binding}, nil
 	}
@@ -137,6 +140,7 @@ func (s Store) update(attempted bool) (bool, error) {
 		return false, err
 	}
 	record.Attempted = attempted
+	record.Binding = s.Binding
 	f, err := os.CreateTemp(s.Dir, ".bridge-outage-*")
 	if err != nil {
 		return false, err
