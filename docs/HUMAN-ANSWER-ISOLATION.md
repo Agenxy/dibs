@@ -340,6 +340,21 @@ query. The same assertions failed before wiring on Linux and macOS. These are
 legacy-principal refusal controls, not installed notifier or independent H/T
 qualification; the remaining relay/delivery and browser boundaries stay B2.
 
+The relay engine attachment, pending-mail view, single-notice view, cleanup
+projection and receipt entry now check the fixed Session action before their
+subscription lock, writer query, receipt validation or persistence. The legacy
+delivery wrapper delegates to the receipt entry for exactly one check. Internal
+desktop receipts and ordinary recipient/delivery machinery remain unchanged.
+Attachment returns an explicit error, nil feed and safe detach on refusal;
+detach itself never rechecks admission. HTTP reports a domain error and hint
+before writing stream headers. The already-admitted answer/comment path uses a
+private projection rather than requesting a second Session decision.
+Qualification of this new group is pending its complete gate and review; the
+tests-only Linux baseline observed the intended missing-check failures.
+An observation-only test hook records decisions after the pure rule is computed
+and cannot replace its result. It is set only in in-package tests before Run;
+the static guard forbids product assignment or export. This is not trust proof.
+
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
 that earlier adapter work is admitted. B2-WIRED means the named entry point
 checks before the prework stated in its row; qualification remains separate. It is not H/T proof or
@@ -413,12 +428,12 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
 | `engine.Engine.NativeHumanQueue` | B2-WIRED | Fixed native-read admission before writer/query and queue projection. |
 | `engine.Engine.NativeHumanMessage` | B2-WIRED | Fixed native-read admission before writer/query and private-message projection. |
-| `engine.Engine.AttachHumanRelay` | B2 | Relay attachment needs admitted session. |
-| `engine.Engine.PendingForHuman` | B2 | Relay read/delivery projection needs admitted caller. |
-| `engine.Engine.HumanNoticeFor` | B2 | Shared human-mail view is not an authority grant. |
-| `engine.Engine.HumanCleanupForRelay` | B2 | Authenticated relay cleanup projection. |
-| `engine.Engine.ReportHumanDelivery` | B2 | Receipt attribution must follow admitted relay. |
-| `engine.Engine.ReportHumanReceipt` | B2 | Same receipt boundary. |
+| `engine.Engine.AttachHumanRelay` | B2-WIRED | Session admission before subscription. Existing streams are not re-admitted; activation C must end them. Detach is unchecked. |
+| `engine.Engine.PendingForHuman` | B2-WIRED | Session admission before writer, private catch-up and handover effects. |
+| `engine.Engine.HumanNoticeFor` | B2-WIRED | Session admission before private projection; already-admitted comments use a separate private projection. |
+| `engine.Engine.HumanCleanupForRelay` | B2-WIRED | Session admission before cleanup projection. |
+| `engine.Engine.ReportHumanDelivery` | B2-WIRED | Delegates to the receipt entry, making one Session decision. |
+| `engine.Engine.ReportHumanReceipt` | B2-WIRED | Session admission before validation, writer, receipt mutation and posting persistence. |
 | `engine.Engine.RepairHumanProcess` | SETUP | Startup derived-process repair, not a human action. |
 | `engine.Engine.SetHumanNotifier` | SETUP | Outbound adapter, not independent helper enrollment. |
 | `engine.Engine.SetHumanPostingStore` | SETUP | Daemon-owned delivery recovery store. |

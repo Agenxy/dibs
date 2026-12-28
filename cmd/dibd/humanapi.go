@@ -408,15 +408,22 @@ func (h *humanAPI) stream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-tick.C:
-			if _, ok := h.sessionKey(r); !ok {
-				return // revoked or expired: the relay re-authenticates
-			}
-			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+			if !humanRelayHeartbeat(h, w, r) {
 				return
 			}
 			flusher.Flush()
 		}
 	}
+}
+
+// A heartbeat retains the existing legacy-session revocation check. It does
+// not re-admit protection: activation must end streams attached beforehand.
+func humanRelayHeartbeat(h *humanAPI, w http.ResponseWriter, r *http.Request) bool {
+	if _, ok := h.sessionKey(r); !ok {
+		return false // revoked or expired: the relay re-authenticates
+	}
+	_, err := fmt.Fprint(w, ": heartbeat\n\n")
+	return err == nil
 }
 
 func (h *humanAPI) initialHumanNotices(ctx context.Context) ([]engine.HumanNotice, error) {

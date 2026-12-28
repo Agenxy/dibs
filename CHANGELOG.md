@@ -21,6 +21,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Disabled human-authority checks cover relay attachment, private catch-up and
+  notification receipts. Refused attachments return an explicit error; ordinary
+  production behavior remains unchanged and protection is not enabled.
 - The disabled human-authority policy also checks direct engine native message
   and queue reads before querying private mail. Ordinary production behavior
   remains unchanged; this does not enable protection.
