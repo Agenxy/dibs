@@ -364,6 +364,17 @@ not permission to act as the person. OBSERVE/SETUP/COORD are explicitly not
 independent human proof. Existing sign-ins never become H/T, and no protected
 helper/seat positive below claims enrollment. Every B2 row remains unfinished.
 
+HELPER identifies a private primitive with no independent authority decision:
+its exact permitted callers are statically guarded and each admitted caller
+supplies the relevant Session or Answer boundary. The guard rejects new callers
+and escaping method values; it does not prove ordering inside an allowed caller.
+Real gate/mux FIFO controls observe attempted key reads across challenge,
+session, stream, delivery and answer, in both legacy and joined-key modes.
+Separate missing-key and expired-session cases preserve the old in-memory
+session when protection refuses. These expanded controls and their entry-gate
+removal directions are pending qualification for this test-only block. No new
+helper gate, admission receipt or product behavior is introduced.
+
 The original inventory also includes these **semantic, non-static** boundaries:
 inline password/presence `/bootstrap` and magic-link redemption (B2, `wrap`);
 panel bearer storage and generic tool use (B2 before activation); admin operation
@@ -445,14 +456,14 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.humanAPI.admitAuthority` | B2-WIRED | Pure admission in HTTP goroutine, before store access. |
 | `dibd.humanAPI.enroll` | B2-WIRED | Before legacy admin-password read or key write. |
 | `dibd.humanAPI.enrollHost` | B2-WIRED | Host credential remains legacy, never independent seat proof. |
-| `dibd.humanAPI.relayKey` | B2 | Must not read key files before admission. |
+| `dibd.humanAPI.relayKey` | HELPER | Only challenge, session, signed and sessionKey; their Session/Answer admission precedes key-file reads. |
 | `dibd.humanAPI.challenge` | B2-WIRED | Before key read or nonce issuance. |
-| `dibd.humanAPI.signed` | B2 | Existing signature is legacy source evidence only. |
+| `dibd.humanAPI.signed` | HELPER | Only session (Session) and answer (Answer); no second decision. Legacy signatures remain legacy evidence. |
 | `dibd.humanAPI.session` | B2-WIRED | Before key read, nonce redemption or session issuance. |
-| `dibd.humanAPI.sessionKey` | B2 | Session/key lookup order. |
-| `dibd.humanAPI.revokeMissingLegacySession` | B2 | Revocation on lookup failure. |
+| `dibd.humanAPI.sessionKey` | HELPER | Only delivery, stream and humanRelayHeartbeat (Session), and answer (Answer). Admission precedes session/key lookup or expiry pruning. |
+| `dibd.humanAPI.revokeMissingLegacySession` | HELPER | Only sessionKey after an admitted genuine unknown legacy-key result. Refusal and revocation are separate decisions. |
 | `dibd.humanAPI.stream` | B2-WIRED | Before session/key lookup or private stream attachment. |
-| `dibd.humanAPI.initialHumanNotices` | B2 | Initial projection/delivery side effects. |
+| `dibd.humanAPI.initialHumanNotices` | HELPER | Only stream, after admission/session validation and attachment; engine projections retain their own boundaries. |
 | `dibd.humanAPI.answer` | B2-WIRED | Before session/key lookup, revocation or answer work. |
 | `dibd.humanAPI.delivery` | B2-WIRED | Before session/key lookup or receipt attribution. |
 | `dibd.nativeHumanAPI.attest` | B2-WIRED | Fixed action admitted before handler peer checks/code verification; listener evidence still precedes HTTP. |

@@ -21,6 +21,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Relay regression checks observe key-store reads directly and cover old-session
+  retention on refused requests. Private helper callers are classified and
+  guarded; this test-only work does not change product behavior.
 - Disabled human-authority checks cover relay attachment, private catch-up and
   notification receipts. Refused attachments return an explicit error; ordinary
   production behavior remains unchanged and protection is not enabled.
