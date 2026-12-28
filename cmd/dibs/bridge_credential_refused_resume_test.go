@@ -57,7 +57,7 @@ func TestManagedMailboxRecoversFromRefusedResume(t *testing.T) {
 		if board.code != "E_BAD_NONCE" || board.agent != "" {
 			t.Fatalf("real board reply for the unregistered nonce had code %q and agent %q", board.code, board.agent)
 		}
-		if !strings.Contains(board.message, "unknown nonce") {
+		if board.message != "unknown nonce" {
 			t.Fatalf("the board no longer identifies the definitive unknown nonce: %q", board.message)
 		}
 		wire := marshalFixtureResult(t, resumed)
@@ -185,8 +185,8 @@ func TestRefusedMailboxReplacementCanCorrectRejectedName(t *testing.T) {
 		t.Fatal("the real board did not reject the replacement name before creating an agent")
 	}
 	staged := savedRecoveryCredential(t, f, original.Name)
-	scope := f.registerScope.Load()
-	if staged.Replacement == nil || staged.Replacement.Nonce == "" || staged.Nonce != original.Nonce || scope == nil {
+	scope, _ := f.registerScope.Load().(string)
+	if staged.Replacement == nil || staged.Replacement.Nonce == "" || staged.Nonce != original.Nonce || scope == "" {
 		t.Fatal("the refused attempt did not keep its original binding and staged nonce")
 	}
 	const corrected = "corrected-replacement"
@@ -200,6 +200,17 @@ func TestRefusedMailboxReplacementCanCorrectRejectedName(t *testing.T) {
 		t.Fatal("a corrected name changed the recovery nonce or registration scope")
 	}
 	assertCustodyCall(t, custodyFixtureCall(t, f, "check_in", map[string]any{}), true)
+
+	// The board resolves the same nonce even with another name and scope.
+	// It revises the existing label on that same stable identity.
+	const repeatedName = "different-name-with-already-used-nonce"
+	repeated := f.direct(t, "register", map[string]any{
+		"name": repeatedName, "nonce": staged.Replacement.Nonce, "session_id": scope + "-retry", "kind": "persistent",
+	})
+	if repeated["agent_id"] != accepted["agent_id"] || recoverySeatsByName(t, f, corrected) != 0 ||
+		recoverySeatsByName(t, f, repeatedName) != 1 {
+		t.Fatalf("board did not update the original seat for the same nonce: code %q", repeated["code"])
+	}
 }
 
 func TestRefusedMailboxReplacementRequiresPrimaryBridge(t *testing.T) {

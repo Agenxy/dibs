@@ -107,18 +107,28 @@ func (in bridgeCredentialInput) prepareReplacementMailbox(
 	if name == "" || name == prior.Name {
 		return nil, nil, rejectedMailboxRefusal(line, prior)
 	}
+	canChangeAfterRefusal := false
 	saved, err := call.store.change(func(current *bridgeCredential) (bool, error) {
 		if !current.NonceRejected || current.Nonce != prior.Nonce || current.Agent != prior.Agent {
 			return false, errors.New("saved mailbox changed")
 		}
-		if current.Replacement != nil {
-			return false, nil
+		if staged := current.Replacement; staged != nil {
+			if staged.Name != name && !staged.CanChangeName {
+				return false, nil
+			}
+			// An earlier request with an unknown outcome may already have
+			// made a seat. A later refusal cannot give that attempt back.
+			canChangeAfterRefusal = staged.CanChangeName
+			staged.Name, staged.CanChangeName = name, false
+			staged.Attempt++
+			return true, nil
 		}
 		nonce := mintNonce()
 		if nonce == "" {
 			return false, errors.New("could not generate a replacement recovery nonce")
 		}
-		current.Replacement = &bridgeMailboxReplacement{Name: name, Nonce: nonce}
+		current.Replacement = &bridgeMailboxReplacement{Name: name, Nonce: nonce, Attempt: 1}
+		canChangeAfterRefusal = true
 		return true, nil
 	})
 	if err != nil {
@@ -131,17 +141,18 @@ func (in bridgeCredentialInput) prepareReplacementMailbox(
 	call.nonce, call.priorName, call.savedAgent = saved.Replacement.Nonce, name, saved.Agent
 	call.replacement, call.resumeID = saved.Replacement, saved.ResumeID
 	call.rejectedNonce = saved.Nonce
+	call.renameOnRefusal = canChangeAfterRefusal
 	delete(in.args, "nonce")
 	// The former explicit mailbox can still hold the harness session. A
 	// new registration uses its own scope and leaves that holder alone.
 	// The receipt still installs this pair in the primary bridge cache.
-	in.setCredentialSession(call.secondarySession(name))
+	in.setCredentialSession(call.secondarySession("replacement:" + saved.Replacement.Nonce))
 	return encodeCredentialCall(line, in, call)
 }
 
 func rejectedMailboxRefusal(line []byte, record bridgeCredential) []byte {
 	hint := "call register with a new name and no nonce"
-	if record.Replacement != nil {
+	if record.Replacement != nil && !record.Replacement.CanChangeName {
 		hint = "retry register with name " + strconv.Quote(record.Replacement.Name) + " and no nonce"
 	}
 	if id := possiblePriorMailbox(record); id != "" {
@@ -287,11 +298,12 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 	switch {
 	case c.secondary:
 		return c.finishExplicit(line, reply, id, token)
-	case c.lifecycle && c.resumeID != "" && c.replacement == nil &&
-		failure.Code == "E_BAD_NONCE" && failure.Message == "unknown nonce":
+	case c.isDefinitiveUnknownNonce(failure):
 		return c.finishUnknownNonce(line)
 	case c.lifecycle && id != "" && token != "":
 		return c.finishConfirmedLifecycle(line, reply, id, token)
+	case c.renameOnRefusal && definiteReplacementRefusal(failure.Code):
+		return c.finishRefusedReplacement(line, failure)
 	case c.lifecycle:
 		return c.publicReply(line, reply, failure.Code, "the board did not confirm the managed registration"), false
 	default:
@@ -300,13 +312,20 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 	}
 }
 
+func (c *bridgeCredentialCall) isDefinitiveUnknownNonce(failure credentialFailure) bool {
+	return c.lifecycle && c.resumeID != "" && c.replacement == nil &&
+		failure.Code == "E_BAD_NONCE" && failure.Message == "unknown nonce"
+}
+
 func (c *bridgeCredentialCall) finishConfirmedLifecycle(line, reply []byte, id, token string) ([]byte, bool) {
 	receipt := readCredentialNameReply(reply)
 	name := receipt.nameFor(toolNameOf(line), id)
 	err := c.commit(id, token, name, receipt.ResumeMerge)
 	if errors.Is(err, errUnprovedMailboxMerge) {
 		return credentialRefusal(line, "the board did not prove the saved mailbox's merge",
-			"ask the coordinator to review the old mailbox before recovering it"), false
+			"call register with a different name and no nonce to obtain an explicit token. "+
+				"Then use that token in send(to:\"coordinator\", type:\"request\", adopt:"+strconv.Quote(id)+
+				") and ask the coordinator to verify the possible survivor before approving"), false
 	}
 	if err != nil {
 		return credentialRefusal(line, "the board answered but its bridge credential could not be saved",
@@ -332,6 +351,36 @@ func (c *bridgeCredentialCall) finishUnknownNonce(line []byte) ([]byte, bool) {
 		return custodyReadRefusal(line, err), false
 	}
 	return rejectedMailboxRefusal(line, record), false
+}
+
+func definiteReplacementRefusal(code string) bool {
+	// These decisions reject the register at admission or before the fold
+	// can create a seat. Other failures keep the staged name for retry.
+	switch code {
+	case "E_TOO_LARGE", "E_BAD_ARG", "E_BAD_KIND", "E_NAME_TAKEN", "E_SERVICE_ADDRESS":
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *bridgeCredentialCall) finishRefusedReplacement(line []byte, failure credentialFailure) ([]byte, bool) {
+	_, err := c.store.change(func(current *bridgeCredential) (bool, error) {
+		if !c.matchesStagedReplacement(current) {
+			return false, errors.New("replacement changed before its refusal arrived")
+		}
+		current.Replacement.CanChangeName = true
+		return true, nil
+	})
+	if err != nil {
+		return custodyReadRefusal(line, err), false
+	}
+	message := "the board refused the replacement registration"
+	detail := []byte(failure.Message)
+	if failure.Message != "" && !credentialLiteralIn(detail, c.nonce) && !credentialLiteralIn(detail, c.rejectedNonce) {
+		message += " (" + failure.Message + ")"
+	}
+	return credentialRefusal(line, message, "correct the input and call register with a valid new name and no nonce"), false
 }
 
 func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token string) ([]byte, bool) {
@@ -386,10 +435,14 @@ func (c *bridgeCredentialCall) savedReceipt(current *bridgeCredential, id, token
 }
 
 func (c *bridgeCredentialCall) matchesReplacement(current *bridgeCredential, id string) bool {
+	return c.matchesStagedReplacement(current) &&
+		id != current.Agent && possiblePriorMailbox(*current) != id
+}
+
+func (c *bridgeCredentialCall) matchesStagedReplacement(current *bridgeCredential) bool {
 	return current.NonceRejected && current.Nonce == c.rejectedNonce &&
 		current.Agent == c.savedAgent && current.ResumeID == c.resumeID &&
-		current.Replacement != nil && *current.Replacement == *c.replacement &&
-		id != current.Agent && possiblePriorMailbox(*current) != id
+		current.Replacement != nil && *current.Replacement == *c.replacement
 }
 
 func (c *bridgeCredentialCall) matchesMerge(proof *core.ResumeMergeProof, id string) bool {

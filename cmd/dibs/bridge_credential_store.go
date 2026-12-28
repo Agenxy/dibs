@@ -38,8 +38,10 @@ type bridgeCredential struct {
 }
 
 type bridgeMailboxReplacement struct {
-	Name  string `json:"name"`
-	Nonce string `json:"nonce"`
+	Name          string `json:"name"`
+	Nonce         string `json:"nonce"`
+	Attempt       uint64 `json:"attempt,omitempty"`
+	CanChangeName bool   `json:"can_change_name,omitempty"`
 }
 
 type bridgeCredentialStore struct {
