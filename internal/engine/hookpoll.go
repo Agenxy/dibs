@@ -656,6 +656,10 @@ func (e *Engine) mailPresentationLine(m *core.Message, now time.Time, budget *in
 	if age := waitedFor(m.SentAt, now); age != "" {
 		waited = ", waiting " + age
 	}
+	if session := e.visibleClaudeRelaySession(m); session != "" {
+		// Presenting the whole notice consumes it, so the target goes with it.
+		waited += ", claude_relay_session " + session
+	}
 	// The quote budget is shared across the complete digest, not per message.
 	body, complete := e.quoteText(m.Serial, m.Body, budget)
 	if body != "" {

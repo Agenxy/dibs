@@ -13,6 +13,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   capacity, displacement, adoption and retention decisions stay unchanged.
 - A managed bridge can save an explicitly supplied replacement token once the
   board confirms it belongs to the bridge's saved seat.
+- A Claude Desktop relay seat's wake names the session its notice is for. Before,
+  the wake showed the whole notice without it, so the relay could not pass it on.
 
 ## [0.0.54] - 2026-12-28
 
