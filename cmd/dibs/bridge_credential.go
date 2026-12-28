@@ -26,6 +26,7 @@ import (
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/mcp"
+	"github.com/agenxy/dibs/internal/paths"
 )
 
 const (
@@ -473,7 +474,12 @@ func custodyReadRefusal(line []byte, err error) []byte {
 		return credentialRefusal(line, "this session's saved mailbox belongs to a different board",
 			"select the mailbox's original board and retry your call")
 	}
-	return credentialRefusal(line, "cannot read bridge credential custody", resumeBridgeHint)
+	if errors.Is(err, paths.ErrNonceScopeBusy) {
+		return credentialRefusal(line, "other sessions are using this computer's credential cache; "+
+			"this call was not sent to the board", "repeat exactly the same call")
+	}
+	return credentialRefusal(line, "cannot read this computer's credential cache; this call was not sent to the board",
+		"repeat the same call once; if it is refused again, run dibs doctor")
 }
 
 func (in bridgeCredentialInput) authenticateChild(

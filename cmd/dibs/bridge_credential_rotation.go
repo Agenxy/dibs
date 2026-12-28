@@ -48,10 +48,18 @@ func (in bridgeCredentialInput) rememberEarlierExplicitCustody(call bridgeCreden
 	return err
 }
 
+func (r *bridgeCredential) rotationDue(activation string) bool {
+	return r.RotateOnAttach && r.Rotation == nil && r.Agent != "" &&
+		r.Token != "" && r.Transport == activation && r.ResumeID == ""
+}
+
 func (s bridgeCredentialStore) stageCredentialRotation(activation string) (bridgeCredential, error) {
+	record, err := s.read()
+	if err != nil || !record.rotationDue(activation) {
+		return record, err
+	}
 	return s.change(func(record *bridgeCredential) (bool, error) {
-		if !record.RotateOnAttach || record.Rotation != nil || record.Agent == "" ||
-			record.Token == "" || record.Transport != activation || record.ResumeID != "" {
+		if !record.rotationDue(activation) {
 			return false, nil
 		}
 		token, nonce := mintNonce(), mintNonce()
