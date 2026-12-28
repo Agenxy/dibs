@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Mailbox-capacity checks visit only the recipient's retained messages, using
+  a rebuildable in-memory membership index. Long-history starts and offline
+  checks no longer scan every other mailbox for each historical send. Existing
+  capacity, displacement, adoption and retention decisions stay unchanged.
+
 ## [0.0.54] - 2026-12-28
 
 ### Added

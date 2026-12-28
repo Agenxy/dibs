@@ -117,10 +117,12 @@ func assertCompactionPreservesState(t *testing.T, path string, want *core.State,
 }
 
 // derivedStateFields are the unexported fields the snapshot drops ON PURPOSE:
-// caches rebuilt from the encoded fields on first use, which no op leaves
-// behind (see core.mailIndex). Anything else unexported is state the
-// snapshot would lose.
-var derivedStateFields = map[string]bool{"State.mailIdx": true}
+// caches rebuilt from encoded fields on first use. The sorted idle mail index
+// is discarded by each op; recipient membership survives ops, is maintained by
+// membership helpers, and is verified against a fresh rebuild at every trusted
+// read in core tests. Neither is coordination state. Anything else unexported
+// is state the snapshot would lose.
+var derivedStateFields = map[string]bool{"State.mailIdx": true, "State.recipientIdx": true}
 
 // The snapshot carries core.State through gob, which encodes exported fields
 // and nothing else. A field gob cannot carry would be lost at the first
