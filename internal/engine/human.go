@@ -366,6 +366,10 @@ func (e *Engine) RepairHumanProcess(ctx context.Context) {
 // produce no ops while reading, so without this the sweep would eventually mark
 // them stale and release any agent they own out from under them mid-read.
 func (e *Engine) HumanTouch(ctx context.Context) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityHumanWrite); err != nil {
+		slog.Debug("legacy browser liveness refresh refused", "err", err)
+		return
+	}
 	e.human.mu.Lock()
 	tok := e.human.token
 	e.human.mu.Unlock()

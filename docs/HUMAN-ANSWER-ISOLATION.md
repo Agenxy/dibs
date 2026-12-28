@@ -399,8 +399,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.RevokePermissionByHuman` | B1 | Same ingress for revocation. |
 | `engine.Engine.SetQueueOrderLockByHuman` | B1 | Tokenless permission mutation. |
 | `engine.Engine.SetQueueOrderLock` | B1 | Auth/read boundary rejects saved human bearer; C permission remains. |
-| `engine.Engine.RelocateByHuman` | B2 | Final op covered; earlier relocation planning still unqualified. |
-| `engine.Engine.Relocate` | B2 | Same prework limitation for a saved bearer. |
+| `engine.Engine.RelocateByHuman` | B2-WIRED | Admission before writer entry and relocation planning. |
+| `engine.Engine.Relocate` | B2-WIRED | Resolve the bearer on the writer and admit before permission and relocation planning. |
 | `engine.Engine.HumanAgent` | FACTORY | Retained for recipient creation; B2 gates remaining authority exports. |
 | `engine.Engine.HumanIdentity` | OBSERVE | Does not create an identity or prove authority. |
 | `engine.Engine.HumanBindingHealth` | OBSERVE | Readiness and aggregate counts only. |
@@ -408,7 +408,7 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.AgentNamesAndHuman` | OBSERVE | Presentation labels, not proof. |
 | `engine.Engine.HumanRelays` | OBSERVE | Relay count, not authority. |
 | `engine.Engine.HumanUploadLimits` | OBSERVE | Configuration limits only. |
-| `engine.Engine.HumanTouch` | B2 | Browser attribution/activity path. |
+| `engine.Engine.HumanTouch` | B2-WIRED | Admission before legacy browser liveness refresh. With protection on, `GET /api/me` still answers, but an old browser session no longer keeps the person present, so agents they own can expire. C must give the trusted helper its own liveness path. |
 | `engine.Engine.HumanPutBlob` | B2-WIRED | Admission before blob/file work. |
 | `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
 | `engine.Engine.NativeHumanQueue` | B2-WIRED | Fixed native-read admission before writer/query and queue projection. |

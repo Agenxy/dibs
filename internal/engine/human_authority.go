@@ -72,7 +72,7 @@ func (e *Engine) admitHumanAuthorityOpLocked(op *core.Op) error {
 	case core.OpHostCredentialAdd, core.OpHostCredentialRevoke:
 		action = core.HumanAuthorityHostCredential
 	case core.OpGrantRole, core.OpGrantPermission, core.OpRevokePermission,
-		core.OpRelocateByHuman, core.OpServiceAdd, core.OpServiceRevoke:
+		core.OpRelocate, core.OpRelocateByHuman, core.OpServiceAdd, core.OpServiceRevoke:
 		action = core.HumanAuthorityAdministration
 	}
 	return e.admitHumanAuthorityActorLocked(e.state.AgentByToken(op.Token), action)
