@@ -72,13 +72,15 @@ type recoveryStdio struct {
 	refuse             atomic.Bool
 	registers          atomic.Int64
 	forwardedRegisters atomic.Int64
+	registerScope      atomic.Value
 	session            atomic.Value
 	thread             string
 }
 
 type recoveryResumeReply struct {
-	code  string
-	agent string
+	code    string
+	agent   string
+	message string
 }
 
 const recoveryFixtureThread = "01a10520-0000-7000-8000-000000000010"
@@ -141,6 +143,7 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 		resume := bytes.Contains(b, []byte(`"name":"resume"`))
 		if register {
 			f.forwardedRegisters.Add(1)
+			f.registerScope.Store(wire.Params.Meta.Session)
 		}
 		if register && f.dropBeforeRegister.Swap(false) || resume && f.dropBeforeResume.Swap(false) {
 			w.WriteHeader(http.StatusBadGateway) // the board never received the call
@@ -176,8 +179,9 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 				old.Header().Del(mcp.DaemonBuildHeader)
 			}
 			if captureResume {
+				failure := readCredentialFailure(old.Body.Bytes())
 				f.resumeReply.Store(recoveryResumeReply{
-					code: readCredentialFailure(old.Body.Bytes()).Code, agent: agentIDIn(old.Body.Bytes()),
+					code: failure.Code, message: failure.Message, agent: agentIDIn(old.Body.Bytes()),
 				})
 			}
 			for key, values := range old.Header() {

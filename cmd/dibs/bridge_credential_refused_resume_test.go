@@ -57,6 +57,9 @@ func TestManagedMailboxRecoversFromRefusedResume(t *testing.T) {
 		if board.code != "E_BAD_NONCE" || board.agent != "" {
 			t.Fatalf("real board reply for the unregistered nonce had code %q and agent %q", board.code, board.agent)
 		}
+		if !strings.Contains(board.message, "unknown nonce") {
+			t.Fatalf("the board no longer identifies the definitive unknown nonce: %q", board.message)
+		}
 		wire := marshalFixtureResult(t, resumed)
 		if bytes.Contains(wire, []byte(saved.Nonce)) {
 			t.Fatal("refused resume exposed its private nonce")
@@ -114,6 +117,19 @@ func TestManagedMailboxRecoversFromRefusedResume(t *testing.T) {
 		}
 		f.restart()
 		initializeRefusedResumeBridge(t, f)
+		// A refusal of a later attempt does not resolve the earlier lost
+		// reply. The stage still belongs to the original registration.
+		badRetry := custodyFixtureCall(t, f, "register", map[string]any{"name": newName, "kind": "invalid"})
+		if badRetry["code"] != "E_BAD_KIND" {
+			t.Fatal("fixture did not exercise a definitive refusal after the lost registration reply")
+		}
+		beforeChange := f.forwardedRegisters.Load()
+		const alternate = "incorrect-replacement-retry"
+		wrongName := custodyFixtureCall(t, f, "register", map[string]any{"name": alternate, "kind": "persistent"})
+		if wrongName["rpc_error"] == nil || f.forwardedRegisters.Load() != beforeChange ||
+			recoverySeatsByName(t, f, alternate) != 0 {
+			t.Fatal("a refusal erased the unresolved earlier registration")
+		}
 		replacement := custodyFixtureCall(t, f, "register", map[string]any{"name": newName, "kind": "persistent"})
 		if replacement["agent_id"] == nil || replacement["agent_id"] == oldID || replacement["token"] != nil ||
 			replacement["nonce"] != nil || replacement["credential_mode"] != "bridge" ||
@@ -157,6 +173,33 @@ func TestManagedMailboxRecoversFromRefusedResume(t *testing.T) {
 		}
 		verifyResumeAfterMerge(t, false, binary)
 	})
+}
+
+func TestRefusedMailboxReplacementCanCorrectRejectedName(t *testing.T) {
+	f := newRefusedResumeFixture(t, nil)
+	original := refuseFixtureMailbox(t, f)
+	tooLong := strings.Repeat("x", core.DefaultLimits().MaxNameBytes+1)
+	rejected := custodyFixtureCall(t, f, "register", map[string]any{"name": tooLong, "kind": "persistent"})
+	if !bytes.Contains(marshalFixtureResult(t, rejected), []byte("name exceeds")) ||
+		recoverySeatsByName(t, f, tooLong) != 0 {
+		t.Fatal("the real board did not reject the replacement name before creating an agent")
+	}
+	staged := savedRecoveryCredential(t, f, original.Name)
+	scope := f.registerScope.Load()
+	if staged.Replacement == nil || staged.Replacement.Nonce == "" || staged.Nonce != original.Nonce || scope == nil {
+		t.Fatal("the refused attempt did not keep its original binding and staged nonce")
+	}
+	const corrected = "corrected-replacement"
+	accepted := custodyFixtureCall(t, f, "register", map[string]any{"name": corrected, "kind": "persistent"})
+	if accepted["credential_mode"] != "bridge" || accepted["token"] != nil || accepted["nonce"] != nil ||
+		recoverySeatsByName(t, f, corrected) != 1 || recoverySeatsByName(t, f, tooLong) != 0 {
+		t.Fatalf("valid replacement name did not create exactly one managed seat: %q", recoveryRefusalHint(accepted))
+	}
+	if got := savedRecoveryCredential(t, f, corrected); got.Nonce != staged.Replacement.Nonce ||
+		f.registerScope.Load() != scope {
+		t.Fatal("a corrected name changed the recovery nonce or registration scope")
+	}
+	assertCustodyCall(t, custodyFixtureCall(t, f, "check_in", map[string]any{}), true)
 }
 
 func TestRefusedMailboxReplacementRequiresPrimaryBridge(t *testing.T) {
@@ -398,6 +441,18 @@ func verifyResumeAfterMerge(t *testing.T, oldServer bool, oldBridge string) {
 		}
 		if after := savedRecoveryCredential(t, f, "old-worker"); after.Agent != source || after.Nonce != saved.Nonce {
 			t.Fatal("mixed versions committed a different seat")
+		}
+		if oldServer {
+			hint := recoveryRefusalHint(resumed)
+			if !strings.Contains(hint, "register") || !strings.Contains(hint, "explicit token") ||
+				!strings.Contains(hint, survivor) {
+				t.Fatalf("no actionable fallback for the older server's unproved merge: %q", hint)
+			}
+			explicit := custodyFixtureCall(t, f, "register", map[string]any{"name": "merge-fallback-worker"})
+			if explicit["agent_id"] == nil || explicit["agent_id"] == survivor || explicit["token"] == nil {
+				t.Fatal("the older-server fallback could not obtain an independent explicit seat")
+			}
+			assertCustodyCall(t, custodyFixtureCall(t, f, "check_in", map[string]any{"token": explicit["token"]}), true)
 		}
 		return
 	}
