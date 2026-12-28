@@ -27,7 +27,7 @@ func TestHumanAuthorityBrowserHelperCallersAreClassified(t *testing.T) {
 	assertHumanAuthorityHelperCallers(t, map[string][]string{
 		"godViewAuthorized":          {"authGate.wrap"},
 		"adminHash":                  {"authGate.godViewAuthorized", "authGate.wrap", "authGate.checkAdmin"},
-		"checkAdmin":                 {"humanAPI.enrollManual", "authGate.wrap"},
+		"checkAdmin":                 {"humanAPI.enroll", "authGate.wrap"},
 		"mintBootstrap":              {"authGate.presenceBootstrap", "authGate.wrap"},
 		"redeemBootstrap":            {"authGate.wrap"},
 		"sessionCookieName":          {"authGate.holdsPageKey", "authGate.validSession", "authGate.wrap"},

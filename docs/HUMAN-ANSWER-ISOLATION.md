@@ -506,7 +506,7 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.authGate.validSession` | HELPER | Exact callers: `browsableWithSession`, `boardPageSession`, `godViewAuthorized`; private root/events admit before this can prune expired sessions. |
 | `dibd.authGate.godViewAuthorized` | HELPER | Exact caller: `wrap`, including its stream revalidator; the wrapper selects the action before credential reads. Activation C must close old streams. |
 | `dibd.authGate.presenceBootstrap` | HELPER | Exact caller: row-10 `wrap`, before a prompt; presence is not independent custody. |
-| `dibd.authGate.checkAdmin` | HELPER | Exact callers: row-02 `humanAPI.enrollManual` and row-10 `wrap`; share password verification without a second/bootstrap-only admission. |
+| `dibd.authGate.checkAdmin` | HELPER | Exact callers: row-02 `humanAPI.enroll` and row-10 `wrap`; share password verification without a second/bootstrap-only admission. |
 | `dibd.authGate.cliAdminAccess` | HELPER | Exact callers: `serveCLIAdminSession`, `authorizeCLIAdminOperation`, both under the wrapper's row-10 boundary. |
 | `dibd.authGate.openCLIAdminSession` | HELPER | Exact caller: `serveCLIAdminSession`, under row 10 before presence or token issuance. |
 | `dibd.authGate.serveCLIAdminSession` | HELPER | Exact caller: `wrap`; POST/HEAD/DELETE refuse under row 10 before reading/changing sessions. |
