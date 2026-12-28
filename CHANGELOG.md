@@ -16,6 +16,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A start with a long mail history is several times faster: mailbox-capacity
+  checks scan retained messages once instead of rebuilding the global sorted
+  mail index for each send during admission and ledger replay.
+  Historical debt, read-watermark and displacement rules stay unchanged.
 - `dibs admin lock` removes its local CLI session even if the daemon refuses
   revocation, and says clearly when server revocation is unconfirmed.
 - The stdio bridge gives safe retry advice when the TLS handshake times out

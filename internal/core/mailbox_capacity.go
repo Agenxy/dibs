@@ -101,7 +101,14 @@ func (l Limits) AcceptedDebtLimit() int {
 // UnreadMailboxMail uses recipient-specific delivery and ack evidence. Mail
 // transferred from another mailbox does not inherit that recipient's read.
 func (s *State) UnreadMailboxMail(m *Message, agent string) bool {
-	if m == nil || m.Terminal() || !s.capacityMail(m, agent) {
+	if m == nil {
+		return false
+	}
+	return unreadMailboxMessage(m, s.capacityMail(m, agent))
+}
+
+func unreadMailboxMessage(m *Message, readable bool) bool {
+	if m.Terminal() || !readable {
 		return false
 	}
 	if m.Type == MsgNotify {
@@ -116,15 +123,27 @@ func (s *State) UnreadMailboxMail(m *Message, agent string) bool {
 func (s *State) legacyMailboxDepth(agent string) int {
 	n := 0
 	for _, m := range s.MailTo(agent) {
-		if m.To == agent && (m.acceptedQueueDebt() || (s.capacityMail(m, agent) && !m.Terminal() && !m.FYIPresented())) {
+		if m.To == agent && mailboxDepthMessage(m, s.capacityMail(m, agent), false) {
 			n++
 		}
 	}
 	return n
 }
 
+func mailboxDepthMessage(m *Message, readable, unreadOnly bool) bool {
+	if unreadOnly {
+		return unreadMailboxMessage(m, readable)
+	}
+	// Historical accepted debt counts even below the reader watermark.
+	return m.acceptedQueueDebt() || (readable && !m.Terminal() && !m.FYIPresented())
+}
+
 func (s *State) capacityMail(m *Message, agent string) bool {
-	return m.To == agent && (m.Serial >= s.mailFloor(agent) || s.adoptedFor(m, agent))
+	return s.capacityMailAtFloor(m, agent, s.mailFloor(agent))
+}
+
+func (s *State) capacityMailAtFloor(m *Message, agent string, floor uint64) bool {
+	return m.To == agent && (m.Serial >= floor || s.adoptedFor(m, agent))
 }
 
 // FYIPresented reports a recorded announcement or recipient delivery. An
@@ -139,23 +158,34 @@ func (s *State) capacityDisplacement(op *Op) (*Message, bool) {
 }
 
 func (s *State) capacityDisplacementWithLimit(op *Op, limit int) (*Message, bool) {
-	full := s.sendMailboxDepth(op) >= limit
-	var oldest *Message
-	fyis := 0
+	// Admission and historical replay need counts and minima, not the sorted
+	// global mail index. Rebuilding it after every send dominated replay (#998).
+	floor := s.mailFloor(op.To)
+	var oldest, oldestUnread *Message
+	depth, fyis := 0, 0
 	for _, m := range s.Messages {
-		if !s.capacityMail(m, op.To) || m.Type != MsgNotify || (m.State != MsgStatePending && m.State != MsgStateDelivered) {
+		if m.To != op.To {
+			continue
+		}
+		readable := s.capacityMailAtFloor(m, op.To, floor)
+		if mailboxDepthMessage(m, readable, op.MailboxUnreadOnly) {
+			depth++
+		}
+		if !pendingCapacityFYI(m, readable) {
 			continue
 		}
 		fyis++
-		if full && m.FYIPresented() {
-			continue
-		} // giving up an exempt FYI frees no capacity
-		if oldest == nil || m.Serial < oldest.Serial {
-			oldest = m
+		oldest = olderCapacityMail(oldest, m)
+		if !m.FYIPresented() {
+			oldestUnread = olderCapacityMail(oldestUnread, m)
 		}
 	}
-	if full {
-		return oldest, oldest == nil
+	if op.MailboxUnreadOnly {
+		depth -= s.supersededUnreadDepth(op, floor)
+	}
+	if depth >= limit {
+		// Giving up an already-presented FYI frees no unread capacity.
+		return oldestUnread, oldestUnread == nil
 	}
 	// Exempt FYIs have a separate retention bound. New FYIs may replace their
 	// oldest sibling without consuming an ask's admission budget.
@@ -165,14 +195,22 @@ func (s *State) capacityDisplacementWithLimit(op *Op, limit int) (*Message, bool
 	return nil, false
 }
 
-func (s *State) sendMailboxDepth(op *Op) int {
-	if !op.MailboxUnreadOnly {
-		return s.legacyMailboxDepth(op.To)
+func pendingCapacityFYI(m *Message, readable bool) bool {
+	return readable && m.Type == MsgNotify && (m.State == MsgStatePending || m.State == MsgStateDelivered)
+}
+
+func olderCapacityMail(oldest, candidate *Message) *Message {
+	if oldest == nil || candidate.Serial < oldest.Serial {
+		return candidate
 	}
-	depth := s.mailboxCounts(op.To).Depth
+	return oldest
+}
+
+func (s *State) supersededUnreadDepth(op *Op, floor uint64) int {
+	depth := 0
 	for _, serial := range op.Supersedes {
-		if s.UnreadMailboxMail(s.Messages[serial], op.To) {
-			depth--
+		if m := s.Messages[serial]; m != nil && unreadMailboxMessage(m, s.capacityMailAtFloor(m, op.To, floor)) {
+			depth++ // Preserve each recorded occurrence, including duplicates.
 		}
 	}
 	return depth
