@@ -343,7 +343,9 @@ func TestRefusedMailboxReplacementWakeFollowsAuthenticatedSession(t *testing.T) 
 
 	// Adoption moves mail. An ordinary authenticated check-in claims the
 	// now-stale holder's thread through the existing session admission.
-	assertCustodyCall(t, custodyFixtureCall(t, f, "check_in", map[string]any{}), true)
+	checkpoint := custodyFixtureCall(t, f, "check_in", map[string]any{})
+	assertCustodyCall(t, checkpoint, true)
+	expectAdoptionCheckInHint(t, string(marshalFixtureResult(t, checkpoint["agent_updates"])))
 	assertRecoveryWakeStanding(t, f, oldToken, heirToken, true)
 	sendRecoveryQuestion(t, f, lead["token"], heirID, "new-owner wake after check-in")
 	expectOneRecoveryWake(t, lines, "new-owner wake after check-in")

@@ -88,6 +88,8 @@ func TestUnstampedFallbackUsesExistingCoordinatorAdoption(t *testing.T) {
 	if moved["state"] != "approved" || moved["messages"] != float64(1) {
 		t.Fatal("coordinator did not approve moving the saved mail")
 	}
+	inbox := f.call("inbox", map[string]any{"token": explicit["token"]})
+	expectAdoptionCheckInHint(t, string(marshalFixtureResult(t, inbox["agent_updates"])))
 	read := f.call("read_mail", map[string]any{"token": explicit["token"], "msg_serial": oldMail["msg_serial"]})
 	if !strings.Contains(string(marshalFixtureResult(t, read)), mailBody) {
 		t.Fatal("replacement's explicit credential cannot read the adopted mail")
@@ -119,8 +121,6 @@ func approveCustodyAdoption(t *testing.T, f *recoveryStdio, old string, heirToke
 	})
 	assertCustodyCall(t, answer, true)
 	expectAdoptionCheckInHint(t, answer["adopt_note"])
-	inbox := heirCall("inbox", map[string]any{})
-	expectAdoptionCheckInHint(t, string(marshalFixtureResult(t, inbox["agent_updates"])))
 	return answer
 }
 
