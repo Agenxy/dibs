@@ -53,6 +53,44 @@ func CheckDirectoryBoundary(dir string) error {
 	return privateDirectoryAccess(dir, f, info)
 }
 
+// EnsurePrivateDirectoryLeaf checks an existing private directory or creates
+// only its final component under an existing, trusted parent.
+func EnsurePrivateDirectoryLeaf(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return errors.New("choose an absolute path for the private directory")
+	}
+	dir = filepath.Clean(dir)
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		return CheckDirectoryBoundary(dir)
+	}
+	if err := createPrivateDirectoryLeaf(dir); err != nil {
+		return err
+	}
+	return CheckDirectoryBoundary(dir)
+}
+
+func createPrivateDirectoryLeaf(dir string) error {
+	parent, err := trustedPath(filepath.Dir(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("private directory parent is missing: %w; prepare it with mkdir -p -m 700 %s",
+			err, literalPath(filepath.Dir(dir)))
+	}
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	// A concurrent creator may have won. The caller rechecks the leaf
+	// without following a symlink, regardless of who created it.
+	if err := root.Mkdir(filepath.Base(dir), 0o700); !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return nil
+}
+
 func privateDirectoryAccess(dir string, f *os.File, info os.FileInfo) error {
 	if info.Mode().Perm() != 0o700 {
 		return directoryModeError(dir)

@@ -28,6 +28,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Codex plugin installation verifies the receipt from stdout and displays
   stderr diagnostics separately. A Codex warning no longer rolls back a
   successful install.
+- `dibs backup custody init --dir` creates a missing private directory under
+  an existing trusted parent and gives corrective commands for unsafe or
+  occupied destinations.
 
 ### Changed
 

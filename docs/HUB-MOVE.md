@@ -600,6 +600,11 @@ recovery age identity and a separate restore-signing custodian out of the
 hub and archive storage accounts. Run the custodian commands as the
 operator of the offline custody computer. The custody directory is
 private, dedicated to this issuer, and separate from all board directories.
+If the directory is missing, `init` creates it with mode `0700` under an
+existing parent with trusted ownership and permissions. Create missing
+parent directories yourself. An existing custody directory must be a real,
+empty directory owned by your account with mode `0700`. To inspect an
+initialized custodian, use `dibs backup custody status --dir DIR`.
 
 ```console
 dibs backup custody init --dir /absolute/offline-custodian
