@@ -7,11 +7,14 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -26,7 +29,10 @@ func TestHumanAuthorityProtectedReadRoutePayloads(t *testing.T) {
 		repo       = "/fixture/matching-project"
 		senderName = "fixture-observer-sender"
 	)
-	eng, blobs, handler := protectedBrowserPrivateFixture(t, func(mux *http.ServeMux) {
+	var requests observerRequestHistory
+	eng, blobs, handler := protectedBrowserFixtureWithHistory(t, func(legacy *engine.Engine) {
+		requests = seedObserverRequests(t, legacy)
+	}, func(mux *http.ServeMux) {
 		registerGuestStatus(mux, invites.NewPublicEndpoint(invites.EndpointInfo{
 			URL: origin, Mode: "tls", Stability: "stable",
 		}))
@@ -40,9 +46,10 @@ func TestHumanAuthorityProtectedReadRoutePayloads(t *testing.T) {
 		t.Fatal("fixture could not create the board's human identity:", err)
 	}
 	markers := seedObserverPrivateMail(t, eng, senderName)
+	maps.Copy(markers, requests.privateMarkers(t, eng, human))
 	for _, tc := range []struct{ path, key, want string }{
 		{"/api/board", "agents", senderName},
-		{"/api/traffic", "traffic", `"question":1`},
+		{"/api/traffic", "traffic", `"question":3`},
 		{"/api/matching", "repo", repo},
 		{"/api/guest-status", "public_origin", origin},
 		{"/api/transfer-status", "public_origin", origin},
@@ -135,6 +142,155 @@ func seedObserverPrivateMail(t *testing.T, eng *engine.Engine, sender string) ma
 		"attachment content (base64)": base64.StdEncoding.EncodeToString([]byte(content)),
 		"attachment handle":           id, "agent token": token, "recovery nonce": nonce,
 	}
+}
+
+type observerMailCase struct {
+	serial uint64
+	state  string
+	fields map[string]string
+}
+
+type observerRequestHistory struct {
+	mail     []observerMailCase
+	comments map[string]string
+}
+
+func seedObserverRequests(t *testing.T, eng *engine.Engine) observerRequestHistory {
+	t.Helper()
+	ctx := t.Context()
+	human, _, err := eng.HumanAgent(ctx)
+	if err != nil || human == "" {
+		t.Fatal("fixture failed to open the human mailbox:", err)
+	}
+	do := func(op *core.Op) core.Result {
+		t.Helper()
+		res, err := eng.Do(ctx, op)
+		if err != nil {
+			t.Fatalf("fixture %s %s: %v", op.Kind, op.Disposition, err)
+		}
+		return res
+	}
+	sender, _ := do(&core.Op{Kind: core.OpRegister, Name: "request-fixture-sender", Nonce: "request-fixture-sender-nonce"})["token"].(string)
+	worker := do(&core.Op{Kind: core.OpRegister, Name: "request-fixture-worker", Nonce: "request-fixture-worker-nonce"})
+	workerID, _ := worker["agent_id"].(string)
+	workerToken, _ := worker["token"].(string)
+	if sender == "" || workerID == "" || workerToken == "" {
+		t.Fatal("fixture failed to register request participants")
+	}
+	send := func(to, kind, body string, choices, milestones []string) uint64 {
+		t.Helper()
+		out := do(&core.Op{
+			Kind: core.OpSendMessage, Token: sender, To: to, MsgType: kind,
+			Body: body, Choices: choices, Milestones: milestones,
+		})
+		serial, _ := out["msg_serial"].(uint64)
+		if serial == 0 {
+			t.Fatalf("fixture %s did not record a serial", kind)
+		}
+		return serial
+	}
+	history := observerRequestHistory{comments: make(map[string]string)}
+	for _, phase := range []string{"open", "closed"} {
+		mark := func(field string) string { return "observer-private-" + phase + "-" + field + "-8a52" }
+		milestone, progress, artifact := mark("milestone"), mark("progress"), mark("artifact")
+		reason, review := mark("work-reason"), mark("review")
+		work := send(workerID, core.MsgRequest, reason, nil, []string{milestone})
+		do(&core.Op{Kind: core.OpRespond, Token: workerToken, MsgSerial: work, Disposition: "approve", Body: mark("approval")})
+		do(&core.Op{
+			Kind: core.OpRespond, Token: workerToken, MsgSerial: work, Disposition: "progress",
+			Milestone: 1, Body: progress, Deliverable: "/fixture/" + artifact,
+		})
+		do(&core.Op{Kind: core.OpRespond, Token: sender, MsgSerial: work, Disposition: "flag", Milestone: 1, Body: review})
+		workFields := map[string]string{
+			"work reason": reason, "approval text": mark("approval"), "milestone": milestone,
+			"progress text": progress, "progress artifact": artifact, "review text": review,
+		}
+		workState := core.MsgStateApproved
+		if phase == "closed" {
+			deliverable, doneText := mark("deliverable"), mark("done-text")
+			do(&core.Op{
+				Kind: core.OpRespond, Token: workerToken, MsgSerial: work,
+				Disposition: "done", Body: doneText, Deliverable: "/fixture/" + deliverable,
+			})
+			workState = core.MsgStateDone
+			workFields["deliverable"], workFields["done text"] = deliverable, doneText
+		}
+		history.mail = append(history.mail, observerMailCase{work, workState, workFields})
+
+		userReason, comment := mark("user-request-reason"), mark("no-decision-comment")
+		ask := send(human, core.MsgRequest, userReason, nil, nil)
+		if err := eng.AnswerAsHuman(ctx, ask, "comment", comment); err != nil {
+			t.Fatal("fixture failed to comment on the human request:", err)
+		}
+		history.comments[phase+" comment"] = fmt.Sprintf("Reply to request #%d (no decision):\n\n%s", ask, comment)
+		questionReason, first, second := mark("user-question-reason"), mark("choice-one"), mark("choice-two")
+		question := send(human, core.MsgQuestion, questionReason, []string{first, second}, nil)
+		askFields := map[string]string{"user request reason": userReason}
+		questionFields := map[string]string{"user question reason": questionReason, "first choice": first, "second choice": second}
+		askState, questionState := core.MsgStatePending, core.MsgStatePending
+		if phase == "closed" {
+			denial := mark("human-denial")
+			if err := eng.AnswerAsHuman(ctx, ask, "deny", denial); err != nil {
+				t.Fatal("fixture failed to close the human request:", err)
+			}
+			if err := eng.AnswerAsHuman(ctx, question, "answer", first); err != nil {
+				t.Fatal("fixture failed to close the human question:", err)
+			}
+			askFields["human denial reason"] = denial
+			askState, questionState = core.MsgStateDenied, core.MsgStateAnswered
+		}
+		history.mail = append(history.mail, observerMailCase{ask, askState, askFields},
+			observerMailCase{question, questionState, questionFields})
+	}
+	for _, action := range []struct{ disposition, state, token string }{
+		{"decline", core.MsgStateDeclined, workerToken},
+		{"deny", core.MsgStateDenied, workerToken},
+		{"withdraw", core.MsgStateWithdrawn, sender},
+	} {
+		body := "observer-private-" + action.disposition + "-reason-8a52"
+		serial := send(workerID, core.MsgRequest, "fixture request for "+action.disposition, nil, nil)
+		do(&core.Op{Kind: core.OpRespond, Token: action.token, MsgSerial: serial, Disposition: action.disposition, Body: body})
+		history.mail = append(history.mail, observerMailCase{serial, action.state,
+			map[string]string{action.disposition + " reason": body}})
+	}
+	return history
+}
+
+func (h observerRequestHistory) privateMarkers(t *testing.T, eng *engine.Engine, human string) map[string]string {
+	t.Helper()
+	all, err := eng.AllMessages(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := all["messages"].([]*core.Message)
+	markers := make(map[string]string)
+	for _, fixture := range h.mail {
+		index := slices.IndexFunc(messages, func(m *core.Message) bool { return m.Serial == fixture.serial })
+		if index < 0 || messages[index].State != fixture.state {
+			t.Fatalf("fixture mail %d was not replayed in state %q", fixture.serial, fixture.state)
+		}
+		envelope, err := json.Marshal(messages[index])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for field, marker := range fixture.fields {
+			if !bytes.Contains(envelope, []byte(marker)) {
+				t.Fatalf("fixture mail %d is missing its %s", fixture.serial, field)
+			}
+			markers[fmt.Sprintf("%s (%d %s)", field, fixture.serial, fixture.state)] = marker
+		}
+	}
+	for field, body := range h.comments {
+		if !slices.ContainsFunc(messages, func(m *core.Message) bool {
+			return m.Type == core.MsgNotify && m.From == human && m.Body == body
+		}) {
+			t.Fatalf("fixture is missing the human's %s", field)
+		}
+		// The projection may drop the standard comment prefix.
+		_, text, _ := strings.Cut(body, "\n\n")
+		markers[field] = text
+	}
+	return markers
 }
 
 func TestHumanAuthorityProtectedLogsRefuseAdministration(t *testing.T) {

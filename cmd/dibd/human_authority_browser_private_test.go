@@ -36,6 +36,11 @@ func (s *browserAuthorityBlobs) Read(id string) ([]byte, error) {
 
 func protectedBrowserPrivateFixture(t *testing.T, register ...func(*http.ServeMux)) (*engine.Engine, *browserAuthorityBlobs, http.Handler) {
 	t.Helper()
+	return protectedBrowserFixtureWithHistory(t, nil, register...)
+}
+
+func protectedBrowserFixtureWithHistory(t *testing.T, seed func(*engine.Engine), register ...func(*http.ServeMux)) (*engine.Engine, *browserAuthorityBlobs, http.Handler) {
+	t.Helper()
 	isolateAuthorityContractHome(t)
 	useFastRequestPasswordHash(t)
 	dir := t.TempDir()
@@ -55,8 +60,30 @@ func protectedBrowserPrivateFixture(t *testing.T, register ...func(*http.ServeMu
 	}
 	store := &browserAuthorityBlobs{Store: blobs}
 	state := core.NewState(boardID, core.DefaultLimits())
+	var history []core.Event
+	if seed != nil {
+		// Historical human comments must be written through the real OFF-mode
+		// ingress before the protected process replays them.
+		t.Setenv("DIBS_NOTIFY", "off")
+		func() {
+			legacy := engine.New(state, log, nil)
+			legacy.SetBlobs(store)
+			legacy.SetHumanNotifier(noHubHumanScreen{t: t})
+			ctx, cancel := context.WithCancel(t.Context())
+			go legacy.Run(ctx)
+			defer func() { cancel(); <-legacy.Done() }()
+			seed(legacy)
+		}()
+		state = core.NewState(boardID, core.DefaultLimits())
+		log.OnEvents = func(events []core.Event) { history = append(history, events...) }
+		_, err := log.Replay(state)
+		log.OnEvents = nil
+		if err != nil {
+			t.Fatal("replay browser fixture history:", err)
+		}
+	}
 	eng := humanauthoritytest.NewEngine(state, log, nil,
-		core.HumanAuthorityPolicy{Protected: true, BoardID: boardID, Generation: 1})
+		core.HumanAuthorityPolicy{Protected: true, BoardID: boardID, Generation: 1}, history)
 	eng.SetBlobs(store)
 	eng.SetHumanNotifier(noHubHumanScreen{t: t})
 	ctx, cancel := context.WithCancel(t.Context())
