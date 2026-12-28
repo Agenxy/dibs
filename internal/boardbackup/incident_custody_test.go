@@ -118,6 +118,28 @@ func TestIncidentCustodyInitRefusesUnsafeOrOccupiedDirectories(t *testing.T) {
 	}
 }
 
+func TestIncidentCustodyInitRetriesAnUnfinishedLock(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("offline custody requires private Unix storage")
+	}
+	t.Setenv(machineid.EnvOverride, "private-custodian-retry-fixture")
+	dir := t.TempDir()
+	lock := filepath.Join(dir, custodyLockName)
+	if err := os.WriteFile(lock, []byte("unrelated data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InitIncidentCustodian(dir); err == nil {
+		t.Fatal("init accepted a nonempty lock file")
+	}
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := InitIncidentCustodian(dir)
+	if err != nil || !status.Active {
+		t.Fatalf("init could not retry with an empty private lock: %v", err)
+	}
+}
+
 func TestIncidentCustodyColdTakeoverNeedsCurrentCheckpoint(t *testing.T) {
 	if !localtransport.Supported() {
 		t.Skip("offline custody requires private Unix storage")

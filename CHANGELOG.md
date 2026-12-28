@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `dibs backup custody init --dir` creates a missing private directory under
+  an existing trusted parent and gives corrective commands for unsafe or
+  occupied destinations.
+
 ## [0.0.53] - 2026-12-28
 
 ### Fixed

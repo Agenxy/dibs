@@ -19,7 +19,11 @@ func owned(os.FileInfo) bool      { return false }
 func CheckDir(string, bool) error { return errors.New(UnsupportedHint) }
 
 // CheckDirectoryBoundary has no supported private-directory implementation here.
-func CheckDirectoryBoundary(string) error            { return errors.New(UnsupportedHint) }
+func CheckDirectoryBoundary(string) error { return errors.New(UnsupportedHint) }
+
+// EnsurePrivateDirectoryLeaf has no supported private-directory implementation here.
+func EnsurePrivateDirectoryLeaf(string) error { return errors.New(UnsupportedHint) }
+
 func checkSocket(string) error                       { return errors.New(UnsupportedHint) }
 func verifyPeer(net.Conn) error                      { return errors.New(UnsupportedHint) }
 func Dial(context.Context, string) (net.Conn, error) { return nil, errors.New(UnsupportedHint) }
