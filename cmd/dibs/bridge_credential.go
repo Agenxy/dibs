@@ -458,6 +458,8 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 		return line, nil, nil
 	case record.Nonce == "" && token != bridgeCredentialValue:
 		return line, nil, nil // pre-custody explicit mode
+	case record.Agent == "" && token != "" && token != bridgeCredentialValue:
+		return line, nil, nil // no confirmed mailbox this token could stand in for
 	case token != "" && token != bridgeCredentialValue && !sameBridgeCredential(token, record.Token):
 		return nil, nil, credentialRefusal(line, "the supplied token differs from this bridge's credential",
 			"omit token, or use \""+bridgeCredentialValue+"\" with a cached schema")

@@ -78,7 +78,7 @@ func decodeManagedRecords(r io.Reader) (map[string]string, error) {
 		}
 		name, named := key.(string)
 		text, ok := value.(string)
-		if !named || !ok {
+		if !named || !ok && value != nil { // null reads as an empty string
 			return nil, damaged
 		}
 		if strings.HasPrefix(name, managedCredentialPrefix) || strings.HasPrefix(name, managedOwnerPrefix) {
