@@ -380,7 +380,8 @@ func (c *bridgeCredentialCall) finishRefusedReplacement(line []byte, failure cre
 	if failure.Message != "" && !credentialLiteralIn(detail, c.nonce) && !credentialLiteralIn(detail, c.rejectedNonce) {
 		message += " (" + failure.Message + ")"
 	}
-	return credentialRefusal(line, message, "correct the input and call register with a valid new name and no nonce"), false
+	hint := "correct the input and call register with a valid new name and no nonce"
+	return credentialRefusal(line, message, hint), false
 }
 
 func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token string) ([]byte, bool) {

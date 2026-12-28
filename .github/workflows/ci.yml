@@ -82,6 +82,8 @@ jobs:
         run: mise exec -- go build ./...
       - name: vet
         run: mise exec -- go vet ./...
+      - name: lint
+        run: mise exec -- golangci-lint run
       - name: compile real other-user IPC guard
         run: mise exec -- go test -race -c -o "$RUNNER_TEMP/dibs-local-uid.test" ./cmd/dibd
       - name: compile CLI fixture before privilege change

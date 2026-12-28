@@ -35,7 +35,7 @@ func identifyFile(path string) fileIdentity {
 	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
 		return id
 	}
-	id.device = int64(fi.VolumeSerialNumber)
+	id.device = fi.VolumeSerialNumber
 	id.inode = uint64(fi.FileIndexHigh)<<32 | uint64(fi.FileIndexLow)
 	id.ctime = fi.CreationTime.Nanoseconds()
 	return id

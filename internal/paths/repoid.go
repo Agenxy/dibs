@@ -417,11 +417,9 @@ func watchPath(dir string, id RepoID) string {
 // are part of the identity now: a recreated directory has a new ctime, at
 // nanosecond precision on every filesystem a checkout plausibly lives on.
 type fileIdentity struct {
-	// Widths follow the platform rather than the field: st_dev is int32 on
-	// darwin and uint64 on linux, and a conversion that narrows on either would
-	// make two different files compare equal. Keeping them as the signed and
-	// unsigned types Go already gives us avoids the question entirely.
-	device int64
+	// Device numbers are only compared for equality. Keep the native
+	// integer, which is signed on Darwin and unsigned on Linux.
+	device any
 	inode  uint64
 	ctime  int64
 	mtime  int64

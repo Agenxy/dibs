@@ -14,7 +14,7 @@ import (
 
 // parentArgv reads the parent's arguments from /proc.
 func parentArgv() []string {
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(os.Getppid()) + "/cmdline") //nolint:gosec // numeric pid
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(os.Getppid()) + "/cmdline")
 	if err != nil || len(raw) == 0 {
 		return nil
 	}
