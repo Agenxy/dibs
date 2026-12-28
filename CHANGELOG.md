@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.54] - 2026-12-28
+
 ### Added
 
 - Print-only Linux systemd system-service and daily backup plans for a dedicated
@@ -16,9 +18,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- A start with a long mail history is several times faster: mailbox-capacity
-  checks scan retained messages once instead of rebuilding the global sorted
-  mail index for each send during admission and ledger replay.
+- Starts and offline checks with a long mail history take less time, because
+  replay is much faster: mailbox-capacity checks scan retained messages once
+  instead of rebuilding the global sorted mail index for each send.
   Historical debt, read-watermark and displacement rules stay unchanged.
 - Mailbox adoption receipts explain that the replacement must call `check_in`
   after approval to enable wakes in its session.
