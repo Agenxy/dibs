@@ -16,6 +16,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mailbox adoption receipts explain that the replacement must call `check_in`
+  after approval to enable wakes in its session.
 - `dibs admin lock` removes its local CLI session even if the daemon refuses
   revocation, and says clearly when server revocation is unconfirmed.
 - The stdio bridge gives safe retry advice when the TLS handshake times out
