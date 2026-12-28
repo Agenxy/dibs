@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -80,7 +81,7 @@ func codexPluginCmd(args []string) error {
 		if dry {
 			return p.report(os.Stdout)
 		}
-		return p.install(os.Stdout)
+		return p.install(os.Stdout, os.Stderr)
 	})
 }
 
@@ -151,14 +152,25 @@ func (p *codexPluginPlan) cacheBase() string {
 // to install/enable this integration.
 func installedCodexPlugin(home string) (bool, error) { return plugins.CodexInstalled(home) }
 
-func runCodexPlugin(bin string, args []string) ([]byte, error) {
+func runCodexPlugin(bin string, args []string, diagnostics io.Writer) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// #nosec G204 G702 -- discovered operator executable or explicit --codex path; argv, never a shell
 	cmd := procexec.Command(ctx, bin, args...)
-	out, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
 	if errors.Is(err, exec.ErrWaitDelay) {
-		return nil, fmt.Errorf("incomplete output from %s; plugin result is unknown: %w", filepath.Base(bin), err)
+		stdout = nil
+		err = fmt.Errorf("incomplete output from %s; plugin result is unknown: %w", filepath.Base(bin), err)
 	}
-	return out, err
+	if err != nil {
+		const limit = 2048
+		parts := [][]byte{stderr.Bytes()[:min(stderr.Len(), limit)], stdout[:min(len(stdout), limit)]}
+		detail := bytes.TrimSpace(bytes.Join(parts, []byte{'\n'}))
+		return nil, fmt.Errorf("codex plugin installer failed: %w (%s); run %s",
+			err, detail[:min(len(detail), limit)], codexPluginRepair)
+	}
+	_, _ = stderr.WriteTo(diagnostics)
+	return stdout, nil
 }

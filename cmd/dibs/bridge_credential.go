@@ -59,7 +59,6 @@ type bridgeCredentialCall struct {
 	savedAgent        string
 	rejectedNonce     string
 	replacement       *bridgeMailboxReplacement
-	renameOnRefusal   bool
 	lifecycle         bool
 	privateCredential bool
 	secondary         bool

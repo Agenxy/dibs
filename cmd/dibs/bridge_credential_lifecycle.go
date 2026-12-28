@@ -107,7 +107,6 @@ func (in bridgeCredentialInput) prepareReplacementMailbox(
 	if name == "" || name == prior.Name {
 		return nil, nil, rejectedMailboxRefusal(line, prior)
 	}
-	canChangeAfterRefusal := false
 	saved, err := call.store.change(func(current *bridgeCredential) (bool, error) {
 		if !current.NonceRejected || current.Nonce != prior.Nonce || current.Agent != prior.Agent {
 			return false, errors.New("saved mailbox changed")
@@ -116,9 +115,6 @@ func (in bridgeCredentialInput) prepareReplacementMailbox(
 			if staged.Name != name && !staged.CanChangeName {
 				return false, nil
 			}
-			// An earlier request with an unknown outcome may already have
-			// made a seat. A later refusal cannot give that attempt back.
-			canChangeAfterRefusal = staged.CanChangeName
 			staged.Name, staged.CanChangeName = name, false
 			staged.Attempt++
 			return true, nil
@@ -128,7 +124,6 @@ func (in bridgeCredentialInput) prepareReplacementMailbox(
 			return false, errors.New("could not generate a replacement recovery nonce")
 		}
 		current.Replacement = &bridgeMailboxReplacement{Name: name, Nonce: nonce, Attempt: 1}
-		canChangeAfterRefusal = true
 		return true, nil
 	})
 	if err != nil {
@@ -141,7 +136,6 @@ func (in bridgeCredentialInput) prepareReplacementMailbox(
 	call.nonce, call.priorName, call.savedAgent = saved.Replacement.Nonce, name, saved.Agent
 	call.replacement, call.resumeID = saved.Replacement, saved.ResumeID
 	call.rejectedNonce = saved.Nonce
-	call.renameOnRefusal = canChangeAfterRefusal
 	delete(in.args, "nonce")
 	// The former explicit mailbox can still hold the harness session. A
 	// new registration uses its own scope and leaves that holder alone.
@@ -302,7 +296,7 @@ func (c *bridgeCredentialCall) finish(line, reply []byte) (model []byte, observe
 		return c.finishUnknownNonce(line)
 	case c.lifecycle && id != "" && token != "":
 		return c.finishConfirmedLifecycle(line, reply, id, token)
-	case c.renameOnRefusal && definiteReplacementRefusal(failure.Code):
+	case c.replacement != nil && definiteReplacementRefusal(failure.Code):
 		return c.finishRefusedReplacement(line, failure)
 	case c.lifecycle:
 		return c.publicReply(line, reply, failure.Code, "the board did not confirm the managed registration"), false
@@ -369,6 +363,8 @@ func (c *bridgeCredentialCall) finishRefusedReplacement(line []byte, failure cre
 		if !c.matchesStagedReplacement(current) {
 			return false, errors.New("replacement changed before its refusal arrived")
 		}
+		// A retry keeps the staged nonce. Even if an earlier attempt did
+		// create a seat, the board resolves that nonce before its name.
 		current.Replacement.CanChangeName = true
 		return true, nil
 	})

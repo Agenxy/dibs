@@ -14,6 +14,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   merge survivor. If the board rejects the saved nonce, the bridge offers a
   new managed registration and, when it knows a possible former mailbox,
   names it for coordinator-approved adoption.
+- Codex plugin installation verifies the receipt from stdout and displays
+  stderr diagnostics separately. A Codex warning no longer rolls back a
+  successful install.
 
 ## [0.0.53] - 2026-12-28
 

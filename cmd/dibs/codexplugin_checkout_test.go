@@ -53,7 +53,7 @@ func TestCodexCheckoutPreservesInstalledPlugin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := plan.install(os.Stdout); err != nil {
+	if err := plan.install(os.Stdout, os.Stderr); err != nil {
 		t.Fatal(err)
 	}
 
