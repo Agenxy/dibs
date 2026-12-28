@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.54] - 2026-12-28
+
 ### Added
 
 - Print-only Linux systemd system-service and daily backup plans for a dedicated
