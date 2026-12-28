@@ -14,6 +14,11 @@ import (
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
+const (
+	managedCredentialPrefix = "credential:v1:" // #nosec G101 -- a key prefix, not a credential.
+	managedOwnerPrefix      = "custody-session:v1:"
+)
+
 type bridgeCredential struct {
 	PrivateOrigin      bool                  `json:"private_origin,omitempty"`
 	Generation         uint64                `json:"generation,omitempty"`
@@ -40,16 +45,22 @@ type bridgeCredentialStore struct {
 func newBridgeCredentialStore(dir, scope, board string) bridgeCredentialStore {
 	digest := sha256.Sum256([]byte(scope + "\x00" + board))
 	return bridgeCredentialStore{
-		dir: dir, key: "credential:v1:" + hex.EncodeToString(digest[:]),
-		ownerKey: "custody-session:v1:" + fmtNonceDigest(scope), board: board,
+		dir: dir, key: managedCredentialPrefix + hex.EncodeToString(digest[:]),
+		ownerKey: managedOwnerPrefix + fmtNonceDigest(scope), board: board,
 	}
 }
 
 // The reserved key has no NUL separator, so nonce-only clients preserve the
 // string entry without seeing it as a project, role, legacy alias or nonce.
+//
+// A nil update only reads. It takes no lock: writers replace the cache with
+// one rename, so the file it opens is always a complete one.
 func (s bridgeCredentialStore) change(
 	update func(*bridgeCredential) (bool, error),
 ) (bridgeCredential, error) {
+	if update == nil {
+		return s.read()
+	}
 	var credential bridgeCredential
 	if err := localtransport.CheckDirectoryBoundary(s.dir); err != nil {
 		return credential, err
@@ -64,17 +75,9 @@ func (s bridgeCredentialStore) change(
 	if err != nil {
 		return credential, err
 	}
-	if owned := values[s.ownerKey]; owned != "" && owned != s.board {
-		return credential, errCredentialBoardChanged
-	}
-	if record, ok := values[s.key]; ok {
-		if json.Unmarshal([]byte(record), &credential) != nil || credential.Nonce == "" ||
-			(credential.Agent == "" && credential.Token != "") {
-			return bridgeCredential{}, errors.New("invalid managed credential record")
-		}
-	}
-	if update == nil {
-		return credential, nil
+	credential, err = s.recordIn(values)
+	if err != nil {
+		return credential, err
 	}
 	changed, err := update(&credential)
 	if err != nil || !changed {
@@ -86,6 +89,31 @@ func (s bridgeCredentialStore) change(
 	}
 	values[s.key], values[s.ownerKey] = string(record), s.board
 	return credential, writeNonces(path, values)
+}
+
+func (s bridgeCredentialStore) read() (bridgeCredential, error) {
+	if err := localtransport.CheckDirectoryBoundary(s.dir); err != nil {
+		return bridgeCredential{}, err
+	}
+	values, err := bridgeCredentialReads.values(filepath.Join(s.dir, scopedNonceStore))
+	if err != nil {
+		return bridgeCredential{}, err
+	}
+	return s.recordIn(values)
+}
+
+func (s bridgeCredentialStore) recordIn(values map[string]string) (bridgeCredential, error) {
+	var credential bridgeCredential
+	if owned := values[s.ownerKey]; owned != "" && owned != s.board {
+		return credential, errCredentialBoardChanged
+	}
+	if record, ok := values[s.key]; ok {
+		if json.Unmarshal([]byte(record), &credential) != nil || credential.Nonce == "" ||
+			(credential.Agent == "" && credential.Token != "") {
+			return bridgeCredential{}, errors.New("invalid managed credential record")
+		}
+	}
+	return credential, nil
 }
 
 func readBridgeCredentialMap(path string) (map[string]string, error) {
@@ -108,6 +136,12 @@ var errCredentialBoardChanged = errors.New("this managed session belongs to a di
 // Token authority belongs to a live transport selection. The recovery nonce
 // continues to identify the same mailbox on this authenticated board.
 func (s bridgeCredentialStore) onTransport(transport string) (bridgeCredential, error) {
+	// Nearly every call finds nothing to change. Only a real change needs the
+	// lock, and it decides again from the record it reads there.
+	record, err := s.read()
+	if err != nil || record.Token == "" || record.Transport == transport {
+		return record, err
+	}
 	return s.change(func(record *bridgeCredential) (bool, error) {
 		if record.Token == "" || record.Transport == transport {
 			return false, nil

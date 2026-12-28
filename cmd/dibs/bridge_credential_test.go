@@ -158,7 +158,7 @@ func assertCustodyOpening(t *testing.T, wire []byte, managed bool) {
 	}
 	instructions := env.Result.Instructions
 	qualified := strings.Contains(instructions, "Omit nonce") &&
-		strings.Contains(instructions, "check_in without token")
+		strings.Contains(instructions, "Omit token only if register or resume answered credential_mode bridge")
 	explicit := strings.Contains(instructions, "pid, nonce") &&
 		strings.Contains(instructions, "Keep the token and nonce")
 	if qualified != managed || explicit == managed {

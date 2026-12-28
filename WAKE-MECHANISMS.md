@@ -616,6 +616,11 @@ opencode to `d538749b77` and Hermes to `fe37c106ab`; Gemini and pi-mono did
 not move. Source predicates and installed versions matched the 0.0.51 survey.
 Earlier wire and native delivery measurements retain their dates.
 
+**Release survey, 2026-12-28 UTC, for 0.0.53.** Codex moved to `8eb11e410`,
+opencode to `beca26e8e1`, Hermes to `da55a1bea6` and pi-mono to `d5c6ac060`;
+Gemini did not move. Source predicates and installed versions matched the 0.0.52
+survey. Earlier wire and native delivery measurements retain their dates.
+
 The complete compatibility table is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 These measurements qualify catalog negotiation, not wake delivery.
 

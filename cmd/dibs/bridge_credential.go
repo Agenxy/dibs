@@ -26,6 +26,7 @@ import (
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/mcp"
+	"github.com/agenxy/dibs/internal/paths"
 )
 
 const (
@@ -457,6 +458,8 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 		return line, nil, nil
 	case record.Nonce == "" && token != bridgeCredentialValue:
 		return line, nil, nil // pre-custody explicit mode
+	case record.Agent == "" && token != "" && token != bridgeCredentialValue:
+		return line, nil, nil // no confirmed mailbox this token could stand in for
 	case token != "" && token != bridgeCredentialValue && !sameBridgeCredential(token, record.Token):
 		return nil, nil, credentialRefusal(line, "the supplied token differs from this bridge's credential",
 			"omit token, or use \""+bridgeCredentialValue+"\" with a cached schema")
@@ -473,7 +476,12 @@ func custodyReadRefusal(line []byte, err error) []byte {
 		return credentialRefusal(line, "this session's saved mailbox belongs to a different board",
 			"select the mailbox's original board and retry your call")
 	}
-	return credentialRefusal(line, "cannot read bridge credential custody", resumeBridgeHint)
+	if errors.Is(err, paths.ErrNonceScopeBusy) {
+		return credentialRefusal(line, "other sessions are using this computer's credential cache; "+
+			"this call was not sent to the board", "repeat exactly the same call")
+	}
+	return credentialRefusal(line, "cannot read this computer's credential cache; this call was not sent to the board",
+		"repeat the same call once; if it is refused again, run dibs doctor")
 }
 
 func (in bridgeCredentialInput) authenticateChild(

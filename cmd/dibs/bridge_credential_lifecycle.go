@@ -14,6 +14,7 @@ import (
 	"strconv"
 
 	"github.com/agenxy/dibs/internal/mcp"
+	"github.com/agenxy/dibs/internal/paths"
 )
 
 func (in bridgeCredentialInput) prepareLifecycle(
@@ -45,6 +46,9 @@ func (in bridgeCredentialInput) prepareLifecycle(
 	record, err = call.store.change(func(current *bridgeCredential) (bool, error) {
 		return in.reserveLifecycle(current, record, name, seed)
 	})
+	if errors.Is(err, paths.ErrNonceScopeBusy) {
+		return nil, nil, custodyReadRefusal(line, err)
+	}
 	if err != nil {
 		return nil, nil, credentialRefusal(line, "cannot save bridge recovery intent", resumeBridgeHint)
 	}
