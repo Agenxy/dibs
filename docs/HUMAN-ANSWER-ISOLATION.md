@@ -363,6 +363,13 @@ the joined route-table loop is represented by every literal key below.
 The inline CLI-admin session route (`/api/cli-admin/session`) is B2, including
 its operation authorization and desktop step-up methods below.
 
+`TestHumanAuthorityProtectedReadRoutePayloads` checks the entire successful
+response from each of the six browser observer routes on a protected fixture.
+The board holds real mail with a private body, a named file reference and a
+stored attachment. The test checks those markers, the blob handle, the
+sender's token and recovery nonce against each payload. The traffic response
+includes the counted send and matching reports a populated ready state.
+
 `TestHumanAuthorityEntryInventoryMatchesStaticCandidates` checks membership,
 including additions/removals: exported engine names containing `Human`, the
 listed generic engine boundaries, all `humanAPI`/`nativeHumanAPI`/`authGate`
@@ -450,7 +457,7 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.nativeHumanAPI.listDevices` | B2-WIRED | Common device request admits before key-store read. |
 | `dibd.nativeHumanAPI.revokeDevice` | B2-WIRED | Common device request admits before store removal and session revocation. |
 | `dibd.authGate.wrap` | B2 | Inline bootstrap/redemption, board and admin classification. |
-| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks the named admin and folder access routes before legacy proof or handler work. |
+| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks the named admin, log and folder access routes before legacy proof or handler work. |
 | `dibd.authGate.adminHash` | B2 | Password-store reads remain outside writer and after admission. |
 | `dibd.authGate.mintBootstrap` | B2 | Legacy token issuance. |
 | `dibd.authGate.redeemBootstrap` | B2 | Legacy redemption/session issuance. |
@@ -477,14 +484,14 @@ claim that future semantic entry points can be discovered statically.
 | `route:/` | B2 | Mux fallback to application routes, not an authority decision. |
 | `route:/mcp` | B2 | Mixed dispatcher: B1 covers listed calls, not all adapter prework. |
 | `route:POST /mcp` | B2 | Joined dispatcher has the same limitation. |
-| `route:/api/logs` | B2 | Human/admin read classification. |
+| `route:/api/logs` | B2-WIRED | Administration admission before the log-ring read for every method. |
 | `route:GET /{$}` | B2 | Browser bootstrap/page session. |
-| `route:GET /api/board` | B2 | Board/god-view classification. |
+| `route:GET /api/board` | OBSERVE | Board snapshot and coordination metadata. |
 | `route:GET /api/messages` | B2-WIRED | Browser human-write admission before private message and announcement projection. |
-| `route:GET /api/traffic` | B2 | Board observer classification. |
-| `route:GET /api/matching` | B2 | Board observer classification. |
+| `route:GET /api/traffic` | OBSERVE | Aggregate mail counts and coverage. |
+| `route:GET /api/matching` | OBSERVE | Matcher status and repository diagnostics. |
 | `route:GET /events` | B2 | Board observer stream. |
-| `route:GET /api/me` | B2 | Browser human identity boundary. |
+| `route:GET /api/me` | OBSERVE | Board identity only. Legacy human touch is separately admitted. |
 | `route:POST /api/act/{what}` | B2-WIRED | Browser human-write admission before handler body, identity and action prework. |
 | `route:POST /api/upload` | B2-WIRED | Browser human-write admission before MIME validation, body reads and file staging. |
 | `route:GET /api/messages/{serial}/attachments/{index}` | B2-WIRED | Browser human-write admission before attachment lookup and decryption, including HEAD. |
@@ -500,8 +507,8 @@ claim that future semantic entry points can be discovered statically.
 | `route:GET /api/admin/agent-credentials` | B2-WIRED | Administration before legacy admin proof and the shared inventory read; includes HEAD. |
 | `route:GET /api/agent-credentials` | B2-WIRED | Shared handler admits Administration before the board-wide inventory read. Under protection doctor reports the inventory check as incomplete. |
 | `route:POST /api/folder-access/request` | B2-WIRED | Before the browser request starts local folder acquisition. |
-| `route:GET /api/guest-status` | B2 | Observer/guest authority classification. |
-| `route:GET /api/transfer-status` | B2 | Observer/file authority classification. |
+| `route:GET /api/guest-status` | OBSERVE | Guest endpoint status and public TLS material. |
+| `route:GET /api/transfer-status` | OBSERVE | Transfer endpoint status. |
 | `route:POST /api/human/enroll` | B2-WIRED | Before legacy password/key store access. |
 | `route:POST /api/human/host-enroll` | B2-WIRED | Before legacy host-key store access. |
 | `route:POST /api/human/challenge` | B2-WIRED | Before nonce/key-store work. |

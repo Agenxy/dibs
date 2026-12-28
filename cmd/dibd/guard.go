@@ -582,6 +582,10 @@ func (g *authGate) admitBrowserAuthority(w http.ResponseWriter, r *http.Request)
 		return true
 	}
 	clean := path.Clean("/" + r.URL.Path)
+	// The legacy log route accepts every method.
+	if clean == "/api/logs" {
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
+	}
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && clean == "/api/admin/agent-credentials" {
 		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
 	}
