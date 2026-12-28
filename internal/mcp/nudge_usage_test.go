@@ -71,6 +71,11 @@ func nudgeHeldUsageCase(t *testing.T, version string) {
 		t.Fatal("setup: send refused:", mail)
 	}
 	nudgeAwait(t, "first native input", func() bool { return len(ipc.Inputs()) == 1 })
+	// The app has the input before the daemon has recorded its acceptance. A
+	// nudge in that gap offers nothing, says so, and leaves the next one free.
+	nudgeAwait(t, "recorded acceptance of the first input", func() bool {
+		return nudgeWorkerWake(t, eng)["native_delivery"] == "accepted"
+	})
 	dir := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -102,17 +107,7 @@ func nudgeHeldUsageCase(t *testing.T, version string) {
 			}
 		}
 		nudgeAwait(t, "held unread request", func() bool {
-			board, err := eng.Board(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, row := range board["agents"].([]map[string]any) {
-				if row["id"] == "queue-worker" {
-					q, _ := row["queue_wake"].(core.Result)
-					return q["usage_wake"] == "held"
-				}
-			}
-			return false
+			return nudgeWorkerWake(t, eng)["usage_wake"] == "held"
 		})
 	}
 	limited("turn-1")
@@ -225,6 +220,21 @@ func nudgeHeldUsageCase(t *testing.T, version string) {
 	if refused["code"] != "E_NO_USAGE_HOLD" || len(ipc.Inputs()) != 3 {
 		t.Fatal("nudge bypassed model refusal:", refused)
 	}
+}
+
+func nudgeWorkerWake(t *testing.T, eng *engine.Engine) core.Result {
+	t.Helper()
+	board, err := eng.Board(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range board["agents"].([]map[string]any) {
+		if row["id"] == "queue-worker" {
+			q, _ := row["queue_wake"].(core.Result)
+			return q
+		}
+	}
+	return nil
 }
 
 func nudgeAwait(t *testing.T, stage string, ready func() bool) {
