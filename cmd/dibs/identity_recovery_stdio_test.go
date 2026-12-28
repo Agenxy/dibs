@@ -59,12 +59,20 @@ type recoveryStdio struct {
 	call               func(string, map[string]any) map[string]any
 	exchange           func(string, map[string]any) []byte
 	drop               atomic.Bool
+	dropBeforeRegister atomic.Bool
+	captureResume      atomic.Bool
+	resumeReply        atomic.Value
 	stripBuild         atomic.Bool
 	refuse             atomic.Bool
 	registers          atomic.Int64
 	forwardedRegisters atomic.Int64
 	session            atomic.Value
 	thread             string
+}
+
+type recoveryResumeReply struct {
+	code  string
+	agent string
 }
 
 const recoveryFixtureThread = "01a10520-0000-7000-8000-000000000010"
@@ -84,6 +92,11 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 
 func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *recoveryStdio {
 	t.Helper()
+	return newRecoveryStdioWithProber(t, pin, bridgeBuild, managed, nil)
+}
+
+func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed bool, prober engine.Prober) *recoveryStdio {
+	t.Helper()
 	dir := cliIPCProfile(t)
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -93,7 +106,7 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng := engine.New(core.NewState("recovery-host", core.DefaultLimits()), led, nil)
+	eng := engine.New(core.NewState("recovery-host", core.DefaultLimits()), led, prober)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()
@@ -122,6 +135,10 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 		if register {
 			f.forwardedRegisters.Add(1)
 		}
+		if register && f.dropBeforeRegister.Swap(false) {
+			w.WriteHeader(http.StatusBadGateway) // the board never received the call
+			return
+		}
 		if f.refuse.Load() {
 			if register {
 				f.registers.Add(1)
@@ -139,10 +156,19 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 			return
 		}
 
-		if f.stripBuild.Load() {
+		stripBuild := f.stripBuild.Load()
+		captureResume := bytes.Contains(b, []byte(`"name":"resume"`)) && f.captureResume.Swap(false)
+		if stripBuild || captureResume {
 			old := httptest.NewRecorder()
 			server.ServeHTTP(old, r)
-			old.Header().Del(mcp.DaemonBuildHeader)
+			if stripBuild {
+				old.Header().Del(mcp.DaemonBuildHeader)
+			}
+			if captureResume {
+				f.resumeReply.Store(recoveryResumeReply{
+					code: credentialErrorCode(old.Body.Bytes()), agent: agentIDIn(old.Body.Bytes()),
+				})
+			}
 			for key, values := range old.Header() {
 				w.Header()[key] = values
 			}

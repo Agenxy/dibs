@@ -96,9 +96,16 @@ func TestUnstampedFallbackUsesExistingCoordinatorAdoption(t *testing.T) {
 
 func approveCustodyAdoption(t *testing.T, f *recoveryStdio, old string, heirToken, leadToken any) map[string]any {
 	t.Helper()
-	assertCustodyCall(t, f.call("check_in", map[string]any{"token": heirToken}), true)
-	request := f.call("send", map[string]any{
-		"token": heirToken, "to": "coordinator", "type": "request",
+	heirCall := func(tool string, args map[string]any) map[string]any {
+		if heirToken == nil {
+			return custodyFixtureCall(t, f, tool, args)
+		}
+		args["token"] = heirToken
+		return f.call(tool, args)
+	}
+	assertCustodyCall(t, heirCall("check_in", map[string]any{}), true)
+	request := heirCall("send", map[string]any{
+		"to": "coordinator", "type": "request",
 		"adopt": old, "body": "Recover synthetic mailbox",
 	})
 	assertCustodyCall(t, request, true)
