@@ -3,6 +3,52 @@
 
 package core
 
+// ResumeMergeProof identifies the source of a successfully resumed merge alias.
+// It is receipt evidence for the bridge, not another credential or a stored op.
+type ResumeMergeProof struct {
+	Board      string `json:"board"`
+	From       string `json:"from"`
+	Into       string `json:"into"`
+	Generation uint64 `json:"generation"`
+}
+
+// ResumeMerge only projects a positive proof for the nonce that was accepted.
+// The original row retained the nonce after the merge, while the live nonce
+// index names the survivor. A survivor's own nonce cannot prove a different row.
+func (s *State) ResumeMerge(nonce, into string) *ResumeMergeProof {
+	agent := s.Agents[into]
+	if nonce == "" || agent == nil || nonce == agent.Nonce || s.Nonces[nonce] != into {
+		return nil
+	}
+	var from string
+	for _, source := range s.Agents {
+		if source.Nonce != nonce || source.ID == into || !s.credentialMergeLeadsTo(source, into) {
+			continue
+		}
+		if from != "" {
+			return nil
+		}
+		from = source.ID
+	}
+	if from == "" {
+		return nil
+	}
+	return &ResumeMergeProof{Board: s.NodeID, From: from, Into: into, Generation: agent.CredentialGeneration}
+}
+
+func (s *State) credentialMergeLeadsTo(source *Agent, into string) bool {
+	for hops := 0; hops < len(s.Agents) && source != nil; hops++ {
+		if source.MergedBy == nil || (source.MergedBy.Authority != "human" && source.MergedBy.Authority != "admin") {
+			return false
+		}
+		if source.MergedInto == into {
+			return true
+		}
+		source = s.Agents[source.MergedInto]
+	}
+	return false
+}
+
 // MergedNonce is durable negative authority, retained beyond source-row GC.
 // The map is private replayable state, encrypted with the rest of the ledger.
 // Dropping it would let the same credential mint a new fork after retention.

@@ -56,6 +56,9 @@ type bridgeCredentialCall struct {
 	priorName         string
 	nonce             string
 	resumeID          string
+	savedAgent        string
+	rejectedNonce     string
+	replacement       *bridgeMailboxReplacement
 	lifecycle         bool
 	privateCredential bool
 	secondary         bool
@@ -454,21 +457,27 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 		return nil, nil, custodyReadRefusal(line, err)
 	}
 	switch {
-	case record.Explicit[fmtNonceDigest(token)] != "":
+	case record.permitsExplicitToken(token):
 		return line, nil, nil
-	case record.Nonce == "" && token != bridgeCredentialValue:
-		return line, nil, nil // pre-custody explicit mode
-	case record.Agent == "" && token != "" && token != bridgeCredentialValue:
-		return line, nil, nil // no confirmed mailbox this token could stand in for
 	case token != "" && token != bridgeCredentialValue && !sameBridgeCredential(token, record.Token):
 		return nil, nil, credentialRefusal(line, "the supplied token differs from this bridge's credential",
 			"omit token, or use \""+bridgeCredentialValue+"\" with a cached schema")
+	case record.NonceRejected:
+		return nil, nil, rejectedMailboxRefusal(line, record)
 	case record.Token == "" || record.ResumeID != "":
 		return nil, nil, credentialRefusal(line, "the bridge needs to recover its saved mailbox", resumeBridgeHint)
 	}
 	delete(in.args, "token")
 	call.token, call.priorName = record.Token, record.Name
 	return encodeCredentialCall(line, in, call)
+}
+
+func (r bridgeCredential) permitsExplicitToken(token string) bool {
+	if r.Explicit[fmtNonceDigest(token)] != "" {
+		return true
+	}
+	// Before confirmation, a bearer can still open its own explicit mailbox.
+	return token != bridgeCredentialValue && (r.Nonce == "" || r.Agent == "" && token != "")
 }
 
 func custodyReadRefusal(line []byte, err error) []byte {

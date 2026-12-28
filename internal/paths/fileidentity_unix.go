@@ -20,7 +20,7 @@ func identifyFile(path string) fileIdentity {
 		return fileIdentity{}
 	}
 	return fileIdentity{
-		device: int64(st.Dev), inode: st.Ino,
+		device: st.Dev, inode: st.Ino,
 		ctime: ctimeOf(st), mtime: info.ModTime().UnixNano(),
 	}
 }

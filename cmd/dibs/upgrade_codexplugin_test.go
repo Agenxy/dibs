@@ -133,6 +133,23 @@ func TestActualCurrentDaemonUpgradeAttemptsPluginAndContinuesOnFailure(t *testin
 	}
 }
 
+func TestActualCurrentDaemonUpgradeVerifiesPluginWithStderrWarning(t *testing.T) {
+	cmd, home := currentDaemonUpgradePluginFixture(t)
+	cmd.Env = append(cmd.Env, "DIBS_PLUGIN_FIXTURE=warn")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("upgrade with a Codex warning failed: %v %s", err, out)
+	}
+	for _, want := range []string{codexFixturePathWarning, "Codex plugin verified at", "nothing to do"} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Fatalf("upgrade missed %q: %s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "dibs-marketplace", "receipt.json")); err != nil {
+		t.Fatal("upgrade did not save the verified Codex receipt:", err)
+	}
+}
+
 func currentDaemonUpgradePluginFixture(t *testing.T) (*exec.Cmd, string) {
 	t.Helper()
 	exe, err := os.Executable()

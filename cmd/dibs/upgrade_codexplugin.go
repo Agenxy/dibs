@@ -35,7 +35,7 @@ func refreshUpgradeCodexPlugin(out io.Writer, dry bool) {
 		if dry {
 			err = p.report(out)
 		} else {
-			err = p.install(out)
+			err = p.install(out, out)
 		}
 	}
 	if err != nil {

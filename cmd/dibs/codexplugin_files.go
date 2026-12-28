@@ -74,7 +74,7 @@ func (p *codexPluginPlan) currentVersion() string {
 	return version
 }
 
-func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
+func (p *codexPluginPlan) install(out, diagnostics io.Writer) (retErr error) {
 	if err := p.checkMarketplaceSource(); err != nil {
 		return err // before current(), locks, materialization or cache mutation
 	}
@@ -118,10 +118,9 @@ func (p *codexPluginPlan) install(out io.Writer) (retErr error) {
 		return err
 	}
 	activationStarted = true
-	b, err := runCodexPlugin(p.bin, p.args())
+	b, err := runCodexPlugin(p.bin, p.args(), diagnostics)
 	if err != nil {
-		return fmt.Errorf("codex plugin installer failed: %w (%s); run %s",
-			err, string(b[:min(len(b), 2048)]), codexPluginRepair)
+		return err
 	}
 	if err := p.verifyInstallReceipt(b); err != nil {
 		return err

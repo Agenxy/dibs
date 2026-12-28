@@ -59,12 +59,28 @@ type recoveryStdio struct {
 	call               func(string, map[string]any) map[string]any
 	exchange           func(string, map[string]any) []byte
 	drop               atomic.Bool
+	droppedRegister    atomic.Value
+	dropBeforeRegister atomic.Bool
+	dropBeforeResume   atomic.Bool
+	captureResume      atomic.Bool
+	stripResumeMerge   atomic.Bool
+	resumeReply        atomic.Value
 	stripBuild         atomic.Bool
+	restart            func()
+	bridgeTestBinary   string
+	wakeSocket         string
 	refuse             atomic.Bool
 	registers          atomic.Int64
 	forwardedRegisters atomic.Int64
+	registerScope      atomic.Value
 	session            atomic.Value
 	thread             string
+}
+
+type recoveryResumeReply struct {
+	code    string
+	agent   string
+	message string
 }
 
 const recoveryFixtureThread = "01a10520-0000-7000-8000-000000000010"
@@ -84,6 +100,11 @@ func newRecoveryStdioWithBuild(t *testing.T, pin, bridgeBuild string) *recoveryS
 
 func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *recoveryStdio {
 	t.Helper()
+	return newRecoveryStdioWithProber(t, pin, bridgeBuild, managed, nil)
+}
+
+func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed bool, prober engine.Prober) *recoveryStdio {
+	t.Helper()
 	dir := cliIPCProfile(t)
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -93,7 +114,7 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng := engine.New(core.NewState("recovery-host", core.DefaultLimits()), led, nil)
+	eng := engine.New(core.NewState("recovery-host", core.DefaultLimits()), led, prober)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()
@@ -119,8 +140,14 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 			f.session.Store(session)
 		}
 		register := bytes.Contains(b, []byte(`"name":"register"`))
+		resume := bytes.Contains(b, []byte(`"name":"resume"`))
 		if register {
 			f.forwardedRegisters.Add(1)
+			f.registerScope.Store(wire.Params.Meta.Session)
+		}
+		if register && f.dropBeforeRegister.Swap(false) || resume && f.dropBeforeResume.Swap(false) {
+			w.WriteHeader(http.StatusBadGateway) // the board never received the call
+			return
 		}
 		if f.refuse.Load() {
 			if register {
@@ -134,20 +161,38 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 			}
 		}
 		if register && f.drop.Swap(false) {
-			server.ServeHTTP(httptest.NewRecorder(), r)
+			dropped := httptest.NewRecorder()
+			server.ServeHTTP(dropped, r)
+			f.droppedRegister.Store(recoveryResumeReply{
+				code: readCredentialFailure(dropped.Body.Bytes()).Code, agent: agentIDIn(dropped.Body.Bytes()),
+			})
 			w.WriteHeader(http.StatusBadGateway) // accepted op, deliberately lost reply
 			return
 		}
 
-		if f.stripBuild.Load() {
+		stripBuild := f.stripBuild.Load()
+		captureResume := resume && f.captureResume.Swap(false)
+		if stripBuild || captureResume {
 			old := httptest.NewRecorder()
 			server.ServeHTTP(old, r)
-			old.Header().Del(mcp.DaemonBuildHeader)
+			if stripBuild {
+				old.Header().Del(mcp.DaemonBuildHeader)
+			}
+			if captureResume {
+				failure := readCredentialFailure(old.Body.Bytes())
+				f.resumeReply.Store(recoveryResumeReply{
+					code: failure.Code, message: failure.Message, agent: agentIDIn(old.Body.Bytes()),
+				})
+			}
 			for key, values := range old.Header() {
 				w.Header()[key] = values
 			}
 			w.WriteHeader(old.Code)
-			_, _ = w.Write(old.Body.Bytes())
+			body := old.Body.Bytes()
+			if resume && f.stripResumeMerge.Load() {
+				body = withoutResumeMergeProof(t, body)
+			}
+			_, _ = w.Write(body)
 			return
 		}
 		server.ServeHTTP(w, r)
@@ -167,14 +212,58 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 			t.Fatal(err)
 		}
 	}
+	closeBridge := f.startBridge(t, pin, bridgeBuild, managed)
+	f.restart = func() {
+		closeBridge()
+		closeBridge = f.startBridge(t, pin, bridgeBuild, managed)
+	}
+	return f
+}
+
+func withoutResumeMergeProof(t *testing.T, body []byte) []byte {
+	t.Helper()
+	var wire map[string]any
+	if err := json.Unmarshal(body, &wire); err != nil {
+		t.Error(err)
+		return body
+	}
+	res, _ := wire["result"].(map[string]any)
+	blocks, _ := res["content"].([]any)
+	if len(blocks) != 1 {
+		t.Error("no successful resume result to adapt")
+		return body
+	}
+	block, _ := blocks[0].(map[string]any)
+	text, _ := block["text"].(string)
+	var reply map[string]any
+	if err := json.Unmarshal([]byte(text), &reply); err != nil || reply["resume_merge"] == nil {
+		t.Error("no merge proof to omit from the real result")
+		return body
+	}
+	delete(reply, "resume_merge")
+	block["text"] = string(marshalFixtureResult(t, reply))
+	return marshalFixtureResult(t, wire)
+}
+
+func (f *recoveryStdio) startBridge(t *testing.T, pin, bridgeBuild string, managed bool) func() {
+	t.Helper()
+	dir := f.dir
 	childCtx, stop := context.WithCancel(context.Background())
-	cmd := procexec.Command(childCtx, os.Args[0], "-test.run=^TestIdentityRecoveryBridgeProcess$")
+	binary := f.bridgeTestBinary
+	if binary == "" {
+		binary = os.Args[0]
+	}
+	cmd := procexec.Command(childCtx, binary, "-test.run=^TestIdentityRecoveryBridgeProcess$")
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
 	if managed {
-		writeCustodySession(t, dir, recoveryFixtureThread)
+		writeCustodySessionWithSocket(t, dir, recoveryFixtureThread, f.wakeSocket)
 		f.thread = ""
 		cmd.Env = append(cmd.Env, managedBridgeEnv+"=1")
+	}
+	if f.wakeSocket != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_MESSAGING_SOCKET="+f.wakeSocket,
+			"CLAUDE_CODE_MESSAGING_TOKEN=synthetic-wake-frame-token")
 	}
 	if root := os.Getenv("DIBS_CODEX_PLUGIN_ROOT"); root != "" {
 		cmd.Env = append(cmd.Env, "DIBS_CODEX_PLUGIN_ROOT="+root)
@@ -198,7 +287,8 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = in.Close(); stop(); _ = cmd.Wait() })
+	closeBridge := sync.OnceFunc(func() { _ = in.Close(); stop(); _ = cmd.Wait() })
+	t.Cleanup(closeBridge)
 	reader := bufio.NewReader(out)
 	f.exchange = func(method string, params map[string]any) []byte {
 		t.Helper()
@@ -231,10 +321,15 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 		t.Helper()
 		return recoveryStdioResult(t, f.exchange("tools/call", map[string]any{"name": name, "arguments": args}))
 	}
-	return f
+	return closeBridge
 }
 
 func writeCustodySession(t *testing.T, home, session string) string {
+	t.Helper()
+	return writeCustodySessionWithSocket(t, home, session, "")
+}
+
+func writeCustodySessionWithSocket(t *testing.T, home, session, socket string) string {
 	t.Helper()
 	parent, err := procinfo.Inspect(os.Getpid())
 	if err != nil {
@@ -242,6 +337,7 @@ func writeCustodySession(t *testing.T, home, session string) string {
 	}
 	body, err := json.Marshal(map[string]any{
 		"pid": parent.PID, "procStart": procinfo.Stamp(parent.Start), "sessionId": session,
+		"messagingSocketPath": socket,
 	})
 	if err != nil {
 		t.Fatal(err)

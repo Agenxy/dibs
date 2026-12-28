@@ -7,18 +7,22 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -317,9 +321,26 @@ func forwardWith(client *http.Client, req *http.Request, line []byte, out *syncW
 		defer cancel()
 		req = req.WithContext(ctx)
 	}
+	var gotConn atomic.Bool
+	var handshakeTimeout atomic.Pointer[error]
+	if req.URL.Scheme == "https" {
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
+			TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+				var timeout net.Error
+				if errors.As(err, &timeout) && timeout.Timeout() {
+					handshakeTimeout.Store(&err)
+				}
+			},
+		}))
+	}
 	resp, err := exchange(client, req, line)
 	if err != nil {
-		writeFailedExchange(req, line, err, out, saw)
+		// A timeout on this handshake proves nothing was sent only if
+		// no attempt obtained a connection ready for the HTTP request.
+		handshake := handshakeTimeout.Load()
+		timedOutBeforeSend := handshake != nil && errors.Is(err, *handshake) && !gotConn.Load()
+		writeFailedExchange(req, line, err, timedOutBeforeSend, out, saw)
 		return
 	}
 	body, rerr := io.ReadAll(resp.Body)
@@ -373,8 +394,10 @@ func writeBridgeReply(
 	}
 }
 
-func writeFailedExchange(req *http.Request, line []byte, err error, out *syncWriter, saw func([]byte, []byte)) {
-	reply := unreachableReply(line, err)
+func writeFailedExchange(
+	req *http.Request, line []byte, err error, timedOutBeforeSend bool, out *syncWriter, saw func([]byte, []byte),
+) {
+	reply := unreachableReply(line, err, timedOutBeforeSend)
 	if reply == nil {
 		return
 	}
@@ -396,7 +419,7 @@ func responseReadFailure(line []byte, status int, body []byte, err error) []byte
 		// its specific refusal or turn it into offline bootstrap success.
 		return refusedReply(line, status, body)
 	}
-	return unreachableReply(line, err)
+	return unreachableReply(line, err, false)
 }
 
 // notAReply recognises a body that is not the JSON-RPC response the harness
@@ -982,7 +1005,7 @@ func relayRefusal(resp *http.Response, listen []byte, out *syncWriter) {
 // failure reaches here with the question of whether the daemon acted on it
 // still open. Saying "retrying is safe" in that case is the same mistake the
 // ECONNRESET retry was, one layer up, so it says which case this is.
-func unreachableReply(line []byte, err error) []byte {
+func unreachableReply(line []byte, err error, timedOutBeforeSend bool) []byte {
 	var bootstrap *bootstrapFallback
 	if errors.As(err, &bootstrap) {
 		reply, _ := mcp.BootstrapReply(line)
@@ -998,7 +1021,11 @@ func unreachableReply(line []byte, err error) []byte {
 	hint := "the call may or may not have been applied, because the daemon was reached " +
 		"and the answer was not: check the board before repeating it, or use op_id to " +
 		"make the retry idempotent"
-	if dialFailed(err) {
+	switch {
+	case timedOutBeforeSend:
+		hint = "the call was not sent because the TLS handshake timed out. Wait for the connection to return " +
+			"and repeat the call. If the timeout persists, run `dibs doctor` and tell your human."
+	case dialFailed(err):
 		hint = "nothing was applied, because the connection was refused before the " +
 			"request was read: if the daemon was just upgraded or restarted, wait a few seconds " +
 			"and call again; if it persists, run `dibs doctor`, which says why the board is down, " +

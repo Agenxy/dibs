@@ -18,6 +18,16 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `dibs admin lock` removes its local CLI session even if the daemon refuses
   revocation, and says clearly when server revocation is unconfirmed.
+- The stdio bridge gives safe retry advice when the TLS handshake times out
+  before sending a call. A timeout waiting for the board's reply still tells
+  the agent to check the outcome before repeating the call.
+- A managed Claude session can follow a saved nonce to a board-confirmed
+  merge survivor. If the board rejects the saved nonce, the bridge offers a
+  new managed registration and, when it knows a possible former mailbox,
+  names it for coordinator-approved adoption.
+- Codex plugin installation verifies the receipt from stdout and displays
+  stderr diagnostics separately. A Codex warning no longer rolls back a
+  successful install.
 
 ### Changed
 
