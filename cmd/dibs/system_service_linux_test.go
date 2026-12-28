@@ -26,8 +26,10 @@ func TestLinuxSystemServiceRealCLIPrintOnly(t *testing.T) {
 	board := filepath.Join(workspace, "board 'quoted' & <kept> %n $HOME")
 	program := filepath.Join(workspace, "programs", "dibd")
 	for _, protected := range []bool{false, true} {
-		args := []string{"configure", "--system-service", "--user", "board_svc", "--group", "board_svc",
-			"--home", home, "--dir", board, "--program", program, "--log-dir", filepath.Join(workspace, "logs")}
+		args := []string{
+			"configure", "--system-service", "--user", "board_svc", "--group", "board_svc",
+			"--home", home, "--dir", board, "--program", program, "--log-dir", filepath.Join(workspace, "logs"),
+		}
 		if protected {
 			args = append(args, "--require-incident-floor")
 		}
@@ -36,9 +38,11 @@ func TestLinuxSystemServiceRealCLIPrintOnly(t *testing.T) {
 			t.Fatalf("print plan: %v: %s", err, stderr)
 		}
 		checkLinuxDaemonUnit(t, stdout, program, home, board, protected)
-		for _, want := range []string{"Nothing was installed", "systemctl --system", "daemon-reload", "enable --now",
+		for _, want := range []string{
+			"Nothing was installed", "systemctl --system", "daemon-reload", "enable --now",
 			"disable --now", "is-active", "serving-build.json", "0700", "no login", "root-controlled",
-			"incident-floors", "missing", "journalctl", "boot", "rollback"} {
+			"incident-floors", "missing", "journalctl", "boot", "rollback",
+		} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("admin procedure omitted %q: %s", want, stderr)
 			}
@@ -54,14 +58,16 @@ func TestLinuxSystemServiceRealCLIPrintOnly(t *testing.T) {
 
 func checkLinuxDaemonUnit(t *testing.T, unit, program, home, board string, protected bool) {
 	t.Helper()
-	for _, want := range []string{"[Unit]", "[Service]", "Type=exec", "User=board_svc", "Group=board_svc",
+	for _, want := range []string{
+		"[Unit]", "[Service]", "Type=exec", "User=board_svc", "Group=board_svc",
 		"UMask=0077", "Restart=on-failure", "RestartSec=", "StartLimitIntervalSec=", "StartLimitBurst=",
 		"NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=tmpfs", "PrivateTmp=yes",
 		"CapabilityBoundingSet=", "AmbientCapabilities=", "StandardOutput=journal", "StandardError=journal",
 		"WantedBy=multi-user.target", "Environment=" + systemdPath("HOME="+home),
 		"ExecStart=" + systemdArg(program) + " " + systemdArg("-dir") + " " + systemdArg(board),
 		"ReadWritePaths=" + systemdPath(board), "BindPaths=" + systemdPath(filepath.Join(home, ".dibs-run")),
-		"ReadWritePaths=" + systemdPath(boardbackup.UpgradeStore(board))} {
+		"ReadWritePaths=" + systemdPath(boardbackup.UpgradeStore(board)),
+	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("system unit omitted %q: %s", want, unit)
 		}

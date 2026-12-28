@@ -70,9 +70,11 @@ func (f *nativeSystemFixture) proveSSHBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enrollment := boardbackup.Enrollment{Version: 1, Hub: strings.TrimSpace(string(hub)),
+	enrollment := boardbackup.Enrollment{
+		Version: 1, Hub: strings.TrimSpace(string(hub)),
 		Storage: strings.TrimSpace(string(storage)), Custody: strings.Repeat("c", 32),
-		Recipient: identity.Recipient().String(), Signer: strings.TrimSpace(string(signer))}
+		Recipient: identity.Recipient().String(), Signer: strings.TrimSpace(string(signer)),
+	}
 	public, err := json.Marshal(enrollment)
 	if err != nil {
 		t.Fatal(err)
@@ -95,8 +97,10 @@ func (f *nativeSystemFixture) proveSSHBackup(t *testing.T) {
 			completed <- err
 		}
 	}()
-	f.installBackupPlan(t)
 	stageSeen, watchError := watchNativeVerificationStage(t, ctx, f.plan.dir)
+	// Persistent timers may catch up immediately. Observe before activating
+	// the timer so a successful early transfer cannot race past the probe.
+	f.installBackupPlan(t)
 	f.control(t, "start", systemBackupLabel+".service")
 	select {
 	case err := <-completed:

@@ -36,22 +36,28 @@ func TestLinuxBackupRealCLIReadOnlyInputsAndTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := prepareLinuxBackupConfig(t, board, root)
-	args := []string{"backup", "schedule", "--system-service", "--user", account.Username, "--group", group.Name,
+	args := []string{
+		"backup", "schedule", "--system-service", "--user", account.Username, "--group", group.Name,
 		"--home", filepath.Join(root, "uncreated-home"), "--dir", board, "--program", "/opt/dibs/dibs",
-		"--log-dir", filepath.Join(root, "logs"), "--hour", "4", "--minute", "12"}
+		"--log-dir", filepath.Join(root, "logs"), "--hour", "4", "--minute", "12",
+	}
 	stdout, stderr, err := runLinuxSystemPlan(t, binary, filepath.Join(root, "caller"), args)
 	if err != nil {
 		t.Fatalf("configured backup plan: %v %s", err, stderr)
 	}
-	for _, want := range []string{"Type=oneshot", `"backup" "run" "--scheduled"`,
+	for _, want := range []string{
+		"Type=oneshot", `"backup" "run" "--scheduled"`,
 		"ReadWritePaths=" + systemdPath(board), "BindReadOnlyPaths=" + systemdPath(config.SSHKey),
-		"BindReadOnlyPaths=" + systemdPath(config.KnownHosts), `BindReadOnlyPaths="/usr/bin/ssh"`} {
+		"BindReadOnlyPaths=" + systemdPath(config.KnownHosts), `BindReadOnlyPaths="/usr/bin/ssh"`,
+	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("backup unit omitted %q: %s", want, stdout)
 		}
 	}
-	for _, path := range []string{filepath.Join(root, "uncreated-home", ".dibs-run"),
-		filepath.Join(root, "uncreated-home", ".dibs-run", "incident-floors"), boardbackup.UpgradeStore(board)} {
+	for _, path := range []string{
+		filepath.Join(root, "uncreated-home", ".dibs-run"),
+		filepath.Join(root, "uncreated-home", ".dibs-run", "incident-floors"), boardbackup.UpgradeStore(board),
+	} {
 		if !strings.Contains(stdout, "BindReadOnlyPaths="+systemdPath(path)) ||
 			strings.Contains(stdout, "ReadWritePaths="+systemdPath(path)) {
 			t.Error("backup must not have writable incident authority/upgrade copies", path, stdout)

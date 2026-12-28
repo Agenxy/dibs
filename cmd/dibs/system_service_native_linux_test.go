@@ -139,7 +139,7 @@ func newNativeSystemFixture(t *testing.T) *nativeSystemFixture {
 		}
 	}
 	port := testport.Reserve(t, "tcp", "127.0.0.1:0")
-	config := filepath.Join(f.plan.dir, "config.toml")
+	config := filepath.Join(f.plan.dir, "dibs.toml")
 	if err := os.WriteFile(config, fmt.Appendf(nil, "addr = %q\n", port.Addr), 0o600); err != nil {
 		t.Fatal(err)
 	}
