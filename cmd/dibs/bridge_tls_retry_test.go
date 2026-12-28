@@ -47,7 +47,7 @@ func TestBridgeTimeoutRetryHint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer listener.Close()
+		defer func() { _ = listener.Close() }()
 		hello := make(chan error, 1)
 		go func() {
 			conn, err := listener.Accept()
@@ -55,7 +55,7 @@ func TestBridgeTimeoutRetryHint(t *testing.T) {
 				hello <- err
 				return
 			}
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 			var recordType [1]byte
 			if _, err = io.ReadFull(conn, recordType[:]); err == nil && recordType[0] != 22 {

@@ -394,7 +394,9 @@ func writeBridgeReply(
 	}
 }
 
-func writeFailedExchange(req *http.Request, line []byte, err error, timedOutBeforeSend bool, out *syncWriter, saw func([]byte, []byte)) {
+func writeFailedExchange(
+	req *http.Request, line []byte, err error, timedOutBeforeSend bool, out *syncWriter, saw func([]byte, []byte),
+) {
 	reply := unreachableReply(line, err, timedOutBeforeSend)
 	if reply == nil {
 		return
