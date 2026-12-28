@@ -250,8 +250,10 @@ func seedObserverRequests(t *testing.T, eng *engine.Engine) observerRequestHisto
 		body := "observer-private-" + action.disposition + "-reason-8a52"
 		serial := send(workerID, core.MsgRequest, "fixture request for "+action.disposition, nil, nil)
 		do(&core.Op{Kind: core.OpRespond, Token: action.token, MsgSerial: serial, Disposition: action.disposition, Body: body})
-		history.mail = append(history.mail, observerMailCase{serial, action.state,
-			map[string]string{action.disposition + " reason": body}})
+		history.mail = append(history.mail, observerMailCase{
+			serial, action.state,
+			map[string]string{action.disposition + " reason": body},
+		})
 	}
 	return history
 }

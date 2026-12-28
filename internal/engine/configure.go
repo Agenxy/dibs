@@ -169,21 +169,24 @@ func (e *Engine) Configure(ctx context.Context, token, key, value string) (core.
 	return e.configureOverride(ctx, token, key, value)
 }
 
+// admitSettingLocked checks the caller before a setting is read or changed.
+func (e *Engine) admitSettingLocked(token, key string, change bool) core.Result {
+	l := e.state.AgentByToken(token)
+	if l == nil {
+		return core.Result{"error": core.ErrBadToken}
+	}
+	if err := e.admitHumanAuthorityActorLocked(l, core.HumanAuthorityAdministration); err != nil {
+		return core.Result{"error": err}
+	}
+	if change && !l.IsAdmin() && (!restartSettingKey(key) || !l.IsCoordinator()) {
+		return core.Result{"error": core.ErrNotAdmin}
+	}
+	return core.Result{"agent": l.ID}
+}
+
 func (e *Engine) configureOverride(ctx context.Context, token, key, value string) (core.Result, error) {
 	change := key != "" && value != ""
-	res, err := e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
-		if l == nil {
-			return core.Result{"error": core.ErrBadToken}
-		}
-		if err := e.admitHumanAuthorityActorLocked(l, core.HumanAuthorityAdministration); err != nil {
-			return core.Result{"error": err}
-		}
-		if change && !l.IsAdmin() && (!restartSettingKey(key) || !l.IsCoordinator()) {
-			return core.Result{"error": core.ErrNotAdmin}
-		}
-		return core.Result{"agent": l.ID}
-	})
+	res, err := e.query(ctx, func() core.Result { return e.admitSettingLocked(token, key, change) })
 	// The loop turns a result-carried error into a returned one, so a refusal
 	// arrives here as err and res is nil. Every refusal below is returned the
 	// same way rather than as a field, because a caller that has to check two
