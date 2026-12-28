@@ -70,6 +70,9 @@ func systemServiceOrBackupWithin(dir string, limit time.Duration) (*systemServic
 }
 
 func systemJobForBoardWithin(dir string, backup bool, limit time.Duration) (*systemServicePlan, error) {
+	if runtime.GOOS == "linux" {
+		return linuxSystemJobForBoard(dir, backup, limit)
+	}
 	if runtime.GOOS != "darwin" {
 		return nil, nil
 	}
@@ -149,6 +152,11 @@ type systemProbeUncertain struct {
 }
 
 func (e *systemProbeUncertain) Error() string {
+	if runtime.GOOS == "linux" {
+		return fmt.Sprintf("system unit %s.service not checked (no reviewed file; probe limit %s): %v; "+
+			"inspect `systemctl --system show %s.service` before changing supervision; "+
+			"unknown is not proof of absence", e.label, e.limit, e.cause, e.label)
+	}
 	return fmt.Sprintf("system/%s not checked (no plist; probe limit %s): %v. "+
 		"Run `/bin/launchctl print system/%s` to inspect this exact job. "+
 		"The probe changed nothing; an unknown result is not proof that the job is absent",
@@ -185,6 +193,12 @@ func refuseSystemServiceChange(dir, action string) error {
 	}
 	if p == nil {
 		return nil
+	}
+	if runtime.GOOS == "linux" {
+		return fmt.Errorf("%s refused: this board has a dedicated Linux system service %s.service; "+
+			"administrator: stop the system backup timer/job and daemon with systemctl --system, "+
+			"verify MainPID=0 and no board lock owner, then follow docs/HUB-MOVE.md; "+
+			"never install a per-user supervisor or mutate this root-controlled service", action, p.label())
 	}
 	return fmt.Errorf("%s refused BEFORE stopping or changing anything: this board uses system/%s under %s, "+
 		"not the per-user service. An administrator must use `sudo /bin/launchctl bootout system/%s` to stop it. "+

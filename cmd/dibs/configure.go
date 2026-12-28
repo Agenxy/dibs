@@ -385,7 +385,8 @@ const configureHelp = `dibs configure [dir]: write the daemon's configuration
                       it comes back with your session: on a machine nobody
                       logs into, that is not at boot, and the command says so
                       for this machine and names the setting that changes it
-  --system-service    PRINT a macOS boot-time system LaunchDaemon plan only.
+  --system-service    PRINT a native boot-time system service plan only
+                      (macOS LaunchDaemon; Linux systemd system unit).
                       Explicit account and absolute paths; no privileged work.
                       Run dibs configure --system-service --help for the contract
 `

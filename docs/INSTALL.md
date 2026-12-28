@@ -339,6 +339,24 @@ an enabled registration whose app program is missing.
 
 ### Linux service
 
+For a dedicated always-on server, use the **print-only system plan** instead of
+the user unit below:
+
+```sh
+dibs configure --system-service --help
+dibs backup schedule --system-service --help
+```
+
+An administrator reviews the generated systemd service (and separate backup
+timer), prepares its dedicated nologin account and private persistent paths,
+and installs the exact files. Dibs does not run `sudo` or `systemctl` for this
+mode. It uses `ProtectSystem=strict`, narrowly bound service paths, an outside
+incident-floor registry and journal output. A missing required mount source
+refuses startup. See [the Linux system-service procedure](HUB-MOVE.md#linux-system-service)
+for prerequisites, update/rollback steps and the distinction between printed
+settings and measured runtime enforcement. Never supervise one board with both
+the user and system services.
+
 **Linux (systemd user unit)**:
 
 ```sh

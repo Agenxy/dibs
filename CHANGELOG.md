@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Print-only Linux systemd system-service and daily backup plans for a dedicated
+  non-admin account. The service keeps incident authority outside board copies,
+  exposes only explicit writable storage, and uses the journal. Backup plans
+  inspect existing SSH configuration instead of inventing local destinations.
+  Doctor and service-changing commands recognize these system units; Dibs never
+  installs, starts, stops or upgrades them on an administrator's behalf.
+
 ## [0.0.52] - 2026-12-27
 
 ### Fixed

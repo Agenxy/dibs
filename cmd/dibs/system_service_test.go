@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,20 @@ func TestSystemServicePlansArePrintOnly(t *testing.T) {
 				entry = func() error { return backupCmd(append([]string{"schedule"}, args...)) }
 			}
 			out, err := captureStdout(t, entry)
+			if runtime.GOOS == "linux" {
+				if backup {
+					if err == nil || !strings.Contains(err.Error(), "read existing Linux backup configuration") || out != "" {
+						t.Fatalf("unconfigured Linux backup must refuse without printing a usable unit: %q %v", out, err)
+					}
+				} else if err != nil || !strings.Contains(out, "[Service]") || strings.Contains(out, "<?xml") {
+					t.Fatalf("Linux print entry did not choose systemd: %q %v", out, err)
+				}
+				entries, readErr := os.ReadDir(root)
+				if readErr != nil || len(entries) != 0 {
+					t.Fatalf("printing/refusing Linux plan changed files: %v %v", entries, readErr)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("print-only %s plan refused: %v", name, err)
 			}
@@ -153,7 +168,11 @@ func TestSystemServiceNeverPrintsAnUnsupportedDaemonArgument(t *testing.T) {
 		t.Fatal("renderer printed an unimplemented daemon flag", err, out)
 	}
 	out, err = captureStdout(t, func() error { return configure(args) })
-	if err != nil || out != p.plist() || strings.Contains(out, "-require-incident-floor") {
+	want := p.plist()
+	if runtime.GOOS == "linux" {
+		want = p.systemUnit()
+	}
+	if err != nil || out != want || strings.Contains(out, "-require-incident-floor") {
 		t.Fatal("supported legacy plan was changed", err, out)
 	}
 	_, err = captureStdout(t, func() error {
