@@ -180,7 +180,10 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 	} else {
 		relay = register("relay", relayThread, optIn)
 	}
-	feed, unrelay := eng.AttachHumanRelay()
+	feed, unrelay, relayAttachErr := eng.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer unrelay()
 	hub := joinedCodexWakeHub(eng, make(chan engine.WakeResult, 32))
 	defer func() {

@@ -25,7 +25,12 @@ func rehearsalCIBoundary(body string) error {
 		return errors.New("CI jobs missing")
 	}
 	starts := workflowJobStart.FindAllStringIndex(jobs, -1)
-	want := map[string]bool{"gate": true, "linux": true, "linux-e2e": true, "linux-riscv64": true, "windows": true}
+	// The native system-service proof is a required member of the same exact
+	// inventory, not an exception to the rehearsal-only exclusion boundary.
+	want := map[string]bool{
+		"gate": true, "linux": true, "linux-e2e": true, "linux-riscv64": true,
+		"linux-system-service": true, "windows": true,
+	}
 	if len(starts) != len(want) {
 		return errors.New("CI check inventory changed")
 	}
@@ -63,6 +68,11 @@ func TestCIExcludesOnlyTheRehearsalRepository(t *testing.T) {
 		{"    if: " + rehearsalCICondition + "\n", ""},
 		{"  gate:\n", "  mac-gate:\n"},
 		{"  linux:\n", "  linux:\n    name: renamed-check\n"},
+		{"  linux-system-service:\n", "  renamed-system-service:\n"},
+		{
+			"  linux-system-service:\n    if: " + rehearsalCICondition,
+			"  linux-system-service:\n    if: github.repository_owner == 'Agenxy'",
+		},
 		{"  pull_request:\n", ""},
 		{"    branches: [main]", "    branches: [other]"},
 	} {

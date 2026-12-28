@@ -40,7 +40,10 @@ func TestHumanDeliveryThroughActualMCP(t *testing.T) {
 				return humanask.Answer{}, nil
 			}})
 			if route == "relay" {
-				_, detach := eng.AttachHumanRelay()
+				_, detach, relayAttachErr := eng.AttachHumanRelay()
+				if relayAttachErr != nil {
+					t.Fatal(relayAttachErr)
+				}
 				t.Cleanup(detach)
 			}
 			r := toolCall(t, srv, "register", map[string]any{"name": "sender", "nonce": "delivery-fixture"})
@@ -167,7 +170,10 @@ func TestFailedHumanDesktopIsVisibleToTheMCPCaller(t *testing.T) {
 func TestFullHumanRelayFallsBackWithoutBlockingMCP(t *testing.T) {
 	srv, eng, _ := newServerWithEngine(t)
 	eng.SetHumanNotifier(desktopFixture{available: false})
-	_, detach := eng.AttachHumanRelay()
+	_, detach, relayAttachErr := eng.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	reg := toolCall(t, srv, "register", map[string]any{"name": "sender", "nonce": "full-relay-fixture"})
 	token, ok := reg["token"].(string)

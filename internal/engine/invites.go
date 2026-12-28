@@ -111,7 +111,7 @@ type InviteIssuer struct {
 // recursion even if the human later gives an invited agent a staff role.
 func (e *Engine) InvitationIssuer(ctx context.Context, token string) (InviteIssuer, error) {
 	res, err := e.query(ctx, func() core.Result {
-		a, refused := e.authRead(ctx, token, time.Now())
+		a, refused := e.authReadFor(ctx, token, time.Now(), core.HumanAuthorityInvitation)
 		if refused != nil {
 			return refused
 		}

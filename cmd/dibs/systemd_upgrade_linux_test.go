@@ -146,9 +146,10 @@ func TestLinuxDoctorServiceSetupAndRepairHints(t *testing.T) {
 				t.Fatalf("doctor output: %v %s", err, out)
 			}
 			what, fix := "the service executable does not exist", "dibs upgrade"
-			if kind == "missing" {
+			switch kind {
+			case "missing":
 				what, fix = "Dibs is installed but no service is registered", "dibs configure --service"
-			} else if kind == "tuned-dead" {
+			case "tuned-dead":
 				fix = "Edit ExecStart"
 			}
 			for _, check := range report.Checks {

@@ -70,7 +70,10 @@ func TestHumanHighNotifyCarriesPriorityToRelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	feed, detach := e.AttachHumanRelay()
+	feed, detach, relayAttachErr := e.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	sender := registerAgent(t, e, "priority-sender")
 	sent, err := e.Do(ctx, &core.Op{

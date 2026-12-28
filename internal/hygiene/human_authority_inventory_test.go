@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/hostauth"
 )
 
 // Membership is static; whether a condition actually enforces admission is
@@ -28,9 +31,12 @@ func TestHumanAuthorityEntryInventoryMatchesStaticCandidates(t *testing.T) {
 	if !found {
 		t.Fatal("design has no human-authority entry inventory")
 	}
-	rows := regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (B1|B2-WIRED|B2|C|FACTORY|OBSERVE|SETUP|COORD) \\|")
+	rows := regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (B1|B2-WIRED|B2|C|FACTORY|OBSERVE|SETUP|COORD|HELPER) \\|")
 	documented := map[string]bool{}
 	for _, row := range rows.FindAllStringSubmatch(inventory, -1) {
+		if row[2] == "B2" {
+			t.Errorf("inventory leaves %s without a final B2 classification", row[1])
+		}
 		if documented[row[1]] {
 			t.Errorf("inventory repeats %s", row[1])
 		}
@@ -68,7 +74,14 @@ func TestHumanAuthorityEntryInventoryMatchesStaticCandidates(t *testing.T) {
 			}
 			if call, ok := n.(*ast.CallExpr); ok && len(call.Args) > 0 {
 				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "HandleFunc" || sel.Sel.Name == "Handle") {
-					route, _ = call.Args[0].(*ast.BasicLit)
+					if literal, ok := call.Args[0].(*ast.BasicLit); ok {
+						route = literal
+					} else {
+						position := fset.Position(call.Args[0].Pos())
+						if pattern := computedHumanAuthorityRoute(t, rel, position, call.Args[0]); pattern != "" {
+							actual["route:"+pattern] = position
+						}
+					}
 				}
 			}
 			if route != nil && route.Kind == token.STRING {
@@ -96,6 +109,36 @@ func TestHumanAuthorityEntryInventoryMatchesStaticCandidates(t *testing.T) {
 			t.Errorf("inventory names removed or undiscovered candidate `%s`", key)
 		}
 	}
+}
+
+// Computed registrations still need an inventory row. The joined-human loop
+// is already covered by the literal route-table keys discovered above.
+func computedHumanAuthorityRoute(t *testing.T, rel string, pos token.Position, expr ast.Expr) string {
+	t.Helper()
+	if id, ok := expr.(*ast.Ident); ok && id.Name == "pattern" && rel == "cmd/dibd/humanapi.go" {
+		return ""
+	}
+	if add, ok := expr.(*ast.BinaryExpr); ok && add.Op == token.ADD {
+		verb, literal := add.X.(*ast.BasicLit)
+		path, selector := add.Y.(*ast.SelectorExpr)
+		if literal && selector {
+			pkg, ident := path.X.(*ast.Ident)
+			if ident {
+				switch pkg.Name + "." + path.Sel.Name {
+				case "boardbackup.CapturePath":
+					if verb.Value == `"POST "` {
+						return "POST " + boardbackup.CapturePath
+					}
+				case "hostauth.IdentityPath":
+					if verb.Value == `"GET "` {
+						return "GET " + hostauth.IdentityPath
+					}
+				}
+			}
+		}
+	}
+	t.Errorf("%s: classify this computed HTTP route in the human authority inventory", pos)
+	return ""
 }
 
 func humanAuthorityInventoryFunction(rel string, fn *ast.FuncDecl) string {

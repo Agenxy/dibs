@@ -120,7 +120,10 @@ func TestAbortedCodexWakeJoinsPostedContactAcrossRecoveryWindows(t *testing.T) {
 	f, binary := newAbortedQueueEngine(t)
 	e, ctx := f.e, f.ctx
 	seedAbortedQueue(t, e, binary)
-	alerts, detach := e.AttachHumanRelay()
+	alerts, detach, relayAttachErr := e.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	posted := map[uint64]bool{}
 	due := time.Now().Add(harnessenv.AppOpenRetryAfter + time.Minute)

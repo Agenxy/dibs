@@ -17,7 +17,10 @@ func TestTheRealFaultReporterUsesTheDaemonsDisplayLabel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go e.Run(ctx)
-	_, detach := e.AttachHumanRelay()
+	_, detach, relayAttachErr := e.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	if _, _, err := e.HumanAgent(ctx); err != nil {
 		t.Fatal("setup:", err)

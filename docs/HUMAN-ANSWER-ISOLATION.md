@@ -296,6 +296,35 @@ later helper, plus at least comparable tests and packaging/docs. This replaces
 the earlier underestimate; a privileged updater adds scope. No implementation or
 production cutover is authorized by this document.
 
+The Unix listener's fallback forwards to the private HTTP handler. That
+handler applies each route's listed admission before its own work. Backup
+capture is a separate local route with custody in C. File-transfer byte
+routes use a per-transfer capability, host and attachment access checks.
+The protected MCP path checks admission before it issues one of these
+in-memory capabilities. The two MCP routes share
+the same operation dispatcher. The joined listener verifies the host over
+TLS and limits both methods and tools before dispatch. The service listener
+uses its own notify-only dispatcher.
+
+MCP discovery, catalogs, prompts and static resources require no human
+authority. The board resource and board-only subscriptions are observations.
+Inbox resources, mail tools and agent subscriptions use the engine's agent
+admission. Wake resources and harness hooks use their own scoped transport
+evidence. Task operations use a task-specific capability and return the
+task or acknowledge a protocol update. Credential rotation and bridge
+surface reporting go through the writer with transport checks. The remaining
+tools use the engine writer, agent admission, or the specific recovery,
+administration, invitation or bootstrap boundary named by
+`TestHumanAuthorityMCPToolInventory`. The live settings override admits
+Administration before reading or applying settings through a historical
+human bearer.
+
+The route inventory rejects unclassified HTTP registrations, including
+computed patterns. The tool inventory compares the complete catalog,
+including harness-only tools, with the actual dispatch arms. The dispatcher
+fixtures use the production fallback, local MCP handler and HTTPS join
+listener to check private and coordination entry points.
+
 <!-- human-authority-entry-inventory -->
 
 ## Stage-one ingress inventory: B1 plus B2 draft
@@ -340,6 +369,21 @@ query. The same assertions failed before wiring on Linux and macOS. These are
 legacy-principal refusal controls, not installed notifier or independent H/T
 qualification; the remaining relay/delivery and browser boundaries stay B2.
 
+The relay engine attachment, pending-mail view, single-notice view, cleanup
+projection and receipt entry now check the fixed Session action before their
+subscription lock, writer query, receipt validation or persistence. The legacy
+delivery wrapper delegates to the receipt entry for exactly one check. Internal
+desktop receipts and ordinary recipient/delivery machinery remain unchanged.
+Attachment returns an explicit error, nil feed and safe detach on refusal;
+detach itself never rechecks admission. HTTP reports a domain error and hint
+before writing stream headers. The already-admitted answer/comment path uses a
+private projection rather than requesting a second Session decision.
+Qualification of this new group is pending its complete gate and review; the
+tests-only Linux baseline observed the intended missing-check failures.
+An observation-only test hook records decisions after the pure rule is computed
+and cannot replace its result. It is set only in in-package tests before Run;
+the static guard forbids product assignment or export. This is not trust proof.
+
 **States:** B1 means the stated engine/MCP boundary reaches the decision, not
 that earlier adapter work is admitted. B2-WIRED means the named entry point
 checks before the prework stated in its row; qualification remains separate. It is not H/T proof or
@@ -349,8 +393,20 @@ not permission to act as the person. OBSERVE/SETUP/COORD are explicitly not
 independent human proof. Existing sign-ins never become H/T, and no protected
 helper/seat positive below claims enrollment. Every B2 row remains unfinished.
 
+HELPER identifies a private primitive with no independent authority decision:
+its exact permitted callers are statically guarded and each caller supplies
+the relevant boundary. Relay callers supply Session or Answer; browser callers
+select their operation before consulting shared credentials. The guard rejects new callers
+and escaping method values; it does not prove ordering inside an allowed caller.
+Real gate/mux FIFO controls observe attempted key reads across challenge,
+session, stream, delivery and answer, in both legacy and joined-key modes.
+Separate missing-key and expired-session cases preserve the old in-memory
+session when protection refuses. These expanded controls and their entry-gate
+removal directions are pending qualification for this test-only block. No new
+helper gate, admission receipt or product behavior is introduced.
+
 The original inventory also includes these **semantic, non-static** boundaries:
-inline password/presence `/bootstrap` and magic-link redemption (B2, `wrap`);
+inline password/presence `/bootstrap` and magic-link redemption (row 10, `wrap`);
 panel bearer storage and generic tool use (B2 before activation); admin operation
 dispatch, invitation nonce export, recovery/alias/merge/resume effects and file
 attachment prework (B2; final writer bearer checks alone are insufficient);
@@ -360,8 +416,38 @@ surfaces deferred to delivery 3). New trusted enrollment/replacement is delivery
 2, not implemented here. Normal coordination keeps its existing permissions.
 Computed host identity (`GET /api/host-identity`) is COORD, not human proof;
 the joined route-table loop is represented by every literal key below.
-The inline CLI-admin session route (`/api/cli-admin/session`) is B2, including
-its operation authorization and desktop step-up methods below.
+The inline CLI-admin session route (`/api/cli-admin/session`) is row 10 for
+POST, HEAD and DELETE, as are old CLI session use and desktop step-up. Refusal
+precedes session reads, pruning, revocation, body decoding or a presence prompt.
+The CLI removes its own local credential even when the server refuses DELETE;
+it must distinguish local removal from confirmed server revocation. Activation C
+must end existing CLI sessions and streams: an entry check cannot terminate one
+that was admitted while OFF.
+
+GET `/` and GET `/events` are **private reads under row 09**, not observers.
+Their real HTML and SSE payloads include private outcome metadata from the event
+log. A valid old cookie grants nothing under protection, and password verification
+is not attempted. Do not strip a selected list of fields and declare the routes
+public: the next event field would reopen that boundary. The isolated OFF-mode
+classification witness enters through the actual gate, engine operations and web
+routes. A separate three-agent TLS fixture found no unrelated-agent disclosure
+through `events_since`, `await_events`, the complete board tool result, board
+resource, or authenticated joined board/inbox subscription on either protocol.
+That is same-machine fixture evidence, not WAN, installed or native acceptance.
+Browser helper caller membership is statically guarded; its negative controls and
+the new private-board/step-up behavioral controls still require qualification.
+
+`TestHumanAuthorityProtectedReadRoutePayloads` checks the entire successful
+response from each of the six browser observer routes on a protected fixture.
+The fixture writes real requests and comments through the legacy entry points
+and replays them under protection. It checks open and closed work and human
+mail for private reasons, choices, comments, milestones, progress and review
+text, artifacts, deliverables and answers. It also checks approval, denial,
+decline and withdrawal reasons, attachment names and bytes, blob handles,
+tokens and recovery nonces. The traffic response includes the counted
+questions, and matching reports a populated ready state. The board API uses
+the operator snapshot directly. The root page and event stream add recent
+event data via a separate view.
 
 `TestHumanAuthorityEntryInventoryMatchesStaticCandidates` checks membership,
 including additions/removals: exported engine names containing `Human`, the
@@ -399,8 +485,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.RevokePermissionByHuman` | B1 | Same ingress for revocation. |
 | `engine.Engine.SetQueueOrderLockByHuman` | B1 | Tokenless permission mutation. |
 | `engine.Engine.SetQueueOrderLock` | B1 | Auth/read boundary rejects saved human bearer; C permission remains. |
-| `engine.Engine.RelocateByHuman` | B2 | Final op covered; earlier relocation planning still unqualified. |
-| `engine.Engine.Relocate` | B2 | Same prework limitation for a saved bearer. |
+| `engine.Engine.RelocateByHuman` | B2-WIRED | Admission before writer entry and relocation planning. |
+| `engine.Engine.Relocate` | B2-WIRED | Resolve the bearer on the writer and admit before permission and relocation planning. |
 | `engine.Engine.HumanAgent` | FACTORY | Retained for recipient creation; B2 gates remaining authority exports. |
 | `engine.Engine.HumanIdentity` | OBSERVE | Does not create an identity or prove authority. |
 | `engine.Engine.HumanBindingHealth` | OBSERVE | Readiness and aggregate counts only. |
@@ -408,36 +494,36 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.AgentNamesAndHuman` | OBSERVE | Presentation labels, not proof. |
 | `engine.Engine.HumanRelays` | OBSERVE | Relay count, not authority. |
 | `engine.Engine.HumanUploadLimits` | OBSERVE | Configuration limits only. |
-| `engine.Engine.HumanTouch` | B2 | Browser attribution/activity path. |
+| `engine.Engine.HumanTouch` | B2-WIRED | Admission before legacy browser liveness refresh. With protection on, `GET /api/me` still answers, but an old browser session no longer keeps the person present, so agents they own can expire. C must give the trusted helper its own liveness path. |
 | `engine.Engine.HumanPutBlob` | B2-WIRED | Admission before blob/file work. |
 | `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
 | `engine.Engine.NativeHumanQueue` | B2-WIRED | Fixed native-read admission before writer/query and queue projection. |
 | `engine.Engine.NativeHumanMessage` | B2-WIRED | Fixed native-read admission before writer/query and private-message projection. |
-| `engine.Engine.AttachHumanRelay` | B2 | Relay attachment needs admitted session. |
-| `engine.Engine.PendingForHuman` | B2 | Relay read/delivery projection needs admitted caller. |
-| `engine.Engine.HumanNoticeFor` | B2 | Shared human-mail view is not an authority grant. |
-| `engine.Engine.HumanCleanupForRelay` | B2 | Authenticated relay cleanup projection. |
-| `engine.Engine.ReportHumanDelivery` | B2 | Receipt attribution must follow admitted relay. |
-| `engine.Engine.ReportHumanReceipt` | B2 | Same receipt boundary. |
+| `engine.Engine.AttachHumanRelay` | B2-WIRED | Session admission before subscription. Existing streams are not re-admitted; activation C must end them. Detach is unchecked. |
+| `engine.Engine.PendingForHuman` | B2-WIRED | Session admission before writer, private catch-up and handover effects. |
+| `engine.Engine.HumanNoticeFor` | B2-WIRED | Session admission before private projection; already-admitted comments use a separate private projection. |
+| `engine.Engine.HumanCleanupForRelay` | B2-WIRED | Session admission before cleanup projection. |
+| `engine.Engine.ReportHumanDelivery` | B2-WIRED | Delegates to the receipt entry, making one Session decision. |
+| `engine.Engine.ReportHumanReceipt` | B2-WIRED | Session admission before validation, writer, receipt mutation and posting persistence. |
 | `engine.Engine.RepairHumanProcess` | SETUP | Startup derived-process repair, not a human action. |
 | `engine.Engine.SetHumanNotifier` | SETUP | Outbound adapter, not independent helper enrollment. |
 | `engine.Engine.SetHumanPostingStore` | SETUP | Daemon-owned delivery recovery store. |
 | `mcp.Server.humanUnlock` | B1 | Actual modern/legacy dispatch refused before presence or bearer export. |
-| `web.Server.apiAct` | B2 | Gate before browser identity creation and dispatch. |
-| `invites.Service.Human` | B2 | Gate before store reads/writes or nonce export. |
-| `invites.Service.Handle` | B2 | Existing C permissions plus saved-bearer/file-order qualification. |
+| `web.Server.apiAct` | B2-WIRED | Browser human-write admission before body decoding, identity creation, merge or action dispatch. |
+| `invites.Service.Human` | B2-WIRED | Invitation admission before store reads/writes or nonce export. |
+| `invites.Service.Handle` | B2-WIRED | Resolve the issuer and admit Invitation before authenticated contact, store access or export. Existing coordination permissions apply. |
 | `dibd.humanAPI.registerJoinedRoutes` | SETUP | Registers routes; does not authenticate a seat. |
 | `dibd.humanAPI.admitAuthority` | B2-WIRED | Pure admission in HTTP goroutine, before store access. |
 | `dibd.humanAPI.enroll` | B2-WIRED | Before legacy admin-password read or key write. |
 | `dibd.humanAPI.enrollHost` | B2-WIRED | Host credential remains legacy, never independent seat proof. |
-| `dibd.humanAPI.relayKey` | B2 | Must not read key files before admission. |
+| `dibd.humanAPI.relayKey` | HELPER | Only challenge, session, signed and sessionKey; their Session/Answer admission precedes key-file reads. |
 | `dibd.humanAPI.challenge` | B2-WIRED | Before key read or nonce issuance. |
-| `dibd.humanAPI.signed` | B2 | Existing signature is legacy source evidence only. |
+| `dibd.humanAPI.signed` | HELPER | Only session (Session) and answer (Answer); no second decision. Legacy signatures remain legacy evidence. |
 | `dibd.humanAPI.session` | B2-WIRED | Before key read, nonce redemption or session issuance. |
-| `dibd.humanAPI.sessionKey` | B2 | Session/key lookup order. |
-| `dibd.humanAPI.revokeMissingLegacySession` | B2 | Revocation on lookup failure. |
+| `dibd.humanAPI.sessionKey` | HELPER | Only delivery, stream and humanRelayHeartbeat (Session), and answer (Answer). Admission precedes session/key lookup or expiry pruning. |
+| `dibd.humanAPI.revokeMissingLegacySession` | HELPER | Only sessionKey after an admitted genuine unknown legacy-key result. Refusal and revocation are separate decisions. |
 | `dibd.humanAPI.stream` | B2-WIRED | Before session/key lookup or private stream attachment. |
-| `dibd.humanAPI.initialHumanNotices` | B2 | Initial projection/delivery side effects. |
+| `dibd.humanAPI.initialHumanNotices` | HELPER | Only stream, after admission/session validation and attachment; engine projections retain their own boundaries. |
 | `dibd.humanAPI.answer` | B2-WIRED | Before session/key lookup, revocation or answer work. |
 | `dibd.humanAPI.delivery` | B2-WIRED | Before session/key lookup or receipt attribution. |
 | `dibd.nativeHumanAPI.attest` | B2-WIRED | Fixed action admitted before handler peer checks/code verification; listener evidence still precedes HTTP. |
@@ -449,24 +535,24 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.nativeHumanAPI.grantDevice` | B2-WIRED | Common device request admits before key-store write. |
 | `dibd.nativeHumanAPI.listDevices` | B2-WIRED | Common device request admits before key-store read. |
 | `dibd.nativeHumanAPI.revokeDevice` | B2-WIRED | Common device request admits before store removal and session revocation. |
-| `dibd.authGate.wrap` | B2 | Inline bootstrap/redemption, board and admin classification. |
-| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks role, relocate, host credential and folder access POSTs before legacy proof or handler work. |
-| `dibd.authGate.adminHash` | B2 | Password-store reads remain outside writer and after admission. |
-| `dibd.authGate.mintBootstrap` | B2 | Legacy token issuance. |
-| `dibd.authGate.redeemBootstrap` | B2 | Legacy redemption/session issuance. |
-| `dibd.authGate.sessionCookieName` | B2 | Browser-session primitive, not independent proof. |
-| `dibd.authGate.holdsPageKey` | B2 | Same browser-session boundary. |
-| `dibd.authGate.boardPageSession` | B2 | Same browser-session boundary. |
-| `dibd.authGate.pageKeyFor` | B2 | Same browser-session boundary. |
-| `dibd.authGate.validSession` | B2 | Same browser-session boundary. |
-| `dibd.authGate.godViewAuthorized` | B2 | Legacy observer access is not trusted-seat authority. |
-| `dibd.authGate.presenceBootstrap` | B2 | Presence is not independent source custody. |
-| `dibd.authGate.checkAdmin` | B2 | Legacy password verification/order. |
-| `dibd.authGate.cliAdminAccess` | B2 | CLI admin/session boundary. |
-| `dibd.authGate.openCLIAdminSession` | B2 | CLI admin session issuance. |
-| `dibd.authGate.serveCLIAdminSession` | B2 | CLI admin HTTP entry. |
-| `dibd.authGate.authorizeCLIAdminOperation` | B2 | Operation-bound admin proof. |
-| `dibd.authGate.confirmCLIAdminStepUp` | B2 | Existing desktop confirmation remains legacy. |
+| `dibd.authGate.wrap` | B2-WIRED | Row 10 bootstrap/redemption/CLI and row 09 private root/events before legacy proof. Other admitted browser actions are listed by route. |
+| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Selects fixed row 10 for magic links/bootstrap/CLI, row 09 for root/events, then logs, the credential inventory and scoped admin and folder POST actions before credential or handler work. |
+| `dibd.authGate.adminHash` | HELPER | Exact callers: `godViewAuthorized`, `wrap`, `checkAdmin`; mixed operations are classified by their caller, never blanket-gated as bootstrap. |
+| `dibd.authGate.mintBootstrap` | HELPER | Exact callers: row-10 `wrap` and `presenceBootstrap`; no independent decision or enrollment. |
+| `dibd.authGate.redeemBootstrap` | HELPER | Exact caller: row-10 `wrap`, before token consumption or cookie/page-key issuance. |
+| `dibd.authGate.sessionCookieName` | HELPER | Exact callers: `holdsPageKey`, `validSession`, `wrap`; name derivation is not authority. |
+| `dibd.authGate.holdsPageKey` | HELPER | Exact callers: `boardPageSession`, `godViewAuthorized`; readable browser storage is not independent proof. |
+| `dibd.authGate.boardPageSession` | HELPER | Exact caller: `wrap`; coordination/asset credential primitive, not H/T enrollment. |
+| `dibd.authGate.pageKeyFor` | HELPER | Exact caller: row-10 redemption in `wrap`; never independent proof. |
+| `dibd.authGate.validSession` | HELPER | Exact callers: `browsableWithSession`, `boardPageSession`, `godViewAuthorized`; private root/events admit before this can prune expired sessions. |
+| `dibd.authGate.godViewAuthorized` | HELPER | Exact caller: `wrap`, including its stream revalidator; the wrapper selects the action before credential reads. The board stream revalidates row 09 before sending a frame. |
+| `dibd.authGate.presenceBootstrap` | HELPER | Exact caller: row-10 `wrap`, before a prompt; presence is not independent custody. |
+| `dibd.authGate.checkAdmin` | HELPER | Exact callers: row-02 `humanAPI.enroll` and row-10 `wrap`; share password verification without a second/bootstrap-only admission. |
+| `dibd.authGate.cliAdminAccess` | HELPER | Exact callers: `serveCLIAdminSession`, `authorizeCLIAdminOperation`, both under the wrapper's row-10 boundary. |
+| `dibd.authGate.openCLIAdminSession` | HELPER | Exact caller: `serveCLIAdminSession`, under row 10 before presence or token issuance. |
+| `dibd.authGate.serveCLIAdminSession` | HELPER | Exact caller: `wrap`; POST/HEAD/DELETE refuse under row 10 before reading/changing sessions. |
+| `dibd.authGate.authorizeCLIAdminOperation` | HELPER | Exact caller: `wrap`; row 10 before body parsing, renewal or desktop step-up. |
+| `dibd.authGate.confirmCLIAdminStepUp` | HELPER | Exact caller: `authorizeCLIAdminOperation`; row 10 before desktop confirmation. |
 | `dibd.authGate.serveJoinedHost` | COORD | Existing host transport/scope only, never H/T. |
 | `dibd.authGate.serveService` | COORD | Existing notify-only service transport. |
 | `dibd.authGate.headerSecret` | COORD | Coordination secret, not human proof. |
@@ -474,34 +560,34 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.authGate.gcLocked` | SETUP | Ephemeral session cleanup. |
 | `dibd.authGate.SetNames` | SETUP | Origin/hostname configuration, not authority. |
 | `dibd.authGate.unauthorized` | OBSERVE | Error response only. |
-| `route:/` | B2 | Mux fallback to application routes, not an authority decision. |
-| `route:/mcp` | B2 | Mixed dispatcher: B1 covers listed calls, not all adapter prework. |
-| `route:POST /mcp` | B2 | Joined dispatcher has the same limitation. |
-| `route:/api/logs` | B2 | Human/admin read classification. |
-| `route:GET /{$}` | B2 | Browser bootstrap/page session. |
-| `route:GET /api/board` | B2 | Board/god-view classification. |
-| `route:GET /api/messages` | B2 | Private message read classification. |
-| `route:GET /api/traffic` | B2 | Board observer classification. |
-| `route:GET /api/matching` | B2 | Board observer classification. |
-| `route:GET /events` | B2 | Board observer stream. |
-| `route:GET /api/me` | B2 | Browser human identity boundary. |
-| `route:POST /api/act/{what}` | B2 | Generic browser actions, including inline authority effects. |
-| `route:POST /api/upload` | B2 | Gate before file writes. |
-| `route:GET /api/messages/{serial}/attachments/{index}` | B2 | Gate before file reads. |
+| `route:/` | HELPER | Unix listener fallback to the same private HTTP handler. Each application route has its own classification. |
+| `route:/mcp` | HELPER | Shared MCP transport dispatcher. Classify tools and protocol methods at their operation boundaries. |
+| `route:POST /mcp` | HELPER | Verified host scope and per-tool restrictions precede the shared MCP authority boundaries. |
+| `route:/api/logs` | B2-WIRED | Administration admission before the log-ring read for every method. |
+| `route:GET /{$}` | B2-WIRED | Private read, row 09: event-bearing HTML is not observer-safe. Refuse before old cookie/password access; OFF payload witness measured, new refusal controls pending qualification. |
+| `route:GET /api/board` | OBSERVE | Board snapshot and coordination metadata. |
+| `route:GET /api/messages` | B2-WIRED | Browser human-write admission before private message and announcement projection. |
+| `route:GET /api/traffic` | OBSERVE | Aggregate mail counts and coverage. |
+| `route:GET /api/matching` | OBSERVE | Matcher status and repository diagnostics. |
+| `route:GET /events` | B2-WIRED | Private read, row 09: event-bearing SSE is not observer-safe. Refuse before old cookie/password access; already-open streams recheck row 09 before sending a frame. |
+| `route:GET /api/me` | OBSERVE | Board identity only. Legacy human touch is separately admitted. |
+| `route:POST /api/act/{what}` | B2-WIRED | Browser human-write admission before handler body, identity and action prework. |
+| `route:POST /api/upload` | B2-WIRED | Browser human-write admission before MIME validation, body reads and file staging. |
+| `route:GET /api/messages/{serial}/attachments/{index}` | B2-WIRED | Browser human-write admission before attachment lookup and decryption, including HEAD. |
 | `route:POST /api/admin/role` | B2-WIRED | Before legacy admin proof, body decoding and role updates. |
-| `route:POST /api/admin/permission` | B2 | Same admin boundary. |
+| `route:POST /api/admin/permission` | B2-WIRED | Before legacy admin proof, body decoding and permission changes. |
 | `route:POST /api/admin/relocate` | B2-WIRED | Before legacy admin proof, CLI step-up, body decoding and relocation planning. |
-| `route:POST /api/admin/prune` | B2 | Generic admin effect. |
+| `route:POST /api/admin/prune` | B2-WIRED | Before legacy admin proof, body decoding and pruning. |
 | `route:POST /api/admin/host-credentials` | B2-WIRED | Before legacy admin proof, body decoding and host credential work. |
-| `route:POST /api/admin/service-senders` | B2 | Same admin boundary. |
-| `route:POST /api/admin/invites` | B2 | Invitation store/nonce-export ordering. |
-| `route:POST /api/admin/links` | B2 | Enrollment/admin effect. |
-| `route:POST /api/admin/desktop-approvals` | B2 | Desktop human-action policy. |
-| `route:GET /api/admin/agent-credentials` | B2 | Human/admin credential access. |
-| `route:GET /api/agent-credentials` | B2 | Caller credential/observer classification. |
+| `route:POST /api/admin/service-senders` | B2-WIRED | Before legacy admin proof, body decoding and service credential work. |
+| `route:POST /api/admin/invites` | B2-WIRED | Invitation admission before legacy admin proof, body decoding, store access and nonce export. |
+| `route:POST /api/admin/links` | B2-WIRED | Before legacy admin proof, body decoding and link work. |
+| `route:POST /api/admin/desktop-approvals` | B2-WIRED | Before legacy admin proof, body decoding and desktop policy work. |
+| `route:GET /api/admin/agent-credentials` | B2-WIRED | Administration before legacy admin proof and the shared inventory read; includes HEAD. |
+| `route:GET /api/agent-credentials` | B2-WIRED | Shared handler admits Administration before the board-wide inventory read. Under protection doctor reports the inventory check as incomplete. |
 | `route:POST /api/folder-access/request` | B2-WIRED | Before the browser request starts local folder acquisition. |
-| `route:GET /api/guest-status` | B2 | Observer/guest authority classification. |
-| `route:GET /api/transfer-status` | B2 | Observer/file authority classification. |
+| `route:GET /api/guest-status` | OBSERVE | Guest endpoint status and public TLS material. |
+| `route:GET /api/transfer-status` | OBSERVE | Transfer endpoint status. |
 | `route:POST /api/human/enroll` | B2-WIRED | Before legacy password/key store access. |
 | `route:POST /api/human/host-enroll` | B2-WIRED | Before legacy host-key store access. |
 | `route:POST /api/human/challenge` | B2-WIRED | Before nonce/key-store work. |
@@ -516,6 +602,8 @@ claim that future semantic entry points can be discovered statically.
 | `route:POST /api/human/native/devices` | B2-WIRED | Admission before native peer checks and key-store write. |
 | `route:POST /api/human/native/devices/list` | B2-WIRED | Admission before native peer checks and key-store read. |
 | `route:POST /api/human/native/devices/revoke` | B2-WIRED | Admission before native peer checks and store/session revocation. |
+| `route:GET /api/host-identity` | COORD | Verified joined-host identity metadata. |
+| `route:POST /local/backup/capture` | C | Local backup authority and custody qualification. |
 | `route:GET /api/hosts` | COORD | Existing host metadata transport. |
 | `route:GET /api/client-transports` | COORD | Transport diagnostics, not human proof. |
 | `route:POST /api/wake-result` | COORD | Existing enrolled-host wake receipt. |

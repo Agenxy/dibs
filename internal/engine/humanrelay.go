@@ -67,8 +67,12 @@ type humanRelays struct {
 	subs map[int]chan HumanNotice
 }
 
-// AttachHumanRelay registers a relay and returns its feed and a detach func.
-func (e *Engine) AttachHumanRelay() (<-chan HumanNotice, func()) {
+// AttachHumanRelay admits a legacy relay before installing its subscription.
+// Detach is always safe to call and never makes another authority decision.
+func (e *Engine) AttachHumanRelay() (<-chan HumanNotice, func(), error) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthoritySession); err != nil {
+		return nil, func() {}, err
+	}
 	r := &e.relays
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -86,7 +90,7 @@ func (e *Engine) AttachHumanRelay() (<-chan HumanNotice, func()) {
 			delete(r.subs, id)
 			close(c)
 		}
-	}
+	}, nil
 }
 
 // HumanRelays is how many relays are attached right now.
@@ -118,6 +122,9 @@ func (e *Engine) enqueueHumanNotice(n HumanNotice) int {
 // PendingForHuman is the person's open questions and requests plus unposted
 // high-priority alerts, for a relay that has just attached.
 func (e *Engine) PendingForHuman(ctx context.Context) ([]HumanNotice, error) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthoritySession); err != nil {
+		return nil, err
+	}
 	var out []HumanNotice
 	plans := map[uint64]contactLinkPlan{}
 	_, err := e.query(ctx, func() core.Result {
@@ -212,6 +219,15 @@ func (e *Engine) noticeOf(m *core.Message) HumanNotice {
 // HumanNoticeFor returns one message addressed to the person, open or not,
 // so an answer can be checked against what it answers.
 func (e *Engine) HumanNoticeFor(ctx context.Context, serial uint64) (HumanNotice, bool, error) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthoritySession); err != nil {
+		return HumanNotice{}, false, err
+	}
+	return e.humanNoticeForAdmitted(ctx, serial)
+}
+
+// The answer/comment path has already admitted its action-bound Answer proof.
+// A projection here must not demand a second, differently bound Session proof.
+func (e *Engine) humanNoticeForAdmitted(ctx context.Context, serial uint64) (HumanNotice, bool, error) {
 	var (
 		n     HumanNotice
 		found bool
@@ -253,7 +269,7 @@ func (e *Engine) AnswerAsHuman(ctx context.Context, serial uint64, disposition, 
 		if strings.TrimSpace(body) == "" {
 			return errors.New("a reply without deciding needs text")
 		}
-		n, open, err := e.HumanNoticeFor(ctx, serial)
+		n, open, err := e.humanNoticeForAdmitted(ctx, serial)
 		if err != nil {
 			return err
 		}

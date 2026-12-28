@@ -494,6 +494,16 @@ func editDistance(a, b string) int {
 
 func get(path string, v any) error { return getAt(origin(), path, v) }
 
+type boardGETError struct {
+	statusCode int
+	status     string
+	body       []byte
+}
+
+func (e *boardGETError) Error() string {
+	return e.status + ": " + strings.TrimSpace(string(e.body))
+}
+
 // getAt is get against a stated origin, for a caller that has DISCOVERED which
 // daemon it means and must not have that answer overridden by this CLI's own
 // configuration. See originFor.
@@ -518,7 +528,7 @@ func getAt(from, path string, v any) error {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+		return &boardGETError{statusCode: resp.StatusCode, status: resp.Status, body: b}
 	}
 	return json.NewDecoder(resp.Body).Decode(v)
 }

@@ -54,6 +54,9 @@ func (e *Engine) Relocate(ctx context.Context, token, agent, env string) (core.R
 
 // RelocateByHuman is the same decision made by a person on the admin path.
 func (e *Engine) RelocateByHuman(ctx context.Context, agent, env string) (core.Result, error) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthorityAdministration); err != nil {
+		return nil, err
+	}
 	return e.relocate(ctx, &core.Op{Kind: core.OpRelocateByHuman, To: agent, Mode: env})
 }
 
@@ -128,6 +131,9 @@ func (e *Engine) planRelocation(op *core.Op) (relocation, error) {
 		by := e.state.AgentByToken(op.Token)
 		if by == nil {
 			return relocation{}, core.ErrBadToken
+		}
+		if err := e.admitHumanAuthorityActorLocked(by, core.HumanAuthorityAdministration); err != nil {
+			return relocation{}, err
 		}
 		if !by.MayRelocate() {
 			return relocation{}, core.ErrNotPermittedToRelocate

@@ -1243,3 +1243,115 @@ UID on the same computer as local. System-service setup provides **no cross-acco
 inventing a second machine identity does not fix it. If real joined-computer wake
 does not work, the dedicated-account move is not accepted. Do not bypass that
 failure with a headless agent, fake identity or a second supervisor.
+
+### Linux system service
+
+The same `configure --system-service` command prints a **systemd system unit**
+on Linux, never a user unit. The command is a planner, not a privileged service
+manager: it writes no files, creates no account, and runs neither `sudo` nor
+`systemctl`. Review stdout as `org.agenxy.dibs.system.service`; stderr contains
+the administrator's prerequisites and commands. The exact paths and account
+are required just as for the Mac plan above. `--require-incident-floor` adds
+the daemon flag exactly once; it neither converts a board nor enrolls custody.
+
+Use a dedicated account with a locked password, nologin shell, no sudo/polkit
+rights or privileged supplementary groups, and no unrelated workload. Programs
+and every ancestor are root-controlled, real paths, never writable by that
+account through mode bits, group membership or ACLs. Keep matching verified
+`dibs`/`dibd` binaries outside `/home`, `/root` and `/run/user`. Those locations
+are hidden by the unit. The planner rejects colon-bearing bind paths rather
+than printing ambiguous systemd source/destination syntax.
+
+Before start, inspect, then pre-create **only missing entries** as the service
+account, mode 0700, without symlinks or extra ACL access:
+
+- Its persistent HOME, outside the board.
+- The existing board.
+- `HOME/.dibs-run` and its `incident-floors` subdirectory.
+- The exact sibling `.<board-name>-upgrade-cuts` beside the board.
+
+Inspect every ancestor and each entry again after preparation. Never run an
+unconditional install/chown on a pre-existing unverified entry. The upgrade
+sibling's parent must be root-controlled with account read/search but not write
+access. The daemon itself writes the sibling during an upgrade restart through
+`prepareUpgradeStartup` → `protectStartupCut` → `SaveStartupUpgradeCut` →
+`SaveUpgradeCut`, and prunes old cuts. This is not a CLI-only destination.
+The flat `.dibs-run` directory also holds daemon registry/lock files; binding
+only its floor subfolder would prevent ordinary daemon registration.
+
+`ProtectSystem=strict` makes other filesystem paths read-only;
+`ProtectHome=tmpfs` hides `/home`, `/root` and `/run/user`, with exact service
+paths bound back. For a HOME elsewhere, the strict filesystem protection still
+applies. `PrivateTmp` supplies private writable temporary storage.
+`NoNewPrivileges` and empty capability sets prevent gaining privilege through
+exec. These settings do not isolate the daemon from root, the same UID or an
+administrator. Namespaces/kernel support must be measured, not assumed from a
+successful unit parse. Required bind sources have **no optional `-` prefix**:
+a missing floor folder must fail namespace setup, never hide existing authority
+and create a fresh registry. Do not “fix” that refusal by deleting the floor,
+moving it into the board, or bypassing protected startup.
+
+The service starts under `multi-user.target`, without a login, and restarts
+failures after five seconds, at most five starts in a minute. A clean stop does
+not restart it. Output goes to the journal, not `--log-dir`; configure bounded
+journald retention as an administrator. The log-dir argument remains explicit
+for command parity with Mac, but grants no Linux writable path.
+
+#### Linux daily backup
+
+First configure the existing SSH backup as the service account. Then print
+`dibs backup schedule --system-service` with the same account, HOME and board,
+and the absolute root-controlled **CLI** path. This planner reads the current
+backup configuration and SSH path metadata, refusing missing configuration,
+symlinked paths or non-private/non-service-owned key and known-hosts files.
+It does not contact the receiver or verify that a transfer will succeed.
+
+Stdout is `org.agenxy.dibs.backup.system.service`. Save the separately labelled
+timer block from stderr as `org.agenxy.dibs.backup.system.timer`, **not appended
+to the service file**. Validate both, install root:root 0644 after explicit
+absence checks, compare exact bytes, then daemon-reload. Enable the timer, not
+the oneshot service. `Persistent=yes` catches a missed calendar run; scheduled
+backup still skips a verified transfer already stored that UTC day.
+
+The backup must write its board: its lock, `.backup-work` pending ciphertext
+and upload receipt, `backup-status.json` via atomic temporary records, and the
+temporary plaintext verification stage. It cannot operate on a read-only board.
+Its floor registry and upgrade copies stay **read-only**. Its exact SSH key,
+known-hosts file and `/usr/bin/ssh` are exposed read-only, and network access
+stays available for SSH. There is no local-destination `--write-dir` option:
+today's configuration has no such destination. `DIBS_SERVICE_LOG` is absent;
+output and failures go to the journal.
+
+#### Linux checks, upgrade and removal
+
+Follow the printed exact administrator procedure. Require absent files **and**
+an explicitly not-found loaded label before a new install. An arbitrary error
+does not prove absence. Compare reviewed and installed bytes, validate the
+effective unit and reject unknown settings or unexpected drop-ins. Doctor
+checks the root-owned generated file, loaded fragment/staleness, observed
+account and sandbox properties; unavailable owner/ACL/process evidence remains
+unverified, never inferred safe. It never repairs or starts a unit.
+
+`stop`, per-user configure/backup scheduling and upgrade mutations refuse when
+the selected board has a system plan. A modified file, stale loaded fragment,
+drop-in or unavailable system-manager evidence cannot authorize a per-user
+replacement. Stop the timer **and any running backup job**, then disable/stop
+the daemon. Require explicit inactive state, MainPID=0 and no board-lock owner.
+Do not merely kill a restarting process or install a competing user service.
+
+For an upgrade, retain the existing candidate-check-before-stop, whole stopped
+board copy and hash comparison, matching root-owned binary pair, outside-floor
+preservation, authenticated restart and `serving-build.json` rules above.
+Rollback restores the **whole** saved board and matching build while retaining
+the newer cold state; it does not splice ledgers or replace authority. Removal
+deletes only exact reviewed unit/timer files after stop/absence proof, followed
+by daemon-reload. It preserves board, HOME, keys, floor, archives and binaries.
+
+Before a real move, use a disposable Linux system-manager fixture to measure
+both HOME layouts, actual sandbox write/privilege/temporary-directory limits,
+crash/restart limits, clean stop, missing/hidden floor refusal and duplicate
+supervisor rejection. Require a real SSH upload **including local archive
+verification**, plus a mismatched host-key refusal with a visible failed job.
+Hosted fixture proof is not a production installation, physical reboot or WAN
+wake acceptance. The real host still needs every joined-computer and offline
+recovery acceptance item above. No real service installation is implied here.

@@ -301,6 +301,9 @@ type Engine struct {
 	// humanAuthorityPolicy is immutable after construction. New leaves it off;
 	// only the guarded fixture constructor may supply a protected policy.
 	humanAuthorityPolicy core.HumanAuthorityPolicy
+	// Observation only, installed by in-package tests before Run. No product
+	// assignment is permitted; it cannot replace the pure admission result.
+	humanAuthorityObserver func(core.HumanAuthorityAction)
 	// privileged is the set of names the operator's [roles] table declares:
 	// rows bearing one are recovered by nonce only. See
 	// refuseRecoveringAPrivilegedRowWithoutItsNonce.

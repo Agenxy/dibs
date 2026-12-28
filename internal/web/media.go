@@ -20,9 +20,13 @@ func (s *Server) registerMedia(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/upload", s.upload)
 }
 
-// The board guard supplies human authority before either route is reached.
+// The board guard supplies legacy browser authentication. Each handler
+// checks authority before interpreting a request or reading file bytes.
 // Bytes are decrypted outside the writer by the same engine path as get_blob.
 func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
+	if !s.admitLegacyAuthority(w, core.HumanAuthorityHumanWrite) {
+		return
+	}
 	serial, serialErr := strconv.ParseUint(r.PathValue("serial"), 10, 64)
 	index, indexErr := strconv.Atoi(r.PathValue("index"))
 	if serialErr != nil || indexErr != nil || index < 0 {
@@ -55,6 +59,9 @@ func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	if !s.admitLegacyAuthority(w, core.HumanAuthorityHumanWrite) {
+		return
+	}
 	mime := r.Header.Get("Content-Type")
 	if !core.ValidMime(mime) {
 		mediaRefuse(w, http.StatusBadRequest, "invalid attachment type", "send the file's MIME type in Content-Type")

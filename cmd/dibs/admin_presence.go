@@ -262,16 +262,21 @@ func lockCLIAdmin() error {
 		fmt.Println("No CLI admin session in this profile.")
 		return nil
 	}
+	// Forget our capability even when the daemon is unavailable or protection
+	// refuses its legacy DELETE. Removing this file is not server revocation.
+	if err := os.Remove(filepath.Join(dir, cliAdminFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("could not remove this profile's CLI admin session: %w", err)
+	}
 	secret, err := localSecretIn(dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("local CLI admin session removed; server did not confirm revocation: %w", err)
 	}
 	status, err := cliAdminControl(dir, http.MethodDelete, secret, token)
 	if err != nil {
-		return err
+		return fmt.Errorf("local CLI admin session removed; server did not confirm revocation: %w", err)
 	}
 	if status != http.StatusNoContent {
-		return fmt.Errorf("could not revoke the CLI admin session (%d); "+
+		return fmt.Errorf("local CLI admin session removed; server did not confirm revocation (HTTP %d); "+
 			"check that this profile points to the local daemon", status)
 	}
 	fmt.Println("CLI admin session locked.")
