@@ -23,7 +23,8 @@ func prepareRequestAuthority(ctx context.Context, req *rpcRequest) (context.Cont
 		return ctx, rpcErrFrom(core.HostScopeError())
 	}
 	switch req.Method {
-	case CredentialRotationMethod, "initialize", "server/discover", "ping", "tools/list", "tools/call",
+	case CredentialRotationMethod, CredentialConfirmationMethod,
+		"initialize", "server/discover", "ping", "tools/list", "tools/call",
 		"notifications/initialized",
 		"notifications/cancelled", "resources/list", "resources/templates/list", "resources/read",
 		"prompts/list", "prompts/get", "subscriptions/listen", "tasks/get", "tasks/update", "tasks/cancel":

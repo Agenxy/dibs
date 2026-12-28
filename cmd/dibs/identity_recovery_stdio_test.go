@@ -75,6 +75,7 @@ type recoveryStdio struct {
 	registerScope      atomic.Value
 	session            atomic.Value
 	thread             string
+	tokenProof         atomic.Pointer[func(http.ResponseWriter, *httptest.ResponseRecorder)]
 }
 
 type recoveryResumeReply struct {
@@ -127,6 +128,12 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
+		if prove := f.tokenProof.Load(); prove != nil && methodOf(b) == mcp.CredentialConfirmationMethod {
+			receipt := httptest.NewRecorder()
+			server.ServeHTTP(receipt, r)
+			(*prove)(w, receipt)
+			return
+		}
 		var wire struct {
 			Params struct {
 				Meta struct {

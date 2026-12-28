@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A managed bridge can save an explicitly supplied replacement token once the
+  board confirms it belongs to the bridge's saved seat.
+
 ## [0.0.54] - 2026-12-28
 
 ### Added

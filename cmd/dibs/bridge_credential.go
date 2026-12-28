@@ -332,6 +332,10 @@ func (b *bridgeBootstrap) prepareVerifiedCredentialCall(
 	line []byte, in bridgeCredentialInput, call bridgeCredentialCall,
 ) ([]byte, *bridgeCredentialCall, []byte) {
 	if !call.secondary {
+		rewritten, repaired, refused := b.prepareTokenReplacement(line, in, call)
+		if rewritten != nil || refused != nil {
+			return rewritten, repaired, refused
+		}
 		if err := in.rememberEarlierExplicitCustody(call); err != nil {
 			return nil, nil, custodyReadRefusal(line, err)
 		}

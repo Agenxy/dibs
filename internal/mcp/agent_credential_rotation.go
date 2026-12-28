@@ -9,11 +9,13 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/localtransport"
 )
 
-// CredentialRotationMethod is a private bridge operation, absent from the tool catalog.
+// The bridge credential methods are private and absent from the tool catalog.
 const (
 	CredentialRotationMethod      = "dibs/credentials/rotate"
+	CredentialConfirmationMethod  = "dibs/credentials/confirm-token"
 	BridgeCredentialCustodyHeader = "X-Dibs-Bridge-Custody" //nolint:gosec // G101: public header name.
 )
 
@@ -52,6 +54,21 @@ func (s *Server) rotateAgentCredentials(ctx context.Context, raw json.RawMessage
 		SessionID: p.SessionID, NewToken: p.NewToken, MintedNonce: p.NewNonce,
 		ExpectedCredentialGeneration: *p.ExpectedGeneration,
 	})
+	if err != nil {
+		return nil, rpcErrFrom(err)
+	}
+	return result, nil
+}
+
+func (s *Server) confirmBridgeCredential(ctx context.Context, token string) (any, *rpcError) {
+	_, joined := engine.HostPrincipalFrom(ctx)
+	if _, invited := engine.InvitationFrom(ctx); invited || (!localtransport.IsLocal(ctx) && !joined) {
+		return nil, rpcErrFrom(core.HostScopeError())
+	}
+	if token == "" || len(token) > core.DefaultLimits().MaxIDBytes {
+		return nil, rpcErrFrom(core.ErrBadToken)
+	}
+	result, err := s.eng.ConfirmBridgeCredential(engine.WithHostAgentToken(ctx, token), token)
 	if err != nil {
 		return nil, rpcErrFrom(err)
 	}
