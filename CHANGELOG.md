@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.52] - 2026-12-27
+
 ### Fixed
 
 - Joined hosts using a TLS forward can report a sustained hub outage using the
