@@ -73,6 +73,9 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 
 // apiAct performs one action as the human.
 func (s *Server) apiAct(w http.ResponseWriter, r *http.Request) {
+	if !s.admitLegacyAuthority(w, core.HumanAuthorityHumanWrite) {
+		return
+	}
 	var a act
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil {
 		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)

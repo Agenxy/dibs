@@ -4,7 +4,10 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/agenxy/dibs/internal/engine"
@@ -25,6 +28,13 @@ func (d *diagnosis) checkHumanBinding() {
 func (d *diagnosis) checkAgentCredentialInventory() {
 	var inventory engine.CredentialInventory
 	if err := get("/api/agent-credentials", &inventory); err != nil {
+		var response *boardGETError
+		var refusal struct{ Code string }
+		if errors.As(err, &response) && response.statusCode == http.StatusForbidden &&
+			json.Unmarshal(response.body, &refusal) == nil && refusal.Code == "E_HUMAN_AUTHORITY" {
+			d.restrictedInventory = true
+			d.note("agent credential inventory unavailable because human protection is on")
+		}
 		return
 	}
 	summary := fmt.Sprintf("%d agents with explicit or unconfirmed credentials", inventory.ExplicitCount)

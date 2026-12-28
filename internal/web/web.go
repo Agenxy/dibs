@@ -20,6 +20,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -150,12 +151,33 @@ func (s *Server) Register(mux *http.ServeMux) {
 }
 
 func (s *Server) apiCredentialInventory(w http.ResponseWriter, r *http.Request) {
+	if !s.admitLegacyAuthority(w, core.HumanAuthorityAdministration) {
+		return
+	}
 	inventory, err := s.eng.AgentCredentialInventory(r.Context())
 	if err != nil {
 		http.Error(w, "credential inventory unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	writeActJSON(w, http.StatusOK, inventory)
+}
+
+func (s *Server) admitLegacyAuthority(w http.ResponseWriter, action core.HumanAuthorityAction) bool {
+	err := s.eng.AdmitLegacyHumanAuthority(action)
+	if err == nil {
+		return true
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	var refusal *core.Error
+	if errors.As(err, &refusal) {
+		writeActJSON(w, http.StatusForbidden, map[string]string{
+			"code": refusal.Code, "message": refusal.Msg, "hint": refusal.Hint,
+		})
+	} else {
+		http.Error(w, "human authority admission failed; report this to the board administrator",
+			http.StatusInternalServerError)
+	}
+	return false
 }
 
 func (s *Server) help(w http.ResponseWriter, _ *http.Request) {
@@ -422,6 +444,9 @@ func (s *Server) apiBoard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiMessages(w http.ResponseWriter, r *http.Request) {
+	if !s.admitLegacyAuthority(w, core.HumanAuthorityHumanWrite) {
+		return
+	}
 	res, err := s.eng.AllMessages(r.Context())
 	if err == nil {
 		media, _ := res["media"].(map[uint64][]engine.MediaInfo)

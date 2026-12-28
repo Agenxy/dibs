@@ -140,7 +140,13 @@ func (e *Engine) send(ctx context.Context, req request) (core.Result, error) {
 // ephemeral touch, durable checkpoint coalescing. Must run inside the loop.
 // Returns nil (with an error result set) if the caller is not authenticated.
 func (e *Engine) authRead(ctx context.Context, token string, now time.Time) (*core.Agent, core.Result) {
-	l, refused := e.authObserve(token, now)
+	return e.authReadFor(ctx, token, now, core.HumanAuthorityHumanWrite)
+}
+
+func (e *Engine) authReadFor(
+	ctx context.Context, token string, now time.Time, action core.HumanAuthorityAction,
+) (*core.Agent, core.Result) {
+	l, refused := e.authObserveFor(token, now, action)
 	if refused != nil {
 		return nil, refused
 	}
@@ -157,11 +163,17 @@ func (e *Engine) authRead(ctx context.Context, token string, now time.Time) (*co
 // wakes a sleeping row nor refreshes the model's activity or checkpoint clock.
 // Otherwise a watcher after Stop makes an idle session permanently busy.
 func (e *Engine) authObserve(token string, now time.Time) (*core.Agent, core.Result) {
+	return e.authObserveFor(token, now, core.HumanAuthorityHumanWrite)
+}
+
+func (e *Engine) authObserveFor(
+	token string, now time.Time, action core.HumanAuthorityAction,
+) (*core.Agent, core.Result) {
 	l := e.state.AgentByToken(token)
 	if l == nil {
 		return nil, core.Result{"error": core.ErrBadToken}
 	}
-	if err := e.admitHumanAuthorityActorLocked(l, core.HumanAuthorityHumanWrite); err != nil {
+	if err := e.admitHumanAuthorityActorLocked(l, action); err != nil {
 		return nil, core.Result{"error": err}
 	}
 	if !e.allow(l.ID, now) {

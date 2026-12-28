@@ -79,6 +79,9 @@ func (s *Service) Handle(ctx context.Context, token, action, name, issuedBy stri
 func (s *Service) Human(ctx context.Context, action, name, issuedBy string,
 	ttlS int64, export bool,
 ) (core.Result, error) {
+	if err := s.Engine.AdmitLegacyHumanAuthority(core.HumanAuthorityInvitation); err != nil {
+		return nil, err
+	}
 	return s.handle(ctx, Issuance{By: core.HumanActor, Human: true}, true, action, name, issuedBy, ttlS, export)
 }
 

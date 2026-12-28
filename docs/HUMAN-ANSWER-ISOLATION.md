@@ -363,6 +363,18 @@ the joined route-table loop is represented by every literal key below.
 The inline CLI-admin session route (`/api/cli-admin/session`) is B2, including
 its operation authorization and desktop step-up methods below.
 
+`TestHumanAuthorityProtectedReadRoutePayloads` checks the entire successful
+response from each of the six browser observer routes on a protected fixture.
+The fixture writes real requests and comments through the legacy entry points
+and replays them under protection. It checks open and closed work and human
+mail for private reasons, choices, comments, milestones, progress and review
+text, artifacts, deliverables and answers. It also checks approval, denial,
+decline and withdrawal reasons, attachment names and bytes, blob handles,
+tokens and recovery nonces. The traffic response includes the counted
+questions, and matching reports a populated ready state. The board API uses
+the operator snapshot directly. The root page and event stream add recent
+event data via a separate view.
+
 `TestHumanAuthorityEntryInventoryMatchesStaticCandidates` checks membership,
 including additions/removals: exported engine names containing `Human`, the
 listed generic engine boundaries, all `humanAPI`/`nativeHumanAPI`/`authGate`
@@ -399,8 +411,8 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.RevokePermissionByHuman` | B1 | Same ingress for revocation. |
 | `engine.Engine.SetQueueOrderLockByHuman` | B1 | Tokenless permission mutation. |
 | `engine.Engine.SetQueueOrderLock` | B1 | Auth/read boundary rejects saved human bearer; C permission remains. |
-| `engine.Engine.RelocateByHuman` | B2 | Final op covered; earlier relocation planning still unqualified. |
-| `engine.Engine.Relocate` | B2 | Same prework limitation for a saved bearer. |
+| `engine.Engine.RelocateByHuman` | B2-WIRED | Admission before writer entry and relocation planning. |
+| `engine.Engine.Relocate` | B2-WIRED | Resolve the bearer on the writer and admit before permission and relocation planning. |
 | `engine.Engine.HumanAgent` | FACTORY | Retained for recipient creation; B2 gates remaining authority exports. |
 | `engine.Engine.HumanIdentity` | OBSERVE | Does not create an identity or prove authority. |
 | `engine.Engine.HumanBindingHealth` | OBSERVE | Readiness and aggregate counts only. |
@@ -408,7 +420,7 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.AgentNamesAndHuman` | OBSERVE | Presentation labels, not proof. |
 | `engine.Engine.HumanRelays` | OBSERVE | Relay count, not authority. |
 | `engine.Engine.HumanUploadLimits` | OBSERVE | Configuration limits only. |
-| `engine.Engine.HumanTouch` | B2 | Browser attribution/activity path. |
+| `engine.Engine.HumanTouch` | B2-WIRED | Admission before legacy browser liveness refresh. With protection on, `GET /api/me` still answers, but an old browser session no longer keeps the person present, so agents they own can expire. C must give the trusted helper its own liveness path. |
 | `engine.Engine.HumanPutBlob` | B2-WIRED | Admission before blob/file work. |
 | `engine.Engine.HumanReplyFiles` | B2-WIRED | Admission before attachment work. |
 | `engine.Engine.NativeHumanQueue` | B2-WIRED | Fixed native-read admission before writer/query and queue projection. |
@@ -423,9 +435,9 @@ claim that future semantic entry points can be discovered statically.
 | `engine.Engine.SetHumanNotifier` | SETUP | Outbound adapter, not independent helper enrollment. |
 | `engine.Engine.SetHumanPostingStore` | SETUP | Daemon-owned delivery recovery store. |
 | `mcp.Server.humanUnlock` | B1 | Actual modern/legacy dispatch refused before presence or bearer export. |
-| `web.Server.apiAct` | B2 | Gate before browser identity creation and dispatch. |
-| `invites.Service.Human` | B2 | Gate before store reads/writes or nonce export. |
-| `invites.Service.Handle` | B2 | Existing C permissions plus saved-bearer/file-order qualification. |
+| `web.Server.apiAct` | B2-WIRED | Browser human-write admission before body decoding, identity creation, merge or action dispatch. |
+| `invites.Service.Human` | B2-WIRED | Invitation admission before store reads/writes or nonce export. |
+| `invites.Service.Handle` | B2-WIRED | Resolve the issuer and admit Invitation before authenticated contact, store access or export. Existing coordination permissions apply. |
 | `dibd.humanAPI.registerJoinedRoutes` | SETUP | Registers routes; does not authenticate a seat. |
 | `dibd.humanAPI.admitAuthority` | B2-WIRED | Pure admission in HTTP goroutine, before store access. |
 | `dibd.humanAPI.enroll` | B2-WIRED | Before legacy admin-password read or key write. |
@@ -450,7 +462,7 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.nativeHumanAPI.listDevices` | B2-WIRED | Common device request admits before key-store read. |
 | `dibd.nativeHumanAPI.revokeDevice` | B2-WIRED | Common device request admits before store removal and session revocation. |
 | `dibd.authGate.wrap` | B2 | Inline bootstrap/redemption, board and admin classification. |
-| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks role, relocate, host credential and folder access POSTs before legacy proof or handler work. |
+| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks the named admin, log and folder access routes before legacy proof or handler work. |
 | `dibd.authGate.adminHash` | B2 | Password-store reads remain outside writer and after admission. |
 | `dibd.authGate.mintBootstrap` | B2 | Legacy token issuance. |
 | `dibd.authGate.redeemBootstrap` | B2 | Legacy redemption/session issuance. |
@@ -477,31 +489,31 @@ claim that future semantic entry points can be discovered statically.
 | `route:/` | B2 | Mux fallback to application routes, not an authority decision. |
 | `route:/mcp` | B2 | Mixed dispatcher: B1 covers listed calls, not all adapter prework. |
 | `route:POST /mcp` | B2 | Joined dispatcher has the same limitation. |
-| `route:/api/logs` | B2 | Human/admin read classification. |
+| `route:/api/logs` | B2-WIRED | Administration admission before the log-ring read for every method. |
 | `route:GET /{$}` | B2 | Browser bootstrap/page session. |
-| `route:GET /api/board` | B2 | Board/god-view classification. |
-| `route:GET /api/messages` | B2 | Private message read classification. |
-| `route:GET /api/traffic` | B2 | Board observer classification. |
-| `route:GET /api/matching` | B2 | Board observer classification. |
+| `route:GET /api/board` | OBSERVE | Board snapshot and coordination metadata. |
+| `route:GET /api/messages` | B2-WIRED | Browser human-write admission before private message and announcement projection. |
+| `route:GET /api/traffic` | OBSERVE | Aggregate mail counts and coverage. |
+| `route:GET /api/matching` | OBSERVE | Matcher status and repository diagnostics. |
 | `route:GET /events` | B2 | Board observer stream. |
-| `route:GET /api/me` | B2 | Browser human identity boundary. |
-| `route:POST /api/act/{what}` | B2 | Generic browser actions, including inline authority effects. |
-| `route:POST /api/upload` | B2 | Gate before file writes. |
-| `route:GET /api/messages/{serial}/attachments/{index}` | B2 | Gate before file reads. |
+| `route:GET /api/me` | OBSERVE | Board identity only. Legacy human touch is separately admitted. |
+| `route:POST /api/act/{what}` | B2-WIRED | Browser human-write admission before handler body, identity and action prework. |
+| `route:POST /api/upload` | B2-WIRED | Browser human-write admission before MIME validation, body reads and file staging. |
+| `route:GET /api/messages/{serial}/attachments/{index}` | B2-WIRED | Browser human-write admission before attachment lookup and decryption, including HEAD. |
 | `route:POST /api/admin/role` | B2-WIRED | Before legacy admin proof, body decoding and role updates. |
-| `route:POST /api/admin/permission` | B2 | Same admin boundary. |
+| `route:POST /api/admin/permission` | B2-WIRED | Before legacy admin proof, body decoding and permission changes. |
 | `route:POST /api/admin/relocate` | B2-WIRED | Before legacy admin proof, CLI step-up, body decoding and relocation planning. |
-| `route:POST /api/admin/prune` | B2 | Generic admin effect. |
+| `route:POST /api/admin/prune` | B2-WIRED | Before legacy admin proof, body decoding and pruning. |
 | `route:POST /api/admin/host-credentials` | B2-WIRED | Before legacy admin proof, body decoding and host credential work. |
-| `route:POST /api/admin/service-senders` | B2 | Same admin boundary. |
-| `route:POST /api/admin/invites` | B2 | Invitation store/nonce-export ordering. |
-| `route:POST /api/admin/links` | B2 | Enrollment/admin effect. |
-| `route:POST /api/admin/desktop-approvals` | B2 | Desktop human-action policy. |
-| `route:GET /api/admin/agent-credentials` | B2 | Human/admin credential access. |
-| `route:GET /api/agent-credentials` | B2 | Caller credential/observer classification. |
+| `route:POST /api/admin/service-senders` | B2-WIRED | Before legacy admin proof, body decoding and service credential work. |
+| `route:POST /api/admin/invites` | B2-WIRED | Invitation admission before legacy admin proof, body decoding, store access and nonce export. |
+| `route:POST /api/admin/links` | B2-WIRED | Before legacy admin proof, body decoding and link work. |
+| `route:POST /api/admin/desktop-approvals` | B2-WIRED | Before legacy admin proof, body decoding and desktop policy work. |
+| `route:GET /api/admin/agent-credentials` | B2-WIRED | Administration before legacy admin proof and the shared inventory read; includes HEAD. |
+| `route:GET /api/agent-credentials` | B2-WIRED | Shared handler admits Administration before the board-wide inventory read. Under protection doctor reports the inventory check as incomplete. |
 | `route:POST /api/folder-access/request` | B2-WIRED | Before the browser request starts local folder acquisition. |
-| `route:GET /api/guest-status` | B2 | Observer/guest authority classification. |
-| `route:GET /api/transfer-status` | B2 | Observer/file authority classification. |
+| `route:GET /api/guest-status` | OBSERVE | Guest endpoint status and public TLS material. |
+| `route:GET /api/transfer-status` | OBSERVE | Transfer endpoint status. |
 | `route:POST /api/human/enroll` | B2-WIRED | Before legacy password/key store access. |
 | `route:POST /api/human/host-enroll` | B2-WIRED | Before legacy host-key store access. |
 | `route:POST /api/human/challenge` | B2-WIRED | Before nonce/key-store work. |
