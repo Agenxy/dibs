@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,8 +37,20 @@ import (
 // loaded gate at 20.3 MiB with no code change. #567 already found footprint
 // the stable figure (its trim: idle 10.9 -> 8.9 MiB, ranges under 0.7 MiB).
 // The same ten bridges, at main + #600 + #601 on 2026-11-09, used 9.08-10.49
-// MiB at startup and 10.84-12.83 MiB after 100 calls; the 11.5/14 MiB budgets
-// keep about 1 MiB above the largest of those.
+// MiB at startup and 10.84-12.83 MiB after 100 calls.
+//
+// One bridge is not a reading either. On a 24-core Mac, twelve upgraded bridges
+// per version ranged over 2 MiB after 100 calls, and 11.5/14 MiB budgets on
+// single bridges failed in up to five of twelve runs of every version from
+// 0.0.42 to 0.0.53, whose medians (13.2-13.9 MiB) show no growth. So the
+// budget applies to the median of seven bridges. It sits above the largest
+// medians measured there, 11.41 MiB at startup and 13.89 MiB after 100 calls.
+const (
+	bridgeMemorySamples = 7
+	bridgeStartupMiB    = 11.9
+	bridgeAfterCallsMiB = 14.4
+)
+
 func TestBridgeMemoryBudget(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "dibs")
 	buildCLIFixture(t, bin, ".", "-trimpath", "-ldflags=-s -w")
@@ -49,15 +62,38 @@ func TestBridgeMemoryBudget(t *testing.T) {
 			name = "upgraded"
 		}
 		t.Run(name, func(t *testing.T) {
-			// Each bridge has its own daemon, environment, and footprint target.
-			// Both still get the full idle intervals and sample count.
 			t.Parallel()
-			testBridgeMemoryBudget(t, bin, upgraded)
+			var startup, afterCalls [bridgeMemorySamples]float64
+			// The group returns once every parallel bridge in it has finished.
+			// Each has its own daemon, environment, and footprint target.
+			measured := t.Run("bridges", func(t *testing.T) {
+				for i := range bridgeMemorySamples {
+					t.Run(strconv.Itoa(i), func(t *testing.T) {
+						t.Parallel()
+						startup[i], afterCalls[i] = measureBridgeMemory(t, bin, upgraded)
+					})
+				}
+			})
+			if !measured {
+				t.Fatal("setup: not every bridge was measured")
+			}
+			checkBridgeMedian(t, "startup", startup[:], bridgeStartupMiB)
+			checkBridgeMedian(t, "after 100 calls", afterCalls[:], bridgeAfterCallsMiB)
 		})
 	}
 }
 
-func testBridgeMemoryBudget(t *testing.T, bin string, upgraded bool) {
+func checkBridgeMedian(t *testing.T, phase string, values []float64, budgetMiB float64) {
+	t.Helper()
+	slices.Sort(values)
+	median := values[len(values)/2]
+	t.Logf("%s bridge footprints %.2f MiB; median %.2f, budget %.1f", phase, values, median, budgetMiB)
+	if median > budgetMiB {
+		t.Errorf("%s median bridge footprint %.2f MiB exceeds %.1f MiB budget", phase, median, budgetMiB)
+	}
+}
+
+func measureBridgeMemory(t *testing.T, bin string, upgraded bool) (startup, afterCalls float64) {
 	t.Helper()
 	dir := cliIPCProfile(t)
 	for name, data := range map[string]string{
@@ -190,7 +226,7 @@ func testBridgeMemoryBudget(t *testing.T, bin string, upgraded bool) {
 	if changed != wantChanged {
 		t.Fatalf("setup: upgrade restoration notifications=%d, want %d", changed, wantChanged)
 	}
-	bridgeFootprintAtIdle(t, cmd.Process.Pid, "startup", 11.5)
+	startup = bridgeFootprintAtIdle(t, cmd.Process.Pid)
 	for i := range 100 {
 		method := "server/discover"
 		if i%2 == 0 {
@@ -198,15 +234,16 @@ func testBridgeMemoryBudget(t *testing.T, bin string, upgraded bool) {
 		}
 		rpc(i+2, method)
 	}
-	bridgeFootprintAtIdle(t, cmd.Process.Pid, "after 100 calls", 14)
+	return startup, bridgeFootprintAtIdle(t, cmd.Process.Pid)
 }
 
-func bridgeFootprintAtIdle(t *testing.T, pid int, phase string, budgetMiB float64) {
+// bridgeFootprintAtIdle returns the largest of three readings of one bridge.
+func bridgeFootprintAtIdle(t *testing.T, pid int) float64 {
 	t.Helper()
 	// Same five-second quiescent interval as #567's before/after measurements.
 	// No GC or memory-pressure operation is injected into the bridge.
 	time.Sleep(5 * time.Second)
-	var samples []string
+	largest := 0.0
 	for range 3 {
 		out, err := procexec.Command(t.Context(), "/usr/bin/footprint", "-f", "bytes", "-p", strconv.Itoa(pid)).Output()
 		if err != nil {
@@ -218,13 +255,9 @@ func bridgeFootprintAtIdle(t *testing.T, pid int, phase string, budgetMiB float6
 		if !ok || err != nil || n <= 0 {
 			t.Fatalf("setup: unreadable footprint output %q", out)
 		}
-		mib := float64(n) / (1 << 20)
-		samples = append(samples, strconv.FormatFloat(mib, 'f', 2, 64))
-		if mib > budgetMiB {
-			t.Errorf("%s bridge footprint %.2f MiB exceeds %.1f MiB budget", phase, mib, budgetMiB)
-		}
+		largest = max(largest, float64(n)/(1<<20))
 	}
-	t.Logf("%s bridge footprint samples %v MiB; budget %.1f MiB", phase, samples, budgetMiB)
+	return largest
 }
 
 func bridgeMemoryEnv(dir, address string) []string {
