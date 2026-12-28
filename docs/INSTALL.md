@@ -265,8 +265,9 @@ Logging is not permission to take the board down. stderr and the Go runtime's
 independent [crash output](https://pkg.go.dev/runtime/debug#SetCrashOutput)
 point at the safe file, so panic traces survive too.
 
-The normal `dibd.log` rotates after **20 MiB**, keeping `dibd.log.1`,
-`dibd.log.2` and `dibd.log.3` (newest first). The current file keeps its name.
+The normal `dibd.log` and `host-bridge.log` each rotate after **20 MiB** and
+keep three numbered archives, with `.1` the newest. The current file keeps
+its name.
 Rotation checks size at startup before appending, and after each managed log
 write, without a timer or relay process. It rebinds stdout, stderr and the
 runtime's independent crash descriptor. A write already in progress can
@@ -276,7 +277,7 @@ a single large write or concurrent burst can overshoot. An already oversized
 file is archived at startup and ages out after three further rotations.
 Unsafe archive ownership, links, modes or ACLs refuse rotation, not serving;
 the current sink remains open and gets one warning until rotation recovers.
-The private `dibd.log.lock` gives one process rotation ownership until exit,
+Each log's private `.lock` gives one process rotation ownership until exit,
 without waiting in a log handler. Another startup can reach logging before
 it is refused by the board lock; nonholders only append, retry ownership
 at their next managed check, and reopen the current file when ownership

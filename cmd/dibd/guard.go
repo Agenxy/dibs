@@ -22,6 +22,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/adminpw"
 	"github.com/agenxy/dibs/internal/cliadmin"
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/humanauth"
 	"github.com/agenxy/dibs/internal/web"
@@ -93,6 +94,8 @@ func strconvItoa(n int) string { return strconv.Itoa(n) }
 // which one this machine can do, rather than being asked for a finger it has no
 // way to read.
 type authGate struct {
+	// The board engine serves credential authentication and the initial
+	// human-authority decision. Daemon listeners supply it at boot.
 	hostCredentials *engine.Engine
 
 	// Set at boot from the serving node, not from a request. Only local
@@ -572,6 +575,24 @@ func (g *authGate) presenceBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// These browser routes carry legacy authority. Decide before the wrapper can
+// consult credentials, start a CLI step-up, or dispatch to a handler.
+func (g *authGate) admitBrowserAuthority(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost || g.hostCredentials == nil {
+		return true
+	}
+	switch path.Clean("/" + r.URL.Path) {
+	case "/api/admin/role", "/api/admin/relocate":
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
+	case "/api/admin/host-credentials":
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityHostCredential)
+	case "/api/folder-access/request":
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityHumanWrite)
+	default:
+		return true
+	}
+}
+
 func (g *authGate) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if o := r.Header.Get("Origin"); o != "" && !g.localOrigin(o, r.Host) {
@@ -599,6 +620,9 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy",
 			"frame-ancestors 'none'; img-src 'self' blob:; media-src 'self' blob:")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if !g.admitBrowserAuthority(w, r) {
+			return
+		}
 		if g.serveService(next, w, r) || g.serveJoinedHost(next, w, r) {
 			return
 		}

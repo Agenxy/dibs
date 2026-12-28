@@ -83,19 +83,27 @@ func (f forwardTrust) configure(config *tls.Config, dir string) error {
 		}
 		return nil
 	}
-	block, extra := pem.Decode([]byte(f.pem))
-	if block == nil || block.Type != "CERTIFICATE" || len(extra) != 0 {
-		return f.badTrust()
-	}
-	ca, err := x509.ParseCertificate(block.Bytes)
-	if err != nil || !ca.IsCA {
-		return f.badTrust()
+	ca, err := f.forwardCA()
+	if err != nil {
+		return err
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
 	config.RootCAs = roots
 	config.ServerName = boardconfig.JoinTLSName
 	return nil
+}
+
+func (f forwardTrust) forwardCA() (*x509.Certificate, error) {
+	block, extra := pem.Decode([]byte(f.pem))
+	if block == nil || block.Type != "CERTIFICATE" || len(extra) != 0 {
+		return nil, f.badTrust()
+	}
+	ca, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !ca.IsCA {
+		return nil, f.badTrust()
+	}
+	return ca, nil
 }
 
 // Use the same trust bytes for joined identity verification, the cache key,

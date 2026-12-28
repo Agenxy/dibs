@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -25,6 +26,8 @@ import (
 )
 
 type outageTimer interface{ Stop() bool }
+
+const maxOutageTrustBytes = 1 << 20
 
 // Only machine/UI boundaries are replaceable in tests. The normal follow,
 // verified subscription, receipt publication and decisions remain production.
@@ -45,24 +48,26 @@ func defaultOutageInputs() bridgeOutageInputs {
 }
 
 type outageOutput struct {
-	action bridgeoutage.Action
-	gen    uint64
+	action  bridgeoutage.Action
+	gen     uint64
+	binding string
 }
 
 type bridgeOutage struct {
-	mu       sync.Mutex
-	ctx      context.Context
-	cancel   context.CancelFunc
-	inputs   bridgeOutageInputs
-	store    bridgeoutage.Store
-	state    bridgeoutage.State
-	timer    outageTimer
-	disabled bool
-	gen      uint64
-	outputs  chan outageOutput
+	mu             sync.Mutex
+	ctx            context.Context
+	cancel         context.CancelFunc
+	inputs         bridgeOutageInputs
+	store          bridgeoutage.Store
+	state          bridgeoutage.State
+	receiptBinding string // notification identifier for the current attempt
+	timer          outageTimer
+	disabled       bool
+	gen            uint64
+	outputs        chan outageOutput
 }
 
-func newBridgeOutage(ctx context.Context, dir, host string, input *bridgeOutageInputs) *bridgeOutage {
+func newBridgeOutage(ctx context.Context, dir, origin, host string, input *bridgeOutageInputs) *bridgeOutage {
 	joined, err := joinedHostProfile(dir)
 	if err != nil || !joined || !localtransport.Supported() {
 		return nil
@@ -76,14 +81,16 @@ func newBridgeOutage(ctx context.Context, dir, host string, input *bridgeOutageI
 		if err != nil || !os.SameFile(info, now) {
 			return "", errors.New("outage profile directory was replaced; old monitor ended")
 		}
-		return outageProfileBinding(dir, host)
+		return outageProfileBinding(dir, origin, host)
 	}
 	binding, err := current()
 	if err != nil {
 		slog.Warn("local outage monitor unavailable; coordination continues", "error", err)
 		return nil
 	}
-	store := bridgeoutage.Store{Dir: dir, Binding: binding, Current: current}
+	store := bridgeoutage.Store{
+		Dir: dir, Binding: binding, LegacyBinding: legacyOutageProfileBinding(dir, host), Current: current,
+	}
 	record, err := store.Load()
 	if err != nil {
 		slog.Warn("local outage receipt is unknown; no alert will be invented", "error", err)
@@ -96,13 +103,14 @@ func newBridgeOutage(ctx context.Context, dir, host string, input *bridgeOutageI
 	owned, cancel := context.WithCancel(ctx)
 	m := &bridgeOutage{
 		ctx: owned, cancel: cancel, inputs: selected, store: store,
-		state: bridgeoutage.State{Latched: record.Attempted}, outputs: make(chan outageOutput, 4),
+		state: bridgeoutage.State{Latched: record.Attempted}, receiptBinding: record.Binding,
+		outputs: make(chan outageOutput, 4),
 	}
 	go m.outputLoop()
 	return m
 }
 
-func outageProfileBinding(dir, host string) (string, error) {
+func outageProfileIdentity(dir, host string) (string, error) {
 	if host == "" {
 		return "", errors.New("outage profile binding requires this machine's host identity")
 	}
@@ -113,19 +121,6 @@ func outageProfileBinding(dir, host string) (string, error) {
 	if err := localtransport.CheckDirectoryBoundary(dir); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "trusted-certs.pem")
-	if err := localtransport.AuthorityFile(path); err != nil {
-		return "", err
-	}
-	// Public trust only, not the host credential or an agent token.
-	body, err := os.ReadFile(path) // #nosec G304,G703 -- fixed public trust file in selected private profile.
-	if err != nil || len(body) > 1<<20 {
-		return "", errors.New("cannot inspect bounded public board trust for local outage notice")
-	}
-	keys, err := outageTrustKeys(body)
-	if err != nil {
-		return "", err
-	}
 	physical, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", err
@@ -134,9 +129,80 @@ func outageProfileBinding(dir, host string) (string, error) {
 	if !strings.HasPrefix(selection, "https://") {
 		return "", errors.New("outage monitoring needs the joined profile's verified HTTPS selection")
 	}
-	identity := strings.Join([]string{"dibs-local-outage-v1", host, physical, selection, strings.Join(keys, ",")}, "\x00")
-	digest := sha256.Sum256([]byte(identity))
-	return hex.EncodeToString(digest[:]), nil
+	return strings.Join([]string{"dibs-local-outage-v1", host, physical, selection}, "\x00"), nil
+}
+
+func outageProfileBinding(dir, origin, host string) (string, error) {
+	identity, err := outageProfileIdentity(dir, host)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequest(http.MethodGet, origin, nil)
+	if err != nil || req.URL.Scheme != "https" || req.URL.Host == "" || req.URL.User != nil {
+		return "", errors.New("outage monitoring needs the joined bridge's verified HTTPS endpoint")
+	}
+	// This is the same origin handed to the stream and the same trust selection
+	// the joined HTTPS transport uses, with no credential or network call.
+	trust, err := joinedTrustFor(dir, req)
+	if err != nil {
+		return "", err
+	}
+	if trust.authority != "" {
+		if len(trust.pem) > maxOutageTrustBytes {
+			return "", errors.New("cannot inspect bounded public board trust for local outage notice")
+		}
+		ca, err := trust.forwardCA()
+		if err != nil {
+			return "", err
+		}
+		return outageBindingDigest(identity, []string{keyPin(ca)}), nil
+	}
+	keys, err := outageDirectTrustKeys(dir, trust.pinned, trust.own)
+	if err != nil {
+		return "", err
+	}
+	return outageBindingDigest(identity, keys), nil
+}
+
+func outageDirectTrustKeys(dir, pinned, own string) ([]string, error) {
+	for _, file := range []struct{ name, content string }{{"trusted-certs.pem", pinned}, {"tls-ca.pem", own}} {
+		if file.content != "" {
+			if err := localtransport.AuthorityFile(filepath.Join(dir, file.name)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(pinned)+len(own) > maxOutageTrustBytes {
+		return nil, errors.New("cannot inspect bounded public board trust for local outage notice")
+	}
+	return outageTrustKeys([]byte(pinned + "\n" + own))
+}
+
+// The old monitor used only the general trust file, even for a forward.
+// An exact old digest for this profile retains an already attempted notice.
+func legacyOutageProfileBinding(dir, host string) string {
+	identity, err := outageProfileIdentity(dir, host)
+	if err != nil {
+		return ""
+	}
+	path := filepath.Join(dir, "trusted-certs.pem")
+	if err := localtransport.AuthorityFile(path); err != nil {
+		return ""
+	}
+	body, err := os.ReadFile(path) // #nosec G304,G703 -- fixed public trust file in selected private profile.
+	if err != nil || len(body) > maxOutageTrustBytes {
+		return ""
+	}
+	keys, err := outageTrustKeys(body)
+	if err != nil {
+		return ""
+	}
+	return outageBindingDigest(identity, keys)
+}
+
+func outageBindingDigest(identity string, keys []string) string {
+	digest := sha256.Sum256([]byte(identity + "\x00" + strings.Join(keys, ",")))
+	return hex.EncodeToString(digest[:])
 }
 
 func outageTrustKeys(body []byte) ([]string, error) {
@@ -220,7 +286,8 @@ func (m *bridgeOutage) applyActionLocked(action bridgeoutage.Action) {
 		if err != nil {
 			slog.Warn("outage alert state unknown; no post requested", "error", err)
 		} else if claimed {
-			m.enqueue(outageOutput{action, m.gen})
+			m.receiptBinding = m.store.Binding
+			m.enqueue(outageOutput{action: action, gen: m.gen, binding: m.receiptBinding})
 		}
 	case bridgeoutage.Clear:
 		if err := m.store.Clear(); err != nil {
@@ -228,7 +295,7 @@ func (m *bridgeOutage) applyActionLocked(action bridgeoutage.Action) {
 			slog.Warn("outage recovery receipt could not clear", "error", err)
 		} else {
 			m.gen++
-			m.enqueue(outageOutput{action, m.gen})
+			m.enqueue(outageOutput{action: action, gen: m.gen, binding: m.receiptBinding})
 		}
 	}
 }
@@ -251,7 +318,7 @@ func (m *bridgeOutage) outputLoop() {
 				return
 			}
 			if output.action == bridgeoutage.Clear {
-				result := m.inputs.remove(m.store.Binding)
+				result := m.inputs.remove(output.binding)
 				slog.Info("outage notification cleanup", "state", result.State, "best_effort", true)
 				continue
 			}
@@ -265,7 +332,7 @@ func (m *bridgeOutage) outputLoop() {
 				m.close()
 				return
 			}
-			err := m.inputs.post(m.ctx, m.store.Binding, func(receipt notify.ReceiptData) {
+			err := m.inputs.post(m.ctx, output.binding, func(receipt notify.ReceiptData) {
 				slog.Info("outage notification receipt", "state", receipt.State, "visibility", "unknown")
 			})
 			if err != nil {

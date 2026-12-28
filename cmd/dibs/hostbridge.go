@@ -114,8 +114,10 @@ func hostBridge(args []string) error {
 }
 
 func configureBridgeLog() {
-	if os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(paths.DataDir(), "host-bridge.log") {
-		privatelog.Configure(paths.DataDir(), "host-bridge.log")
+	dir := paths.DataDir()
+	if os.Getenv("DIBS_SERVICE_LOG") == "1" || privatelog.Inherited(dir, privatelog.BridgeLogName) {
+		privatelog.Configure(dir, privatelog.BridgeLogName)
+		slog.SetDefault(slog.New(slog.NewTextHandler(privatelog.Writer(), cliLogOptions())))
 	}
 }
 
@@ -354,7 +356,7 @@ func (b *wakeBridge) listenBody() []byte {
 // A REFUSAL is different: an answer rather than a stream means the hub read
 // the listen and said no, and asking again does not change its mind.
 func (b *wakeBridge) follow(ctx context.Context) error {
-	outage := newBridgeOutage(ctx, paths.DataDir(), b.host, b.outageInputs)
+	outage := newBridgeOutage(ctx, paths.DataDir(), b.origin, b.host, b.outageInputs)
 	defer outage.close()
 	// Human windows can outlive an agent wake-stream reconnect. Keep one
 	// human worker for the bridge lifetime, not one per wake attachment.
