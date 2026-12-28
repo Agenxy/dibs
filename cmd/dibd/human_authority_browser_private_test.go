@@ -34,7 +34,7 @@ func (s *browserAuthorityBlobs) Read(id string) ([]byte, error) {
 	return s.Store.Read(id)
 }
 
-func protectedBrowserPrivateFixture(t *testing.T) (*engine.Engine, *browserAuthorityBlobs, http.Handler) {
+func protectedBrowserPrivateFixture(t *testing.T, register ...func(*http.ServeMux)) (*engine.Engine, *browserAuthorityBlobs, http.Handler) {
 	t.Helper()
 	isolateAuthorityContractHome(t)
 	useFastRequestPasswordHash(t)
@@ -79,6 +79,9 @@ func protectedBrowserPrivateFixture(t *testing.T) (*engine.Engine, *browserAutho
 	}
 	mux := http.NewServeMux()
 	ui.Register(mux)
+	for _, routes := range register {
+		routes(mux)
+	}
 	return eng, store, gate.wrap(mux)
 }
 
