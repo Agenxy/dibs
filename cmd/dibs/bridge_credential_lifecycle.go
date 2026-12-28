@@ -398,7 +398,9 @@ func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token stri
 func (c *bridgeCredentialCall) commit(id, token string, name credentialName, proof *core.ResumeMergeProof) error {
 	_, err := c.store.change(func(current *bridgeCredential) (bool, error) {
 		if c.savedReceipt(current, id, token) {
-			return false, nil // another bridge saved exactly this receipt
+			// The credential is already saved, by this bridge or another one.
+			// The receipt can still carry a name changed elsewhere.
+			return name.save(current, c.priorName), nil
 		}
 		if c.replacement != nil {
 			if !c.matchesReplacement(current, id) {
