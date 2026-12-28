@@ -1497,8 +1497,15 @@ func (s *Server) decorate(
 	ctx context.Context, name string, a *toolArgs,
 	op *core.Op, params json.RawMessage, res core.Result,
 ) core.Result {
-	if name == "send" && a.Type == core.MsgRequest && a.Adopt != "" || name == "respond" && res["adopted"] != nil {
-		res["adopt_wake_hint"] = core.AdoptionWakeHint
+	if name == "send" && a.Type == core.MsgRequest && a.Adopt != "" {
+		note, _ := res["note"].(string)
+		if note != "" {
+			note = strings.TrimRight(note, ". ") + ". "
+		}
+		res["note"] = note + core.AdoptionWakeHint
+	}
+	if note, ok := res["adopt_note"].(string); name == "respond" && ok {
+		res["adopt_note"] = note + ". " + core.AdoptionWakeHint
 	}
 	if name != "register" && name != "resume" {
 		return res

@@ -102,7 +102,7 @@ func approveCustodyAdoption(t *testing.T, f *recoveryStdio, old string, heirToke
 		"adopt": old, "body": "Recover synthetic mailbox",
 	})
 	assertCustodyCall(t, request, true)
-	expectAdoptionCheckInHint(t, request)
+	expectAdoptionCheckInHint(t, request["note"])
 	if _, err := f.eng.Do(t.Context(), &core.Op{Kind: core.OpSweep, StaleAgents: []string{old}}); err != nil {
 		t.Fatal(err)
 	}
@@ -111,15 +111,15 @@ func approveCustodyAdoption(t *testing.T, f *recoveryStdio, old string, heirToke
 		"disposition": "approve",
 	})
 	assertCustodyCall(t, answer, true)
-	expectAdoptionCheckInHint(t, answer)
-	outcome := f.call("read_mail", map[string]any{"token": heirToken, "msg_serial": request["msg_serial"]})
-	expectAdoptionCheckInHint(t, outcome)
+	expectAdoptionCheckInHint(t, answer["adopt_note"])
+	inbox := f.call("inbox", map[string]any{"token": heirToken})
+	expectAdoptionCheckInHint(t, string(marshalFixtureResult(t, inbox["agent_updates"])))
 	return answer
 }
 
-func expectAdoptionCheckInHint(t *testing.T, reply map[string]any) {
+func expectAdoptionCheckInHint(t *testing.T, value any) {
 	t.Helper()
-	hint, _ := reply["adopt_wake_hint"].(string)
+	hint, _ := value.(string)
 	for _, part := range []string{"replacement session", "check_in()", "before Dibs can wake"} {
 		if !strings.Contains(hint, part) {
 			t.Errorf("adoption reply omitted its wake prerequisite %q: %q", part, hint)
