@@ -119,7 +119,10 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 	prober := claudeColdTestProber{boot: boot, liveStart: boot}
 	e := New(st, ledger, prober)
 	e.SetHumanNotifier(noContactDesktop{})
-	feed, detach := e.AttachHumanRelay()
+	feed, detach, relayAttachErr := e.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -213,7 +216,10 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 	}
 	restarted := New(replayed, &memLedger{}, prober)
 	restarted.SetHumanNotifier(noContactDesktop{})
-	restartFeed, detachRestart := restarted.AttachHumanRelay()
+	restartFeed, detachRestart, relayAttachErr := restarted.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detachRestart()
 	restartCtx, stopRestart := context.WithTimeout(context.Background(), 5*time.Second)
 	defer func() { stopRestart(); <-restarted.Done() }()

@@ -365,7 +365,11 @@ func TestFullBoardNoticeOnlyForAffectedMailAndOldNonceRefused(t *testing.T) {
 			var relay <-chan HumanNotice
 			if !mail {
 				var detach func()
-				relay, detach = e.AttachHumanRelay()
+				var relayAttachErr error
+				relay, detach, relayAttachErr = e.AttachHumanRelay()
+				if relayAttachErr != nil {
+					t.Fatal(relayAttachErr)
+				}
 				defer detach()
 			}
 			events, detachEvents := e.Subscribe(0)

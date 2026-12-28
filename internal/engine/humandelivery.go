@@ -390,6 +390,9 @@ func (e *Engine) ReportHumanDelivery(ctx context.Context, serial uint64, source,
 func (e *Engine) ReportHumanReceipt(
 	ctx context.Context, serial uint64, source string, data notify.ReceiptData, failure string,
 ) error {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthoritySession); err != nil {
+		return err
+	}
 	state := data.State
 	if err := validateHumanReceipt(source, state, failure); err != nil {
 		return err

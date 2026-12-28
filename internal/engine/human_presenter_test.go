@@ -170,7 +170,11 @@ func TestHumanPresenterEnrollmentDoesNotSilenceLocal(t *testing.T) {
 				var feed <-chan HumanNotice
 				if route == "relay" {
 					var detach func()
-					feed, detach = e.AttachHumanRelay()
+					var relayAttachErr error
+					feed, detach, relayAttachErr = e.AttachHumanRelay()
+					if relayAttachErr != nil {
+						t.Fatal(relayAttachErr)
+					}
 					t.Cleanup(detach)
 				}
 				sent := presenterSend(t, e, ctx, kind, "high")
@@ -246,7 +250,10 @@ func TestHumanPresenterLateRelayTakesOverLocalAsk(t *testing.T) {
 			if posted {
 				m.Receipt("posted")
 			}
-			_, detach := e.AttachHumanRelay()
+			_, detach, relayAttachErr := e.AttachHumanRelay()
+			if relayAttachErr != nil {
+				t.Fatal(relayAttachErr)
+			}
 			defer detach()
 			pending, err := e.PendingForHuman(ctx)
 			if err != nil || len(pending) != 1 || pending[0].Serial != serial {
@@ -331,7 +338,10 @@ func TestHumanPresenterRecoversKnownUnpostedAskOnceAcrossRestart(t *testing.T) {
 		t.Fatalf("wrong recovered ask: %+v", m)
 	}
 	m.Receipt("posted")
-	_, detach := restored.AttachHumanRelay()
+	_, detach, relayAttachErr := restored.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	pending, err := restored.PendingForHuman(ctx2)
 	if err != nil || len(pending) != 1 || pending[0].Serial != serial {
 		t.Fatalf("joined host failed to take over recovered ask: %v %v", pending, err)
@@ -419,12 +429,16 @@ func TestHumanPresenterConcurrentAttachAndSendKeepsOneSettlement(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := make(chan struct{})
-			attached := make(chan (<-chan HumanNotice), 1)
+			type attachment struct {
+				feed <-chan HumanNotice
+				err  error
+			}
+			attached := make(chan attachment, 1)
 			go func() {
 				<-start
-				feed, detach := e.AttachHumanRelay()
+				feed, detach, relayAttachErr := e.AttachHumanRelay()
 				defer detach()
-				attached <- feed
+				attached <- attachment{feed: feed, err: relayAttachErr}
 				<-ctx.Done()
 			}()
 			close(start)
@@ -432,7 +446,11 @@ func TestHumanPresenterConcurrentAttachAndSendKeepsOneSettlement(t *testing.T) {
 			serial := sent["msg_serial"].(uint64)
 			var feed <-chan HumanNotice
 			select {
-			case feed = <-attached:
+			case result := <-attached:
+				if result.err != nil {
+					t.Fatal(result.err)
+				}
+				feed = result.feed
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}

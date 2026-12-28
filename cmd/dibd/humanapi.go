@@ -148,7 +148,10 @@ func (h *humanAPI) admitAuthority(w http.ResponseWriter, action core.HumanAuthor
 // code-identity verification onto the writer. Existing doors still present
 // legacy evidence; none enrolls an independent helper/seat by reaching here.
 func admitLegacyHumanAuthority(w http.ResponseWriter, eng *engine.Engine, action core.HumanAuthorityAction) bool {
-	err := eng.AdmitLegacyHumanAuthority(action)
+	return humanAuthorityResult(w, eng.AdmitLegacyHumanAuthority(action))
+}
+
+func humanAuthorityResult(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return true
 	}
@@ -368,7 +371,10 @@ func (h *humanAPI) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	// Attach BEFORE reading what is pending, so nothing that arrives between
 	// the two is lost. A notice can then arrive twice, which a relay drops.
-	feed, detach := h.eng.AttachHumanRelay()
+	feed, detach, err := h.eng.AttachHumanRelay()
+	if !humanAuthorityResult(w, err) {
+		return
+	}
 	defer detach()
 	pending, err := h.initialHumanNotices(r.Context())
 	if err != nil {
@@ -402,15 +408,22 @@ func (h *humanAPI) stream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-tick.C:
-			if _, ok := h.sessionKey(r); !ok {
-				return // revoked or expired: the relay re-authenticates
-			}
-			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+			if !humanRelayHeartbeat(h, w, r) {
 				return
 			}
 			flusher.Flush()
 		}
 	}
+}
+
+// A heartbeat retains the existing legacy-session revocation check. It does
+// not re-admit protection: activation must end streams attached beforehand.
+func humanRelayHeartbeat(h *humanAPI, w http.ResponseWriter, r *http.Request) bool {
+	if _, ok := h.sessionKey(r); !ok {
+		return false // revoked or expired: the relay re-authenticates
+	}
+	_, err := fmt.Fprint(w, ": heartbeat\n\n")
+	return err == nil
 }
 
 func (h *humanAPI) initialHumanNotices(ctx context.Context) ([]engine.HumanNotice, error) {

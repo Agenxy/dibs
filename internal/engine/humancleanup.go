@@ -186,6 +186,9 @@ func (e *Engine) humanCleanupAt(now time.Time) []uint64 {
 
 // HumanCleanupForRelay derives one capped reconnect batch from retained outcomes.
 func (e *Engine) HumanCleanupForRelay(ctx context.Context) (*NotificationCleanup, error) {
+	if err := e.AdmitLegacyHumanAuthority(core.HumanAuthoritySession); err != nil {
+		return nil, err
+	}
 	var batch *NotificationCleanup
 	_, err := e.query(ctx, func() core.Result {
 		serials := e.humanCleanupAt(time.Now())

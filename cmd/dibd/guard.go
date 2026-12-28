@@ -581,30 +581,49 @@ func (g *authGate) admitBrowserAuthority(w http.ResponseWriter, r *http.Request)
 	if g.hostCredentials == nil {
 		return true
 	}
-	clean := path.Clean("/" + r.URL.Path)
-	// The legacy log route accepts every method.
-	if clean == "/api/logs" {
-		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
+	action, needed := browserAuthorityAction(r)
+	return !needed || admitLegacyHumanAuthority(w, g.hostCredentials, action)
+}
+
+func browserAuthorityAction(r *http.Request) (core.HumanAuthorityAction, bool) {
+	p := path.Clean("/" + r.URL.Path)
+	if legacyBrowserBootstrap(r, p) {
+		return core.HumanAuthorityOldBearerBootstrap, true
 	}
-	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && clean == "/api/admin/agent-credentials" {
-		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
+	// The root page and event stream carry private outcome fields.
+	if p == "/" || p == "/events" {
+		return core.HumanAuthorityHumanWrite, true
+	}
+	// The legacy log route accepts every method.
+	if p == "/api/logs" {
+		return core.HumanAuthorityAdministration, true
+	}
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && p == "/api/admin/agent-credentials" {
+		return core.HumanAuthorityAdministration, true
 	}
 	if r.Method != http.MethodPost {
-		return true
+		return core.HumanAuthorityUnclassified, false
 	}
-	switch clean {
+	switch p {
 	case "/api/admin/role", "/api/admin/relocate", "/api/admin/permission", "/api/admin/prune",
 		"/api/admin/service-senders", "/api/admin/links", "/api/admin/desktop-approvals":
-		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
+		return core.HumanAuthorityAdministration, true
 	case "/api/admin/host-credentials":
-		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityHostCredential)
+		return core.HumanAuthorityHostCredential, true
 	case "/api/admin/invites":
-		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityInvitation)
+		return core.HumanAuthorityInvitation, true
 	case "/api/folder-access/request":
-		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityHumanWrite)
+		return core.HumanAuthorityHumanWrite, true
 	default:
-		return true
+		return core.HumanAuthorityUnclassified, false
 	}
+}
+
+// Legacy CLI step-up can arrive on an admin route. Classify its proof before
+// the operation so the wrapper refuses it before any legacy lookup or prompt.
+func legacyBrowserBootstrap(r *http.Request, p string) bool {
+	return r.URL.Query().Get("bt") != "" || p == cliadmin.Path || cliAdminOperation(r) ||
+		(r.Method == http.MethodPost && p == "/bootstrap")
 }
 
 func (g *authGate) wrap(next http.Handler) http.Handler {
@@ -778,7 +797,9 @@ func (g *authGate) wrap(next http.Handler) http.Handler {
 			// Long-lived handlers must be able to ask again: the gate runs once,
 			// and an SSE stream outlives it by hours.
 			r = r.WithContext(web.WithRevalidator(r.Context(), func() bool {
-				return g.godViewAuthorized(r)
+				return (g.hostCredentials == nil ||
+					g.hostCredentials.AdmitLegacyHumanAuthority(core.HumanAuthorityHumanWrite) == nil) &&
+					g.godViewAuthorized(r)
 			}))
 		} else if !g.headerSecret(r) && !g.boardPageSession(r) && !browsableWithSession(r, g) {
 			// Coordination tier: the local secret (agents), or a board page

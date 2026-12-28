@@ -334,7 +334,10 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 			Kind: core.OpRegister, Name: "other", Nonce: "cold-contact-other", SessionID: otherSession,
 			Agent: &core.AgentInfo{Harness: "Claude Code", Surface: harnessenv.ClaudeDesktop},
 		})
-		group, detach := f.e.AttachHumanRelay()
+		group, detach, relayAttachErr := f.e.AttachHumanRelay()
+		if relayAttachErr != nil {
+			t.Fatal(relayAttachErr)
+		}
 		onLoop(t, f.ctx, f.e, func(st *core.State) {
 			if c := st.Contacts[st.Messages[old].ContactEscalatedAt]; c == nil || c.ResolvedAt.IsZero() {
 				t.Error("setup: previous individual contact is still open")

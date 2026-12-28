@@ -9,7 +9,10 @@ import "testing"
 // so it can be run unchanged against the parent commit.
 func TestHumanRouteResultMatchesActualRelayHandoff(t *testing.T) {
 	srv, eng, _ := newServerWithEngine(t)
-	feed, detach := eng.AttachHumanRelay()
+	feed, detach, relayAttachErr := eng.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	defer detach()
 	reg := toolCall(t, srv, "register", map[string]any{"name": "sender", "nonce": "route-contract"})
 	token, ok := reg["token"].(string)

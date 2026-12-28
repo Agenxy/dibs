@@ -226,7 +226,10 @@ func markClaudeRelayTargetClosed(t *testing.T, e *Engine, ctx context.Context) {
 func TestClaudeRelayFallsBackToGroupedHumanAlert(t *testing.T) {
 	e, ctx, sender, relay, _ := claudeRelayFixture(t)
 	e.SetHumanNotifier(noContactDesktop{})
-	feed, detach := e.AttachHumanRelay()
+	feed, detach, relayAttachErr := e.AttachHumanRelay()
+	if relayAttachErr != nil {
+		t.Fatal(relayAttachErr)
+	}
 	t.Cleanup(detach)
 	onLoop(t, ctx, e, func(st *core.State) {
 		l := st.Agents["target"]

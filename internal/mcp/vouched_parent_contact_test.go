@@ -20,7 +20,10 @@ func TestVouchedChildUsesParentContactOnlyWithoutOwnRoute(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			srv, eng, _ := restartableQueueServer(t, dir)
-			relay, detach := eng.AttachHumanRelay()
+			relay, detach, relayAttachErr := eng.AttachHumanRelay()
+			if relayAttachErr != nil {
+				t.Fatal(relayAttachErr)
+			}
 			defer detach()
 			call := func(name string, args map[string]any) map[string]any {
 				t.Helper()

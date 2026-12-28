@@ -75,7 +75,10 @@ func TestContactLabelsThroughRegisterSendAndRestart(t *testing.T) {
 				setup["surface"] != wantSurface || setup["thread"] != tc.session {
 				t.Fatalf("setup did not establish the real registration with no delivery route: %v %v", setup, err)
 			}
-			feed, detach := e.AttachHumanRelay()
+			feed, detach, relayAttachErr := e.AttachHumanRelay()
+			if relayAttachErr != nil {
+				t.Fatal(relayAttachErr)
+			}
 			t.Cleanup(detach)
 			sent := contactReplayDo(t, e, ctx, &core.Op{
 				Kind: core.OpSendMessage, Token: asker["token"].(string),
