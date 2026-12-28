@@ -14,12 +14,28 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Doctor and service-changing commands recognize these system units; Dibs never
   installs, starts, stops or upgrades them on an administrator's behalf.
 
-## [0.0.52] - 2026-12-27
-
 ### Fixed
 
 - `dibs admin lock` removes its local CLI session even if the daemon refuses
   revocation, and says clearly when server revocation is unconfirmed.
+
+### Changed
+
+- Disabled human-authority checks cover old browser/CLI bootstrap before legacy
+  credentials or prompts. The event-bearing board page and stream require
+  private-read authority. An open stream rechecks it before sending a board
+  frame. This does not enable protection in production.
+- Relay regression checks observe key-store reads directly and cover old-session
+  retention on refused requests. Private helper callers are classified and
+  guarded; this test-only work does not change product behavior.
+- Disabled human-authority checks cover relay attachment, private catch-up and
+  notification receipts. Refused attachments return an explicit error; ordinary
+  production behavior remains unchanged and protection is not enabled.
+
+## [0.0.52] - 2026-12-27
+
+### Fixed
+
 - Joined hosts using a TLS forward can report a sustained hub outage using the
   forward's scoped trust. A bridge keeps any matching outage receipt across the
   update.
@@ -34,16 +50,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Disabled human-authority checks cover old browser/CLI bootstrap before legacy
-  credentials or prompts. The event-bearing board page and stream require
-  private-read authority. An open stream rechecks it before sending a board
-  frame. This does not enable protection in production.
-- Relay regression checks observe key-store reads directly and cover old-session
-  retention on refused requests. Private helper callers are classified and
-  guarded; this test-only work does not change product behavior.
-- Disabled human-authority checks cover relay attachment, private catch-up and
-  notification receipts. Refused attachments return an explicit error; ordinary
-  production behavior remains unchanged and protection is not enabled.
 - The disabled human-authority policy also checks direct engine native message
   and queue reads before querying private mail. Ordinary production behavior
   remains unchanged; this does not enable protection.
