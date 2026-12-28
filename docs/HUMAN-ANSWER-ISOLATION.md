@@ -365,8 +365,9 @@ independent human proof. Existing sign-ins never become H/T, and no protected
 helper/seat positive below claims enrollment. Every B2 row remains unfinished.
 
 HELPER identifies a private primitive with no independent authority decision:
-its exact permitted callers are statically guarded and each admitted caller
-supplies the relevant Session or Answer boundary. The guard rejects new callers
+its exact permitted callers are statically guarded and each caller supplies
+the relevant boundary. Relay callers supply Session or Answer; browser callers
+select their operation before consulting shared credentials. The guard rejects new callers
 and escaping method values; it does not prove ordering inside an allowed caller.
 Real gate/mux FIFO controls observe attempted key reads across challenge,
 session, stream, delivery and answer, in both legacy and joined-key modes.
@@ -376,7 +377,7 @@ removal directions are pending qualification for this test-only block. No new
 helper gate, admission receipt or product behavior is introduced.
 
 The original inventory also includes these **semantic, non-static** boundaries:
-inline password/presence `/bootstrap` and magic-link redemption (B2, `wrap`);
+inline password/presence `/bootstrap` and magic-link redemption (row 10, `wrap`);
 panel bearer storage and generic tool use (B2 before activation); admin operation
 dispatch, invitation nonce export, recovery/alias/merge/resume effects and file
 attachment prework (B2; final writer bearer checks alone are insufficient);
@@ -386,8 +387,26 @@ surfaces deferred to delivery 3). New trusted enrollment/replacement is delivery
 2, not implemented here. Normal coordination keeps its existing permissions.
 Computed host identity (`GET /api/host-identity`) is COORD, not human proof;
 the joined route-table loop is represented by every literal key below.
-The inline CLI-admin session route (`/api/cli-admin/session`) is B2, including
-its operation authorization and desktop step-up methods below.
+The inline CLI-admin session route (`/api/cli-admin/session`) is row 10 for
+POST, HEAD and DELETE, as are old CLI session use and desktop step-up. Refusal
+precedes session reads, pruning, revocation, body decoding or a presence prompt.
+The CLI removes its own local credential even when the server refuses DELETE;
+it must distinguish local removal from confirmed server revocation. Activation C
+must end existing CLI sessions and streams: an entry check cannot terminate one
+that was admitted while OFF.
+
+GET `/` and GET `/events` are **private reads under row 09**, not observers.
+Their real HTML and SSE payloads include private outcome metadata from the event
+log. A valid old cookie grants nothing under protection, and password verification
+is not attempted. Do not strip a selected list of fields and declare the routes
+public: the next event field would reopen that boundary. The isolated OFF-mode
+classification witness enters through the actual gate, engine operations and web
+routes. A separate three-agent TLS fixture found no unrelated-agent disclosure
+through `events_since`, `await_events`, the complete board tool result, board
+resource, or authenticated joined board/inbox subscription on either protocol.
+That is same-machine fixture evidence, not WAN, installed or native acceptance.
+Browser helper caller membership is statically guarded; its negative controls and
+the new private-board/step-up behavioral controls still require qualification.
 
 `TestHumanAuthorityEntryInventoryMatchesStaticCandidates` checks membership,
 including additions/removals: exported engine names containing `Human`, the
@@ -475,24 +494,24 @@ claim that future semantic entry points can be discovered statically.
 | `dibd.nativeHumanAPI.grantDevice` | B2-WIRED | Common device request admits before key-store write. |
 | `dibd.nativeHumanAPI.listDevices` | B2-WIRED | Common device request admits before key-store read. |
 | `dibd.nativeHumanAPI.revokeDevice` | B2-WIRED | Common device request admits before store removal and session revocation. |
-| `dibd.authGate.wrap` | B2 | Inline bootstrap/redemption, board and admin classification. |
-| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Checks role, relocate, host credential and folder access POSTs before legacy proof or handler work. |
-| `dibd.authGate.adminHash` | B2 | Password-store reads remain outside writer and after admission. |
-| `dibd.authGate.mintBootstrap` | B2 | Legacy token issuance. |
-| `dibd.authGate.redeemBootstrap` | B2 | Legacy redemption/session issuance. |
-| `dibd.authGate.sessionCookieName` | B2 | Browser-session primitive, not independent proof. |
-| `dibd.authGate.holdsPageKey` | B2 | Same browser-session boundary. |
-| `dibd.authGate.boardPageSession` | B2 | Same browser-session boundary. |
-| `dibd.authGate.pageKeyFor` | B2 | Same browser-session boundary. |
-| `dibd.authGate.validSession` | B2 | Same browser-session boundary. |
-| `dibd.authGate.godViewAuthorized` | B2 | Legacy observer access is not trusted-seat authority. |
-| `dibd.authGate.presenceBootstrap` | B2 | Presence is not independent source custody. |
-| `dibd.authGate.checkAdmin` | B2 | Legacy password verification/order. |
-| `dibd.authGate.cliAdminAccess` | B2 | CLI admin/session boundary. |
-| `dibd.authGate.openCLIAdminSession` | B2 | CLI admin session issuance. |
-| `dibd.authGate.serveCLIAdminSession` | B2 | CLI admin HTTP entry. |
-| `dibd.authGate.authorizeCLIAdminOperation` | B2 | Operation-bound admin proof. |
-| `dibd.authGate.confirmCLIAdminStepUp` | B2 | Existing desktop confirmation remains legacy. |
+| `dibd.authGate.wrap` | B2-WIRED | Row 10 bootstrap/redemption/CLI and row 09 private root/events before legacy proof; remaining cross-block classifications are not complete here. |
+| `dibd.authGate.admitBrowserAuthority` | B2-WIRED | Selects fixed row 10 for magic links/bootstrap/CLI, row 09 for root/events, then existing role/relocate/host credential/folder POST boundaries, before credential or handler work. |
+| `dibd.authGate.adminHash` | HELPER | Exact callers: `godViewAuthorized`, `wrap`, `checkAdmin`; mixed operations are classified by their caller, never blanket-gated as bootstrap. |
+| `dibd.authGate.mintBootstrap` | HELPER | Exact callers: row-10 `wrap` and `presenceBootstrap`; no independent decision or enrollment. |
+| `dibd.authGate.redeemBootstrap` | HELPER | Exact caller: row-10 `wrap`, before token consumption or cookie/page-key issuance. |
+| `dibd.authGate.sessionCookieName` | HELPER | Exact callers: `holdsPageKey`, `validSession`, `wrap`; name derivation is not authority. |
+| `dibd.authGate.holdsPageKey` | HELPER | Exact callers: `boardPageSession`, `godViewAuthorized`; readable browser storage is not independent proof. |
+| `dibd.authGate.boardPageSession` | HELPER | Exact caller: `wrap`; coordination/asset credential primitive, not H/T enrollment. |
+| `dibd.authGate.pageKeyFor` | HELPER | Exact caller: row-10 redemption in `wrap`; never independent proof. |
+| `dibd.authGate.validSession` | HELPER | Exact callers: `browsableWithSession`, `boardPageSession`, `godViewAuthorized`; private root/events admit before this can prune expired sessions. |
+| `dibd.authGate.godViewAuthorized` | HELPER | Exact caller: `wrap`, including its stream revalidator; the wrapper selects the action before credential reads. Activation C must close old streams. |
+| `dibd.authGate.presenceBootstrap` | HELPER | Exact caller: row-10 `wrap`, before a prompt; presence is not independent custody. |
+| `dibd.authGate.checkAdmin` | HELPER | Exact callers: row-02 `humanAPI.enrollManual` and row-10 `wrap`; share password verification without a second/bootstrap-only admission. |
+| `dibd.authGate.cliAdminAccess` | HELPER | Exact callers: `serveCLIAdminSession`, `authorizeCLIAdminOperation`, both under the wrapper's row-10 boundary. |
+| `dibd.authGate.openCLIAdminSession` | HELPER | Exact caller: `serveCLIAdminSession`, under row 10 before presence or token issuance. |
+| `dibd.authGate.serveCLIAdminSession` | HELPER | Exact caller: `wrap`; POST/HEAD/DELETE refuse under row 10 before reading/changing sessions. |
+| `dibd.authGate.authorizeCLIAdminOperation` | HELPER | Exact caller: `wrap`; row 10 before body parsing, renewal or desktop step-up. |
+| `dibd.authGate.confirmCLIAdminStepUp` | HELPER | Exact caller: `authorizeCLIAdminOperation`; row 10 before desktop confirmation. |
 | `dibd.authGate.serveJoinedHost` | COORD | Existing host transport/scope only, never H/T. |
 | `dibd.authGate.serveService` | COORD | Existing notify-only service transport. |
 | `dibd.authGate.headerSecret` | COORD | Coordination secret, not human proof. |
@@ -504,12 +523,12 @@ claim that future semantic entry points can be discovered statically.
 | `route:/mcp` | B2 | Mixed dispatcher: B1 covers listed calls, not all adapter prework. |
 | `route:POST /mcp` | B2 | Joined dispatcher has the same limitation. |
 | `route:/api/logs` | B2 | Human/admin read classification. |
-| `route:GET /{$}` | B2 | Browser bootstrap/page session. |
+| `route:GET /{$}` | B2-WIRED | Private read, row 09: event-bearing HTML is not observer-safe. Refuse before old cookie/password access; OFF payload witness measured, new refusal controls pending qualification. |
 | `route:GET /api/board` | B2 | Board/god-view classification. |
 | `route:GET /api/messages` | B2 | Private message read classification. |
 | `route:GET /api/traffic` | B2 | Board observer classification. |
 | `route:GET /api/matching` | B2 | Board observer classification. |
-| `route:GET /events` | B2 | Board observer stream. |
+| `route:GET /events` | B2-WIRED | Private read, row 09: event-bearing SSE is not observer-safe. Refuse before old cookie/password access; activation C must close already-open streams. |
 | `route:GET /api/me` | B2 | Browser human identity boundary. |
 | `route:POST /api/act/{what}` | B2 | Generic browser actions, including inline authority effects. |
 | `route:POST /api/upload` | B2 | Gate before file writes. |

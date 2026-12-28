@@ -6,10 +6,15 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -101,4 +106,44 @@ func TestHumanAuthorityProtectedCLIStepUpRefusesBeforeBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireBootstrapHTTPRefusal(t, response)
+}
+
+// Observing an attempted FIFO open distinguishes "refused before I/O" from
+// "read the password first, then returned the same policy error".
+func TestHumanAuthorityProtectedBrowserNeverOpensPasswordStore(t *testing.T) {
+	for _, route := range []string{"/bootstrap", "/", "/events"} {
+		t.Run(route, func(t *testing.T) {
+			f := newAuthorityRelayFixture(t, false)
+			store := filepath.Join(f.dir, "admin.hash")
+			if err := os.Rename(store, store+".fixture-original"); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(store, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			method := http.MethodGet
+			if route == "/bootstrap" {
+				method = http.MethodPost
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			req := httptest.NewRequest(method, "http://127.0.0.1:4777"+route, nil).WithContext(ctx)
+			req.Header.Set("X-Dibs-Local", f.secret)
+			req.Header.Set("X-Dibs-Admin", "correct horse")
+			out := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() { defer close(done); f.api.gate.wrap(http.NotFoundHandler()).ServeHTTP(out, req) }()
+			defer func() { cancel(); releaseAuthorityStoreReader(t, store, done) }()
+			if writer := awaitAuthorityStoreReader(t, store, done); writer >= 0 {
+				t.Error("protected browser request opened its password store before admission")
+				_ = syscall.Close(writer)
+			}
+			select {
+			case <-done:
+			case <-ctx.Done():
+				t.Fatal("refused browser handler did not finish")
+			}
+			response := out.Result()
+			requireBootstrapHTTPRefusal(t, response)
+		})
+	}
 }

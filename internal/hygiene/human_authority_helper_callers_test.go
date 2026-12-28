@@ -14,13 +14,38 @@ import (
 // This guards exactly WHO can call a private helper, a static property. It
 // cannot prove the caller admits first; real route/FIFO tests guard that order.
 func TestHumanAuthorityRelayHelperCallersAreClassified(t *testing.T) {
-	allowed := map[string][]string{
+	assertHumanAuthorityHelperCallers(t, map[string][]string{
 		"relayKey":                   {"humanAPI.challenge", "humanAPI.session", "humanAPI.signed", "humanAPI.sessionKey"},
 		"signed":                     {"humanAPI.session", "humanAPI.answer"},
 		"sessionKey":                 {"humanAPI.delivery", "humanAPI.stream", "humanAPI.answer", "humanRelayHeartbeat"},
 		"revokeMissingLegacySession": {"humanAPI.sessionKey"},
 		"initialHumanNotices":        {"humanAPI.stream"},
-	}
+	})
+}
+
+func TestHumanAuthorityBrowserHelperCallersAreClassified(t *testing.T) {
+	assertHumanAuthorityHelperCallers(t, map[string][]string{
+		"godViewAuthorized":          {"authGate.wrap"},
+		"adminHash":                  {"authGate.godViewAuthorized", "authGate.wrap", "authGate.checkAdmin"},
+		"checkAdmin":                 {"humanAPI.enrollManual", "authGate.wrap"},
+		"mintBootstrap":              {"authGate.presenceBootstrap", "authGate.wrap"},
+		"redeemBootstrap":            {"authGate.wrap"},
+		"sessionCookieName":          {"authGate.holdsPageKey", "authGate.validSession", "authGate.wrap"},
+		"holdsPageKey":               {"authGate.boardPageSession", "authGate.godViewAuthorized"},
+		"boardPageSession":           {"authGate.wrap"},
+		"pageKeyFor":                 {"authGate.wrap"},
+		"validSession":               {"browsableWithSession", "authGate.boardPageSession", "authGate.godViewAuthorized"},
+		"presenceBootstrap":          {"authGate.wrap"},
+		"cliAdminAccess":             {"authGate.serveCLIAdminSession", "authGate.authorizeCLIAdminOperation"},
+		"openCLIAdminSession":        {"authGate.serveCLIAdminSession"},
+		"serveCLIAdminSession":       {"authGate.wrap"},
+		"authorizeCLIAdminOperation": {"authGate.wrap"},
+		"confirmCLIAdminStepUp":      {"authGate.authorizeCLIAdminOperation"},
+	})
+}
+
+func assertHumanAuthorityHelperCallers(t *testing.T, allowed map[string][]string) {
+	t.Helper()
 	seen := map[string]map[string]bool{}
 	fset := token.NewFileSet()
 	walk(t, repoRoot(t), func(rel, abs string) {
@@ -64,14 +89,14 @@ func TestHumanAuthorityRelayHelperCallersAreClassified(t *testing.T) {
 					return true
 				}
 				if !direct[sel] {
-					t.Errorf("%s: relay helper method value escapes its classified caller", fset.Position(sel.Pos()))
+					t.Errorf("%s: authority helper method value escapes its classified caller", fset.Position(sel.Pos()))
 				}
 				classified := false
 				for _, caller := range callers {
 					classified = classified || caller == owner
 				}
 				if !classified {
-					t.Errorf("%s: unclassified relay helper caller %s -> %s", fset.Position(sel.Pos()), owner, sel.Sel.Name)
+					t.Errorf("%s: unclassified authority helper caller %s -> %s", fset.Position(sel.Pos()), owner, sel.Sel.Name)
 				}
 				if seen[sel.Sel.Name] == nil {
 					seen[sel.Sel.Name] = map[string]bool{}

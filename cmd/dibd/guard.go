@@ -578,10 +578,28 @@ func (g *authGate) presenceBootstrap(w http.ResponseWriter, r *http.Request) {
 // These browser routes carry legacy authority. Decide before the wrapper can
 // consult credentials, start a CLI step-up, or dispatch to a handler.
 func (g *authGate) admitBrowserAuthority(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method != http.MethodPost || g.hostCredentials == nil {
+	if g.hostCredentials == nil {
 		return true
 	}
-	switch path.Clean("/" + r.URL.Path) {
+	p := path.Clean("/" + r.URL.Path)
+	// These are retired authority sources, including status and revocation of
+	// an old CLI session. Refuse before reading/pruning it, decoding a step-up,
+	// checking a password, prompting, or consuming a magic-link token.
+	if r.URL.Query().Get("bt") != "" || p == cliadmin.Path || cliAdminOperation(r) ||
+		(r.Method == http.MethodPost && p == "/bootstrap") {
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityOldBearerBootstrap)
+	}
+	// Both payloads include the private event log (outcome deliverables and
+	// milestone labels), not merely public board state. A valid old cookie
+	// cannot observe them under protection. Activation must also close streams
+	// opened while OFF; this entry check cannot retroactively revoke a stream.
+	if p == "/" || p == "/events" {
+		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityHumanWrite)
+	}
+	if r.Method != http.MethodPost {
+		return true
+	}
+	switch p {
 	case "/api/admin/role", "/api/admin/relocate":
 		return admitLegacyHumanAuthority(w, g.hostCredentials, core.HumanAuthorityAdministration)
 	case "/api/admin/host-credentials":
