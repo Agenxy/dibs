@@ -130,6 +130,10 @@ func TestCapacityDisplacementMatchesFrozenOracle(t *testing.T) {
 			}
 			s.Messages[i] = m
 		}
+		// One graph comparison per scenario covers all its queries: a query that
+		// changed state would still differ here. Copying it per query took over
+		// five minutes under riscv64 emulation.
+		before := capacitySnapshot(t, s)
 		for trial := range 12 {
 			op := &Op{To: "recipient", MsgType: types[rng.IntN(len(types))], MailboxUnreadOnly: trial%2 == 0}
 			if trial%3 == 0 {
@@ -141,17 +145,15 @@ func TestCapacityDisplacementMatchesFrozenOracle(t *testing.T) {
 			op.Supersedes = []uint64{rng.Uint64N(501), rng.Uint64N(501), 9999}
 			op.Supersedes = append(op.Supersedes, op.Supersedes[0]) // duplicates are historical decisions
 			limit := limits[rng.IntN(len(limits))]
-			before := capacitySnapshot(t, s)
 			want, wantRefused := frozenCapacityDisplacement(s, op, limit)
 			got, gotRefused := s.capacityDisplacementWithLimit(op, limit)
 			if got != want || gotRefused != wantRefused {
 				t.Fatalf("scenario%d trial%d limit%d unread%t: got(%v,%t), want(%v,%t)",
 					scenario, trial, limit, op.MailboxUnreadOnly, got, gotRefused, want, wantRefused)
 			}
-			after := capacitySnapshot(t, s)
-			if !reflect.DeepEqual(before, after) {
-				t.Fatal("capacity query changed persistent state")
-			}
+		}
+		if !reflect.DeepEqual(before, capacitySnapshot(t, s)) {
+			t.Fatalf("scenario%d: capacity query changed persistent state", scenario)
 		}
 	}
 }
