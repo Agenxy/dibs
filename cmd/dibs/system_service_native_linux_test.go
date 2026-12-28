@@ -43,6 +43,7 @@ func TestLinuxSystemServiceNativeSandbox(t *testing.T) {
 			f.installDaemonPlan(t)
 			f.control(t, "start", systemServiceLabel+".service")
 			pid := f.waitServing(t, 0)
+			f.assertNativeCommandGuards(t, pid)
 			f.assertProcessProtection(t, pid)
 			f.proveSandboxWrites(t)
 			f.proveSSHBackup(t)
@@ -59,6 +60,36 @@ func TestLinuxSystemServiceNativeSandbox(t *testing.T) {
 			f.assertMissingFloorRefuses(t)
 		})
 	}
+}
+
+func (f *nativeSystemFixture) assertNativeCommandGuards(t *testing.T, pid int) {
+	t.Helper()
+	for _, args := range [][]string{
+		{"configure", "--service"},
+		{"backup", "schedule", "--install"},
+		{"upgrade", "--dry-run"},
+		{"stop"},
+	} {
+		out, err := f.asAccount(t, args...)
+		if err == nil || !bytes.Contains(out, []byte("dedicated Linux system service")) {
+			t.Fatalf("real CLI did not refuse system-managed board before mutation: %q: %v %s", args, err, out)
+		}
+		job := f.job(t)
+		if job["MainPID"] != strconv.Itoa(pid) || job["ActiveState"] != "active" {
+			t.Fatal("refused CLI changed the running system daemon", args, job)
+		}
+	}
+	out, _ := f.asAccount(t, "doctor", "--json")
+	var report struct{ Checks []struct{ What string } }
+	if err := json.Unmarshal(out, &report); err != nil {
+		t.Fatal("real doctor did not return structured system diagnostics", err, string(out))
+	}
+	for _, check := range report.Checks {
+		if strings.Contains(check.What, "dedicated Linux system unit") {
+			return // recognition only; warnings/other acceptance are NOT promoted to a doctor pass
+		}
+	}
+	t.Fatal("real doctor failed to recognize the exact system-managed board", string(out))
 }
 
 type nativeSystemFixture struct {

@@ -18,17 +18,21 @@ func linuxPlanFixture(t *testing.T) systemServicePlan {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux absolute path contract")
 	}
-	return systemServicePlan{user: "board_svc", group: "board_svc", home: "/home/board_svc",
-		dir: "/srv/dibs/board %n $HOME", program: "/opt/dibs/dibd", logs: "/var/log/dibs"}
+	return systemServicePlan{
+		user: "board_svc", group: "board_svc", home: "/home/board_svc",
+		dir: "/srv/dibs/board %n $HOME", program: "/opt/dibs/dibd", logs: "/var/log/dibs",
+	}
 }
 
 func TestLinuxSystemUnitPreservesLiteralPathExpansion(t *testing.T) {
 	p := linuxPlanFixture(t)
 	p.home += " %h $HOME"
 	unit := p.systemUnit()
-	for _, want := range []string{`Environment="HOME=/home/board_svc %%h $HOME"`,
+	for _, want := range []string{
+		`Environment="HOME=/home/board_svc %%h $HOME"`,
 		`BindPaths="/home/board_svc %%h $HOME/.dibs-run"`,
-		`ExecStart="/opt/dibs/dibd" "-dir" "/srv/dibs/board %%n $$HOME"`} {
+		`ExecStart="/opt/dibs/dibd" "-dir" "/srv/dibs/board %%n $$HOME"`,
+	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("path expansion changed: want %s in\n%s", want, unit)
 		}
