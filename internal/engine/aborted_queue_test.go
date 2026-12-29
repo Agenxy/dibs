@@ -194,8 +194,49 @@ func TestAbortedCodexWakeStartsNewContactAfterChangedEvidence(t *testing.T) {
 				appendAbortedQueueTurn(t, now.Add(-4*time.Minute))
 			}
 			newMail := sendAbortedQueueNotify(t, f)
-			sweepAbortedQueueContacts(t, f, now.Add(harnessenv.AppOpenRetryAfter+time.Minute))
+			var stallMarker string
+			if mode == "later turn" {
+				// Admission already succeeded. Time out only the first contact
+				// observation, as a loaded app-server can do.
+				stallMarker = filepath.Join(t.TempDir(), "contact-probe")
+				t.Setenv("DIBS_TEST_QUEUE_STALL_LIST_ONCE", stallMarker)
+			}
+			due := now.Add(harnessenv.AppOpenRetryAfter + time.Minute)
+			sweepAbortedQueueContacts(t, f, due)
 			firstSerial := first["contact_serial"].(uint64)
+			waiting, err := f.e.query(f.ctx, func() core.Result {
+				pending := f.e.queuedOpenContacts["worker"]
+				return core.Result{
+					"retry_at": pending.due, "unknown_since": pending.unknownSince,
+					"new_alert":    f.e.state.Messages[newMail].ContactEscalatedAt,
+					"old_resolved": !f.e.state.Contacts[firstSerial].ResolvedAt.IsZero(),
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			retryAt := waiting["retry_at"].(time.Time)
+			if stallMarker != "" {
+				if _, err := os.Stat(stallMarker); err != nil {
+					t.Fatalf("setup: first contact probe did not reach the stalled queue read: %v", err)
+				}
+				if !waiting["unknown_since"].(time.Time).Equal(due) ||
+					!retryAt.Equal(due.Add(contactActivityGrace)) ||
+					waiting["new_alert"] != uint64(0) || waiting["old_resolved"] != false {
+					t.Fatalf("an inconclusive probe did not preserve and reschedule the contact: %v", waiting)
+				}
+			}
+			if !retryAt.IsZero() {
+				// Drive the regular writer sweep at the scheduled retry, without
+				// sending another wake or waiting two wall-clock minutes.
+				if _, err := f.e.query(f.ctx, func() core.Result {
+					f.e.sweep(retryAt)
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				awaitQueuedContactProbe(t, f.e)
+			}
 			result, err := f.e.query(f.ctx, func() core.Result {
 				next := f.e.state.Messages[newMail].ContactEscalatedAt
 				out := core.Result{"new": next, "resolved": !f.e.state.Contacts[firstSerial].ResolvedAt.IsZero()}
