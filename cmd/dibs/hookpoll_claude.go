@@ -6,6 +6,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -85,11 +87,38 @@ func claudeHookResult(ctx context.Context, input io.Reader) core.Result {
 }
 
 func callClaudeHook(ctx context.Context, where bridgeCredentialRoute, in claudeHookInput, token string) core.Result {
+	params := map[string]any{"session_id": in.SessionID, "event": in.Event}
+	if in.Event == "UserPromptSubmit" && in.Prompt != "" {
+		// Keep the normal bounded recovery available if the optional lookup
+		// is unsupported or stalls on a busy daemon.
+		lookup, cancel := context.WithTimeout(ctx, claudeHookDeadline/4)
+		offer := claudeHookRPC(lookup, where, token, mcp.NativeHookOfferMethod, params)
+		cancel()
+		if matched := matchClaudeSocketOffer(in.Prompt, offer); matched != "" {
+			params["offer_identity"] = matched
+		}
+	}
+	return claudeHookRPC(ctx, where, token, mcp.NativeHookPollMethod, params)
+}
+
+func matchClaudeSocketOffer(prompt string, offer core.Result) string {
+	identity, _ := offer["offer_identity"].(string)
+	expected, _ := offer["offer_digest"].(string)
+	if identity == "" || expected == "" {
+		return ""
+	}
+	actual := sha256.Sum256([]byte(prompt))
+	if hex.EncodeToString(actual[:]) == expected {
+		return identity
+	}
+	return ""
+}
+
+func claudeHookRPC(ctx context.Context, where bridgeCredentialRoute, token, method string, params map[string]any) core.Result {
 	// An explicit allowlist, NOT marshaling in: prompt and other harness input
 	// cannot accidentally become protocol fields when a new hook field appears.
 	body, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0", "id": 1, "method": mcp.NativeHookPollMethod,
-		"params": map[string]any{"session_id": in.SessionID, "event": in.Event},
+		"jsonrpc": "2.0", "id": 1, "method": method, "params": params,
 	})
 	if err != nil {
 		return nil

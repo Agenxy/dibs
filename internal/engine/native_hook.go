@@ -32,37 +32,47 @@ type NativeHookPlan struct {
 	session, event, host string
 	views                []nativeHookView
 	output               core.Result
+	saved                NativeHookCustody
+	prompt               nativeSocketPrompt
 }
 
 // PrepareNativeHook selects the ordinary primary plus, at most, the ONE
 // current saved mailbox. Physical-session membership alone grants nothing.
 func (e *Engine) PrepareNativeHook(
-	ctx context.Context, session, event, host string, saved NativeHookCustody,
+	ctx context.Context, session, event, host string, saved NativeHookCustody, matchedOffer string,
 ) (*NativeHookPlan, error) {
 	var plan *NativeHookPlan
 	_, err := e.query(ctx, func() core.Result {
 		if ctx.Err() != nil {
 			return nil
 		}
-		rows := e.nativeHookRows(session, host, saved)
-		if rows == nil {
-			return nil
-		}
-		plan = &NativeHookPlan{serial: e.state.Serial, session: session, event: event, host: host}
-		now := time.Now()
-		for _, row := range rows {
-			view := e.nativeHookView(row, event, now)
-			if view.text != "" {
-				plan.views = append(plan.views, nativeHookView{
-					agent: row.ID, token: row.Token, created: row.CreatedSerial, generation: row.CredentialGeneration,
-					current: row.CurrentSession, primary: row.SessionID, view: view,
-				})
-			}
-		}
-		plan.output = e.boundNativeHook(plan)
+		plan = e.planNativeHook(session, event, host, saved, matchedOffer)
 		return nil
 	})
 	return plan, err
+}
+
+func (e *Engine) planNativeHook(session, event, host string, saved NativeHookCustody, matchedOffer string) *NativeHookPlan {
+	rows := e.nativeHookRows(session, host, saved)
+	if rows == nil {
+		return nil
+	}
+	plan := &NativeHookPlan{serial: e.state.Serial, session: session, event: event, host: host, saved: saved}
+	now := time.Now()
+	if event == "UserPromptSubmit" && matchedOffer != "" {
+		plan.prompt = e.currentNativeSocketPrompt(rows, session, matchedOffer, now)
+	}
+	for _, row := range rows {
+		view := e.nativeHookView(row, event, now, plan.prompt.offers[row.ID])
+		if view.text != "" {
+			plan.views = append(plan.views, nativeHookView{
+				agent: row.ID, token: row.Token, created: row.CreatedSerial, generation: row.CredentialGeneration,
+				current: row.CurrentSession, primary: row.SessionID, view: view,
+			})
+		}
+	}
+	plan.output = e.boundNativeHook(plan)
+	return plan
 }
 
 func (e *Engine) nativeHookRows(session, host string, saved NativeHookCustody) []*core.Agent {
@@ -86,9 +96,9 @@ func (e *Engine) nativeHookRows(session, host string, saved NativeHookCustody) [
 	return rows
 }
 
-func (e *Engine) nativeHookView(row *core.Agent, event string, now time.Time) hookPresentation {
+func (e *Engine) nativeHookView(row *core.Agent, event string, now time.Time, offered socketOffer) hookPresentation {
 	if event == "UserPromptSubmit" {
-		return e.passiveMailboxDigest(row, now)
+		return e.passiveMailboxExceptSocketPrompt(row, now, offered)
 	}
 	quoteBudget := mailQuoteBudget
 	mail, fyis := e.freshMailPresentation(row.ID, now, &quoteBudget)
@@ -153,6 +163,17 @@ func (e *Engine) PresentNativeHook(ctx context.Context, plan *NativeHookPlan) (c
 		if plan == nil || plan.output == nil || ctx.Err() != nil || plan.serial != e.state.Serial {
 			return nil
 		}
+		now := time.Now()
+		if proof := plan.prompt.evidence; proof != nil {
+			rows := e.nativeHookRows(plan.session, plan.host, plan.saved)
+			match := e.currentNativeSocketPrompt(rows, plan.session, proof.identity, now)
+			if match.evidence != proof {
+				plan = e.planNativeHook(plan.session, plan.event, plan.host, plan.saved, "")
+				if plan == nil || plan.output == nil {
+					return nil
+				}
+			}
+		}
 		for _, item := range plan.views {
 			row := e.state.Agents[item.agent]
 			if row == nil || row.Retired() || row.Token != item.token || row.CreatedSerial != item.created ||
@@ -160,7 +181,7 @@ func (e *Engine) PresentNativeHook(ctx context.Context, plan *NativeHookPlan) (c
 				return nil
 			}
 		}
-		now := time.Now()
+		e.creditNativeSocketPrompt(plan.prompt)
 		for _, item := range plan.views {
 			row := e.state.Agents[item.agent]
 			if err := e.creditHookPresentation(row, plan.event, item.view, now); err != nil {

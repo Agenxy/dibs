@@ -25,10 +25,12 @@ import (
 // NativeHookPollMethod is private, additive command-hook control. The method
 // name selects a path; only independently observed local evidence authorizes it.
 const NativeHookPollMethod = "dibs/hooks/poll-native"
+const NativeHookOfferMethod = "dibs/hooks/offer-native"
 
 type nativeHookInput struct {
 	Session string `json:"session_id"`
 	Event   string `json:"event"`
+	Offer   string `json:"offer_identity,omitempty"`
 }
 
 func nativeHookPeer(ctx context.Context, session string) (harnessenv.SessionProcess, string, bool) {
@@ -67,11 +69,11 @@ func lockNativeHookCache(dir string) (func(), error) {
 	return func() { _ = paths.UnlockAndClose(file) }, nil
 }
 
-func (s *Server) pollNativeHook(ctx context.Context, raw json.RawMessage, token string) (any, *rpcError) {
+func (s *Server) pollNativeHook(ctx context.Context, raw json.RawMessage, token string, lookup bool) (any, *rpcError) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var in nativeHookInput
-	if json.Unmarshal(raw, &in) != nil || (in.Event != "Stop" && in.Event != "SessionStart" && in.Event != "UserPromptSubmit") {
+	if json.Unmarshal(raw, &in) != nil || !in.valid(lookup) {
 		return nil, nativeHookRefusal()
 	}
 	parent, dir, ok := nativeHookPeer(ctx, in.Session)
@@ -87,13 +89,21 @@ func (s *Server) pollNativeHook(ctx context.Context, raw json.RawMessage, token 
 	if err != nil || subtle.ConstantTimeCompare([]byte(saved.Token), []byte(token)) != 1 {
 		return nil, nativeHookRefusal()
 	}
-	plan, err := s.eng.PrepareNativeHook(ctx, in.Session, in.Event, s.eng.HostID(), engine.NativeHookCustody(saved))
+	if lookup {
+		out, err := s.eng.NativeSocketPromptLookup(ctx, in.Session, s.eng.HostID(), engine.NativeHookCustody(saved))
+		if err != nil {
+			return nil, rpcErrFrom(err)
+		}
+		if !s.nativeHookStillCurrent(ctx, parent, dir, in, saved) {
+			return nil, nativeHookRefusal()
+		}
+		return out, nil
+	}
+	plan, err := s.eng.PrepareNativeHook(ctx, in.Session, in.Event, s.eng.HostID(), engine.NativeHookCustody(saved), in.Offer)
 	if err != nil || plan == nil {
 		return nil, nativeHookRefusal()
 	}
-	again, againDir, ok := nativeHookPeer(ctx, in.Session)
-	current, err := hookcustody.Read(dir, in.Session, s.eng.NodeID())
-	if !ok || again != parent || dir != againDir || err != nil || current != saved || ctx.Err() != nil {
+	if !s.nativeHookStillCurrent(ctx, parent, dir, in, saved) {
 		return nil, nativeHookRefusal()
 	}
 	out, err := s.eng.PresentNativeHook(ctx, plan)
@@ -101,6 +111,19 @@ func (s *Server) pollNativeHook(ctx context.Context, raw json.RawMessage, token 
 		return nil, rpcErrFrom(err)
 	}
 	return out, nil
+}
+
+func (in nativeHookInput) valid(lookup bool) bool {
+	if lookup || in.Offer != "" {
+		return in.Event == "UserPromptSubmit" && len(in.Offer) <= 64
+	}
+	return in.Event == "Stop" || in.Event == "SessionStart" || in.Event == "UserPromptSubmit"
+}
+
+func (s *Server) nativeHookStillCurrent(ctx context.Context, parent harnessenv.SessionProcess, dir string, in nativeHookInput, saved hookcustody.Saved) bool {
+	again, againDir, ok := nativeHookPeer(ctx, in.Session)
+	current, err := hookcustody.Read(dir, in.Session, s.eng.NodeID())
+	return ok && again == parent && dir == againDir && err == nil && current == saved && ctx.Err() == nil
 }
 
 func nativeHookRefusal() *rpcError {

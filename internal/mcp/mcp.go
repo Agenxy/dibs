@@ -532,7 +532,7 @@ func bearer(r *http.Request) string {
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
 	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod ||
-		req.Method == NativeMailboxMethod || req.Method == NativeHookPollMethod {
+		req.Method == NativeMailboxMethod || req.Method == NativeHookPollMethod || req.Method == NativeHookOfferMethod {
 		w.Header().Set("Cache-Control", "no-store")
 		return
 	}
@@ -648,7 +648,9 @@ func (s *Server) dispatch(
 	case NativeMailboxMethod:
 		return s.confirmNativeMailbox(ctx, req.Params)
 	case NativeHookPollMethod:
-		return s.pollNativeHook(ctx, req.Params, bearerToken)
+		return s.pollNativeHook(ctx, req.Params, bearerToken, false)
+	case NativeHookOfferMethod:
+		return s.pollNativeHook(ctx, req.Params, bearerToken, true)
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
 	case "server/discover": // 2026-07-28 primary discovery

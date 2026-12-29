@@ -31,7 +31,7 @@ func TestReplacementHookProcess(t *testing.T) {
 // parent as the managed stdio bridge. No test sets a native binding or a hook
 // token. Stop must enter through the same production door, not a setter that
 // the installed hook never calls.
-func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event string) map[string]any {
+func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event string, prompt ...string) map[string]any {
 	t.Helper()
 	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestReplacementHookProcess$")
 	cmd.Env = []string{
@@ -40,9 +40,13 @@ func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event strin
 		"DIBS_HOST_ID=recovery-host", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
 		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(),
 	}
-	body, err := json.Marshal(map[string]any{
+	input := map[string]any{
 		"session_id": session, "hook_event_name": event, "stop_hook_active": true,
-	})
+	}
+	if len(prompt) != 0 {
+		input["prompt"] = prompt[0]
+	}
+	body, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
