@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Mail and announcements stay available after presentation. Seen items and
+  open declarations no longer trigger automatic follow-ups.
+
 ## [0.0.57] - 2026-12-29
 
 ### Fixed

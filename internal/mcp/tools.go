@@ -762,7 +762,7 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name":        "ack_announcement",
-			"description": "Confirm an announcement was read and accounted for in your work; stops reminders.",
+			"description": "Record that you read an announcement.",
 			"inputSchema": b.obj(
 				map[string]any{"token": b.tok, "msg_serial": b.num("the announcement's serial")}, "token", "msg_serial",
 			),

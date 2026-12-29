@@ -176,3 +176,25 @@ func TestUserPromptOnlyShowsNewMailboxItems(t *testing.T) {
 		t.Fatalf("UserPromptSubmit showed its own presentation twice: %v", got)
 	}
 }
+
+func TestNewMailDigestUsesNeutralText(t *testing.T) {
+	e, id := boardWithAgent(t)
+	sender := registerAgent(t, e, "sender")
+	askThroughEngine(t, e, sender, id, "test question")
+	_, err := e.query(t.Context(), func() core.Result {
+		for _, m := range e.state.Inbox(id) {
+			m.SentAt = time.Now().Add(-2 * time.Hour)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := stopReason(t, e, id)
+	if !strings.Contains(got, "test question") {
+		t.Fatalf("setup: question did not arrive: %q", got)
+	}
+	if strings.Contains(got, "the sender is waiting") || strings.Contains(got, "waiting 2h") {
+		t.Fatalf("new mail included pressure or age: %q", got)
+	}
+}

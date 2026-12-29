@@ -614,7 +614,7 @@ func (e *Engine) mailLinesForBudget(agent string, now time.Time, wanted map[uint
 }
 
 func (e *Engine) mailPresentationForBudget(
-	agent string, now time.Time, wanted map[uint64]bool, budget *int,
+	agent string, _ time.Time, wanted map[uint64]bool, budget *int,
 ) ([]string, []fyiPresentation) {
 	var out []string
 	var shown []fyiPresentation
@@ -628,7 +628,7 @@ func (e *Engine) mailPresentationForBudget(
 		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
 			continue
 		}
-		line, complete := e.mailPresentationLine(m, now, budget)
+		line, complete := e.mailPresentationLine(m, budget)
 		out = append(out, line)
 		shown = append(shown, fyiPresentation{serial: m.Serial, full: complete})
 	}
@@ -637,29 +637,26 @@ func (e *Engine) mailPresentationForBudget(
 
 // Questions and requests remain owed after presentation. A complete bounded
 // FYI presentation consumes it; shortened FYIs retain a read_mail pointer.
-func (e *Engine) mailPresentationLine(m *core.Message, now time.Time, budget *int) (string, bool) {
+func (e *Engine) mailPresentationLine(m *core.Message, budget *int) (string, bool) {
 	clears := fmt.Sprintf("ack(%d) closes it", m.Serial)
 	if m.Expecting() {
-		clears = fmt.Sprintf("respond(%d) closes it; the sender is waiting", m.Serial)
+		clears = fmt.Sprintf("respond(%d) records a reply", m.Serial)
 	} else if m.Type == core.MsgNotify {
 		clears = ""
 	}
-	waited := ""
-	if age := waitedFor(m.SentAt, now); age != "" {
-		waited = ", waiting " + age
-	}
+	relay := ""
 	if session := e.visibleClaudeRelaySession(m); session != "" {
 		// Presenting the whole notice consumes it, so the target goes with it.
-		waited += ", claude_relay_session " + session
+		relay = ", claude_relay_session " + session
 	}
 	// The quote budget is shared across the complete digest, not per message.
 	body, complete := e.quoteText(m.Serial, m.Body, budget)
 	if body != "" {
 		return fmt.Sprintf("#%d %s from %q%s: %s %s",
-			m.Serial, m.Type, e.agentName(m.From), waited, body, clears), complete
+			m.Serial, m.Type, e.agentName(m.From), relay, body, clears), complete
 	}
 	return fmt.Sprintf("#%d %s from %q%s: read it with read_mail(%d), %s",
-		m.Serial, m.Type, e.agentName(m.From), waited, m.Serial, clears), false
+		m.Serial, m.Type, e.agentName(m.From), relay, m.Serial, clears), false
 }
 
 // Inbox remains ledger/serial ordered. A wake is a separate, bounded

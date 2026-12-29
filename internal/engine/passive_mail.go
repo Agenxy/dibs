@@ -70,7 +70,7 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
 	preview := core.Result{}
 	addDelivery(preview, "Stop", digest)
 	if resultFitsFYIPresentation(preview) {
-		if err := e.recordFYIPresentation(l, shown, false, now); err != nil {
+		if err := e.recordFYIPresentation(l, shown, now); err != nil {
 			panic(err)
 		}
 	}

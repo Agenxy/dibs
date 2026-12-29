@@ -167,7 +167,7 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 		}
 		e.markWoken(o.mail, o.at)
 		e.markNoticePresentation(row, o.notices, o.at)
-		if err := e.recordFYIPresentation(row, o.fyis, false, now); err != nil {
+		if err := e.recordFYIPresentation(row, o.fyis, now); err != nil {
 			panic(err)
 		}
 		if err := e.consumeOutcomes(who, o.outcomes, now); err != nil {

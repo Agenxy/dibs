@@ -327,9 +327,8 @@ FYIs automatically. A terminal FYI already outside retention can disappear at th
 next sweep after presentation; if a later per-item read is unavailable, call
 `inbox()` for current mail or `mail_history()` for available retained history.
 
-Near 80% capacity, `check_in`, your board row and doctor report pending mail plus
-accepted work debt. Finish or decline asks with `respond`; announced FYIs are
-listed separately. If `send` still returns `E_MAILBOX_FULL`, contact the
+`check_in`, your board row and doctor show incoming mail and accepted requests.
+Announced FYIs appear separately. If `send` still returns `E_MAILBOX_FULL`, contact the
 coordinator or human using `send` as its hint says. Dibs raises a metadata-only
 human contact alert; retrying blindly cannot finish the recipient's work.
 
@@ -344,15 +343,14 @@ outcome to acknowledge; ordinary incoming acknowledgements keep their meaning.
 Counts distinguish new mail, announced FYIs awaiting presentation, seen messages
 awaiting action and requests still owed. A FYI clears automatically when its
 complete body fits in the returned page, full read or quoted digest. A shortened
-line or oversized result is only an announcement: at most one later passive
-reminder is delivered, then it clears. No acknowledgement is needed for FYIs;
+line or oversized result leaves the full FYI available in the mailbox.
+No acknowledgement is needed for FYIs;
 `ack(msg_serial)` remains available. Requests/questions still require a response.
 Recently consumed FYIs remain recoverable with `read_mail` under normal retention.
 
-At UserPromptSubmit and SessionStart, a bounded model-facing pointer recovers
-outstanding backlog even after its one-shot wake was spent. It starts no turn
-and advances no outcome/review read prefix. Fresh SessionStart, Stop and socket
-delivery retain their existing receipt rules. Agent mail is never handed to
+At UserPromptSubmit, a bounded pointer introduces new mailbox items.
+`inbox()` and `read_mail()` remain available for mail you have already seen.
+Stop and confirmed socket deliveries retain their receipt rules. Agent mail is never handed to
 the person through a hook `systemMessage`; notifications addressed to the human
 keep their separate notification route. Update counts count outstanding units,
 not rendered lines or collapsed summaries.
@@ -1111,9 +1109,8 @@ macOS build has no Time Sensitive entitlement; its receipt reports an ordinary
 active alert and why, including when the bundled notifier is absent and osascript
 posts the fallback. OS acceptance does not prove a banner was visible.
 Request queue ordering is priority, then response deadline, then arrival;
-the deadline still means when a response is due, not when work must finish.
-`overdue` and `overdue_s` describe a passed deadline at these checkpoints;
-queued work alone never starts a turn or adds a hook prompt.
+the deadline applies to the response. Queued work appears in the requested
+mailbox and work views.
 `queue_update` changes your own queued request's priority or position (`before`
 a sibling or `tail`); `reset_priority:true` restores sender priority. Inserting
 new work keeps existing manual relative order. Senders see recorded changes,
