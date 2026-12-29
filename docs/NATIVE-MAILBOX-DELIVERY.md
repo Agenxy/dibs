@@ -112,6 +112,15 @@ claim to receive delivery; a valid token and current core session alone cannot
 keep it writing beside a new native owner. Its separate inbox/recovery watch
 still requires explicit closure.
 
+An ordinary joined stream may arrive before the host observation rebinds its
+seat to that exact physical session. Its assertion remains subscription-lived
+and pending, with no suppression or mailbox standing. The recorded rebind
+re-evaluates its token, creation serial, credential generation, host, request
+lifetime and physical peer/owner before activating it. An intervening move,
+credential replacement, closed stream or newer native owner invalidates it.
+This event-driven activation needs no timer or agent call; the same stream's
+digest remains gated by its current standing before and after activation.
+
 ## Focused proof boundaries
 
 The regression fixtures use actual stdio subprocesses, private boards and

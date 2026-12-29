@@ -479,10 +479,10 @@ func (s *Server) selfWakeRoute(
 	session, _ := p.Meta[SessionMetaKey].(string)
 	claim, _ := p.Meta[SelfWakeClaimMetaKey].(string)
 	logical, _ := p.Meta[NativeMailboxMetaKey].(string)
-	release, held := s.eng.AttachSelfWakerFor(selfWakePeerContext(r.Context()), token, session, claim, logical)
-	if !held {
-		return nil, release
-	}
+	release, _ := s.eng.AttachSelfWakerFor(selfWakePeerContext(r.Context()), token, session, claim, logical)
+	// The ordinary claim may be pending a recorded session rebind. Standing
+	// gates every replay/live notification; keeping the closure does not read
+	// mail before that gate, and lets the same open stream deliver afterwards.
 	return func(ev core.Event) string {
 		from, _ := ev.Data["from"].(string)
 		kind, _ := ev.Data["msg_type"].(string)

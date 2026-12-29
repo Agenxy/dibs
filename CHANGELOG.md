@@ -23,6 +23,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   promise a notice or suppress the daemon's delivery route.
 - Closing an old native subscription cannot erase the confirmed replacement
   subscription's standing while it attaches, including after mailbox adoption.
+- A joined app's authenticated inbox stream can acquire its socket claim when
+  the host observation rebinds the seat to its exact session. Before that
+  rebind it suppresses no daemon route; stale credentials or a newer native
+  owner cannot inherit the pending claim.
 - Unreadable native identity evidence retries with backoff before giving up
   its socket claim after one to two minutes. Daemon outages retain waiting mail
   without spending that identity grace; new mail can bring a retry forward.
