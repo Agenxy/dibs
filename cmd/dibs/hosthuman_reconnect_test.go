@@ -14,7 +14,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,6 +31,7 @@ import (
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 	"github.com/agenxy/dibs/internal/testport"
+	"github.com/agenxy/dibs/internal/testproxy"
 )
 
 // Enter through b.follow and the actual daemon's HTTPS gate, host issuance,
@@ -62,8 +62,7 @@ func TestHostHumanReenrollsAfterHostReissue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := httputil.NewSingleHostReverseProxy(backend)
-	proxy.Transport = client.Transport
+	proxy := testproxy.New(backend, client.Transport)
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		path := resp.Request.URL.Path
 		if path == "/mcp" && isEventStream(resp) {

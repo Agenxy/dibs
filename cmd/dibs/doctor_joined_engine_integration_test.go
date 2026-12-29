@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,6 +25,7 @@ import (
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/logs"
+	"github.com/agenxy/dibs/internal/testproxy"
 )
 
 // The engine, MCP board and host inventory produce every evidence field. In
@@ -119,7 +119,7 @@ func testJoinedDoctorReadsRealEngineWakeEvidence(t *testing.T, withRelay bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := httputil.NewSingleHostReverseProxy(backendURL)
+	proxy := testproxy.New(backendURL, nil)
 	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/hosts" {
 			// The peer fixture expects the legacy header; real doctor uses

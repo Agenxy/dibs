@@ -23,6 +23,7 @@ import (
 	"github.com/agenxy/dibs/internal/hostauth"
 	"github.com/agenxy/dibs/internal/humanask"
 	"github.com/agenxy/dibs/internal/humankey"
+	"github.com/agenxy/dibs/internal/testproxy"
 )
 
 type joinedAnswerAttempt struct {
@@ -53,11 +54,10 @@ func newJoinedAnswerOutage(t *testing.T, origin string, upstream *http.Client, m
 		t.Fatal(err)
 	}
 	f := &joinedAnswerOutage{
-		proxy: httputil.NewSingleHostReverseProxy(backend), mode: mode,
+		proxy: testproxy.New(backend, upstream.Transport), mode: mode,
 		first: make(chan struct{}), restore: make(chan struct{}), reattached: make(chan struct{}),
 		attempts: make(chan joinedAnswerAttempt, 8), statuses: make(chan int, 8),
 	}
-	f.proxy.Transport = upstream.Transport
 	f.proxy.ErrorHandler = func(http.ResponseWriter, *http.Request, error) { panic(http.ErrAbortHandler) }
 	f.proxy.ModifyResponse = func(resp *http.Response) error {
 		if resp.Request.URL.Path == "/api/human/answer" {
@@ -145,8 +145,7 @@ func TestJoinedHostRetainsHumanAnswerAcrossOutage(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
 	fixture := hostHumanRecoveryDaemon(t)
 	other := fixture.admin(t, "add", "answer-retry-other")
-	backProxy := httputil.NewSingleHostReverseProxy(mustRelayURL(t, fixture.joinURL))
-	backProxy.Transport = fixture.join.Transport
+	backProxy := testproxy.New(mustRelayURL(t, fixture.joinURL), fixture.join.Transport)
 	backend := httptest.NewTLSServer(backProxy)
 	t.Cleanup(backend.Close)
 	for _, mode := range []string{"before", "lost", "already-answered", "expired", "revoked"} {

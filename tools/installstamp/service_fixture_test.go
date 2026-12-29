@@ -154,7 +154,7 @@ import (
  "path/filepath"
  "strings"
  "net/http"
- "net/http/httputil"
+ "github.com/agenxy/dibs/internal/testproxy"
  "net/url"
  "time"
  "github.com/agenxy/dibs/internal/localtransport"
@@ -182,7 +182,7 @@ var executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte,error) {
   // Only the fixture daemon's handler is forwarded to the parent's test server.
   ln,err:=localtransport.Listen(selected.Dir);if err!=nil {return nil,err}
   target,err:=url.Parse("http://"+__ADDR__);if err!=nil {return nil,err}
-  srv:=&http.Server{Handler:httputil.NewSingleHostReverseProxy(target),ConnContext:localtransport.ConnContext,ReadHeaderTimeout:time.Second}
+  srv:=&http.Server{Handler:testproxy.New(target,nil),ConnContext:localtransport.ConnContext,ReadHeaderTimeout:time.Second}
   go func(){_=srv.Serve(ln)}()
   return []byte("{\"status\":\"enabled\"}"),nil
  default:return nil,fmt.Errorf("unexpected service mode %s",cmd.Args[1])
