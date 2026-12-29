@@ -58,7 +58,7 @@ func TestNativeHookSharesBudgetAndCreditsOnlyIncludedMailboxes(t *testing.T) {
 	}
 	shown := fmtResult(poll())
 	for _, row := range []NativeHookCustody{first, heir} {
-		if !strings.Contains(shown, fmt.Sprintf("#%d", ids[row.Agent][0])) || strings.Contains(shown, fmt.Sprintf("#%d", ids[row.Agent][17])) {
+		if !strings.Contains(shown, fmt.Sprintf("read_mail(%d)", ids[row.Agent][0])) || strings.Contains(shown, fmt.Sprintf("read_mail(%d)", ids[row.Agent][17])) {
 			t.Fatal("combined native hook did not bound each selected mailbox before credit")
 		}
 	}
@@ -69,12 +69,57 @@ func TestNativeHookSharesBudgetAndCreditsOnlyIncludedMailboxes(t *testing.T) {
 	e, ctx, _ = board.start(t, nil)
 	later := fmtResult(poll())
 	for _, row := range []NativeHookCustody{first, heir} {
-		if strings.Contains(later, fmt.Sprintf("#%d", ids[row.Agent][0])) || !strings.Contains(later, fmt.Sprintf("#%d", ids[row.Agent][17])) {
+		var omitted uint64
+		for _, serial := range ids[row.Agent] {
+			if !strings.Contains(shown, fmt.Sprintf("read_mail(%d)", serial)) {
+				omitted = serial
+				break
+			}
+		}
+		if strings.Contains(later, fmt.Sprintf("read_mail(%d)", ids[row.Agent][0])) ||
+			omitted == 0 || !strings.Contains(later, fmt.Sprintf("read_mail(%d)", omitted)) {
 			t.Fatal("restart repeated a shown item or lost an omitted item")
 		}
 		got, err := e.ReadMail(ctx, row.Token, ids[row.Agent][0], true)
 		if err != nil || !strings.Contains(fmtResult(got), "quoted") {
 			t.Fatal("pointer presentation consumed the omitted notify body")
+		}
+	}
+	// More than one bounded page can remain. Keep the all-items assertion,
+	// but require progress and no repeated references at EVERY next hook,
+	// rather than assuming the second hook can fit the last of eighteen.
+	previous := shown + later
+	for range 18 {
+		missing := false
+		for _, row := range []NativeHookCustody{first, heir} {
+			for _, serial := range ids[row.Agent] {
+				missing = missing || !strings.Contains(previous, fmt.Sprintf("read_mail(%d)", serial))
+			}
+		}
+		if !missing {
+			break
+		}
+		next := fmtResult(poll())
+		progress := false
+		for _, row := range []NativeHookCustody{first, heir} {
+			for _, serial := range ids[row.Agent] {
+				ref := fmt.Sprintf("read_mail(%d)", serial)
+				if strings.Contains(next, ref) {
+					if strings.Contains(previous, ref) {
+						t.Fatal("bounded native hook repeated an earlier presentation")
+					}
+					progress = true
+				}
+			}
+		}
+		if !progress || strings.Contains(next, foreign.Agent) {
+			t.Fatal("bounded native hook stopped progressing or exposed a foreign mailbox")
+		}
+		previous += next
+	}
+	for _, row := range []NativeHookCustody{first, heir} {
+		if !strings.Contains(previous, fmt.Sprintf("read_mail(%d)", ids[row.Agent][17])) {
+			t.Fatal("bounded native hooks never delivered the final omitted item")
 		}
 	}
 	got, err := e.HookPollFrom(ctx, "unrelated-logical-session", "SessionStart", "", e.HostID(), false, true)
