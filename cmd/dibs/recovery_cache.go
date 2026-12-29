@@ -48,7 +48,8 @@ func recoveryCacheCmd(args []string) error {
 	fs := flag.NewFlagSet("recovery-cache", flag.ContinueOnError)
 	var o recoveryCacheOptions
 	fs.StringVar(&o.retire, "retire", "", "early-retire untracked scopes for this exact registered name")
-	fs.StringVar(&o.restore, "restore", "", "add only this name's missing retired rows from a private copy; refuse conflicts")
+	fs.StringVar(&o.restore, "restore", "",
+		"add only this name's missing retired rows from a private copy; refuse conflicts")
 	fs.StringVar(&o.name, "name", "", "exact retired registered name to restore; required with --restore")
 	fs.BoolVar(&o.offline, "allow-board-unavailable", false,
 		"explicitly allow retirement when the local board cannot answer; never override an open seat")
