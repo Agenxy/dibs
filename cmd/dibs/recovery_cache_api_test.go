@@ -7,32 +7,48 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/web"
 )
 
 func TestRecoveryCacheStatusCountsArchivedAsOpenThroughLocalAPI(t *testing.T) {
+	dir := cliIPCProfile(t)
+	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	led, err := ledger.Open(filepath.Join(dir, "ledger.jsonl"), "fixture-status-board", box)
+	if err != nil {
+		t.Fatal(err)
+	}
 	state := core.NewState("fixture-status-board", core.DefaultLimits())
 	for id, status := range map[string]core.AgentStatus{"active": core.StatusActive, "archived": core.StatusArchived, "closed": core.StatusClosed} {
-		state.Agents[id] = &core.Agent{ID: id, Name: "fixture-status", Status: status}
+		state.Agents[id] = &core.Agent{ID: id, Name: "fixture-status", Status: status, LastCoordination: time.Now()}
 	}
-	e := engine.New(state, nil, nil)
+	e := engine.New(state, led, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { e.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		if err := led.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	surface, err := web.New(e)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	surface.Register(mux)
-	dir := cliIPCProfile(t)
 	server := newLocalTestServer(t, dir, mux)
 	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil), Timeout: 2 * time.Second}
 	t.Cleanup(client.CloseIdleConnections)
