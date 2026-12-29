@@ -82,6 +82,11 @@ func testSecondaryTransientSidecar(t *testing.T, seat, phase, fault string) {
 	if got := collect(lines, 1, 450*time.Millisecond); len(got) != 0 {
 		t.Fatal("an unknown native identity still permitted a socket write")
 	}
+	for _, id := range []string{first, second.id} {
+		if live, _ := f.eng.SelfWaking(id); !live {
+			t.Fatal("temporary sidecar uncertainty revoked a live native mailbox")
+		}
+	}
 	restore()
 	// No new lifecycle call or event: the original pending arrival survives.
 	wire := collect(lines, 3, 2300*time.Millisecond)

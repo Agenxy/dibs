@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,10 +21,21 @@ import (
 func TestSecondaryMailboxReleasedSourceIdlesWhileOtherAgentsWrite(t *testing.T) {
 	limits := core.DefaultLimits()
 	limits.IdleTTL = 500 * time.Millisecond
-	f, _, source, _, _ := secondaryMailboxFixture(t, true, limits)
+	f, _ := nativeMailboxFixture(t, true, limits)
+	custodyFixtureCall(t, f, "register", map[string]any{"name": "primary"})
+	opened := custodyFixtureCall(t, f, "register", map[string]any{
+		"name": "native-source", "nonce": "synthetic-source-recovery", "kind": "persistent",
+		"harness": "Claude Code", "surface": "claude-desktop", "pid": os.Getpid(),
+	})
+	sourceID, ok := opened["agent_id"].(string)
+	if !ok || opened["token"] == nil {
+		t.Fatal("setup: no separate native source")
+	}
+	source := secondaryMailboxSeat{sourceID, opened["token"]}
 	waitRecoverySelfWake(t, f, source.id)
 	survivor := custodyFixtureCall(t, f, "register", map[string]any{
 		"name": "native-replacement", "nonce": "synthetic-replacement-recovery", "kind": "persistent",
+		"harness": "Claude Code", "surface": "claude-desktop", "pid": os.Getpid(),
 	})
 	into, ok := survivor["agent_id"].(string)
 	if !ok || survivor["token"] == nil {
