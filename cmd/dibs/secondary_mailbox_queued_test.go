@@ -84,7 +84,14 @@ func TestSecondaryMailboxNewBusyMailIsNotCoveredByThePrimaryHook(t *testing.T) {
 	f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "UserPromptSubmit"})
 	secondaryMailboxSend(t, f, sender, first, "busy-primary-marker")
 	expectOneRecoveryWake(t, lines, "busy-primary-marker")
-	mail := secondaryMailboxSend(t, f, sender, second.id, "busy-companion-marker")
+	// FYI presentation has a durable exact-item marker. A fresh socket
+	// digest is not a valid read probe: written-item dedupe intentionally
+	// makes it empty even before a message has been presented to the model.
+	mail := f.direct(t, "send", map[string]any{
+		"token": sender, "to": second.id,
+		"type": "notify", "priority": "high", "body": "busy-companion-marker",
+	})
+	assertCustodyCall(t, mail, true)
 	expectOneRecoveryWake(t, lines, "busy-companion-marker")
 	hook := f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "SessionStart"})
 	if strings.Contains(string(marshalFixtureResult(t, hook)), "busy-companion-marker") {
@@ -105,10 +112,5 @@ func TestSecondaryMailboxNewBusyMailIsNotCoveredByThePrimaryHook(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("fixture lost companion mail")
-	}
-	logical := (bridgeCredentialCall{session: recoveryFixtureThread}).secondarySession("second-mailbox")
-	digest, err := f.eng.FreshWakeDigestFor(t.Context(), second.token.(string), logical)
-	if err != nil || !strings.Contains(digest, "busy-companion-marker") {
-		t.Fatal("primary turn spent the unseen companion's wake")
 	}
 }

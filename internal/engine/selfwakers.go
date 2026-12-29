@@ -165,11 +165,7 @@ func (e *Engine) ReleaseSelfWakerFor(ctx context.Context, token, session, claim 
 		if !e.selfWakers.releaseNamed(l.ID, session, claim) {
 			return nil
 		}
-		for key, b := range e.selfWakeBindings {
-			if b.agent == l.ID && b.claim == claim && b.physical == session {
-				e.dropSelfWakeBinding(key)
-			}
-		}
+		e.dropNamedSelfWakeBindings(l.ID, session, claim)
 		return core.Result{"agent": l.ID}
 	})
 	if err != nil {

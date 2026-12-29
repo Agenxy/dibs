@@ -36,20 +36,28 @@ func recordNativeWakeStream(key string, proof *nativeMailboxProof) {
 	liveWake.mu.Lock()
 	defer liveWake.mu.Unlock()
 	if st := liveWake.streams[key]; st != nil {
-		st.Native = &nativeMailboxHandoff{Board: proof.route.board, Authority: proof.route.activation(),
-			Physical: proof.physical, Logical: proof.logical, Agent: proof.agent, PID: proof.pid, Started: proof.started}
+		st.Native = &nativeMailboxHandoff{
+			Board: proof.route.board, Authority: proof.route.activation(),
+			Physical: proof.physical, Logical: proof.logical, Agent: proof.agent, PID: proof.pid, Started: proof.started,
+		}
 	}
 }
 
-func (iw *inboxWatcher) restoreNativeMailbox(b *bridgeBootstrap, client *http.Client, carried wakeHandoff) {
+func (iw *inboxWatcher) restoreNativeMailbox(bootstraps []*bridgeBootstrap, client *http.Client, carried wakeHandoff) {
+	if len(bootstraps) == 0 || bootstraps[0] == nil || carried.Native == nil {
+		return
+	}
+	b := bootstraps[0]
 	h := carried.Native
 	where, err := credentialRouteFor(b.route)
 	if err != nil || h == nil || h.Board != where.board || h.Authority != where.activation() ||
 		h.Agent != carried.Key || h.PID != os.Getpid() || h.Started != bridgeStarted() {
 		return
 	}
-	proof := &nativeMailboxProof{route: where, physical: h.Physical, logical: h.Logical,
-		agent: h.Agent, token: carried.Token, pid: h.PID, started: h.Started}
+	proof := &nativeMailboxProof{
+		route: where, physical: h.Physical, logical: h.Logical,
+		agent: h.Agent, token: carried.Token, pid: h.PID, started: h.Started,
+	}
 	if !proof.current(client) {
 		return
 	}
@@ -78,56 +86,82 @@ func (p *nativeMailboxProof) current(client *http.Client) bool {
 		return false
 	}
 	record, err := p.route.store("claude:" + p.physical).read()
-	return err == nil && (sameBridgeCredential(record.Token, p.token) || record.Explicit[fmtNonceDigest(p.token)] == p.agent)
+	if err != nil {
+		return false
+	}
+	return sameBridgeCredential(record.Token, p.token) || record.Explicit[fmtNonceDigest(p.token)] == p.agent
 }
 
 // Qualify from the completed native lifecycle, never from caller metadata or
 // the presence of a token. A genuine ChildID never acquires this proof.
-func (b *bridgeBootstrap) observeNativeMailbox(call *bridgeCredentialCall, next func([]byte, []byte)) func([]byte, []byte) {
+func (b *bridgeBootstrap) observeNativeMailbox(
+	call *bridgeCredentialCall, next func([]byte, []byte),
+) func([]byte, []byte) {
 	return func(sent, reply []byte) {
-		if b.watcher != nil && call.nativeVerified && call.childID == "" &&
-			!call.route.profile.joined && call.route.profile.kind == localtransport.Local {
-			id, token := agentIDIn(reply), agentTokenIn(reply)
-			logical := argIn(sent, "session_id")
-			var renew *inboxStream
-			if toolNameOf(sent) != "register" && toolNameOf(sent) != "resume" {
-				// An already-qualified native mailbox can acquire its physical
-				// session through an ordinary authenticated check-in. Reconfirm
-				// the retained qualification, never manufacture one from a token.
-				var envelope struct {
-					Error  json.RawMessage `json:"error"`
-					Result struct {
-						IsError bool `json:"isError"`
-					} `json:"result"`
-				}
-				if json.Unmarshal(reply, &envelope) == nil && len(envelope.Error) == 0 && !envelope.Result.IsError {
-					b.watcher.mu.Lock()
-					if old := b.watcher.native[call.token]; old != nil {
-						id, token, logical = old.agent, old.token, old.logical
-						renew = b.watcher.streams[id]
-					}
-					b.watcher.mu.Unlock()
-				}
-			}
-			if id != "" && token != "" && logical != "" {
-				b.watcher.mu.Lock()
-				if b.watcher.native == nil {
-					b.watcher.native = map[string]*nativeMailboxProof{}
-				}
-				b.watcher.native[token] = &nativeMailboxProof{route: call.route, physical: call.session,
-					logical: logical, agent: id, token: token, pid: os.Getpid(), started: bridgeStarted()}
-				b.watcher.mu.Unlock()
-				b.managedRoutes.Store(fmtNonceDigest(token), call.route)
-				if renew != nil {
-					s := renew.source
-					b.watcher.startFor(b.workerContext(), s.client, s.url, s.secret, id, token, 0)
-				}
-			}
-		}
+		b.noteNativeMailboxReply(call, sent, reply)
 		if next != nil {
 			next(sent, reply)
 		}
 	}
+}
+
+type nativeMailboxObservation struct {
+	id, token, logical string
+	renew              *inboxStream
+}
+
+func (b *bridgeBootstrap) noteNativeMailboxReply(call *bridgeCredentialCall, sent, reply []byte) {
+	if b.watcher == nil || !call.nativeVerified || call.childID != "" ||
+		call.route.profile.joined || call.route.profile.kind != localtransport.Local {
+		return
+	}
+	o := nativeMailboxObservation{id: agentIDIn(reply), token: agentTokenIn(reply), logical: argIn(sent, "session_id")}
+	if toolNameOf(sent) != "register" && toolNameOf(sent) != "resume" {
+		o = b.watcher.retainedNativeReply(call, reply)
+	}
+	if o.id == "" || o.token == "" || o.logical == "" {
+		return
+	}
+	b.watcher.mu.Lock()
+	if b.watcher.native == nil {
+		b.watcher.native = map[string]*nativeMailboxProof{}
+	}
+	b.watcher.native[o.token] = &nativeMailboxProof{
+		route: call.route, physical: call.session, logical: o.logical, agent: o.id,
+		token: o.token, pid: os.Getpid(), started: bridgeStarted(),
+	}
+	b.watcher.mu.Unlock()
+	b.managedRoutes.Store(fmtNonceDigest(o.token), call.route)
+	if o.renew != nil {
+		s := o.renew.source
+		b.watcher.startFor(b.workerContext(), s.client, s.url, s.secret, o.id, o.token, 0)
+	}
+}
+
+// A successful authenticated check-in can change a qualified seat's logical
+// binding. Renew only the retained native qualification, never an arbitrary token.
+func (iw *inboxWatcher) retainedNativeReply(call *bridgeCredentialCall, reply []byte) nativeMailboxObservation {
+	var envelope struct {
+		Error  json.RawMessage `json:"error"`
+		Result struct {
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(reply, &envelope) != nil || len(envelope.Error) != 0 || envelope.Result.IsError {
+		return nativeMailboxObservation{}
+	}
+	iw.mu.Lock()
+	old := iw.native[call.token]
+	var renew *inboxStream
+	if old != nil {
+		renew = iw.streams[old.agent]
+	}
+	iw.mu.Unlock()
+	if old == nil || renew == nil || old.route != call.route || old.physical != call.session ||
+		!old.current(renew.source.client) {
+		return nativeMailboxObservation{}
+	}
+	return nativeMailboxObservation{id: old.agent, token: old.token, logical: old.logical, renew: renew}
 }
 
 func (s wakeDigestSource) confirmNative() bool {

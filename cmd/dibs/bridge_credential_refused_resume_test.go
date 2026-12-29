@@ -346,6 +346,17 @@ func TestRefusedMailboxReplacementWakeFollowsAuthenticatedSession(t *testing.T) 
 	assertCustodyCall(t, checkpoint, true)
 	expectAdoptionCheckInHint(t, string(marshalFixtureResult(t, checkpoint["agent_updates"])))
 	assertRecoveryWakeStanding(t, f, oldToken, heirToken, true)
+	// It now owns the primary UUID, so ordinary primary busy suppression
+	// correctly applies. Finish the actual turn (including a possible Stop
+	// mail continuation) before testing the next idle arrival. No state or
+	// socket-eligibility setter substitutes for these production hooks.
+	var finished map[string]any
+	for range 2 {
+		finished = f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "Stop"})
+	}
+	if finished["decision"] == "block" {
+		t.Fatal("setup: replacement's turn did not finish")
+	}
 	sendRecoveryQuestion(t, f, lead["token"], heirID, "new-owner wake after check-in")
 	expectOneRecoveryWake(t, lines, "new-owner wake after check-in")
 }

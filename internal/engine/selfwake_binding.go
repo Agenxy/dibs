@@ -18,8 +18,10 @@ type NativeSocketBridge struct {
 	Process string
 }
 
-type nativeSocketBridgeKey struct{}
-type selfWakePeerKey struct{}
+type (
+	nativeSocketBridgeKey struct{}
+	selfWakePeerKey       struct{}
+)
 
 // WithSelfWakePeer carries kernel peer identity for takeover invalidation only.
 // It grants no native/companion capability.
@@ -74,17 +76,8 @@ func (e *Engine) RememberNativeMailbox(ctx context.Context, token string) {
 func (e *Engine) ConfirmNativeMailbox(ctx context.Context, token, logical string) (core.Result, error) {
 	return e.query(ctx, func() core.Result {
 		bridge, _ := ctx.Value(nativeSocketBridgeKey{}).(NativeSocketBridge)
-		row := e.credentialAgent(token)
-		if row == nil || row.Retired() || bridge.Session == "" || bridge.Process == "" ||
-			logical == "" || !row.HoldsSession(logical) || row.Agent == nil || row.Agent.HostID != e.HostID() {
-			return core.Result{"ok": false}
-		}
-		// A retained alias must not re-open a route after the seat moved.
-		current := row.CurrentSession
-		if current == "" {
-			current = row.SessionID
-		}
-		if current != logical && current != bridge.Session {
+		row := e.nativeMailboxCandidate(token, logical, bridge)
+		if row == nil {
 			return core.Result{"ok": false}
 		}
 		hold, ok := e.nativeMailboxHolds[token]
@@ -96,16 +89,59 @@ func (e *Engine) ConfirmNativeMailbox(ctx context.Context, token, logical string
 			if e.nativeMailboxHolds == nil {
 				e.nativeMailboxHolds = map[string]selfWakeBinding{}
 			}
-			hold = selfWakeBinding{agent: row.ID, token: token, logical: logical, physical: bridge.Session,
+			hold = selfWakeBinding{
+				agent: row.ID, token: token, logical: logical, physical: bridge.Session,
 				current: row.CurrentSession, primary: row.SessionID, bridge: bridge.Process,
-				created: row.CreatedSerial, generation: row.CredentialGeneration}
+				created: row.CreatedSerial, generation: row.CredentialGeneration,
+			}
 			e.nativeMailboxHolds[token] = hold
-			ok = true
 		}
-		return core.Result{"ok": ok && hold.logical == logical && hold.physical == bridge.Session &&
-			hold.bridge == bridge.Process && hold.created == row.CreatedSerial &&
-			hold.generation == row.CredentialGeneration && hold.current == row.CurrentSession && hold.primary == row.SessionID}
+		return core.Result{"ok": e.nativeHoldMatches(hold, row, bridge, logical)}
 	})
+}
+
+// Writer-only admission. A retained alias alone cannot re-open a moved seat.
+func (e *Engine) nativeMailboxCandidate(token, logical string, bridge NativeSocketBridge) *core.Agent {
+	row := e.credentialAgent(token)
+	if row == nil || row.Retired() || bridge.Session == "" || bridge.Process == "" ||
+		logical == "" || !row.HoldsSession(logical) || row.Agent == nil || row.Agent.HostID != e.HostID() {
+		return nil
+	}
+	current := row.CurrentSession
+	if current == "" {
+		current = row.SessionID
+	}
+	if current != logical && current != bridge.Session {
+		return nil
+	}
+	return row
+}
+
+func (e *Engine) nativeHoldMatches(
+	hold selfWakeBinding, row *core.Agent, bridge NativeSocketBridge, logical string,
+) bool {
+	return hold.logical == logical && hold.physical == bridge.Session && hold.bridge == bridge.Process &&
+		hold.agent == row.ID && hold.created == row.CreatedSerial && hold.generation == row.CredentialGeneration &&
+		hold.current == row.CurrentSession && hold.primary == row.SessionID &&
+		row.Agent != nil && row.Agent.HostID == e.HostID()
+}
+
+func (e *Engine) admitSelfWakeBinding(
+	ctx context.Context, token, session, claim, logical string,
+) (*core.Agent, NativeSocketBridge, bool) {
+	row := e.credentialAgent(token)
+	bridge, _ := ctx.Value(nativeSocketBridgeKey{}).(NativeSocketBridge)
+	if row == nil || row.Retired() {
+		return nil, bridge, false
+	}
+	if logical == "" {
+		return row, bridge, row.SessionIsCurrent(session)
+	}
+	hold, confirmed := e.nativeMailboxHolds[token]
+	if !confirmed || claim == "" || bridge.Session != session || bridge.Process == "" {
+		return nil, bridge, false
+	}
+	return row, bridge, e.nativeHoldMatches(hold, row, bridge, logical)
 }
 
 // AttachSelfWakerFor validates the standing before suppressing daemon delivery.
@@ -121,20 +157,8 @@ func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, 
 	}
 	_, err := e.query(ctx, func() core.Result {
 		e.pruneSelfWakeBindings()
-		row := e.credentialAgent(token)
-		if row == nil || row.Retired() {
-			return nil
-		}
-		bridge, _ := ctx.Value(nativeSocketBridgeKey{}).(NativeSocketBridge)
-		if logical != "" {
-			hold, confirmed := e.nativeMailboxHolds[token]
-			if claim == "" || bridge.Session != session || bridge.Process == "" ||
-				!confirmed || hold.logical != logical || hold.bridge != bridge.Process || hold.physical != session ||
-				hold.created != row.CreatedSerial || hold.generation != row.CredentialGeneration ||
-				hold.current != row.CurrentSession || hold.primary != row.SessionID {
-				return nil
-			}
-		} else if !row.SessionIsCurrent(session) {
+		row, bridge, admitted := e.admitSelfWakeBinding(ctx, token, session, claim, logical)
+		if !admitted {
 			return nil
 		}
 		if e.selfWakeBindings == nil {
@@ -206,6 +230,14 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 			if e.selfWakeOwners[owner] == b.bridge {
 				delete(e.selfWakeOwners, owner)
 			}
+		}
+	}
+}
+
+func (e *Engine) dropNamedSelfWakeBindings(agent, session, claim string) {
+	for key, b := range e.selfWakeBindings {
+		if b.agent == agent && b.claim == claim && b.physical == session {
+			e.dropSelfWakeBinding(key)
 		}
 	}
 }

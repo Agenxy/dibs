@@ -531,7 +531,8 @@ func bearer(r *http.Request) string {
 }
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
-	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod || req.Method == NativeMailboxMethod {
+	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod ||
+		req.Method == NativeMailboxMethod {
 		w.Header().Set("Cache-Control", "no-store")
 		return
 	}

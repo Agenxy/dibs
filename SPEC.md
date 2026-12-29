@@ -1851,6 +1851,29 @@ presentation filters a later socket refresh too. This timing is ephemeral,
 changes no ledger/mailbox state, and preserves existing reminder intervals.
 Plain reads and older writers remain non-consuming; advertising a capability
 does not spend anything before the writer implements its handshake.
+
+**Native companion mailboxes (2026-12-29).** A verified managed Claude caller
+may have an extra or replacement mailbox whose logical session differs from
+the physical notice destination. A successful non-`ChildID` lifecycle qualifies
+that mailbox on the caller's own local bridge. Each mailbox authenticates its
+own subscription and digest. Private authenticated control re-confirms the
+retained qualification against the current kernel peer, native lane, selected
+board/host and credential incarnation before a subscription may suppress daemon
+delivery; copied subscription labels alone grant nothing. Associations are
+ephemeral, preserve exclusive core session ownership and use one verified
+physical host/session batch. Moves, rotation, recreation, stream end, native
+takeover and source-watch release revoke stale associations. A still-live
+qualified bridge re-confirms after daemon restart without registering or
+starting a model turn. Old bridges do not gain this capability implicitly.
+
+Hooks remain primary-only. New unwritten actionable companion items are not
+covered by an earlier busy primary notice, and primary-turn evidence cannot
+consume another companion's offer. Exact written-item deduplication and ordinary
+primary busy suppression remain. This corrects an observed second mailbox's
+claim standing down the daemon while its inbox stream withheld every wake;
+receipts must not promise that unheld route. See
+[native mailbox delivery](docs/NATIVE-MAILBOX-DELIVERY.md) for proof boundaries.
+
 Agent updates share the presentation cadence. Informational updates actually
 included in a delivering Stop are not presented by later hooks again, even
 after the cadence expires; blocking notices retain their reminder rules.

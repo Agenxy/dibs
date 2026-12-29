@@ -17,6 +17,7 @@ import (
 	"github.com/agenxy/dibs/internal/procinfo"
 )
 
+// Private managed-bridge control and additive native delivery metadata.
 const (
 	// NativeMailboxMethod is private bridge control, absent from tools/list.
 	NativeMailboxMethod  = "dibs/credentials/confirm-native-mailbox"
@@ -49,7 +50,8 @@ func nativeMailboxContext(ctx context.Context, session string) context.Context {
 	if !ok {
 		return ctx
 	}
-	raw, err := localtransport.ReadPrivateSingleFile(filepath.Join(filepath.Dir(address.Name), "bridge-principals", "lane-"+session))
+	lanePath := filepath.Join(filepath.Dir(address.Name), "bridge-principals", "lane-"+session)
+	raw, err := localtransport.ReadPrivateSingleFile(lanePath)
 	var lane struct {
 		PID   int    `json:"pid"`
 		Start string `json:"start"`
@@ -76,8 +78,10 @@ func (s *Server) confirmNativeMailbox(ctx context.Context, raw json.RawMessage) 
 		Logical string `json:"logical_session"`
 	}
 	if json.Unmarshal(raw, &p) != nil || len(p.Token) > 1024 || len(p.Logical) > 1024 {
-		return nil, &rpcError{Code: -32602, Message: "invalid native mailbox confirmation",
-			Data: hint("retry the private confirmation from the same verified native bridge")}
+		return nil, &rpcError{
+			Code: -32602, Message: "invalid native mailbox confirmation",
+			Data: hint("retry the private confirmation from the same verified native bridge"),
+		}
 	}
 	res, err := s.eng.ConfirmNativeMailbox(ctx, p.Token, p.Logical)
 	if err != nil {

@@ -92,8 +92,10 @@ func TestSecondaryMailboxMoveAndRotationRevokeOldRoute(t *testing.T) {
 			waitRecoverySelfWake(t, f, second.id)
 			switch action {
 			case "move":
-				assertCustodyCall(t, f.direct(t, "bind_session", map[string]any{"token": second.token,
-					"session_id": "01a10520-0000-7000-8000-000000000099"}), true)
+				assertCustodyCall(t, f.direct(t, "bind_session", map[string]any{
+					"token":      second.token,
+					"session_id": "01a10520-0000-7000-8000-000000000099",
+				}), true)
 			case "rotate":
 				// An ordinary same-activation resume is idempotent, not a
 				// rotation. Enter the actual private rotation RPC instead.
@@ -170,6 +172,7 @@ func TestSecondaryMailboxSurvivesDaemonRestartWithoutANativeTurn(t *testing.T) {
 func TestSecondaryMailboxRecreatedIDCannotInheritTheRoute(t *testing.T) {
 	limits := core.DefaultLimits()
 	limits.StaleGrace, limits.ArchiveRetention = 10*time.Millisecond, 10*time.Millisecond
+	limits.DormancyMax = 10 * time.Millisecond // persistent seats become dormant before archival
 	f, first, second, sender, lines := secondaryMailboxFixture(t, true, limits)
 	waitRecoverySelfWake(t, f, first)
 	waitRecoverySelfWake(t, f, second.id)

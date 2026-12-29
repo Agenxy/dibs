@@ -1122,11 +1122,17 @@ variable nor a client name alone proves this. Missing evidence leaves delivery
 to the daemon's other routes. The hub's Debug handoff names the agent and
 claimed session; the bridge PID is explicitly unavailable in this metadata.
 Older dormant bridges keep their older, weaker claim until they serve a call
-and upgrade; installing a new daemon alone does not refresh them.
+and upgrade; installing a new daemon alone does not refresh them. A new daemon
+nevertheless refuses a claim whose token does not hold its stated session, so
+an old mismatched claim cannot suppress delivery or promise an available route.
+Verified same-native-caller extra/replacement mailboxes use a separately
+authenticated ephemeral companion association, not a widened core session
+binding. Genuine `ChildID` callers remain excluded; hooks stay primary-only.
+See [native mailbox delivery](docs/NATIVE-MAILBOX-DELIVERY.md).
 
 **One writer, and the choice of which one is forced rather than aesthetic.** The
 bridge declares on its `subscriptions/listen` that it can reach its own session
-(`com.dibs/self_wake`), and for as long as that stream is open the daemon does
+(`com.dibs/self_wake`), and while that stream's authenticated standing holds the daemon does
 not write to that agent's socket at all. A newer bridge names the claim with
 `com.dibs/self_wake_claim`; surrender cancels the streams and explicitly
 releases that claim via the hidden authenticated digest resource. The daemon

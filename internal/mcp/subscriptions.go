@@ -143,7 +143,7 @@ func (s *Server) serveResourceSubscription(
 	// BEFORE THE ACKNOWLEDGMENT, so there is no window in which this stream is
 	// live and the daemon still believes it owns the session socket. See
 	// selfWakeRoute.
-	digest, releaseClaim := s.selfWakeRoute(r, p, token, agentID, wantInbox)
+	digest, releaseClaim := s.selfWakeRoute(r, p, token, wantInbox)
 	defer releaseClaim()
 	// A reconnecting subscriber says where it left off, and the gap is
 	// replayed from the ring rather than lost.
@@ -469,7 +469,7 @@ func wakeResourceMeta(wr engine.WakeRequest) map[string]any {
 // Released with the stream. A bridge that goes away hands the socket route
 // straight back, which is the behaviour of every harness that declares nothing.
 func (s *Server) selfWakeRoute(
-	r *http.Request, p subscriptionParams, token, agentID string, wantInbox bool,
+	r *http.Request, p subscriptionParams, token string, wantInbox bool,
 ) (digestFunc, func()) {
 	selfWakes, _ := p.Meta[SelfWakeMetaKey].(bool)
 	if !selfWakes || !wantInbox || token == "" {

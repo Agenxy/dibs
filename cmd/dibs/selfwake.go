@@ -130,18 +130,12 @@ func (w *selfWaker) send(notice string) error {
 }
 
 func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bool), error)) error {
-	if w.currentFn != nil && !w.currentFn() {
-		return errWakeEmpty
-	}
-	var stillCurrent func() bool
-	if w.fenceFn != nil {
-		stillCurrent = w.fenceFn()
-	}
 	// A queued batch, failed-write retry or upgrade must not deliver after
 	// this bridge starts serving a different session.
-	if w.session != "" && w.session != streamSession() {
+	if !w.routeCurrent() {
 		return errWakeEmpty
 	}
+	stillCurrent := w.captureFence()
 	written := false
 	if offer != nil {
 		fresh, finish, err := offer(notice)
@@ -167,8 +161,7 @@ func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bo
 	}
 	// Refresh may wait on HTTP while another incoming MCP call changes the
 	// served thread. Re-read identity at the write boundary as well.
-	if w.session != "" && w.session != streamSession() || w.currentFn != nil && !w.currentFn() ||
-		stillCurrent != nil && !stillCurrent() {
+	if !w.routeCurrent() || !stillCurrent() {
 		return errWakeEmpty
 	}
 	if w.deliverFn != nil {
@@ -179,6 +172,17 @@ func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bo
 	err := w.deliver(notice)
 	written = err == nil
 	return err
+}
+
+func (w *selfWaker) routeCurrent() bool {
+	return (w.session == "" || w.session == streamSession()) && (w.currentFn == nil || w.currentFn())
+}
+
+func (w *selfWaker) captureFence() func() bool {
+	if w.fenceFn != nil {
+		return w.fenceFn()
+	}
+	return func() bool { return true }
 }
 
 // selfWakeCooldown is the delay before the one failed-delivery retry.
