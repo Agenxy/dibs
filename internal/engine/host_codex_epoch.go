@@ -5,7 +5,6 @@ package engine
 
 import (
 	"encoding/hex"
-	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -55,7 +54,7 @@ func (e *Engine) startJoinedCodexEpochCheck(host string, bridge *hostBridge) {
 		}
 		_, _ = e.query(ctx, func() core.Result {
 			if e.state.HostPrincipalActive(principal) && e.currentHostBridge(host, bridge) {
-				e.observeJoinedCodexEpoch(host, report.AppEpoch, time.Now())
+				e.observeJoinedCodexEpoch(host, report.AppEpoch)
 			}
 			return nil
 		})
@@ -87,7 +86,7 @@ func (e *Engine) rememberJoinedCodexBaseline(host, epoch string) {
 // Scope the process identity to the enrolled computer. An initial reading
 // gives no evidence of a restart. A replacement process invalidates the
 // previous app's receipts without consuming the underlying mail.
-func (e *Engine) observeJoinedCodexEpoch(host, epoch string, now time.Time) {
+func (e *Engine) observeJoinedCodexEpoch(host, epoch string) {
 	memory := &e.restartWakes
 	previous := memory.joinedCodexEpoch[host]
 	if previous == epoch {
@@ -102,7 +101,7 @@ func (e *Engine) observeJoinedCodexEpoch(host, epoch string, now time.Time) {
 				continue
 			}
 			e.resetCommandIncarnationKeeping(l.ID, "joined:"+host+":"+epoch, epoch)
-			e.rearmBlockingWake(l, now)
+			e.rearmBlockingWake(l)
 		}
 	}
 	// Save the new epoch only after all invalidations. A partial earlier

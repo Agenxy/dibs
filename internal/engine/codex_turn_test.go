@@ -151,7 +151,7 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	leadWaiting := func() string {
 		t.Helper()
 		var line string
-		if _, err := f.e.query(f.ctx, func() core.Result { line = f.e.waiting("lead", time.Now()); return nil }); err != nil {
+		if _, err := f.e.query(f.ctx, func() core.Result { line = f.e.waiting("lead"); return nil }); err != nil {
 			t.Fatal(err)
 		}
 		return line

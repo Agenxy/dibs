@@ -146,3 +146,19 @@ func TestMixedPresentedMailboxStaysQuietAcrossRestart(t *testing.T) {
 		t.Fatalf("new item should carry its own body and %q: %q", status, got)
 	}
 }
+
+func TestAcceptedNativeFYICanStillReachTheModel(t *testing.T) {
+	app := testcodexipc.Start(t, "idle", nil)
+	e, ctx, worker, sender := nativeAppEngine(t)
+	serial := nativeAppSend(t, e, ctx, sender)
+	awaitNative(t, app, 1)
+	waitWakeDone(t, e, "worker")
+	tool := contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpHeartbeat, Token: worker})
+	if tool["waiting"] == nil {
+		t.Error("app input acceptance suppressed the first unseen-mail pointer")
+	}
+	res, err := e.HookPoll(ctx, testcodexipc.Thread, "Stop", "", false, false)
+	if err != nil || !strings.Contains(fmtResult(res), "private body marker") {
+		t.Fatalf("app input acceptance spent the unshown FYI #%d: %v / %v", serial, res, err)
+	}
+}

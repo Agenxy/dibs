@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -169,7 +168,9 @@ func restartNoticeKey(agent string, n notice) string {
 func (e *Engine) pruneRestartWakes(live map[string]bool) {
 	old := len(e.restartWakes.items) + len(e.restartWakes.presented)
 	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool { return !live[key] })
-	maps.DeleteFunc(e.restartWakes.presented, func(key string, _ uint64) bool { return !live[strings.TrimPrefix(key, "hint:")] })
+	maps.DeleteFunc(e.restartWakes.presented, func(key string, _ uint64) bool {
+		return !live[strings.TrimPrefix(key, "hint:")]
+	})
 	if len(e.restartWakes.items)+len(e.restartWakes.presented) != old {
 		e.saveRestartWakes()
 	}
@@ -186,7 +187,7 @@ func (e *Engine) resetRestartWakes(agent, keepCodexEpoch string) {
 	}
 }
 
-func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
+func (e *Engine) restartWakeOwed(l *core.Agent) bool {
 	if l.Retired() || e.WakePolicy() == WakeNone {
 		return false
 	}
@@ -215,5 +216,5 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 }
 
 func (e *Engine) restartUnseenMail(agent string, m *core.Message) bool {
-	return m.UnconsumedEnvelope() && !e.messagePresented(agent, m) && !m.FYIPresented() && e.socketActionableMessage(m)
+	return m.UnconsumedEnvelope() && !e.messagePresented(agent, m) && e.socketActionableMessage(m)
 }

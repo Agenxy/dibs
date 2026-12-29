@@ -90,7 +90,7 @@ func TestNoWakeSurfaceLeaksAMessageBody(t *testing.T) {
 			"and must spend three calls finding out what")
 	}
 	surfaces := map[string]string{
-		"the waiting line (every tool result)":        e.waiting("receiver", time.Now()),
+		"the waiting line (every tool result)":        e.waiting("receiver"),
 		"pendingMail (what every quiet surface uses)": strings.Join(mail, "\n"),
 	}
 	for name, text := range surfaces {

@@ -58,3 +58,14 @@ func (e *Engine) mailboxPendingStatus(agent string, primary ...[]string) *wakeex
 	}
 	return &status
 }
+
+func (e *Engine) hookPendingStatus(event, agent string, primary ...[]string) *wakeexec.PendingStatus {
+	switch event {
+	case "SessionStart":
+		return e.mailboxPendingStatus(agent)
+	case "Stop", "SubagentStop":
+		return e.mailboxPendingStatus(agent, primary...)
+	default:
+		return nil
+	}
+}
