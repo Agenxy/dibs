@@ -40,7 +40,7 @@ func (e *Engine) eachOutstandingUpdate(agent string, visit func(uint64)) {
 
 // Natural hooks show only items that have not already been presented.
 // Mail and update pointers remain separate from acknowledgements and reads.
-func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
+func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) hookPresentation {
 	var mail []*core.Message
 	for _, m := range e.wakeOrderedMail(l.ID) {
 		if len(mail) == core.MaxMailboxPage {
@@ -66,7 +66,7 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
 		noticeKeys = append(noticeKeys, noticeKey(l.ID, notice.Serial))
 	}
 	if len(mail)+len(announcements)+len(updates) == 0 {
-		return ""
+		return hookPresentation{}
 	}
 	var b strings.Builder
 	if len(announcements)+len(updates) > 0 {
@@ -74,25 +74,16 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
 	} else {
 		fmt.Fprintf(&b, "Dibs: %d new mail item(s).\n", len(mail))
 	}
-	shown := e.passiveMailLines(&b, mail)
-	digest := strings.TrimSpace(b.String())
-	preview := core.Result{}
-	addDelivery(preview, "Stop", digest)
-	if resultFitsFYIPresentation(preview) {
-		if err := e.recordFYIPresentation(l, shown, now); err != nil {
-			panic(err)
-		}
+	shown := e.passiveMailLines(&b, mail, now)
+	return hookPresentation{
+		text: strings.TrimSpace(b.String()), mail: shown, notices: noticeKeys, announcements: announceKeys,
 	}
-	e.markNoticePresentation(l, noticeKeys)
-	e.markPresentation(l, "mail:", presentedMailKeys(l.ID, shown))
-	e.markPresentation(l, "announcement:", announceKeys)
-	return digest
 }
 
-func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message) []fyiPresentation {
+func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message, now time.Time) []fyiPresentation {
 	var shown []fyiPresentation
 	for _, m := range mail {
-		item := e.compactMail(m, time.Now())
+		item := e.compactMail(m, now)
 		full := m.Type == core.MsgNotify && item["body_truncated"] != true
 		shown = append(shown, fyiPresentation{serial: m.Serial, full: full})
 		if full {
@@ -107,15 +98,9 @@ func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message) []fy
 
 func (e *Engine) passiveHookOutput(l *core.Agent, event string, strict bool) core.Result {
 	out := core.Result{"agent": l.ID, "queued": "passive recovery at a natural activation; wake freshness is unchanged"}
-	var digest string
-	if event == "SessionStart" {
-		status := e.mailboxPendingStatus(l.ID)
-		digest = status.AppendTo(e.passiveMailboxDigest(l, time.Now()))
-	} else {
-		digest = e.passiveMailboxDigest(l, time.Now())
-	}
-	if digest != "" {
-		addDelivery(out, event, digest)
+	now := time.Now()
+	if err := e.presentHook(out, event, l, e.passiveMailboxDigest(l, now), now); err != nil {
+		return core.Result{"error": err}
 	}
 	return e.hookOutput(out, strict, event)
 }
