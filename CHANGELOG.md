@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.58] - 2026-12-29
+
 ### Fixed
 
 - The Pending line on a socket or hook notice lists only items the notice has yet to mention. It is omitted when the notice covers everything pending.
