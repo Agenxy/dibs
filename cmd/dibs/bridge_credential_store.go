@@ -4,13 +4,12 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 
+	"github.com/agenxy/dibs/internal/hookcustody"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
@@ -52,10 +51,9 @@ type bridgeCredentialStore struct {
 }
 
 func newBridgeCredentialStore(dir, scope, board string) bridgeCredentialStore {
-	digest := sha256.Sum256([]byte(scope + "\x00" + board))
 	return bridgeCredentialStore{
-		dir: dir, key: managedCredentialPrefix + hex.EncodeToString(digest[:]),
-		ownerKey: managedOwnerPrefix + fmtNonceDigest(scope), board: board,
+		dir: dir, key: hookcustody.Key(scope, board),
+		ownerKey: hookcustody.OwnerKey(scope), board: board,
 	}
 }
 

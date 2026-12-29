@@ -36,6 +36,11 @@ func (e *Engine) presentHook(
 		status = e.hookPendingStatus(event, l.ID, mail, view.announcements, view.notices)
 		addDelivery(out, event, status.AppendTo(view.text))
 	}
+	return e.creditHookPresentation(l, event, view, now)
+}
+
+func (e *Engine) creditHookPresentation(l *core.Agent, event string, view hookPresentation, now time.Time) error {
+	mail := presentedMailKeys(l.ID, view.mail)
 	if err := e.recordFYIPresentation(l, view.mail, now); err != nil {
 		return err
 	}

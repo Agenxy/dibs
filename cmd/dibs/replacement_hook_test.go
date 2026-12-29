@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,9 @@ func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event strin
 		t.Fatalf("setup: real native lifecycle hook failed: %v", err)
 	}
 	var result map[string]any
+	if len(out) == 0 {
+		return map[string]any{}
+	}
 	if err := json.Unmarshal(out, &result); err != nil {
 		t.Fatalf("setup: hook did not return one JSON object: %v", err)
 	}
@@ -112,7 +116,7 @@ func TestReplacementMailboxHookAfterSocketSurrender(t *testing.T) {
 			}
 			secondaryMailboxSend(t, f, sender["token"], extraID, "foreign-extra-marker")
 			body := string(marshalFixtureResult(t, replacementFixtureHook(t, f, recoveryFixtureThread, event)))
-			if !strings.Contains(body, "replacement-hook-marker") {
+			if !strings.Contains(body, fmt.Sprintf("#%.0f", mail["msg_serial"])) {
 				t.Fatal("hook omitted current replacement after socket surrender")
 			}
 			if strings.Contains(body, "foreign-extra-marker") {

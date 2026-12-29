@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Native Claude lifecycle hooks can show the current saved replacement
+  mailbox after its socket route is lost, without exposing other mailboxes
+  in the same physical session. The combined reply shares one 16 KiB limit
+  and preserves each mailbox's seen-once credit across daemon restarts.
+
 ## [0.0.57] - 2026-12-29
 
 ### Changed
