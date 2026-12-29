@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/core"
 )
 
 func TestSecondaryMailboxReleaseFencesAQueuedOffer(t *testing.T) {
@@ -72,5 +74,41 @@ func TestSecondaryMailboxTakeoverDoesNotReuseTheOldBridgesQualification(t *testi
 	if len(wire) != 2 || !strings.Contains(wire[1], "takeover-primary-marker") ||
 		strings.Contains(wire[1], "old-bridge-companion-must-wait") {
 		t.Fatal("takeover duplicated delivery or widened the new bridge's cohort")
+	}
+}
+
+func TestSecondaryMailboxNewBusyMailIsNotCoveredByThePrimaryHook(t *testing.T) {
+	f, first, second, sender, lines := secondaryMailboxFixture(t, true)
+	waitRecoverySelfWake(t, f, first)
+	waitRecoverySelfWake(t, f, second.id)
+	f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "UserPromptSubmit"})
+	secondaryMailboxSend(t, f, sender, first, "busy-primary-marker")
+	expectOneRecoveryWake(t, lines, "busy-primary-marker")
+	mail := secondaryMailboxSend(t, f, sender, second.id, "busy-companion-marker")
+	expectOneRecoveryWake(t, lines, "busy-companion-marker")
+	hook := f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "SessionStart"})
+	if strings.Contains(string(marshalFixtureResult(t, hook)), "busy-companion-marker") {
+		t.Fatal("primary-only hook widened its projection")
+	}
+	observed, err := f.eng.AllMessages(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, message := range observed["messages"].([]*core.Message) {
+		if message.Serial == uint64(mail["msg_serial"].(float64)) {
+			found = true
+			if message.DeliveredAt != 0 || message.NotifyAnnouncedAt != 0 {
+				t.Fatal("primary turn consumed companion mail its hook never showed")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("fixture lost companion mail")
+	}
+	logical := (bridgeCredentialCall{session: recoveryFixtureThread}).secondarySession("second-mailbox")
+	digest, err := f.eng.FreshWakeDigestFor(t.Context(), second.token.(string), logical)
+	if err != nil || !strings.Contains(digest, "busy-companion-marker") {
+		t.Fatal("primary turn spent the unseen companion's wake")
 	}
 }

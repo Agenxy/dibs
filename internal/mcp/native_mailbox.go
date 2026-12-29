@@ -62,6 +62,14 @@ func nativeMailboxContext(ctx context.Context, session string) context.Context {
 	})
 }
 
+func selfWakePeerContext(ctx context.Context) context.Context {
+	pid := localtransport.PeerPID(ctx)
+	if pid <= 1 || !localtransport.IsLocal(ctx) {
+		return ctx
+	}
+	return engine.WithSelfWakePeer(ctx, strconv.Itoa(pid)+":"+procinfo.Stamp(localtransport.PeerStart(ctx)))
+}
+
 func (s *Server) confirmNativeMailbox(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 	var p struct {
 		Token   string `json:"token"`

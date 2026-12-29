@@ -41,7 +41,7 @@ func (e *Engine) beginSocketOffers(agents []*core.Agent, session string) core.Re
 	now := time.Now()
 	l := agents[0]
 	key := e.socketSessionKey(l)
-	if e.socketNoticeQueued(key) {
+	if e.socketNoticeQueued(key) && !e.unqueuedCompanionCause(agents, session, now) {
 		slog.Info("socket wake not written: an earlier notice is still queued in this session's turn",
 			"agent", l.ID, "session_id", l.CurrentSession,
 			"hint", "the hook that runs when the harness dequeues it presents every item outstanding then")
@@ -164,6 +164,9 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 		if row == nil || e.socketSessionKey(row) != key || !e.socketSessionHeld(row, o.session) ||
 			!o.written || !o.canConfirm || !now.After(o.at) {
 			continue
+		}
+		if who != l.ID && e.companionBeyondHook(row, o.session) {
+			continue // a primary turn does not prove this companion's notice was seen
 		}
 		e.markWoken(o.mail, o.at)
 		e.markAnnounced(o.announcements, o.at)

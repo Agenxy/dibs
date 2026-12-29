@@ -77,9 +77,9 @@ type secondaryMailboxSeat struct {
 	token any
 }
 
-func secondaryMailboxFixture(t *testing.T, socket bool) (*recoveryStdio, string, secondaryMailboxSeat, any, <-chan string) {
+func secondaryMailboxFixture(t *testing.T, socket bool, limits ...core.Limits) (*recoveryStdio, string, secondaryMailboxSeat, any, <-chan string) {
 	t.Helper()
-	f, lines := nativeMailboxFixture(t, socket)
+	f, lines := nativeMailboxFixture(t, socket, limits...)
 	first := custodyFixtureCall(t, f, "register", map[string]any{"name": "first-mailbox"})
 	second := custodyFixtureCall(t, f, "register", map[string]any{
 		"name": "second-mailbox", "nonce": "synthetic-second-mailbox-recovery", "kind": "persistent",
@@ -97,9 +97,13 @@ func secondaryMailboxFixture(t *testing.T, socket bool) (*recoveryStdio, string,
 	return f, firstID, secondaryMailboxSeat{secondID, second["token"]}, sender["token"], lines
 }
 
-func nativeMailboxFixture(t *testing.T, socket bool) (*recoveryStdio, <-chan string) {
+func nativeMailboxFixture(t *testing.T, socket bool, limits ...core.Limits) (*recoveryStdio, <-chan string) {
 	t.Helper()
-	f := newRecoveryStdioMode(t, "", "", true)
+	selected := core.DefaultLimits()
+	if len(limits) > 0 {
+		selected = limits[0]
+	}
+	f := newRecoveryStdioWithLimits(t, "", "", true, nil, selected)
 	t.Setenv("HOME", f.dir)
 	var lines <-chan string
 	if socket {

@@ -9,6 +9,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Verified native Claude callers can receive mail for an extra or replacement
+  mailbox through their own bridge's single socket writer, without changing
+  exclusive session ownership. Each mailbox authenticates separately; genuine
+  child callers remain separate. Stale or unqualified bridge claims no longer
+  promise a notice or suppress the daemon's delivery route.
 - A replacement seat can explicitly release the original seat's inbox watch
   when both watches belong to its own stdio bridge. Recovery previews explain
   which connection holds the watch and require a full idle window after it

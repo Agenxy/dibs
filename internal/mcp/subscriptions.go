@@ -478,7 +478,7 @@ func (s *Server) selfWakeRoute(
 	session, _ := p.Meta[SessionMetaKey].(string)
 	claim, _ := p.Meta[SelfWakeClaimMetaKey].(string)
 	logical, _ := p.Meta[NativeMailboxMetaKey].(string)
-	release, held := s.eng.AttachSelfWakerFor(r.Context(), token, session, claim, logical)
+	release, held := s.eng.AttachSelfWakerFor(selfWakePeerContext(r.Context()), token, session, claim, logical)
 	if !held {
 		return nil, release
 	}

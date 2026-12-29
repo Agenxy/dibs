@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/mcp"
 )
 
@@ -164,4 +165,44 @@ func TestSecondaryMailboxSurvivesDaemonRestartWithoutANativeTurn(t *testing.T) {
 	}
 	secondaryMailboxSend(t, f, sender, second.id, "secondary-after-daemon-restart")
 	expectOneRecoveryWake(t, lines, "secondary-after-daemon-restart")
+}
+
+func TestSecondaryMailboxRecreatedIDCannotInheritTheRoute(t *testing.T) {
+	limits := core.DefaultLimits()
+	limits.StaleGrace, limits.ArchiveRetention = 10*time.Millisecond, 10*time.Millisecond
+	f, first, second, sender, lines := secondaryMailboxFixture(t, true, limits)
+	waitRecoverySelfWake(t, f, first)
+	waitRecoverySelfWake(t, f, second.id)
+	if _, err := f.eng.Do(t.Context(), &core.Op{Kind: core.OpSweep, StaleAgents: []string{second.id}}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		time.Sleep(25 * time.Millisecond)
+		if _, err := f.eng.Do(t.Context(), &core.Op{Kind: core.OpSweep}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	board, err := f.eng.Board(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range board["agents"].([]map[string]any) {
+		if row["id"] == second.id {
+			t.Fatal("setup: former incarnation was not actually purged")
+		}
+	}
+	recreated := f.direct(t, "register", map[string]any{
+		"name": "second-mailbox", "nonce": "synthetic-new-incarnation", "kind": "persistent",
+		"session_id": "01a10520-0000-7000-8000-000000000088",
+	})
+	if recreated["agent_id"] != second.id || recreated["token"] == second.token || recreated["token"] == nil {
+		t.Fatal("setup: did not reuse the ID for a distinct incarnation")
+	}
+	waitSecondaryRouteClosed(t, f, second.id)
+	secondaryMailboxSend(t, f, sender, second.id, "recreated-incarnation-marker")
+	if got := collect(lines, 1, 500*time.Millisecond); len(got) != 0 {
+		t.Fatal("new incarnation inherited the former native route")
+	}
+	secondaryMailboxSend(t, f, sender, first, "primary-after-incarnation-marker")
+	expectOneRecoveryWake(t, lines, "primary-after-incarnation-marker")
 }

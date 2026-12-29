@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -18,6 +19,13 @@ type NativeSocketBridge struct {
 }
 
 type nativeSocketBridgeKey struct{}
+type selfWakePeerKey struct{}
+
+// WithSelfWakePeer carries kernel peer identity for takeover invalidation only.
+// It grants no native/companion capability.
+func WithSelfWakePeer(ctx context.Context, peer string) context.Context {
+	return context.WithValue(ctx, selfWakePeerKey{}, peer)
+}
 
 // WithNativeSocketBridge carries the independently verified local observation.
 func WithNativeSocketBridge(ctx context.Context, bridge NativeSocketBridge) context.Context {
@@ -28,12 +36,12 @@ type selfWakeBinding struct {
 	agent, token, logical, physical, current, primary, bridge string
 	created, generation                                       uint64
 	claim                                                     string
+	peer                                                      string
 	release                                                   func()
 }
 
-// ConfirmNativeMailbox is the private, authenticated control path. The bridge
-// invokes it only for a completed lifecycle whose native hook principal it
-// verified. The daemon separately verifies the local peer/parent observation.
+// RememberNativeMailbox records a successful native lifecycle's transport
+// observation. It creates no suppression claim or durable session binding.
 func (e *Engine) RememberNativeMailbox(ctx context.Context, token string) {
 	_, _ = e.query(ctx, func() core.Result {
 		bridge, _ := ctx.Value(nativeSocketBridgeKey{}).(NativeSocketBridge)
@@ -136,13 +144,18 @@ func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, 
 		if logical != "" {
 			e.selfWakeOwners[e.HostID()+"\x00"+session] = bridge.Process
 			e.pruneSelfWakeBindings()
+			// Pruning the final old route of this same bridge may have
+			// removed its owner entry. This admitted replacement owns it now.
+			e.selfWakeOwners[e.HostID()+"\x00"+session] = bridge.Process
 		}
 		e.nextSelfWakeBinding++
 		key = strconv.FormatUint(e.nextSelfWakeBinding, 10)
+		peer, _ := ctx.Value(selfWakePeerKey{}).(string)
 		e.selfWakeBindings[key] = selfWakeBinding{
 			agent: row.ID, token: token, logical: logical, physical: session,
 			current: row.CurrentSession, primary: row.SessionID, bridge: bridge.Process,
 			created: row.CreatedSerial, generation: row.CredentialGeneration, claim: claim,
+			peer:    peer,
 			release: e.AttachSelfWakerClaim(row.ID, session, claim),
 		}
 		accepted = true
@@ -170,6 +183,9 @@ func (e *Engine) selfWakeBindingCurrent(b selfWakeBinding) bool {
 	}
 	row := e.credentialAgent(b.token)
 	if b.logical == "" {
+		if owner := e.selfWakeOwners[e.HostID()+"\x00"+b.physical]; owner != "" && b.peer != owner {
+			return false
+		}
 		return row.SessionIsCurrent(b.physical)
 	}
 	return row.Agent != nil && row.Agent.HostID == e.HostID() && row.HoldsSession(b.logical) &&
@@ -180,6 +196,17 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 	if b, ok := e.selfWakeBindings[key]; ok {
 		delete(e.selfWakeBindings, key)
 		b.release()
+		if b.logical != "" {
+			for _, other := range e.selfWakeBindings {
+				if other.logical != "" && other.physical == b.physical && other.bridge == b.bridge {
+					return
+				}
+			}
+			owner := e.HostID() + "\x00" + b.physical
+			if e.selfWakeOwners[owner] == b.bridge {
+				delete(e.selfWakeOwners, owner)
+			}
+		}
 	}
 }
 
@@ -229,6 +256,32 @@ func (e *Engine) socketSessionHeld(row *core.Agent, session string) bool {
 	}
 	_, ok := e.companionFor(row, session)
 	return ok
+}
+
+func (e *Engine) companionBeyondHook(row *core.Agent, session string) bool {
+	if _, ok := e.companionFor(row, session); !ok {
+		return false
+	}
+	primary := e.state.AgentForHookOn(session, "", e.HostID())
+	return primary == nil || primary.ID != row.ID
+}
+
+// The busy-queue optimization assumes the next primary hook carries all new
+// items. That is false for a companion mailbox: hooks deliberately stay
+// primary-only. New companion items need their own bounded notice; exact
+// socket-written keys still prevent repeating anything already quoted.
+func (e *Engine) unqueuedCompanionCause(agents []*core.Agent, session string, now time.Time) bool {
+	for _, row := range agents {
+		if !e.companionBeyondHook(row, session) || !e.socketCanPresent(row, now) {
+			continue
+		}
+		_, announcements := e.socketAnnouncements(row.ID, now)
+		if len(e.unwrittenSocketKeys("mail:", e.wakeKeys(row.ID, now))) > 0 || len(announcements) > 0 ||
+			len(e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(row.ID, now))) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // SelfWakeStanding is the subscription's own claim, not another bridge's route.
