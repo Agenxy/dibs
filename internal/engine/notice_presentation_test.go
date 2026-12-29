@@ -7,7 +7,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -51,15 +50,6 @@ func TestStopBodyDeliveryDoesNotRepeatOnAuthenticatedPull(t *testing.T) {
 	if got, _ := r["agent_updates"].([]string); len(got) != 0 {
 		t.Fatalf("already quoted Stop answer repeated on inbox: %v", r)
 	}
-	if _, err := e.query(ctx, func() core.Result {
-		for key := range e.noticePresented {
-			e.noticePresented[key] = time.Now().Add(-AnnounceRetry - time.Second)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	stop(false) // cadence expiration cannot unread delivered words
 	r = do(&core.Op{Kind: core.OpAckBoard, Token: tokens["asker"]})
 	if got, _ := r["agent_updates"].([]string); len(got) != 0 {
 		t.Fatalf("already read answer repeated on check_in: %v", r)
@@ -94,5 +84,27 @@ func TestAQuotedOutcomePointerIsPresentedOnceAcrossRestart(t *testing.T) {
 	mail, err := e.ReadMail(ctx, reader, question, true)
 	if err != nil || !strings.Contains(fmtResult(mail), body) {
 		t.Fatalf("full answer was unavailable on explicit read: %v", err)
+	}
+}
+
+func TestPresentedContactNoticeStaysQuietAndAvailable(t *testing.T) {
+	f := newAcceptedContactFixture(t)
+	serial, _ := f.send(t, core.MsgQuestion, 1)
+	watch := stopSenderWakeWatcher(t, f)
+	f.e.observeSenderWake(f.ctx, "worker", watch, senderWakeTestTurn())
+	f.requireQueuedUpdates(t, 1)
+	if _, err := f.e.query(f.ctx, func() core.Result {
+		e := f.e
+		row := e.state.Agents["sender"]
+		e.markNoticePresentation(row, []string{noticeKey(row.ID, serial)})
+		if len(e.unseenNotices(row.ID)) != 0 {
+			t.Error("contact notice became eligible after it was shown")
+		}
+		if len(e.pendingNotices(row.ID)) == 0 {
+			t.Error("shown notice disappeared from explicit mailbox status")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

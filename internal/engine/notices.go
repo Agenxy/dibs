@@ -478,8 +478,8 @@ func (e *Engine) takeNotices(agent string) []notice {
 	return e.selectNotices(agent, func(notice) bool { return true })
 }
 
-func (e *Engine) unseenNotices(agent string, now time.Time) []notice {
-	return e.selectNotices(agent, func(n notice) bool { return e.noticeDue(agent, n, now) })
+func (e *Engine) unseenNotices(agent string) []notice {
+	return e.selectNotices(agent, func(n notice) bool { return e.noticeDue(agent, n) })
 }
 
 func (e *Engine) selectNotices(agent string, include func(notice) bool) []notice {

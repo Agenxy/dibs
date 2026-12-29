@@ -166,26 +166,6 @@ func restartNoticeKey(agent string, n notice) string {
 	return fmt.Sprintf("notice:%s\x00%d\x00%s\x00%d\x00%d", agent, n.Serial, n.Kind, n.Msg, n.At.UnixNano())
 }
 
-func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, announcements []string) {
-	e.markPresentation(l, "mail:", mail)
-	e.markPresentation(l, "announcement:", announcements)
-	if e.restartWakes.saves == nil {
-		return
-	}
-	wanted := map[string]bool{}
-	for _, item := range notices {
-		wanted[item] = true
-	}
-	var keys []string
-	for _, n := range e.takeNotices(l.ID) {
-		key := noticeKey(l.ID, n.Serial)
-		if contactWakeNotice(n) && wanted[key] {
-			keys = append(keys, "notice:"+key)
-		}
-	}
-	e.rememberRestartWake(l, keys, "")
-}
-
 func (e *Engine) pruneRestartWakes(live map[string]bool) {
 	old := len(e.restartWakes.items) + len(e.restartWakes.presented)
 	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool { return !live[key] })
@@ -221,7 +201,7 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if e.noticeDue(l.ID, n, now) && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
+		if e.noticeDue(l.ID, n) && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
 			return true
 		}
 	}

@@ -166,14 +166,15 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 			continue
 		}
 		e.markWoken(o.mail, o.at)
-		e.markNoticePresentation(row, o.notices, o.at)
+		e.markNoticePresentation(row, o.notices)
 		if err := e.recordFYIPresentation(row, o.fyis, now); err != nil {
 			panic(err)
 		}
 		if err := e.consumeOutcomes(who, o.outcomes, now); err != nil {
 			panic(err)
 		}
-		e.rememberRestartPresentation(row, o.mail, o.notices, o.announcements)
+		e.markPresentation(row, "mail:", o.mail)
+		e.markPresentation(row, "announcement:", o.announcements)
 		delete(e.socketOffers, who)
 	}
 }
@@ -215,7 +216,7 @@ func (e *Engine) dueNoticeLinesBudget(
 
 func (e *Engine) dueNoticeKeys(agent string, now time.Time) []string {
 	var keys []string
-	for _, n := range e.unseenNotices(agent, now) {
+	for _, n := range e.unseenNotices(agent) {
 		keys = append(keys, noticeKey(agent, n.Serial))
 	}
 	return keys
@@ -239,24 +240,13 @@ func (e *Engine) markInformationalNoticesDelivered(event, agent string, keys []s
 	}
 }
 
-// Reachability alerts keep their existing retry policy. Mailbox updates
-// stop being a wake cause once their own presentation has been recorded.
-func contactWakeNotice(n notice) bool {
-	return durableContactNotice(n.Kind) || senderWakeNotice(n)
+// Only unseen notices are eligible to wake an agent. Keep the notice itself
+// for explicit reads, including reachability and delivery updates.
+func (e *Engine) noticeDue(agent string, n notice) bool {
+	return !n.Delivered && !e.hasPresentation(agent, restartNoticeKey(agent, n))
 }
 
-func (e *Engine) noticeDue(agent string, n notice, now time.Time) bool {
-	if n.Delivered {
-		return false
-	}
-	if contactWakeNotice(n) {
-		at, shown := e.noticePresented[noticeKey(agent, n.Serial)]
-		return !shown || now.Sub(at) >= AnnounceRetry
-	}
-	return !e.hasPresentation(agent, restartNoticeKey(agent, n))
-}
-
-func (e *Engine) markNoticePresentation(row *core.Agent, keys []string, now time.Time) {
+func (e *Engine) markNoticePresentation(row *core.Agent, keys []string) {
 	var identities []string
 	wanted := make(map[string]bool, len(keys))
 	for _, key := range keys {
@@ -264,15 +254,7 @@ func (e *Engine) markNoticePresentation(row *core.Agent, keys []string, now time
 	}
 	selected := e.selectNotices(row.ID, func(n notice) bool { return wanted[noticeKey(row.ID, n.Serial)] })
 	for _, n := range selected {
-		key := noticeKey(row.ID, n.Serial)
-		if contactWakeNotice(n) {
-			if e.noticePresented == nil {
-				e.noticePresented = map[string]time.Time{}
-			}
-			e.noticePresented[key] = now
-		} else {
-			identities = append(identities, restartNoticeKey(row.ID, n))
-		}
+		identities = append(identities, restartNoticeKey(row.ID, n))
 	}
 	e.markPresentation(row, "", identities)
 }
@@ -280,18 +262,13 @@ func (e *Engine) markNoticePresentation(row *core.Agent, keys []string, now time
 func (e *Engine) forgetPresentation(agent string) {
 	delete(e.socketOffers, agent)
 	delete(e.socketFailedOffers, agent)
-	for key := range e.noticePresented {
-		if strings.HasPrefix(key, agent+"\x00") {
-			delete(e.noticePresented, key)
-		}
-	}
 }
 
 // Verdicts bypass the operator's situational-notice switch, but share the
 // presentation cadence. The authenticated raw queue remains complete.
 func (e *Engine) dueBlockingNotices(agent string, now time.Time) int {
 	n := 0
-	for _, x := range e.unseenNotices(agent, now) {
+	for _, x := range e.unseenNotices(agent) {
 		if x.Blocking {
 			n++
 		}

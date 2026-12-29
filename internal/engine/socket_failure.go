@@ -55,7 +55,7 @@ func (e *Engine) socketMailVersion(l *core.Agent, now time.Time) uint64 {
 	}
 	for _, n := range e.takeNotices(l.ID) {
 		key := noticeKey(l.ID, n.Serial)
-		if !e.socketWritten["notice:"+key] && e.noticeDue(l.ID, n, now) &&
+		if !e.socketWritten["notice:"+key] && e.noticeDue(l.ID, n) &&
 			e.socketActionableNotice(n) {
 			version = max(version, n.Serial)
 		}

@@ -46,7 +46,7 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
 	// The prompt hook provides references to the selected updates. It does
 	// not quote outcome bodies or advance their explicit read watermark.
 	var updates, noticeKeys []string
-	for _, notice := range e.unseenNotices(l.ID, now) {
+	for _, notice := range e.unseenNotices(l.ID) {
 		line := notice.Text
 		if notice.ReadParent && notice.Kind == "message.done" {
 			if m := e.state.Messages[notice.Msg]; m != nil && m.Deliverable != "" {
@@ -74,8 +74,9 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
 			panic(err)
 		}
 	}
-	e.markNoticePresentation(l, noticeKeys, now)
-	e.rememberRestartPresentation(l, presentedMailKeys(l.ID, shown), noticeKeys, announceKeys)
+	e.markNoticePresentation(l, noticeKeys)
+	e.markPresentation(l, "mail:", presentedMailKeys(l.ID, shown))
+	e.markPresentation(l, "announcement:", announceKeys)
 	return digest
 }
 

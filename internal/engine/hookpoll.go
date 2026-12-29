@@ -462,12 +462,10 @@ func (e *Engine) deliverHookDigest(
 	if err := e.consumeOutcomes(l.ID, through, now); err != nil {
 		return core.Result{"error": err}
 	}
-	if err := e.consumePresentedContactNotices(l.ID, noticeKeys, now); err != nil {
-		return core.Result{"error": err}
-	}
-	e.markNoticePresentation(l, noticeKeys, now)
+	e.markNoticePresentation(l, noticeKeys)
 	e.markInformationalNoticesDelivered(event, l.ID, noticeKeys)
-	e.rememberRestartPresentation(l, wake, noticeKeys, announceKeys)
+	e.markPresentation(l, "mail:", wake)
+	e.markPresentation(l, "announcement:", announceKeys)
 	e.noteDeliveringHook(l, event, now)
 	return e.hookOutput(out, strict, event)
 }
@@ -796,7 +794,7 @@ func (e *Engine) waiting(agent string, now time.Time) string {
 	var notices []notice
 	for _, n := range e.takeNotices(agent) {
 		key := restartNoticeKey(agent, n)
-		if e.noticeDue(agent, n, now) && !e.hasPresentation(agent, "hint:"+key) {
+		if e.noticeDue(agent, n) && !e.hasPresentation(agent, "hint:"+key) {
 			hints = append(hints, key)
 			notices = append(notices, n)
 		}

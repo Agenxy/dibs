@@ -113,12 +113,12 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 			return true
 		}
 	}
-	return e.socketActionableNotices(l, now, fresh)
+	return e.socketActionableNotices(l)
 }
 
-func (e *Engine) socketActionableNotices(l *core.Agent, now time.Time, fresh bool) bool {
+func (e *Engine) socketActionableNotices(l *core.Agent) bool {
 	for _, n := range e.takeNotices(l.ID) {
-		if (!contactWakeNotice(n) || fresh) && !e.noticeDue(l.ID, n, now) {
+		if !e.noticeDue(l.ID, n) {
 			continue
 		}
 		if e.socketActionableNotice(n) {

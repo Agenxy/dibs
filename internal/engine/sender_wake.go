@@ -391,7 +391,6 @@ func (e *Engine) replaceSenderWakeNotice(
 			return n.Msg == m.Serial && senderWakeNotice(n)
 		})
 	}
-	delete(e.noticePresented, noticeKey(m.From, m.Serial))
 	e.pushNoticeEntry(m.From, notice{
 		Msg: m.Serial, Serial: m.Serial, Text: fmt.Sprintf("Message #%d: %s", m.Serial, text),
 		Kind: kind, Blocking: kind == senderWakeDelayed || kind == senderWakeFailed, At: now, WakeBehind: behind,

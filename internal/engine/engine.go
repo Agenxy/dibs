@@ -131,7 +131,6 @@ type Engine struct {
 	writtenPrunedAt         time.Time       // last full prune of the delivery receipt maps above
 	wakeBursts              map[string]*wakeBurst
 	wakeContext             context.Context
-	noticePresented         map[string]time.Time
 	nextSocketOffer         uint64
 	// reachedByHook: agents at least one lifecycle hook has resolved to, so a
 	// later miss in their directory is somebody else's session rather than

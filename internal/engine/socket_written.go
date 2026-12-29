@@ -26,7 +26,7 @@ func (e *Engine) hasUnwrittenSocketCause(l *core.Agent, now time.Time) bool {
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if !e.socketWritten["notice:"+noticeKey(l.ID, n.Serial)] && e.noticeDue(l.ID, n, now) &&
+		if !e.socketWritten["notice:"+noticeKey(l.ID, n.Serial)] && e.noticeDue(l.ID, n) &&
 			e.socketActionableNotice(n) {
 			return true
 		}
