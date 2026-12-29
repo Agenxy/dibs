@@ -44,6 +44,10 @@ func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_IDENTITY_RECOVERY_BRIDGE") != "1" {
 		return
 	}
+	if os.Getenv("DIBS_TEST_NONCE_SAVE_LIMITS") == "1" {
+		lockNonceScopeForWrite = paths.LockNonceScope
+		nonceStoreWriteLimit = 4096
+	}
 	if v := os.Getenv("DIBS_TEST_BRIDGE_BUILD"); v != "" {
 		build.Version = v
 	}
@@ -76,6 +80,8 @@ type recoveryStdio struct {
 	session            atomic.Value
 	thread             string
 	tokenProof         atomic.Pointer[func(http.ResponseWriter, *httptest.ResponseRecorder)]
+	beforeRegister     atomic.Pointer[func()]
+	stopAndReadStderr  func() string
 }
 
 type recoveryResumeReply struct {
@@ -151,6 +157,9 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 		if register {
 			f.forwardedRegisters.Add(1)
 			f.registerScope.Store(wire.Params.Meta.Session)
+			if before := f.beforeRegister.Swap(nil); before != nil {
+				(*before)()
+			}
 		}
 		if register && f.dropBeforeRegister.Swap(false) || resume && f.dropBeforeResume.Swap(false) {
 			w.WriteHeader(http.StatusBadGateway) // the board never received the call
@@ -278,6 +287,9 @@ func (f *recoveryStdio) startBridge(t *testing.T, pin, bridgeBuild string, manag
 	if bridgeBuild != "" {
 		cmd.Env = append(cmd.Env, "DIBS_TEST_BRIDGE_BUILD="+bridgeBuild)
 	}
+	if os.Getenv("DIBS_TEST_NONCE_SAVE_LIMITS") == "1" {
+		cmd.Env = append(cmd.Env, "DIBS_TEST_NONCE_SAVE_LIMITS=1")
+	}
 	if pin != "" {
 		cmd.Env = append(cmd.Env, "DIBS_AGENT_NONCE="+pin)
 	}
@@ -296,6 +308,7 @@ func (f *recoveryStdio) startBridge(t *testing.T, pin, bridgeBuild string, manag
 	}
 	closeBridge := sync.OnceFunc(func() { _ = in.Close(); stop(); _ = cmd.Wait() })
 	t.Cleanup(closeBridge)
+	f.stopAndReadStderr = func() string { closeBridge(); return stderr.String() }
 	reader := bufio.NewReader(out)
 	f.exchange = func(method string, params map[string]any) []byte {
 		t.Helper()

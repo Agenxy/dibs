@@ -18,11 +18,13 @@ import (
 	"github.com/agenxy/dibs/internal/paths"
 )
 
+var lockNonceScopeForWrite = paths.LockNonceScopeForWrite
+
 // All new cache writers share this kernel lock. The older create/unlink lock
 // remains inside it for old bridges, but its timed unlocked fallback cannot
 // allow two NEW claimers to transfer one legacy credential.
 func lockScopedNonceStore(path string) (func(), error) {
-	release, err := paths.LockNonceScopeForWrite(path)
+	release, err := lockNonceScopeForWrite(path)
 	if err != nil {
 		return nil, err
 	}
