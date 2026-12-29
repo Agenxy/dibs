@@ -5,12 +5,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
-
-- On macOS, board relocation finishes before the background display-name
-  lookup can start, so its child cannot retain the board lock during a
-  relocation crash and delay the next startup.
-
 ## [0.0.57] - 2026-12-29
 
 ### Fixed
@@ -28,6 +22,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   end of a turn. Once a turn's end has shown it to the agent, Dibs does not
   bring it up there again. It stays in the inbox, and following up is the
   agent's own decision.
+- On macOS, board relocation finishes before the background display-name
+  lookup can start, so its child cannot retain the board lock during a
+  relocation crash and delay the next startup.
 
 ## [0.0.56] - 2026-12-28
 
