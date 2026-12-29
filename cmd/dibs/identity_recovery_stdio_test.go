@@ -88,6 +88,7 @@ type recoveryStdio struct {
 	stopAndReadStderr  func() string
 	cacheStatusAPI     atomic.Pointer[http.Handler]
 	nativeMailboxAPI   atomic.Pointer[http.Handler]
+	afterInboxFrame    atomic.Pointer[func()]
 }
 
 type recoveryResumeReply struct {
@@ -151,6 +152,9 @@ func newRecoveryStdioWithLimits(
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
+		if methodOf(b) == "subscriptions/listen" {
+			w = &recoveryInboxFrameWriter{ResponseWriter: w, after: &f.afterInboxFrame}
+		}
 		if handler := f.nativeMailboxAPI.Load(); handler != nil && methodOf(b) == mcp.NativeMailboxMethod {
 			(*handler).ServeHTTP(w, r)
 			return
@@ -287,6 +291,27 @@ func newRecoveryStdioWithLimits(
 		f.srv = srv.Server
 	}
 	return f
+}
+
+type recoveryInboxFrameWriter struct {
+	http.ResponseWriter
+	after   *atomic.Pointer[func()]
+	updated bool
+}
+
+func (w *recoveryInboxFrameWriter) Write(body []byte) (int, error) {
+	w.updated = w.updated || bytes.Contains(body, []byte(`"notifications/resources/updated"`))
+	return w.ResponseWriter.Write(body)
+}
+
+func (w *recoveryInboxFrameWriter) Flush() {
+	w.ResponseWriter.(http.Flusher).Flush()
+	if w.updated {
+		w.updated = false
+		if after := w.after.Swap(nil); after != nil {
+			(*after)()
+		}
+	}
 }
 
 func withoutResumeMergeProof(t *testing.T, body []byte) []byte {
