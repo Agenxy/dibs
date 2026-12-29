@@ -209,7 +209,7 @@ func (e *Engine) markInformationalNoticesDelivered(event, agent string, keys []s
 // Only unseen notices are eligible to wake an agent. Keep the notice itself
 // for explicit reads, including reachability and delivery updates.
 func (e *Engine) noticeDue(agent string, n notice) bool {
-	return !n.Delivered && !e.hasPresentation(agent, restartNoticeKey(agent, n))
+	return !routineSenderWakeReport(n) && !n.Delivered && !e.hasPresentation(agent, restartNoticeKey(agent, n))
 }
 
 func (e *Engine) markNoticePresentation(row *core.Agent, keys []string) {

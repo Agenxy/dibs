@@ -8,6 +8,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The Pending line on a socket or hook notice lists only items the notice has yet to mention. It is omitted when the notice covers everything pending.
+- Routine sender delivery reports stay in explicit mailbox and diagnostics views. Delay, failure and usage-limit updates still appear under the existing wake policy.
 
 ## [0.0.57] - 2026-12-29
 

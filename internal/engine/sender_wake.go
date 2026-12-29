@@ -338,8 +338,14 @@ func (r senderWakeReceipt) description(delay time.Duration) string {
 func wakeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 func senderWakeNotice(n notice) bool {
-	return n.Kind == senderWakeOutcome || n.Kind == senderWakeDelayed || n.Kind == senderWakeQueued ||
+	return routineSenderWakeReport(n) || n.Kind == senderWakeDelayed ||
 		n.Kind == senderWakeFailed || n.Kind == senderUsageWake
+}
+
+// Successful and in-progress delivery reports are for explicit reads. The
+// delay, failure and usage-limit receipts still reach the sender as news.
+func routineSenderWakeReport(n notice) bool {
+	return n.Kind == senderWakeOutcome || n.Kind == senderWakeQueued
 }
 
 func (e *Engine) senderWakeNoticeObsolete(agent string, n notice, m *core.Message) bool {

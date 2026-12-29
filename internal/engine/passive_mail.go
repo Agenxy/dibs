@@ -27,7 +27,7 @@ func (e *Engine) eachOutstandingUpdate(agent string, skip func(uint64) bool, vis
 	}
 	groups := map[senderWakeTurnGroup]bool{}
 	for _, notice := range e.takeNotices(agent) {
-		if skip != nil && skip(notice.Serial) {
+		if !e.pendingUpdate(agent, notice) || (skip != nil && skip(notice.Serial)) {
 			continue
 		}
 		if group, grouped := notice.senderWakeTurnGroup(); grouped {
@@ -40,6 +40,20 @@ func (e *Engine) eachOutstandingUpdate(agent string, skip func(uint64) bool, vis
 		if !notice.ReadParent {
 			visit(notice.Serial)
 		}
+	}
+}
+
+func (e *Engine) pendingUpdate(agent string, n notice) bool {
+	if routineSenderWakeReport(n) {
+		return false
+	}
+	switch n.Kind {
+	case senderWakeDelayed, senderWakeFailed:
+		// A delivery warning is news once, even when the sender has yet to
+		// pull or acknowledge the diagnostic record.
+		return e.noticeDue(agent, n)
+	default:
+		return true
 	}
 }
 

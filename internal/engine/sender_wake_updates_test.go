@@ -67,12 +67,6 @@ func TestSenderInboxPresentsOneUpdateForTheRunningTurn(t *testing.T) {
 			t.Fatalf("sender inbox did not show the expected grouped update: %v", got["agent_updates"])
 		}
 	}
-	count, err := f.e.query(f.ctx, func() core.Result {
-		return core.Result{"updates": f.e.outstandingUpdateCount("sender")}
-	})
-	if err != nil || count["updates"] != 1 {
-		t.Errorf("grouped messages counted as separate updates: %v / %v", count, err)
-	}
 	check(1)
 	check(0)
 	f.e.observeSenderWake(f.ctx, "worker", watch, turn)
