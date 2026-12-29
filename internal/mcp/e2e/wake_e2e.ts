@@ -305,7 +305,7 @@ if (first.length === 1) {
   // the board." is retired: it was an imperative that carried no fact, and
   // the operator asked three times what it was for. A participant name is
   // already its own argv element and must not be pasted into this one.
-  check("{message} says what arrived", /^Dibs: a new question is waiting\.$/.test(message ?? ""),
+  check("{message} says what arrived", /^Dibs: a new question is waiting\.\nPending: 1 unread message \(#\d+\), 1 unanswered question \(#\d+\)\.$/.test(message ?? ""),
     `got ${JSON.stringify(message)}`)
   check("and {message} names no participant, which belongs in its own element",
     !/sleeper|asker/.test(message ?? ""), JSON.stringify(message))
@@ -488,23 +488,25 @@ const sec = (await Bun.file(Bun.argv[4]).text()).trim()
 // second one, just before exiting, is what makes the agent "recently in touch"
 // at the moment the command ends: without it the recency simply lapses while
 // the process sleeps, and the exit's turn-end record is never load-bearing.
-const checkIn = async () => {
+// It is a heartbeat, which returns no mail: a last check_in would show the
+// agent the second question, and mail it has seen rightly wakes nobody.
+const touch = async (tool) => {
   const response = await fetch("http://${a}/mcp", {
     method: "POST",
     headers: { "content-type": "application/json", "X-Dibs-Local": sec },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
-      params: { name: "check_in", arguments: { token: tok } } }),
+      params: { name: tool, arguments: { token: tok } } }),
   })
   const reply = await response.json()
   const result = JSON.parse(reply.result?.content?.[0]?.text ?? "null")
   if (!response.ok || reply.error || !result?.ok || result.error) {
-    throw new Error("setup: recorder check_in did not succeed: " + JSON.stringify(reply))
+    throw new Error("setup: recorder " + tool + " did not succeed: " + JSON.stringify(reply))
   }
 }
-await checkIn()
+await touch("check_in")
 await Bun.write("${readyFile}", "ready")
 await Bun.sleep(3000)
-await checkIn()
+await touch("heartbeat")
 await Bun.write("${endedFile}", "ended")
 // A live handle can outlast this marker; keep that ordering permanent.
 await Bun.sleep(${postMarkerDelay})
@@ -590,7 +592,7 @@ argv = ["${process.execPath}", "${rec}", "${lg}", "${tokenFile}", "${join(d, "lo
     // The delivery bound starts only when the original process is gone.
     for (let until = Date.now() + 8000; !existsSync(endedFile);) {
       if (Date.now() > until) {
-        check(name, false, "setup: the first command never finished its final check_in")
+        check(name, false, "setup: the first command never finished its final heartbeat")
         return
       }
       await Bun.sleep(20)
