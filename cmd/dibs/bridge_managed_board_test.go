@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,7 +57,31 @@ func TestManagedBoardKeepsPanelActionsAndCredentialsPrivate(t *testing.T) {
 			}
 			reply := managedBoardWire(t, f, map[string]any{"detail": true, "token": token})
 			checkBoardActionMarker(t, reply, token, true, ui)
+			if ui {
+				checkManagedBoardRefusesRecoveryData(t, f, saved.Token, saved.Nonce)
+			}
 		})
+	}
+}
+
+func checkManagedBoardRefusesRecoveryData(t *testing.T, f *recoveryStdio, token, nonce string) {
+	t.Helper()
+	// Mock a daemon reply that inadvertently adds saved recovery data next
+	// to a valid panel binding. The request still uses the real managed bridge.
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Dibs-Agent-Nonce") != "" {
+			t.Error("an ordinary board request forwarded its saved recovery nonce")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{
+			"_meta":             map[string]any{"com.dibs/panel": map[string]any{"act_token": token}},
+			"structuredContent": map[string]any{"act_token": token, "diagnostic": nonce},
+		}})
+	})
+	f.boardAPI.Store(&handler)
+	reply := managedBoardWire(t, f, map[string]any{"detail": true})
+	if credentialLiteralIn(reply, nonce) || !strings.Contains(string(reply), "bridge withheld the answer") {
+		t.Fatal("the managed board returned an unrelated occurrence of its saved nonce")
 	}
 }
 

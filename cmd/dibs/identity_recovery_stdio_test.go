@@ -93,6 +93,7 @@ type recoveryStdio struct {
 	stopAndReadStderr  func() string
 	cacheStatusAPI     atomic.Pointer[http.Handler]
 	nativeMailboxAPI   atomic.Pointer[http.Handler]
+	boardAPI           atomic.Pointer[http.Handler]
 	afterInboxFrame    atomic.Pointer[func()]
 	afterNativeConfirm atomic.Pointer[func(*httptest.ResponseRecorder)]
 }
@@ -163,6 +164,10 @@ func newRecoveryStdioWithLimits(
 			w = &recoveryInboxFrameWriter{ResponseWriter: w, after: &f.afterInboxFrame}
 		}
 		if handler := f.nativeMailboxAPI.Load(); handler != nil && methodOf(b) == mcp.NativeMailboxMethod {
+			(*handler).ServeHTTP(w, r)
+			return
+		}
+		if handler := f.boardAPI.Load(); handler != nil && toolNameOf(b) == "board" {
 			(*handler).ServeHTTP(w, r)
 			return
 		}

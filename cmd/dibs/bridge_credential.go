@@ -55,6 +55,7 @@ type bridgeCredentialCall struct {
 	token             string
 	priorName         string
 	nonce             string
+	replyNonce        string // scanned locally and never sent as a request credential
 	resumeID          string
 	savedAgent        string
 	rejectedNonce     string
@@ -475,7 +476,7 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 		return nil, nil, credentialRefusal(line, "the bridge needs to recover its saved mailbox", resumeBridgeHint)
 	}
 	delete(in.args, "token")
-	call.token, call.priorName = record.Token, record.Name
+	call.token, call.priorName, call.replyNonce = record.Token, record.Name, record.Nonce
 	return encodeCredentialCall(line, in, call)
 }
 

@@ -524,7 +524,7 @@ func (c *bridgeCredentialCall) publicReply(line, reply []byte, code, message str
 	if code == "" && c.token != "" && credentialLiteralIn(reply, c.token) {
 		reply = managedBoardPanelReply(line, reply, c.token)
 	}
-	for _, value := range []string{c.token, c.nonce} {
+	for _, value := range []string{c.token, c.nonce, c.replyNonce} {
 		if value != "" && credentialLiteralIn(reply, value) {
 			return credentialRefusal(line,
 				"the board answered, but the bridge withheld the answer because it contained a saved credential",
