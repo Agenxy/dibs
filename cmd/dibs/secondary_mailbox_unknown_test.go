@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -84,7 +85,7 @@ func testSecondaryTransientSidecar(t *testing.T, seat, phase, fault string) {
 	restore()
 	// No new lifecycle call or event: the original pending arrival survives.
 	wire := collect(lines, 3, 2300*time.Millisecond)
-	if len(wire) != 2 {
+	if len(wire) != 2 || !strings.Contains(wire[1], "waiting-across-unknown-sidecar") {
 		t.Fatal("temporary sidecar uncertainty permanently lost the waiting mailbox notice")
 	}
 }
