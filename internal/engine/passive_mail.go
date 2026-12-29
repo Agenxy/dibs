@@ -13,18 +13,23 @@ import (
 
 func (e *Engine) outstandingUpdateCount(agent string) int {
 	n := 0
-	e.eachOutstandingUpdate(agent, func(uint64) { n++ })
+	e.eachOutstandingUpdate(agent, nil, func(uint64) { n++ })
 	return n
 }
 
-func (e *Engine) eachOutstandingUpdate(agent string, visit func(uint64)) {
+func (e *Engine) eachOutstandingUpdate(agent string, skip func(uint64) bool, visit func(uint64)) {
 	for _, g := range e.outcomeGroups(agent) {
 		for _, u := range g.units {
-			visit(u.serial)
+			if skip == nil || !skip(u.serial) {
+				visit(u.serial)
+			}
 		}
 	}
 	groups := map[senderWakeTurnGroup]bool{}
 	for _, notice := range e.takeNotices(agent) {
+		if skip != nil && skip(notice.Serial) {
+			continue
+		}
 		if group, grouped := notice.senderWakeTurnGroup(); grouped {
 			if !groups[group] {
 				visit(notice.Serial)

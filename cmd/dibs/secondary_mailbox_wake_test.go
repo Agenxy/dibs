@@ -189,7 +189,7 @@ func TestSecondaryMailboxPresentationAndStatusStayScopedAcrossRestart(t *testing
 	primarySerial := uint64(primaryMail["msg_serial"].(float64))
 	oldSerial := uint64(old["msg_serial"].(float64))
 	freshSerial := uint64(fresh["msg_serial"].(float64))
-	want := fmt.Sprintf("Pending: 2 unanswered questions (#%d, #%d).", oldSerial, freshSerial)
+	want := fmt.Sprintf("Pending: 1 unanswered question (#%d).", oldSerial)
 	if got := receive("companion-new"); !strings.Contains(got, want) ||
 		strings.Contains(got, "companion-original") || strings.Contains(got, fmt.Sprintf("#%d", primarySerial)) {
 		t.Fatalf("companion wake must show only its new body and local pending status: %s", got)
@@ -201,9 +201,8 @@ func TestSecondaryMailboxPresentationAndStatusStayScopedAcrossRestart(t *testing
 	if got := collect(lines, 1, 600*time.Millisecond); len(got) != 0 {
 		t.Fatal("daemon restart wrote another frame for the already presented mailbox")
 	}
-	post := secondaryMailboxSend(t, f, sender, second.id, "companion-after-restart")
-	postSerial := uint64(post["msg_serial"].(float64))
-	want = fmt.Sprintf("Pending: 3 unanswered questions (#%d, #%d, #%d).", oldSerial, freshSerial, postSerial)
+	secondaryMailboxSend(t, f, sender, second.id, "companion-after-restart")
+	want = fmt.Sprintf("Pending: 2 unanswered questions (#%d, #%d).", oldSerial, freshSerial)
 	if got := receive("companion-after-restart"); !strings.Contains(got, want) ||
 		strings.Contains(got, "companion-original") || strings.Contains(got, "companion-new") ||
 		strings.Contains(got, fmt.Sprintf("#%d", primarySerial)) {
