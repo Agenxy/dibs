@@ -100,7 +100,7 @@ func New(eng *engine.Engine) *Server {
 	// One lifetime for a session. When the store forgets an id, whatever the
 	// legacy transport is holding against it goes too: that map has no ceiling
 	// of its own, and nothing else ever removed from it.
-	srv.sessions.onEvict = srv.legacy.drop
+	srv.sessions.onEvict = srv.dropEvictedLegacySession
 	return srv
 }
 

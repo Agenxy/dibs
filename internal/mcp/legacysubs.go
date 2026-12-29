@@ -140,14 +140,29 @@ func (l *legacySubs) get(session string) legacySub {
 	return legacySub{}
 }
 
-// drop forgets a session entirely, when its stream closes for good.
-func (l *legacySubs) drop(session string) {
+// detach forgets a session and hands its credential release to the caller.
+func (l *legacySubs) detach(session string) func() {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	sub := l.by[session]
 	delete(l.by, session)
-	l.mu.Unlock()
-	if sub != nil && sub.releaseCredential != nil {
-		sub.releaseCredential()
+	if sub == nil {
+		return nil
+	}
+	return sub.releaseCredential
+}
+
+func (s *Server) dropEvictedLegacySession(session string) {
+	var release func()
+	s.sessions.mu.RLock()
+	// A client can resubscribe with this ID before eviction is reported.
+	// Keep the new subscription when the ID is already back in the store.
+	if _, restored := s.sessions.ui[session]; !restored {
+		release = s.legacy.detach(session)
+	}
+	s.sessions.mu.RUnlock()
+	if release != nil {
+		release()
 	}
 }
 
@@ -187,26 +202,23 @@ func (s *Server) handleLegacySubscribe(r *http.Request, params json.RawMessage) 
 }
 
 // The legacy inbox interest exists independently of any GET connection.
-// Register it only on a session that the store can later evict, including
-// when its disconnect races this POST.
+// A client resubscribing after daemon restart can keep its old ID. Restore
+// that ID and install the interest together so eviction covers both.
 func (s *Server) subscribeLegacyInbox(ctx context.Context, session, token string) (any, *rpcError) {
 	_, _, release, err := s.eng.BeginInboxSubscription(ctx, token)
 	if err != nil {
 		return nil, rpcErrFrom(err)
 	}
-	s.sessions.mu.RLock()
-	_, known := s.sessions.ui[session]
-	var previous func()
-	if known {
-		previous = s.legacy.setInbox(session, token, release)
+	s.sessions.mu.Lock()
+	var evicted string
+	if _, known := s.sessions.ui[session]; !known {
+		evicted = s.sessions.insertLocked(session, false, nil)
 	}
-	s.sessions.mu.RUnlock()
+	previous := s.legacy.setInbox(session, token, release)
+	s.sessions.mu.Unlock()
+	s.sessions.notifyEviction(evicted)
 	if previous != nil {
 		previous()
-	}
-	if !known {
-		release()
-		return nil, &rpcError{Code: -32602, Message: "initialize again before subscribing: this legacy MCP session is no longer active"}
 	}
 	return map[string]any{}, nil
 }

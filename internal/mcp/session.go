@@ -61,20 +61,23 @@ func (s *sessionStore) create(wantsUI bool, ci *clientInfoJSON) string {
 		return ""
 	}
 	id := hex.EncodeToString(b)
-	evicted := s.insert(id, wantsUI, ci)
-	// Outside the lock. The callback takes another map's lock, and holding two
-	// at once here is a deadlock waiting for the first caller who happens to
-	// take them in the other order.
-	if evicted != "" && s.onEvict != nil {
-		s.onEvict(evicted)
-	}
+	s.mu.Lock()
+	evicted := s.insertLocked(id, wantsUI, ci)
+	s.mu.Unlock()
+	s.notifyEviction(evicted)
 	return id
 }
 
-// insert records the session and returns the id evicted to make room, if any.
-func (s *sessionStore) insert(id string, wantsUI bool, ci *clientInfoJSON) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// notifyEviction runs outside the session lock. Cleanup may take transport
+// locks and wait for the writer to release a credential hold.
+func (s *sessionStore) notifyEviction(id string) {
+	if id != "" && s.onEvict != nil {
+		s.onEvict(id)
+	}
+}
+
+// insertLocked records a session and returns the ID evicted to make room.
+func (s *sessionStore) insertLocked(id string, wantsUI bool, ci *clientInfoJSON) string {
 	s.ui[id] = wantsUI
 	if ci != nil && (ci.Name != "" || ci.Title != "") {
 		s.client[id] = *ci
