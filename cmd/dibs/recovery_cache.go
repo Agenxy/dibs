@@ -24,6 +24,7 @@ type recoveryCacheOptions struct {
 }
 
 type recoveryCacheReceipt struct {
+	Operation          string              `json:"operation"`
 	Bytes              int64               `json:"bytes"`
 	Limit              int                 `json:"limit"`
 	Names              []recoveryNameCount `json:"names"`
@@ -47,7 +48,7 @@ func recoveryCacheCmd(args []string) error {
 	fs := flag.NewFlagSet("recovery-cache", flag.ContinueOnError)
 	var o recoveryCacheOptions
 	fs.StringVar(&o.retire, "retire", "", "early-retire untracked scopes for this exact registered name")
-	fs.StringVar(&o.restore, "restore", "", "add missing original rows from this private recovery copy; refuse conflicts")
+	fs.StringVar(&o.restore, "restore", "", "add only this name's missing retired rows from a private copy; refuse conflicts")
 	fs.StringVar(&o.name, "name", "", "exact retired registered name to restore; required with --restore")
 	fs.BoolVar(&o.offline, "allow-board-unavailable", false,
 		"explicitly allow retirement when the local board cannot answer; never override an open seat")
@@ -80,10 +81,13 @@ func runRecoveryCache(o recoveryCacheOptions) error {
 	switch {
 	case o.retire != "":
 		receipt, err = retireRecoveryCache(dir, path, o)
+		receipt.Operation = "retire"
 	case o.restore != "":
 		receipt, err = restoreRecoveryCache(dir, path, o.restore, o.name)
+		receipt.Operation = "restore"
 	default:
 		receipt, err = reportRecoveryCache(dir, path)
+		receipt.Operation = "report"
 	}
 	if err != nil {
 		return err
@@ -124,6 +128,12 @@ func printRecoveryCache(r recoveryCacheReceipt) error {
 	}
 	if r.AddedRows > 0 {
 		fmt.Printf("Restored %d missing retired-name rows; every unrelated/intervening row and marker stays.\n", r.AddedRows)
+	}
+	if r.Operation == "restore" && r.AddedRows == 0 {
+		fmt.Printf("Nothing restored: this copy has no missing retired rows for %q.\n", r.Name)
+	}
+	if r.Operation == "retire" && r.RemovedRows == 0 {
+		fmt.Printf("Nothing retired: this name has no eligible untracked, unowned rows for %q.\n", r.Name)
 	}
 	return nil
 }

@@ -15,6 +15,10 @@ After reviewing the counts and the board, the administrator can run:
 dibs recovery-cache --retire NAME
 ```
 
+Zero-row retirement and restore exit successfully but explicitly say that nothing
+was retired/restored for the selected name. JSON receipts name the operation and
+give zero affected-row counts.
+
 The command takes the existing cache writers' lock, re-reads the file, and asks
 the local board at execution time. An open seat, including an archived but
 resumable seat, refuses retirement. A name alias/ID also counts as a match.
