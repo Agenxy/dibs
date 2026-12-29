@@ -31,7 +31,7 @@ func (e *Engine) RequestJoinedAntigravityCheck(ctx context.Context, token, conve
 		return
 	}
 	_, _ = e.query(WithHostAgentToken(ctx, token), func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if !joinedAntigravityCandidate(l, p.HostID, conversation) || e.remoteHostOf(l) != p.HostID {
 			return nil
 		}

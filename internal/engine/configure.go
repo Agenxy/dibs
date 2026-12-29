@@ -171,7 +171,7 @@ func (e *Engine) Configure(ctx context.Context, token, key, value string) (core.
 
 // admitSettingLocked checks the caller before a setting is read or changed.
 func (e *Engine) admitSettingLocked(token, key string, change bool) core.Result {
-	l := e.state.AgentByToken(token)
+	l := e.credentialAgent(token)
 	if l == nil {
 		return core.Result{"error": core.ErrBadToken}
 	}

@@ -133,11 +133,12 @@ func (s *Server) serveResourceSubscription(
 			return
 		}
 	}
-	agentID, since, err := s.eng.SubscribeInfo(r.Context(), token)
+	agentID, since, releaseCredential, err := s.eng.BeginInboxSubscription(r.Context(), token)
 	if err != nil {
 		writeRPC(w, http.StatusOK, req.ID, nil, rpcErrFrom(err))
 		return
 	}
+	defer releaseCredential()
 	// BEFORE THE ACKNOWLEDGMENT, so there is no window in which this stream is
 	// live and the daemon still believes it owns the session socket. See
 	// selfWakeRoute.

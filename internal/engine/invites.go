@@ -37,7 +37,7 @@ func unboundGuestWithoutMailReads(a *core.Agent) bool {
 
 func (e *Engine) invitedOperation(op *core.Op) bool {
 	return (op.Agent != nil && strings.HasPrefix(op.Agent.HostID, InvitationHostPrefix)) ||
-		invitedAgent(e.state.AgentByToken(op.Token))
+		invitedAgent(e.credentialAgent(op.Token))
 }
 
 // WithInvitation carries verified public-listener authority, never client metadata.
@@ -88,7 +88,7 @@ func (e *Engine) admitInvitation(i *Invitation, op *core.Op) error {
 	if op == nil && token == "" {
 		return nil
 	}
-	l := e.state.AgentByToken(token)
+	l := e.credentialAgent(token)
 	if !e.ownsInvitation(i, l) {
 		return inviteRefusal("token does not resolve to the invited agent")
 	}
@@ -225,7 +225,10 @@ func (e *Engine) admitInviteRegistration(i *Invitation, op *core.Op) error {
 	if op.Nonce == "" {
 		return inviteRefusal("an invited agent requires a retained random nonce to prevent sibling registrations")
 	}
-	id := e.state.Nonces[op.Nonce]
+	id := ""
+	if holder := e.credentialNonce(op.Nonce); holder != nil {
+		id = holder.ID
+	}
 	if i.AgentID != "" && id != i.AgentID {
 		return inviteRefusal("recover the invite's bound agent with its original nonce")
 	}

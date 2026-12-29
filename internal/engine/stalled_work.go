@@ -177,7 +177,7 @@ func (e *Engine) reportStalledWork(worker *core.Agent, work stalledWork, coordin
 			slog.Warn("could not prepare the stalled work notice", "agent", worker.ID, "err", err)
 			return false
 		}
-		reporter = e.state.AgentByToken(token)
+		reporter = e.credentialAgent(token)
 	}
 
 	op := &core.Op{

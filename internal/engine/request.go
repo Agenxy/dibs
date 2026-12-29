@@ -51,6 +51,7 @@ func (e *Engine) serveRequest(req request) {
 			req.reply <- reply{nil, err}
 			return
 		}
+		e.credentialAgent(req.host.token)
 		if req.op != nil {
 			req.op.HostPrincipal = req.host.principal
 		}
@@ -84,7 +85,7 @@ func (e *Engine) firstCheckInFor(req request) bool {
 	if req.firstCheckIn == nil || req.op.Kind != core.OpAckBoard {
 		return false
 	}
-	actor := e.state.AgentByToken(req.op.Token)
+	actor := e.credentialAgent(req.op.Token)
 	return actor != nil && actor.AckedSerial == 0
 }
 

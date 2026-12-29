@@ -56,9 +56,9 @@ func (s *State) SharedProcessRecoveryEligibility(from, into string, evidence Mer
 		return errf("E_AGENT_LIVE", activeRecoveryHint,
 			"replacement recovery requires two active persistent seats on the same known host and harness, with an unprivileged source")
 	}
-	if a.Parent == into || b.Parent == from {
-		return errf("E_AGENT_LIVE", "recover the source with its own credential to keep the parent and child mailboxes separate",
-			"the source and survivor have a declared parent or child relationship")
+	if a.Parent != "" || b.Parent != "" || s.hasSharedProcessChild(from, into, evidence) {
+		return errf("E_AGENT_LIVE", "recover the source with its own credential to preserve declared parent and child mailboxes",
+			"the source or survivor has a declared parent or child relationship")
 	}
 	if len(a.Slots) != 0 {
 		return errf("E_AGENT_LIVE", "close the source's open declarations before previewing replacement recovery",
@@ -83,6 +83,18 @@ func (s *State) SharedProcessRecoveryEligibility(from, into string, evidence Mer
 		return err
 	}
 	return s.recoveryAddressCapacity(a, into)
+}
+
+func (s *State) hasSharedProcessChild(from, into string, evidence MergeEvidence) bool {
+	if !evidence.Known || !evidence.Live {
+		return false
+	}
+	for _, row := range s.Agents {
+		if !row.Gone() && (row.Parent == from || row.Parent == into) && evidence.matchesProcess(row) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *State) admitSharedProcessRecovery(op *Op) error {

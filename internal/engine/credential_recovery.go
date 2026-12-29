@@ -30,7 +30,7 @@ func (e *Engine) prepareCredentialRecovery(op *core.Op) (*credentialRecovery, er
 	var winner *core.Agent
 	plan := &credentialRecovery{index: -1}
 	for i, nonce := range op.RecoveryNonces {
-		row := e.state.Agents[e.state.Nonces[nonce]]
+		row := e.credentialNonce(nonce)
 		if row == nil || row.Gone() || row.Agent == nil || row.Name != op.Name || host == "" ||
 			e.canonicalHost(row.Agent.HostID) != host {
 			continue

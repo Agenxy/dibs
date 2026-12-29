@@ -131,7 +131,7 @@ func (e *Engine) seatHoldRequirements(op *core.Op, now time.Time) []string {
 		return []string{core.FeatureSeatHold}
 	}
 	if op.Kind == core.OpUpdate && op.CloseSessionRoute {
-		if a := e.state.AgentByToken(op.Token); a != nil && a.NonceMinted {
+		if a := e.credentialAgent(op.Token); a != nil && a.NonceMinted {
 			return []string{core.FeatureSeatHold}
 		}
 	}

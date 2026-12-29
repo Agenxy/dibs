@@ -115,7 +115,7 @@ func (e *Engine) sendClaudeRelayNotice(m *core.Message, relay, app string) bool 
 		if err != nil {
 			return false
 		}
-		reporter = e.state.AgentByToken(token)
+		reporter = e.credentialAgent(token)
 	}
 	op := &core.Op{
 		Kind: core.OpClaudeRelayNotified, Token: reporter.Token, AgentID: reporter.ID,

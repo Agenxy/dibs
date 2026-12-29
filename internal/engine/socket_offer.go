@@ -312,7 +312,7 @@ func (e *Engine) SocketOffersRetryFor(
 		}
 		agents := e.socketAuthorizedParticipants(tokens, session)
 		if len(agents) == 0 {
-			if len(tokens) == 1 && e.state.AgentByToken(tokens[0]) == nil {
+			if len(tokens) == 1 && e.credentialAgent(tokens[0]) == nil {
 				return core.Result{"error": core.ErrBadToken}
 			}
 			return core.Result{"digest": ""}
@@ -354,7 +354,7 @@ func (e *Engine) socketAuthorizedParticipants(tokens []string, session string) [
 	var agents []*core.Agent
 	seen := map[string]bool{}
 	for _, token := range tokens {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil || !l.SessionIsCurrent(session) {
 			continue // a moved/revoked mailbox cannot suppress its live peers
 		}

@@ -169,7 +169,7 @@ func (e *Engine) authObserve(token string, now time.Time) (*core.Agent, core.Res
 func (e *Engine) authObserveFor(
 	token string, now time.Time, action core.HumanAuthorityAction,
 ) (*core.Agent, core.Result) {
-	l := e.state.AgentByToken(token)
+	l := e.credentialAgent(token)
 	if l == nil {
 		return nil, core.Result{"error": core.ErrBadToken}
 	}
@@ -186,7 +186,11 @@ func (e *Engine) authObserveFor(
 // the current serial to stream from, and (if an agent token is supplied) the
 // authenticated agent id so an inbox subscription can be scoped to it. An empty
 // token is allowed (board-only subscription); a bad token errors.
-func (e *Engine) SubscribeInfo(ctx context.Context, token string) (agentID string, since uint64, err error) {
+func (e *Engine) SubscribeInfo(ctx context.Context, token string) (string, uint64, error) {
+	return e.subscribeInfo(ctx, token, nil)
+}
+
+func (e *Engine) subscribeInfo(ctx context.Context, token string, seat *subscriptionSeat) (agentID string, since uint64, err error) {
 	res, qerr := e.query(ctx, func() core.Result {
 		now := time.Now()
 		if token == "" {
@@ -205,6 +209,9 @@ func (e *Engine) SubscribeInfo(ctx context.Context, token string) (agentID strin
 		l, refused := e.authObserve(token, now)
 		if refused != nil {
 			return refused
+		}
+		if seat != nil {
+			*seat = e.recoveryClock.openSubscription(l)
 		}
 		return core.Result{"agent_id": l.ID, "since": e.state.Serial}
 	})
@@ -431,7 +438,7 @@ func (e *Engine) StreamStanding(ctx context.Context, token, session string) (liv
 // and would make a busy mailbox stop describing itself.
 func (e *Engine) WakeDigestFor(ctx context.Context, token, from, kind string) (string, error) {
 	res, err := e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil {
 			return core.Result{"error": core.ErrBadToken}
 		}
@@ -452,7 +459,7 @@ func (e *Engine) WakeDigestFor(ctx context.Context, token, from, kind string) (s
 // as the digest: local subscription pointers are not authorization evidence.
 func (e *Engine) FreshWakeDigestFor(ctx context.Context, token, session string) (string, error) {
 	res, err := e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil {
 			return core.Result{"error": core.ErrBadToken}
 		}
@@ -1203,7 +1210,7 @@ func errCursorTooOld(floor uint64) error {
 // review.
 func (e *Engine) CallerIsKnown(ctx context.Context, token string) bool {
 	res, err := e.query(ctx, func() core.Result {
-		return core.Result{"known": e.state.AgentByToken(token) != nil}
+		return core.Result{"known": e.credentialAgent(token) != nil}
 	})
 	if err != nil {
 		return false
@@ -1222,7 +1229,7 @@ func (e *Engine) CallerIsKnown(ctx context.Context, token string) bool {
 // handing over an identity.
 func (e *Engine) CallerName(ctx context.Context, token string) string {
 	res, err := e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil {
 			return core.Result{}
 		}

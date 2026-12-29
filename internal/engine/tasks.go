@@ -21,7 +21,7 @@ func (e *Engine) TrackedMessage(ctx context.Context, serial uint64) (core.Messag
 	_, err := e.query(ctx, func() core.Result {
 		if msg := e.state.Messages[serial]; msg != nil && msg.Tracked {
 			if host := hostRequestFrom(ctx); host.principal.HostID != "" {
-				a := e.state.AgentByToken(host.token)
+				a := e.credentialAgent(host.token)
 				if a == nil || (a.ID != msg.From && a.ID != msg.To) {
 					return nil
 				}

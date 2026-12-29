@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sync"
@@ -58,7 +59,8 @@ type legacySub struct {
 	// token scopes the inbox subscription to one agent. Held here because the
 	// GET carries no body; it is the same token the client already proved it
 	// holds when it subscribed.
-	token string
+	token             string
+	releaseCredential func()
 }
 
 func newLegacySubs() *legacySubs { return &legacySubs{by: map[string]*legacySub{}} }
@@ -92,21 +94,39 @@ func (l *legacySubs) add(session, uri, token string) bool {
 	return true
 }
 
+// setInbox exchanges the authenticated interest and returns its old hold.
+// The caller closes the old hold after releasing both transport locks.
+func (l *legacySubs) setInbox(session, token string, release func()) func() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sub := l.by[session]
+	if sub == nil {
+		sub = &legacySub{}
+		l.by[session] = sub
+	}
+	old := sub.releaseCredential
+	sub.inbox, sub.token, sub.releaseCredential = true, token, release
+	return old
+}
+
 // remove drops one subscription. Removing the last one leaves an empty record
 // rather than deleting it, so a stream already open keeps a stable identity and
 // simply stops matching.
 func (l *legacySubs) remove(session, uri string) {
+	var release func()
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	sub, ok := l.by[session]
-	if !ok {
-		return
+	if sub := l.by[session]; sub != nil {
+		switch uri {
+		case "dibs://board":
+			sub.board = false
+		case "dibs://inbox":
+			release = sub.releaseCredential
+			sub.inbox, sub.token, sub.releaseCredential = false, "", nil
+		}
 	}
-	switch uri {
-	case "dibs://board":
-		sub.board = false
-	case "dibs://inbox":
-		sub.inbox, sub.token = false, ""
+	l.mu.Unlock()
+	if release != nil {
+		release()
 	}
 }
 
@@ -123,8 +143,12 @@ func (l *legacySubs) get(session string) legacySub {
 // drop forgets a session entirely, when its stream closes for good.
 func (l *legacySubs) drop(session string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	sub := l.by[session]
 	delete(l.by, session)
+	l.mu.Unlock()
+	if sub != nil && sub.releaseCredential != nil {
+		sub.releaseCredential()
+	}
 }
 
 // subscribeParams is the legacy shape: a bare URI, plus the usual _meta.
@@ -150,11 +174,39 @@ func (s *Server) handleLegacySubscribe(r *http.Request, params json.RawMessage) 
 				metaTokenKey + "']",
 		}
 	}
+	if p.URI == "dibs://inbox" {
+		return s.subscribeLegacyInbox(r.Context(), session, token)
+	}
 	if !s.legacy.add(session, p.URI, token) {
 		return nil, &rpcError{
 			Code:    -32602,
 			Message: "unknown resource " + p.URI + "; Dibs publishes dibs://board and dibs://inbox",
 		}
+	}
+	return map[string]any{}, nil
+}
+
+// The legacy inbox interest exists independently of any GET connection.
+// Register it only on a session that the store can later evict, including
+// when its disconnect races this POST.
+func (s *Server) subscribeLegacyInbox(ctx context.Context, session, token string) (any, *rpcError) {
+	_, _, release, err := s.eng.BeginInboxSubscription(ctx, token)
+	if err != nil {
+		return nil, rpcErrFrom(err)
+	}
+	s.sessions.mu.RLock()
+	_, known := s.sessions.ui[session]
+	var previous func()
+	if known {
+		previous = s.legacy.setInbox(session, token, release)
+	}
+	s.sessions.mu.RUnlock()
+	if previous != nil {
+		previous()
+	}
+	if !known {
+		release()
+		return nil, &rpcError{Code: -32602, Message: "initialize again before subscribing: this legacy MCP session is no longer active"}
 	}
 	return map[string]any{}, nil
 }

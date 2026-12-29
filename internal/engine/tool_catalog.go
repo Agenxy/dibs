@@ -59,7 +59,7 @@ func (e *Engine) ObserveBridgeToolCatalog(ctx context.Context, token string, obs
 		observation.Agents = slices.Clone(old.Agents)
 		// The local transport admits this metadata. A token contributes only
 		// its own label; lookup must not count this machinery as agent contact.
-		if a := e.state.AgentByToken(token); a != nil && len(observation.Agents) < 8 &&
+		if a := e.credentialAgent(token); a != nil && len(observation.Agents) < 8 &&
 			!slices.Contains(observation.Agents, a.ID) {
 			observation.Agents = append(observation.Agents, a.ID)
 		}

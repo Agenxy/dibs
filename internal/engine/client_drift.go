@@ -27,7 +27,7 @@ func (e *Engine) ReportClientDrift(ctx context.Context, kind, episode, body stri
 			if err != nil {
 				return core.Result{"error": err}
 			}
-			reporter = e.state.AgentByToken(token)
+			reporter = e.credentialAgent(token)
 		}
 		humanNotice := clientDriftMail(reporter, kind, episode, body, core.HumanActor, 0)
 		humanNotice.RequestPriority = "high"

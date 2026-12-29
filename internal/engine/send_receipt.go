@@ -185,7 +185,7 @@ func (e *Engine) sendAdvisories(op *core.Op, res core.Result, now time.Time) {
 	} else {
 		e.sendAgentAdvisories(op.To, res, now)
 	}
-	if actor := e.state.AgentByToken(op.Token); actor != nil {
+	if actor := e.credentialAgent(op.Token); actor != nil {
 		if note := unansweredNote(e.state, actor.ID, op.To, now); note != "" {
 			res["unanswered"] = note
 		}

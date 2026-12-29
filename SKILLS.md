@@ -932,9 +932,11 @@ If the lost seat still appears active because its original process also holds
 the replacement, ask an independent coordinator to preview the same
 `merge_agents` call. The daemon verifies the same local host, live PID and
 process start, and that the replacement opened later. It waits for a full
-idle limit without contact using the source's credential. The preview reports
-the remaining time. A daemon restart starts that observation over. A declared
-parent-child relationship or an open source declaration or claim blocks the
+idle limit without contact using the source's credential. An authenticated
+inbox subscription keeps that window from starting until it closes. The preview
+reports the remaining time. A daemon restart starts the observation over.
+Recovery refuses if either seat has a declared parent or has a live declared
+child in the same process. An open source declaration or claim also blocks the
 move. The replacement must consent through the recovery request.
 
 `dibs doctor` reports live local bridge processes whose last served tool catalog

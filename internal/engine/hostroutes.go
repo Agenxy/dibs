@@ -46,7 +46,7 @@ func (e *Engine) opIsRemote(op *core.Op) bool {
 	case op.Agent != nil && op.Agent.HostID != "":
 		host = op.Agent.HostID
 	case op.Token != "":
-		if l := e.state.AgentByToken(op.Token); l != nil && l.Agent != nil {
+		if l := e.credentialAgent(op.Token); l != nil && l.Agent != nil {
 			host = l.Agent.HostID
 		}
 	}

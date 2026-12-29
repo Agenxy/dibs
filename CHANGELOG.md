@@ -9,8 +9,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A coordinator can propose mailbox recovery when the lost seat and its newer
   replacement still share a verified local process. A full idle observation
-  window without the source credential and consent from the replacement are
-  required before mail moves.
+  window after the source's last credential use or inbox subscription, and
+  consent from the replacement, are required before mail moves. Declared
+  parents and children keep separate mailboxes.
 
 ## [0.0.55] - 2026-12-28
 

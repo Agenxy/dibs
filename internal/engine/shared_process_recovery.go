@@ -18,10 +18,11 @@ type recoveryOpening struct {
 // Only the running writer observes this window. Replayed contact and peer
 // activity cannot make any part of the interval count after a restart.
 type recoveryObservation struct {
-	started  time.Time
-	serial   uint64
-	openings map[string]recoveryOpening
-	contacts map[string]contactEvidence
+	started       time.Time
+	serial        uint64
+	openings      map[string]recoveryOpening
+	contacts      map[string]contactEvidence
+	subscriptions map[subscriptionSeat]int
 }
 
 func (o *recoveryObservation) noteOpenings(st *core.State, events []core.Event) {
@@ -58,6 +59,12 @@ func (o *recoveryObservation) prune(st *core.State) {
 }
 
 func (o *recoveryObservation) window(a, b *core.Agent, now time.Time, ttl time.Duration) (*core.SharedRecoveryWindow, error) {
+	if o.subscriptions[subscriptionSeat{id: a.ID, created: a.CreatedSerial}] > 0 {
+		return nil, &core.Error{
+			Code: "E_AGENT_LIVE", Msg: "the source still holds an authenticated inbox subscription",
+			Hint: "close the source's inbox subscriptions, then allow a full idle window before previewing merge_agents(dry_run:true)",
+		}
+	}
 	since := o.started
 	if since.IsZero() {
 		return nil, mergeProcessRefusal(a.ID, "wait for a running daemon to observe a full idle window")
