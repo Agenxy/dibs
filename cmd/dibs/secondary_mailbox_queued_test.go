@@ -21,24 +21,23 @@ func TestSecondaryMailboxReleaseFencesAQueuedOffer(t *testing.T) {
 	t.Cleanup(release)
 	before := func() { close(entered); <-gate }
 	f.beforeSocketOffer.Store(&before)
-	secondaryMailboxSend(t, f, sender, second.id, "released-queued-marker")
+	secondaryMailboxSend(t, f, sender, first, "primary-before-queued-release")
 	select {
 	case <-entered:
 	case <-time.After(4 * time.Second):
 		t.Fatal("setup: no real queued refresh")
 	}
+	secondaryMailboxSend(t, f, sender, second.id, "released-queued-marker")
 	res := custodyFixtureCall(t, f, "recover_agent", map[string]any{"agent": second.id, "release_source_watch": true})
 	if res["watch_release_requested"] != true {
 		t.Fatal("setup: could not release queued source")
 	}
 	release()
 	waitSecondaryRouteClosed(t, f, second.id)
-	if got := collect(lines, 1, 500*time.Millisecond); len(got) != 0 {
-		t.Fatal("released mailbox rode an earlier queued socket offer")
-	}
-	secondaryMailboxSend(t, f, sender, first, "primary-after-queued-release")
+	// No new event rescues the primary: its original queued arrival must be
+	// rebuilt after the cohort changed, while the released member stays out.
 	wire := collect(lines, 3, 1600*time.Millisecond)
-	if len(wire) != 2 || !strings.Contains(wire[1], "primary-after-queued-release") ||
+	if len(wire) != 2 || !strings.Contains(wire[1], "primary-before-queued-release") ||
 		strings.Contains(wire[1], "released-queued-marker") {
 		t.Fatal("queued release leaked a removed member or starved the surviving mailbox")
 	}
