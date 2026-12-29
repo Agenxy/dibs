@@ -161,13 +161,12 @@ type Engine struct {
 	// What it must not do is fire for the SAME thing every turn. An agent that
 	// read a message and chose not to act on it has decided, and re-waking it
 	// each turn would be nagging an agent for exercising the judgement the
-	// digest explicitly grants it. So each message wakes once, and only work
-	// somebody is blocked on comes back: on the retry the announcement
-	// reminder uses, then less and less often. See stopReminderAfter.
+	// digest explicitly grants it. So each message wakes once. Only a question
+	// or request that nothing proves the agent saw is offered again.
 	wokeFor map[string]time.Time
-	// stopShown counts how often a Stop digest carried each message into the
-	// agent's context, keyed the same way. See stopReminderAfter.
-	stopShown map[string]int
+	// stopShown holds the messages a Stop digest carried into the agent's
+	// context, keyed the same way. See markShownAtStop.
+	stopShown map[string]bool
 	// announceTries counts how many times each reminder has been shown, keyed
 	// the same way. Ephemeral for the same reason: it is delivery bookkeeping,
 	// and the decision it feeds is recorded in the sweep op.
@@ -369,7 +368,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 		hookAlive:    map[string]time.Time{},
 		turnEnded:    map[string]time.Time{},
 		announceSent: map[string]time.Time{}, announceTries: map[string]int{},
-		wokeFor: map[string]time.Time{}, stopShown: map[string]int{}, hinted: map[string]time.Time{},
+		wokeFor: map[string]time.Time{}, stopShown: map[string]bool{}, hinted: map[string]time.Time{},
 		reminded:   map[string]time.Time{},
 		humanRoles: map[string]bool{},
 		human:      humanState{legacyNonce: humanNonce()},
