@@ -458,7 +458,6 @@ func (e *Engine) deliverHookDigest(
 	through map[uint64]uint64, now time.Time,
 ) core.Result {
 	e.markWoken(wake, now)
-	e.markNoticePresentation(noticeKeys, now)
 	addDelivery(out, event, digest)
 	if err := e.consumeOutcomes(l.ID, through, now); err != nil {
 		return core.Result{"error": err}
@@ -466,6 +465,7 @@ func (e *Engine) deliverHookDigest(
 	if err := e.consumePresentedContactNotices(l.ID, noticeKeys, now); err != nil {
 		return core.Result{"error": err}
 	}
+	e.markNoticePresentation(l, noticeKeys, now)
 	e.markInformationalNoticesDelivered(event, l.ID, noticeKeys)
 	e.rememberRestartPresentation(l, wake, noticeKeys, announceKeys)
 	e.noteDeliveringHook(l, event, now)

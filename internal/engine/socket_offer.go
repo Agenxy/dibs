@@ -166,7 +166,7 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 			continue
 		}
 		e.markWoken(o.mail, o.at)
-		e.markNoticePresentation(o.notices, o.at)
+		e.markNoticePresentation(row, o.notices, o.at)
 		if err := e.recordFYIPresentation(row, o.fyis, false, now); err != nil {
 			panic(err)
 		}
@@ -208,8 +208,9 @@ func (e *Engine) dueNoticeLinesBudget(
 	for _, key := range keys {
 		wanted[key] = true
 	}
+	selectSocketNoticeKeys(e.outcomeGroups(agent), wanted)
 	lines, through = e.presentUpdates(agent, budget, wanted)
-	return lines, keys, through
+	return lines, selectedSocketNoticeKeys(keys, wanted), through
 }
 
 func (e *Engine) dueNoticeKeys(agent string, now time.Time) []string {
@@ -218,10 +219,7 @@ func (e *Engine) dueNoticeKeys(agent string, now time.Time) []string {
 	for _, n := range e.takeNotices(agent) {
 		key := agent + "\x00" + strconv.FormatUint(n.Serial, 10)
 		live[key] = true
-		if n.Delivered {
-			continue
-		}
-		if at, ok := e.noticePresented[key]; ok && now.Sub(at) < AnnounceRetry {
+		if !e.noticeDue(agent, n, now) {
 			continue
 		}
 		keys = append(keys, key)
@@ -252,13 +250,44 @@ func (e *Engine) markInformationalNoticesDelivered(event, agent string, keys []s
 	}
 }
 
-func (e *Engine) markNoticePresentation(keys []string, now time.Time) {
-	if e.noticePresented == nil {
-		e.noticePresented = map[string]time.Time{}
+// Reachability alerts keep their existing retry policy. Mailbox updates
+// stop being a wake cause once their own presentation has been recorded.
+func contactWakeNotice(n notice) bool {
+	return durableContactNotice(n.Kind) || senderWakeNotice(n)
+}
+
+func (e *Engine) noticeDue(agent string, n notice, now time.Time) bool {
+	if n.Delivered {
+		return false
 	}
+	if contactWakeNotice(n) {
+		at, shown := e.noticePresented[noticeKey(agent, n.Serial)]
+		return !shown || now.Sub(at) >= AnnounceRetry
+	}
+	return !e.hasPresentation(agent, restartNoticeKey(agent, n))
+}
+
+func (e *Engine) markNoticePresentation(row *core.Agent, keys []string, now time.Time) {
+	var identities []string
+	wanted := make(map[string]bool, len(keys))
 	for _, key := range keys {
-		e.noticePresented[key] = now
+		wanted[key] = true
 	}
+	for _, n := range e.takeNotices(row.ID) {
+		key := noticeKey(row.ID, n.Serial)
+		if !wanted[key] {
+			continue
+		}
+		if contactWakeNotice(n) {
+			if e.noticePresented == nil {
+				e.noticePresented = map[string]time.Time{}
+			}
+			e.noticePresented[key] = now
+		} else {
+			identities = append(identities, restartNoticeKey(row.ID, n))
+		}
+	}
+	e.markPresentation(row, "", identities)
 }
 
 func (e *Engine) forgetPresentation(agent string) {
@@ -276,9 +305,7 @@ func (e *Engine) forgetPresentation(agent string) {
 func (e *Engine) dueBlockingNotices(agent string, now time.Time) int {
 	n := 0
 	for _, x := range e.takeNotices(agent) {
-		key := agent + "\x00" + strconv.FormatUint(x.Serial, 10)
-		at, shown := e.noticePresented[key]
-		if x.Blocking && (!shown || now.Sub(at) >= AnnounceRetry) {
+		if x.Blocking && e.noticeDue(agent, x, now) {
 			n++
 		}
 	}

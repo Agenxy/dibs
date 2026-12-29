@@ -172,9 +172,16 @@ func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, annou
 	if e.restartWakes.saves == nil {
 		return
 	}
-	var keys []string
+	wanted := map[string]bool{}
 	for _, item := range notices {
-		keys = append(keys, "notice:"+item)
+		wanted[item] = true
+	}
+	var keys []string
+	for _, n := range e.takeNotices(l.ID) {
+		key := noticeKey(l.ID, n.Serial)
+		if contactWakeNotice(n) && wanted[key] {
+			keys = append(keys, "notice:"+key)
+		}
 	}
 	e.rememberRestartWake(l, keys, "")
 }
@@ -214,7 +221,7 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if !n.Delivered && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
+		if e.noticeDue(l.ID, n, now) && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
 			return true
 		}
 	}

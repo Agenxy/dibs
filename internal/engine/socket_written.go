@@ -26,7 +26,7 @@ func (e *Engine) hasUnwrittenSocketCause(l *core.Agent, now time.Time) bool {
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if !e.socketWritten["notice:"+noticeKey(l.ID, n.Serial)] && !n.Delivered &&
+		if !e.socketWritten["notice:"+noticeKey(l.ID, n.Serial)] && e.noticeDue(l.ID, n, now) &&
 			e.socketActionableNotice(n) {
 			return true
 		}
@@ -112,7 +112,7 @@ func (e *Engine) pruneSocketWritten() {
 func (e *Engine) keepLiveNoticeReceipts(agent string, live map[string]bool) {
 	for _, n := range e.takeNotices(agent) {
 		live["notice:"+noticeKey(agent, n.Serial)] = true
-		if len(e.restartWakes.items) > 0 {
+		if len(e.restartWakes.items)+len(e.restartWakes.presented) > 0 {
 			live[restartNoticeKey(agent, n)] = true
 		}
 	}

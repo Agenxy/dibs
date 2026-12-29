@@ -118,8 +118,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 
 func (e *Engine) socketActionableNotices(l *core.Agent, now time.Time, fresh bool) bool {
 	for _, n := range e.takeNotices(l.ID) {
-		key := l.ID + "\x00" + strconv.FormatUint(n.Serial, 10)
-		if at, shown := e.noticePresented[key]; fresh && (n.Delivered || (shown && now.Sub(at) < AnnounceRetry)) {
+		if (!contactWakeNotice(n) || fresh) && !e.noticeDue(l.ID, n, now) {
 			continue
 		}
 		if e.socketActionableNotice(n) {
