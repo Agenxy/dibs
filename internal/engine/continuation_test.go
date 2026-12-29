@@ -130,57 +130,31 @@ func (b *continuationBoard) stop(t *testing.T, stopActive bool) core.Result {
 
 func continued(r core.Result) bool { return r["decision"] == "block" }
 
-// The stall, end to end: a turn Dibs started ends while the agent holds a
-// declaration that says it is working. The Stop hook continues the turn and
-// hands back the declaration in the agent's own words, in the shape Codex
-// accepts at Stop. Measured case: codex-k7-0 declared "Implementing ... C",
-// answered the question it was woken for, and completed, for hours.
-func TestATurnDibsStartedIsContinuedWhileItsDeclarationIsOpen(t *testing.T) {
+func TestStopLeavesOpenWorkToTheAgent(t *testing.T) {
 	b := newContinuationBoard(t)
 	const work = "Implementing approved VZ durable resume as stacked C"
 	b.declare(t, work, "")
 	b.wake(t)
 
 	got := b.stop(t, false)
-	if !continued(got) {
-		t.Fatalf("the turn ended with declared work open and was not continued: %v", keysOf(got))
+	if continued(got) {
+		t.Fatalf("open work interrupted the end of a Dibs-started turn: %v", got)
 	}
-	reason, _ := got["reason"].(string)
-	if !strings.Contains(reason, work) {
-		t.Errorf("the reason does not quote the declaration, so the model resumes "+
-			"\"something\" rather than its task: %q", reason)
+	if strings.Contains(fmt.Sprint(got), work) {
+		t.Fatal("Stop quoted an open declaration without any new mail")
 	}
-	if _, bad := got["hookSpecificOutput"]; bad {
-		t.Error("a Codex Stop reply carries hookSpecificOutput, which fails its parse")
-	}
-	// A continued Stop is not a turn that ended: the later wakes count from a
-	// real end, and one that was only continued has not happened.
 	if _, err := b.e.query(b.ctx, func() core.Result {
-		if _, ended := b.e.turnEnded["worker"]; ended {
-			t.Error("a continued Stop was recorded as the end of the turn")
+		if _, ended := b.e.turnEnded["worker"]; !ended {
+			t.Error("Stop did not record the actual end of the turn")
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-
-	// Bounded: twice for one version of the declaration, then left alone.
-	if !continued(b.stop(t, false)) {
-		t.Error("the second continuation was refused; the budget is two")
-	}
-	if continued(b.stop(t, false)) {
-		t.Fatal("a third continuation with no progress: an agent that keeps stopping " +
-			"would be driven in a loop on its operator's allowance")
-	}
-	// Progress the daemon can see resets it: the declaration changed.
-	b.declare(t, work+", opened pr:1700", "")
-	if !continued(b.stop(t, false)) {
-		t.Error("a changed declaration did not reset the budget")
-	}
 }
 
 // And everything that must not be continued is not.
-func TestOnlyADibsStartedTurnWithWorkInProgressIsContinued(t *testing.T) {
+func TestStopLetsTurnsEndWithoutNewMail(t *testing.T) {
 	t.Run("no Dibs wake: a person started this turn", func(t *testing.T) {
 		b := newContinuationBoard(t)
 		b.declare(t, "some work", "")
@@ -222,52 +196,6 @@ func TestOnlyADibsStartedTurnWithWorkInProgressIsContinued(t *testing.T) {
 			t.Error("continued a turn Codex reports a Stop hook already continued")
 		}
 	})
-}
-
-// A long turn after a continuation is progress: the budget resets.
-func TestALongTurnResetsTheContinuationBudget(t *testing.T) {
-	open := []core.Slot{{ID: "s1", Text: "work", UpdatedSerial: 7}}
-	t0 := time.Date(2026, 9, 30, 20, 0, 0, 0, time.UTC)
-	rec := continuation{}
-	var ok bool
-	for range maxContinuations {
-		_, rec, ok = decideContinuation(open, true, rec, t0)
-		if !ok {
-			t.Fatal("setup: the budget ran out early")
-		}
-	}
-	if _, _, ok = decideContinuation(open, true, rec, t0.Add(time.Minute)); ok {
-		t.Fatal("setup: a short turn after the budget was continued")
-	}
-	if _, _, ok = decideContinuation(open, true, rec, t0.Add(progressTurn)); !ok {
-		t.Error("a turn that ran the full progress window did not reset the budget")
-	}
-}
-
-// A declaration that keeps changing is progress by the per-version rule, and
-// that let a loop through: measured 2026-10-01, a worker rewrote its
-// declaration's text on every Stop and was continued four times in three
-// minutes. At most maxInWindow continuations in continuationWindow, whatever
-// the declaration does.
-func TestRedeclaringOnEveryStopIsNotALicenceToLoop(t *testing.T) {
-	t0 := time.Date(2026, 10, 1, 8, 9, 0, 0, time.UTC)
-	rec := continuation{}
-	allowed := 0
-	for i := range 6 {
-		open := []core.Slot{{ID: "s1", Text: fmt.Sprintf("waiting on CI, refresh %d", i), UpdatedSerial: uint64(100 + i)}}
-		var ok bool
-		_, rec, ok = decideContinuation(open, true, rec, t0.Add(time.Duration(i)*30*time.Second))
-		if ok {
-			allowed++
-		}
-	}
-	if allowed != maxInWindow {
-		t.Errorf("continued %d times in three minutes of re-declaring, want %d", allowed, maxInWindow)
-	}
-	open := []core.Slot{{ID: "s1", Text: "new work", UpdatedSerial: 200}}
-	if _, _, ok := decideContinuation(open, true, rec, t0.Add(continuationWindow+time.Minute)); !ok {
-		t.Error("the window never reopened")
-	}
 }
 
 // stopWakeTimersOnCleanup stops every deferred wake the engine armed, when the

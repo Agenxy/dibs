@@ -266,8 +266,9 @@ func (e *Engine) appRestartPlan(l *core.Agent, thread string) (wakePlan, bool) {
 	}
 	f := wakeexec.Fields{
 		Thread: thread, Agent: l.ID, MsgType: wakeexec.KindAppRestart,
-		Message: wakeexec.Compose(wakeexec.KindAppRestart),
+		Pending: e.mailboxPendingStatus(l.ID),
 	}
+	f.Message = f.Pending.AppendTo(wakeexec.Compose(wakeexec.KindAppRestart))
 	return wakePlan{
 		argv: f.Apply(cmd.argv), thread: thread, agent: l.ID, cwd: cwdOf(l),
 		fields: f, nativeOutcome: new(wakeexec.NativeOutcome), createdSerial: l.CreatedSerial, session: wakeSessionOf(l),

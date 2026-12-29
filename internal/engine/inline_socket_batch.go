@@ -35,13 +35,13 @@ func (e *Engine) socketBatchPresentation(
 		offer := socketOffer{
 			canConfirm: e.socketLifecycle(a, now) == "idle",
 			mail:       e.unwrittenSocketKeys("mail:", e.wakeKeys(a.ID, now)), announcements: announcementKeys,
-			notices: e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(a.ID, now)),
+			notices: e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(a.ID)),
 		}
 		for _, key := range offer.notices {
 			wanted[key] = true
 		}
 		mail, fyis := e.socketMailPresentation(a.ID, now, offer.mail, &budget)
-		offer.fyis = fyis
+		offer.mail, offer.fyis = presentedMailKeys(a.ID, fyis), fyis
 		members = append(members, socketBatchMember{
 			agent: a, mail: mail, announced: announced, offer: offer,
 		})
@@ -69,7 +69,8 @@ func (e *Engine) socketBatchPresentation(
 		if text == "" {
 			continue
 		}
-		texts = append(texts, text)
+		status := e.mailboxPendingStatus(a.ID, member.offer.mail, member.offer.announcements, member.offer.notices)
+		texts = append(texts, status.AppendTo(text))
 	}
 	return texts, presented
 }
@@ -92,7 +93,7 @@ func (e *Engine) socketMailPresentation(
 }
 
 func (e *Engine) socketAnnouncements(agent string, now time.Time) ([]string, []string) {
-	lines, keys := e.dueAnnouncements(agent, now)
+	lines, keys := e.dueAnnouncements(agent)
 	var out, selected []string
 	for i, key := range keys {
 		if !e.socketWritten["announcement:"+key] {

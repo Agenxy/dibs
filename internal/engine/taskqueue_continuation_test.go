@@ -9,7 +9,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-func TestQueuedAcceptanceDoesNotContinueButStartingDoes(t *testing.T) {
+func TestQueueAndApprovalLeaveTheTurnUnderAgentControl(t *testing.T) {
 	b := newContinuationBoard(t)
 	sender, err := b.e.Do(b.ctx, &core.Op{Kind: core.OpRegister, Name: "lead"})
 	if err != nil {
@@ -37,7 +37,7 @@ func TestQueuedAcceptanceDoesNotContinueButStartingDoes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !continued(b.stop(t, false)) {
-		t.Fatal("starting accepted work did not establish a working obligation")
+	if continued(b.stop(t, false)) {
+		t.Fatal("approval interrupted the end of a turn without new mail")
 	}
 }

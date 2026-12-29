@@ -305,7 +305,6 @@ func (e *Engine) reportUndispatchedQueue(
 	if pending.plan.recoveringQueue() {
 		reason = core.ContactQueueInterrupted
 		e.noteUnconfirmedQueueRecovery(l, pending.plan)
-		e.observeStalledWorker(l, "", now)
 	}
 	if observation := pending.plan.queueOutcome; observation != nil {
 		lastStart = laterContactTime(lastStart, observation.LastTurnStartedAt)

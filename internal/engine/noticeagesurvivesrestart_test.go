@@ -30,7 +30,7 @@ import (
 // mail". An age that silently disappears tells it.
 //
 // Caught reviewing my own change, which had introduced exactly this.
-func TestARebuiltNoticeKeepsTheAgeOfWhatHappened(t *testing.T) {
+func TestARebuiltNoticeHasOneToolHintWithoutAnAge(t *testing.T) {
 	answered := time.Unix(1700000000, 0)
 	// Long enough after the verdict to be past the floor, so an age is owed.
 	now := answered.Add(4 * time.Hour)
@@ -68,24 +68,13 @@ func TestARebuiltNoticeKeepsTheAgeOfWhatHappened(t *testing.T) {
 			"no restored notice here to carry an age", n)
 	}
 
-	if got := e.oldestNotice("asker"); got.IsZero() {
-		t.Fatal("the restored notice carries no time, so the nudge built on it has no " +
-			"age to report and reads identically forever after any restart")
+	if got := e.takeNotices("asker"); len(got) != 1 || got[0].At.IsZero() {
+		t.Fatal("the rebuilt outcome has no stable event timestamp")
 	}
-	line := e.waiting("asker", now)
-	if line == "" {
-		t.Fatal("nothing is reported as waiting, so there is no nudge to check")
+	if line := e.waiting("asker", now); line == "" || strings.Contains(line, "has been waiting") {
+		t.Fatalf("expected a neutral one-time tool hint for the outcome: %q", line)
 	}
-	if !strings.Contains(line, "has been waiting") {
-		t.Errorf("four hours after the verdict the restored notice produces a nudge "+
-			"with no age, which is the habituation the age exists to remove coming "+
-			"back on every restart\n  %s", line)
-	}
-	// And the age must be the age of the VERDICT, not of the restart. Rendered
-	// in hours past the first, so four hours reads as "4h".
-	if !strings.Contains(line, "4h") {
-		t.Errorf("the age is not the four hours since the verdict, so the rebuild is "+
-			"stamping the notice with the time it was restored and reporting old news "+
-			"as fresh\n  %s", line)
+	if line := e.waiting("asker", now.Add(time.Hour)); line != "" {
+		t.Fatalf("the tool hinted at the rebuilt outcome twice: %q", line)
 	}
 }

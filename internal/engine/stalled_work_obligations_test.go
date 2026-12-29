@@ -4,131 +4,14 @@
 package engine
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
-	"github.com/agenxy/dibs/internal/harnessenv"
-	"github.com/agenxy/dibs/internal/testcodexipc"
 )
-
-func TestStalledWorkWaitsForCodexTurnToEnd(t *testing.T) {
-	f := newStalledWorkFixture(t, "idle", "blocked")
-	coordinator := f.coordinator(t)
-	request := f.stalledTestRequest(t, "approve")
-	sessions := filepath.Join(os.Getenv("CODEX_HOME"), "sessions")
-	if err := os.MkdirAll(sessions, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(sessions, "rollout-active-"+testcodexipc.Thread+".jsonl")
-	rollout, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = rollout.Close() })
-	writeRow := func(kind string, at time.Time, payload map[string]any) {
-		t.Helper()
-		if err := json.NewEncoder(rollout).Encode(map[string]any{"type": kind, "timestamp": at, "payload": payload}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	start := time.Now()
-	check := start.Add(workingWithin + time.Minute)
-	writeRow("session_meta", start, map[string]any{"id": testcodexipc.Thread})
-	writeRow("event_msg", start, map[string]any{"type": "task_started", "turn_id": "long-turn"})
-	writeRow("response_item", check.Add(-time.Second), map[string]any{"type": "function_call_output"})
-	if err := os.Chtimes(path, check.Add(-time.Second), check.Add(-time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	f.stalledTestCheckIn(t, coordinator, check)
-	r, err := f.e.query(f.ctx, func() core.Result {
-		e := f.e
-		worker := e.state.Agents["worker"]
-		e.wakers.mu.Lock()
-		e.wakers.noteAppBoardTurnLocked(worker.ID, nativeContactFence{
-			created: worker.CreatedSerial, session: wakeSessionOf(worker), thread: threadIDOf(worker),
-			queueEpoch: e.wakers.queueEpoch.Load(), commandEpoch: e.commandEpoch[worker.ID],
-		}, harnessenv.TurnActivity{State: harnessenv.TurnInProgress, ObservedAt: check}, start)
-		e.wakers.mu.Unlock()
-		return core.Result{"held_or_sent": worker.StalledWorkNotice != nil}
-	})
-	if err != nil || r["held_or_sent"] != false {
-		t.Fatalf("a mid-turn request became a stalled episode: %v / %v", r, err)
-	}
-
-	finished := check.Add(time.Second)
-	writeRow("event_msg", finished, map[string]any{"type": "task_complete", "turn_id": "long-turn"})
-	if err := os.Chtimes(path, finished, finished); err != nil {
-		t.Fatal(err)
-	}
-	f.stalledTestCheckIn(t, coordinator, finished.Add(time.Second))
-	mail := f.stalledTestReadNotice(t, coordinator)
-	if !strings.Contains(mail.Body, fmt.Sprintf("Stalled request serials (1): %d\n", request)) {
-		t.Fatalf("the finished turn did not report the open request: %q", mail.Body)
-	}
-}
-
-func TestStalledWorkProgressStartsANewEpisode(t *testing.T) {
-	f := newStalledWorkFixture(t, "idle", "blocked")
-	coordinator := f.coordinator(t)
-	request := f.stalledTestRequest(t, "approve")
-	start := time.Now().Add(time.Second)
-	firstCheck := start.Add(workingWithin + time.Minute)
-	f.stalledTestCheckIn(t, coordinator, firstCheck)
-	first := f.stalledTestReadNotice(t, coordinator)
-
-	progressAt := firstCheck.Add(time.Minute)
-	f.stalledTestOpAt(t, progressAt, &core.Op{
-		Kind: core.OpRespond, Token: f.worker, MsgSerial: request, Disposition: "progress", Milestone: 1, Body: "finished the setup",
-	})
-	f.stalledTestCheckIn(t, coordinator, progressAt.Add(workingWithin-time.Minute))
-	if recent := f.stalledTestReadNotice(t, coordinator); recent.Serial != first.Serial {
-		t.Fatalf("recent progress produced a new notice at %d", recent.Serial)
-	}
-	f.stalledTestOpAt(t, progressAt.Add(workingWithin), &core.Op{
-		Kind: core.OpRespond, Token: f.sender, MsgSerial: request, Disposition: "flag", Milestone: 1, Body: "recheck setup",
-	})
-	// The flag sends a wake. Let the mock app finish the response before
-	// fixture cleanup cancels the engine's delivery context.
-	waitWakeDone(t, f.e, "worker")
-	f.stalledTestCheckIn(t, coordinator, progressAt.Add(workingWithin+time.Minute))
-	second := f.stalledTestReadNotice(t, coordinator)
-	if second.Serial <= first.Serial {
-		t.Fatalf("recorded progress did not rearm the stale request: notice remained #%d", first.Serial)
-	}
-	if !strings.Contains(second.Body, "unchanged for 31m0s") {
-		t.Fatalf("notice did not measure age from the progress report: %q", second.Body)
-	}
-}
-
-func TestStalledWorkNoticeListsExactRequestSerialsBeyondPreview(t *testing.T) {
-	f := newStalledWorkFixture(t, "idle", "blocked")
-	coordinator := f.coordinator(t)
-	serials := make([]string, 0, 5)
-	for range 5 {
-		serials = append(serials, fmt.Sprint(f.stalledTestRequest(t, "approve")))
-	}
-	queued := f.stalledTestRequest(t, "queue")
-	parked := f.stalledTestRequest(t, "approve")
-	contactReplayDo(t, f.e, f.ctx, &core.Op{
-		Kind: core.OpSetSlot, Token: f.worker, SlotID: "s1", Text: stalledFixtureWork,
-		Waiting: "CI", Refs: []string{fmt.Sprintf("request:%d", parked)},
-	})
-	waitWakeDone(t, f.e, "worker")
-	f.stalledTestCheckIn(t, coordinator, time.Now().Add(workingWithin+time.Minute))
-	mail := f.stalledTestReadNotice(t, coordinator)
-	want := "Stalled request serials (5): " + strings.Join(serials, ", ")
-	if !strings.Contains(mail.Body, want+"\n") || strings.Contains(mail.Body, "private request body") {
-		t.Fatalf("want %q, omitting queued #%d and parked #%d: %q", want, queued, parked, mail.Body)
-	}
-}
 
 func TestDiagnoseWakeListsCurrentStaleRequests(t *testing.T) {
 	f := newStalledWorkFixture(t, "idle", "blocked")
@@ -154,9 +37,8 @@ func TestDiagnoseWakeListsCurrentStaleRequests(t *testing.T) {
 	}
 }
 
-func TestCheckInMarksTheSameStalledRequestsAsTheCoordinatorNotice(t *testing.T) {
+func TestCheckInShowsStalledRequestsOnDemand(t *testing.T) {
 	f := newStalledWorkFixture(t, "idle", "blocked")
-	coordinator := f.coordinator(t)
 	old := f.stalledTestRequest(t, "approve")
 	queued := f.stalledTestRequest(t, "queue")
 	parked := f.stalledTestRequest(t, "approve")
@@ -165,13 +47,6 @@ func TestCheckInMarksTheSameStalledRequestsAsTheCoordinatorNotice(t *testing.T) 
 		Waiting: "CI", Refs: []string{fmt.Sprintf("request:%d", parked)},
 	})
 	checkAt := time.Now().Add(workingWithin + time.Minute)
-	f.stalledTestCheckIn(t, coordinator, checkAt)
-	notice := f.stalledTestReadNotice(t, coordinator)
-	wantLine := fmt.Sprintf("\nStalled request serials (1): %d\n", old)
-	if !strings.Contains(notice.Body, wantLine) {
-		t.Fatalf("coordinator notice should report only #%d: %q", old, notice.Body)
-	}
-
 	result := f.stalledTestCheckIn(t, f.worker, checkAt)
 	owed, _ := result["owed_work"].([]core.Result)
 	if len(owed) != 3 {
@@ -192,7 +67,7 @@ func TestCheckInMarksTheSameStalledRequestsAsTheCoordinatorNotice(t *testing.T) 
 		}
 	}
 	if !slices.Equal(stalled, []uint64{old}) {
-		t.Fatalf("check_in marks %v, notice lists #%d. Queued #%d and parked #%d are still owed", stalled, old, queued, parked)
+		t.Fatalf("check_in marks %v, want #%d. Queued #%d and parked #%d are still owed", stalled, old, queued, parked)
 	}
 
 	progressAt := checkAt.Add(time.Minute)
@@ -214,12 +89,9 @@ func TestCheckInMarksTheSameStalledRequestsAsTheCoordinatorNotice(t *testing.T) 
 
 func TestOwedWorkParkHintParksAStalledRequest(t *testing.T) {
 	f := newStalledWorkFixture(t, "idle", "blocked")
-	coordinator := f.coordinator(t)
 	approved := f.stalledTestRequest(t, "approve")
 	queued := f.stalledTestRequest(t, "queue")
 	checkAt := time.Now().Add(workingWithin + time.Minute)
-	f.stalledTestCheckIn(t, coordinator, checkAt)
-	notice := f.stalledTestReadNotice(t, coordinator)
 	owed := func(serial uint64, at time.Time) core.Result {
 		t.Helper()
 		result := f.stalledTestCheckIn(t, f.worker, at)
@@ -242,9 +114,6 @@ func TestOwedWorkParkHintParksAStalledRequest(t *testing.T) {
 	hint, _ := row["park"].(string)
 	if hint == "" {
 		t.Fatalf("approved stalled request missing its park call: %v", row)
-	}
-	if !strings.Contains(notice.Body, "`"+hint+"`") {
-		t.Fatalf("coordinator notice must give the worker the same park call %q: %q", hint, notice.Body)
 	}
 	var label, waiting, ref string
 	if _, err := fmt.Sscanf(hint, "declare(text:%q, waiting:%q, refs:[%q])", &label, &waiting, &ref); err != nil {
@@ -303,24 +172,4 @@ func (f stalledWorkFixture) stalledTestOpAt(t *testing.T, now time.Time, op *cor
 		t.Fatalf("%s at %s: %v / %v", op.Kind, now, result, err)
 	}
 	return result
-}
-
-func (f stalledWorkFixture) stalledTestReadNotice(t *testing.T, token string) *core.Message {
-	t.Helper()
-	result, err := f.e.query(f.ctx, func() core.Result {
-		notice := f.e.state.Agents["worker"].StalledWorkNotice
-		if notice == nil {
-			return nil
-		}
-		m := f.e.state.Messages[notice.NoticeSerial]
-		if m == nil || m.To != f.e.state.AgentByToken(token).ID {
-			return nil
-		}
-		return core.Result{"message": *m}
-	})
-	mail, ok := result["message"].(core.Message)
-	if err != nil || !ok {
-		t.Fatalf("read stalled work notice: %v / %v", result, err)
-	}
-	return &mail
 }

@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.0.57] - 2026-12-29
 
+### Changed
+
+- Mail and announcements stay available after presentation. Seen items and
+  open declarations no longer trigger automatic follow-ups.
+- Wakes carrying new mail and session starts can show a short pending
+  mailbox summary, including counts and a few message numbers.
+
 ### Fixed
 
 - Verified native Claude callers can receive mail for an extra or replacement
@@ -20,10 +27,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when both watches belong to its own stdio bridge. Recovery previews explain
   which connection holds the watch and require a full idle window after it
   closes.
-- An open question or request no longer comes back every two minutes at the
-  end of a turn. Once a turn's end has shown it to the agent, Dibs does not
-  bring it up there again. It stays in the inbox, and following up is the
-  agent's own decision.
 - On macOS, board relocation finishes before the background display-name
   lookup can start, so its child cannot retain the board lock during a
   relocation crash and delay the next startup.

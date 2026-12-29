@@ -602,6 +602,7 @@ func (e *Engine) Inbox(ctx context.Context, token string) (core.Result, error) {
 			res["agent_updates"] = pending
 		}
 		res["serial"] = e.state.Serial
+		e.presentAnnouncementView(l, res)
 		return res
 	})
 }
@@ -656,6 +657,7 @@ func (e *Engine) SpaceRead(ctx context.Context, token, agent string, limit int) 
 		} else {
 			res["subscribed"] = true
 		}
+		e.presentAnnouncementView(l, res)
 		return res
 	})
 }

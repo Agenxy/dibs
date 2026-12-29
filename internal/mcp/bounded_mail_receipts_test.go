@@ -121,19 +121,19 @@ func TestPassiveMailboxCountsUnitsAndNeverReadsAnOutcomePrefix(t *testing.T) {
 				waitingCall(t, srv, version, "respond", map[string]any{"token": "sender-token", "msg_serial": id, "disposition": "progress", "body": fmt.Sprintf("unit %d %s", i, strings.Repeat("omitted report ", 100))})
 			}
 			before := mailboxReceipt(t, eng, id).OutcomeReadAt
-			for range 2 {
+			for _, count := range []int{16, 2} {
 				got := waitingCall(t, srv, version, "hook_poll", map[string]any{"session_id": "reader-session", "event": "UserPromptSubmit"})
 				text := fmt.Sprint(got["hookSpecificOutput"])
-				if !strings.Contains(text, "18 outstanding update units") || !strings.Contains(text, "announced FYIs awaiting presentation") {
-					t.Fatalf("rendered lines substituted for outstanding units: %v", got)
+				if !strings.Contains(text, fmt.Sprintf("%d outstanding update units", count)) {
+					t.Fatalf("prompt did not show exactly the new units in this batch: %v", got)
 				}
 				if mailboxReceipt(t, eng, id).OutcomeReadAt != before {
 					t.Fatal("passive pointer advanced an unread outcome prefix")
 				}
 			}
 			got := waitingCall(t, srv, version, "hook_poll", map[string]any{"session_id": "reader-session", "event": "UserPromptSubmit"})
-			if !strings.Contains(fmt.Sprint(got), "18 outstanding update units") || mailboxReceipt(t, eng, id).OutcomeReadAt != before {
-				t.Fatal("FYI presentation changed unrelated outcome state")
+			if got["hookSpecificOutput"] != nil || mailboxReceipt(t, eng, id).OutcomeReadAt != before {
+				t.Fatal("a later prompt repeated seen units or advanced the outcome read")
 			}
 		})
 	}

@@ -36,7 +36,7 @@ func (b *wakeBridge) executeAntigravity(ctx context.Context, wr engine.WakeReque
 	if stopped := b.fenceAntigravityWake(ctx, wr); stopped != nil {
 		return *stopped
 	}
-	if err := submit(ctx, wakeexec.Compose(wr.MsgType)); err != nil {
+	if err := submit(ctx, wr.Pending.AppendTo(wakeexec.Compose(wr.MsgType))); err != nil {
 		out.Disposition, out.Detail = "unknown", "Antigravity app acceptance is unconfirmed"
 		return out
 	}

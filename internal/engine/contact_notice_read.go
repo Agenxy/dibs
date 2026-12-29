@@ -58,19 +58,6 @@ func (e *Engine) consumeContactNotices(agent string, shown map[uint64]bool, now 
 	return nil
 }
 
-// A hook's session capability spends only notices in its delivered digest.
-// Socket writes have no receipt; merely building or throttling their offer
-// must never advance the durable read prefix.
-func (e *Engine) consumePresentedContactNotices(agent string, keys []string, now time.Time) error {
-	shown := map[uint64]bool{}
-	for _, n := range e.takeNotices(agent) {
-		if durableContactNotice(n.Kind) && slices.Contains(keys, noticeKey(agent, n.Serial)) {
-			shown[n.Serial] = true
-		}
-	}
-	return e.consumeContactNotices(agent, shown, now)
-}
-
 func (e *Engine) contactSenderPending(sender string, contact uint64) bool {
 	for _, m := range e.state.Messages {
 		if m.ContactEscalatedAt == contact && m.From == sender && m.State == core.MsgStatePending &&

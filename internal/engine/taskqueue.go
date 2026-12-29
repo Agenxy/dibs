@@ -57,7 +57,7 @@ func (e *Engine) owedWorkView(agent string, now time.Time) []core.Result {
 }
 
 // The work view also shows incoming assignments before the recipient
-// decides. Only accepted obligations participate in work slots and continuation.
+// decides. Only accepted obligations participate in work slots.
 func (e *Engine) owedWorkMessages(agent string, now time.Time) []*core.Message {
 	if len(e.state.Projects) == 0 {
 		return e.obligationsOf(agent, now)

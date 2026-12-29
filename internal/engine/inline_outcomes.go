@@ -150,6 +150,10 @@ func (e *Engine) pullUpdates(l *core.Agent, now time.Time) ([]string, error) {
 		_, _ = e.quoteText(m.Serial, m.Body, &budget)
 	}
 	contacts := map[uint64]bool{}
+	keys := make([]string, 0)
+	for _, n := range e.takeNotices(l.ID) {
+		keys = append(keys, noticeKey(l.ID, n.Serial))
+	}
 	lines, through := e.presentUpdatesWithContacts(l.ID, &budget, nil, contacts)
 	if err := e.consumeOutcomes(l.ID, through, now); err != nil {
 		return nil, err
@@ -157,15 +161,7 @@ func (e *Engine) pullUpdates(l *core.Agent, now time.Time) ([]string, error) {
 	if err := e.consumeContactNotices(l.ID, contacts, now); err != nil {
 		return nil, err
 	}
-	if e.restartWakes.saves != nil {
-		var shown []string
-		for _, n := range e.takeNotices(l.ID) {
-			if !n.ReadParent && n.Blocking {
-				shown = append(shown, "notice:"+noticeKey(l.ID, n.Serial))
-			}
-		}
-		e.rememberRestartWake(l, shown, "")
-	}
+	e.markNoticePresentation(l, keys)
 	for i := range e.notices[l.ID] {
 		n := &e.notices[l.ID][i]
 		if senderWakeNotice(*n) && !e.noticeObsolete(l.ID, *n) {
