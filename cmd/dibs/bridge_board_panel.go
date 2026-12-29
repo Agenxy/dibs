@@ -17,7 +17,7 @@ func managedBoardPanelReply(line, reply []byte, token string) []byte {
 	if !ok || in.tool != "board" {
 		return reply
 	}
-	envelope := decodeBoardPanelObject([]byte(reply))
+	envelope := decodeBoardPanelObject(reply)
 	result, _ := envelope["result"].(map[string]any)
 	meta, _ := result["_meta"].(map[string]any)
 	panel, _ := meta["com.dibs/panel"].(map[string]any)

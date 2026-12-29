@@ -85,7 +85,8 @@ func checkBoardActionMarker(t *testing.T, wire []byte, want string, detail, ui b
 	if reply.Result.Meta["com.dibs/panel"]["act_token"] != want || reply.Result.Structured["act_token"] != want {
 		t.Fatal("the panel metadata and structured bootstrap must use the correct action credential")
 	}
-	if detail {
+	switch {
+	case detail:
 		var data map[string]any
 		if json.Unmarshal([]byte(reply.Result.Content[0].Text), &data) != nil || data["act_token"] != want || data["board"] == nil {
 			t.Fatal("the full text board lost its action marker or contents")
@@ -94,9 +95,9 @@ func checkBoardActionMarker(t *testing.T, wire []byte, want string, detail, ui b
 		if full["act_token"] != want {
 			t.Fatal("the structured detail copy lost its action marker")
 		}
-	} else if !ui && !strings.Contains(reply.Result.Content[0].Text, "managed-panel-seat") {
+	case !ui && !strings.Contains(reply.Result.Content[0].Text, "managed-panel-seat"):
 		t.Fatal("plain host did not receive its text board")
-	} else if ui && reply.Result.Structured["board"] == nil {
+	case ui && reply.Result.Structured["board"] == nil:
 		t.Fatal("panel host did not receive the structured board")
 	}
 }
@@ -133,7 +134,7 @@ func TestManagedBoardStillWithholdsUnrelatedSavedCredentialFields(t *testing.T) 
 	line := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"board","arguments":{"detail":true}}}`)
 	for _, place := range []string{"unrelated token", "nonce", "trailing text"} {
 		t.Run(place, func(t *testing.T) {
-			var text = `{"act_token":"` + token + `","board":{}}`
+			text := `{"act_token":"` + token + `","board":{}}`
 			structured := map[string]any{"act_token": token}
 			switch place {
 			case "unrelated token":

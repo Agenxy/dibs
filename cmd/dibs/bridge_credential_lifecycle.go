@@ -526,7 +526,8 @@ func (c *bridgeCredentialCall) publicReply(line, reply []byte, code, message str
 	}
 	for _, value := range []string{c.token, c.nonce} {
 		if value != "" && credentialLiteralIn(reply, value) {
-			return credentialRefusal(line, "the board answered, but the bridge withheld the answer because it contained a saved credential",
+			return credentialRefusal(line,
+				"the board answered, but the bridge withheld the answer because it contained a saved credential",
 				"report the affected tool to the coordinator and check whether the call took effect before retrying")
 		}
 	}
