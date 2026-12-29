@@ -87,13 +87,16 @@ type selfWaker struct {
 	// machine reported, because the error names the syscall and the syscall
 	// names the branch.
 	//
-	// Not reclaimed afterwards. Once the daemon is writing again the bridge
+	// Socket-failure surrender is not reclaimed afterwards. Once the daemon is writing again the bridge
 	// has nothing to retry with, and the fallback is correct rather than
 	// degraded: the daemon sends the same digest this route would have. A
 	// session whose socket recovers gets its claim back when its harness next
 	// spawns a bridge.
-	surrendered bool
-	surrenderFn func() // release the live daemon claims at the failure event
+	surrendered      bool
+	unknown          int // consecutive unknown no-write evaluations, across new arrivals
+	unknownSurrender bool
+	surrenderDone    bool   // the previous claim-release callback has completed
+	surrenderFn      func() // release the live daemon claims at the failure event
 	// deliverFn replaces the write, for the one branch no platform reaches the
 	// same way twice.
 	//
@@ -283,6 +286,9 @@ func (w *selfWaker) wake(notice string) error {
 	w.mu.Unlock()
 	recordWakePending(false, "")
 	err := w.send(notice)
+	if w.unknownExhausted(err, version) {
+		return err
+	}
 	if wakeNeedsRebuild(err) {
 		return err // no write attempted: the batch owner rebuilds its surviving arrivals
 	}
@@ -323,6 +329,9 @@ func (w *selfWaker) retryFailed(notice string, version uint64) {
 		offer = w.offerFn
 	}
 	err := w.sendUsing(notice, offer) // authenticated original-cause fence
+	if w.unknownExhausted(err, version) {
+		return
+	}
 	if wakeNeedsRebuild(err) {
 		// A membership change is not a second failed write. Keep this same
 		// original-cause retry, using the existing timer, until its cohort is
@@ -384,15 +393,20 @@ func (w *selfWaker) deliver(notice string) error {
 
 // surrender hands the session socket back to the daemon. See selfWaker.surrendered.
 func (w *selfWaker) surrender() {
+	w.surrenderFor(false)
+}
+
+func (w *selfWaker) surrenderFor(unknown bool) bool {
 	if w == nil {
-		return
+		return false
 	}
 	w.mu.Lock()
 	if w.surrendered {
 		w.mu.Unlock()
-		return
+		return false
 	}
 	w.surrendered = true
+	w.unknownSurrender = unknown
 	if w.timer != nil {
 		w.timer.Stop()
 	}
@@ -402,11 +416,16 @@ func (w *selfWaker) surrender() {
 	if fn != nil {
 		fn()
 	}
+	w.mu.Lock()
+	w.surrenderDone = true
+	w.mu.Unlock()
+	return true
 }
 
 // canReach reports whether this bridge still claims it can wake its own
 // session. Read by listenBody, which declares the claim, and by the watcher,
-// which closes its streams at surrender and never reclaims the route.
+// which closes its streams at surrender. Only an unknown-evidence surrender
+// can be requalified by a later completed verified native call.
 func (w *selfWaker) canReach() bool {
 	if w == nil {
 		return false

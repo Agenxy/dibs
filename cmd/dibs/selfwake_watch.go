@@ -114,7 +114,7 @@ type inboxStream struct {
 	refresh       bool   // daemon advertised non-consuming refresh; carried on upgrade
 	source        wakeDigestSource
 	connection    string
-	released      bool // prevents enqueue after explicit release
+	released      bool // prevents enqueue after release or surrender
 	nativeRefused bool // log a persistent native confirmation refusal once per stream
 }
 
@@ -211,7 +211,8 @@ func (iw *inboxWatcher) listenBody(st *inboxStream) []byte {
 	// lasts exactly as long as the stream, so a bridge that dies hands the
 	// socket route back with nothing to clean up.
 	// A surrendered bridge releases its named claims at the failure event and
-	// closes every subscription; it never reclaims the route on reconnect.
+	// closes every subscription; reconnect never reclaims the route. A later
+	// completed verified native call may requalify an unknown-evidence surrender.
 	if iw.sharedWaker().serves(st.session) {
 		meta[mcp.SelfWakeMetaKey] = true
 		meta[mcp.SelfWakeClaimMetaKey] = st.claim
@@ -288,6 +289,9 @@ func (iw *inboxWatcher) startFor(
 	waker := iw.sharedWaker()
 	session := streamSession()
 	if !waker.serves(session) {
+		if waker.unknownSuspended(session) {
+			return // retain only the qualified cursor for a later completed native call
+		}
 		iw.mu.Lock()
 		if prev := iw.streams[key]; prev != nil {
 			prev.cancel()

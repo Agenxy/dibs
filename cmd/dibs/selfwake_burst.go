@@ -60,7 +60,7 @@ func (iw *inboxWatcher) flushWakeBatch(waker *selfWaker) {
 		}
 	}
 	if err := waker.wake(strings.Join(lines, "\n")); err != nil {
-		if wakeNeedsRebuild(err) {
+		if wakeNeedsRebuild(err) && waker.canReach() {
 			iw.requeueWakeBatch(batch)
 		}
 		slog.Debug("could not put a batched notice into this session; keeping its cursor", "err", err)

@@ -60,6 +60,15 @@ existing batch/reconnect timers retry after evidence becomes readable, without
 a new event or registration; only a positive ownership/authority contradiction
 revokes qualification. A retained negative offer is settled before another
 refresh, so an un-settled reservation cannot silently spend the arrival.
+Eight consecutive unknown no-write evaluations exhaust that grace: the bridge
+surrenders its socket claims through the existing release path and logs one
+warning, without adding a timer. New mail does not reset this budget; a clear
+result does. Primary mail can then be presented by the ordinary Stop fallback.
+Companion mail remains unread, with an honest closed-route receipt: no fallback
+permission is transferred and primary hooks do not widen. Readable evidence or
+reconnect alone cannot reclaim the route. A later completed call from the same
+verified native caller can requalify its own companion stream through normal
+confirmation; socket-failure surrender remains non-reclaiming.
 
 Each stream, digest and offer authenticates its own mailbox. The one socket
 writer uses the verified physical host/session as the cohort reservation key.

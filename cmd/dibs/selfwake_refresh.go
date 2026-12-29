@@ -44,10 +44,7 @@ func (iw *inboxWatcher) markRefresh(key string) {
 func (iw *inboxWatcher) freshNotice(captured string) (string, error) {
 	iw.mu.Lock()
 	enabled := iw.refreshSupported
-	var sources []wakeDigestSource
-	for _, st := range iw.streams {
-		sources = append(sources, st.source)
-	}
+	sources := iw.wakeSourcesLocked()
 	iw.mu.Unlock()
 	if !enabled {
 		return captured, nil
@@ -88,10 +85,7 @@ func (iw *inboxWatcher) offerNoticeFor(captured string, retry bool) (string, fun
 	iw.mu.Lock()
 	offers := iw.offerSupported
 	batch := iw.batchSupported
-	var sources []wakeDigestSource
-	for _, st := range iw.streams {
-		sources = append(sources, st.source)
-	}
+	sources := iw.wakeSourcesLocked()
 	iw.mu.Unlock()
 	if !offers {
 		if retry {

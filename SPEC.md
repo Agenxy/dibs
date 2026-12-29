@@ -1871,6 +1871,11 @@ Unknown local evidence permits no write, but retains the stream, cursor and
 arrival for the existing batch/reconnect retry. Only positive contradictory
 evidence revokes qualification. A primary stream also needs its own admitted
 physical-writer claim: a current core token/session does not override takeover.
+After eight consecutive unknown no-write evaluations on existing batch/retry
+callbacks, the bridge surrenders its claims once and warns once. No timer or
+companion fallback permission is added. Primary Stop remains available;
+companion mail stays unread until its verified native caller completes a new
+call and requalifies delivery. Reconnect or readable files alone do not reclaim.
 
 Hooks remain primary-only. New unwritten actionable companion items are not
 covered by an earlier busy primary notice, and primary-turn evidence cannot

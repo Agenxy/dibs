@@ -113,6 +113,7 @@ func (b *bridgeBootstrap) noteNativeMailboxReply(call *bridgeCredentialCall, sen
 		route: call.route, physical: call.session, logical: o.logical, agent: o.id,
 		token: o.token, pid: os.Getpid(), started: bridgeStarted(),
 	}
+	b.watcher.resumeUnknownLocked(call.session)
 	b.watcher.mu.Unlock()
 	b.managedRoutes.Store(fmtNonceDigest(o.token), call.route)
 	if o.renew != nil {
@@ -198,10 +199,7 @@ func (st *inboxStream) confirmNativeRoute() bool {
 
 func (iw *inboxWatcher) nativeCurrent() error {
 	iw.mu.Lock()
-	var sources []wakeDigestSource
-	for _, st := range iw.streams {
-		sources = append(sources, st.source)
-	}
+	sources := iw.wakeSourcesLocked()
 	iw.mu.Unlock()
 	changed, unknown := false, false
 	for _, s := range sources {
@@ -234,20 +232,24 @@ func (iw *inboxWatcher) nativeFence() func() bool {
 	iw.mu.Lock()
 	streams := make(map[string]*inboxStream, len(iw.streams))
 	for key, st := range iw.streams {
-		streams[key] = st
+		if !st.released {
+			streams[key] = st
+		}
 	}
 	iw.mu.Unlock()
 	return func() bool {
 		iw.mu.Lock()
 		defer iw.mu.Unlock()
-		if len(streams) != len(iw.streams) {
-			return false
-		}
-		for key, st := range streams {
-			if st.released || iw.streams[key] != st {
+		active := 0
+		for key, st := range iw.streams {
+			if st.released {
+				continue
+			}
+			active++
+			if streams[key] != st {
 				return false
 			}
 		}
-		return true
+		return active == len(streams)
 	}
 }
