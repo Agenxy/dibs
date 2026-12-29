@@ -14,6 +14,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   mailbox after its socket route is lost, without exposing other mailboxes
   in the same physical session. The combined reply shares one 16 KiB limit
   and preserves each mailbox's seen-once credit across daemon restarts.
+- Bridge-managed Claude sessions can open the Dibs board and act from its panel without exposing the saved credential in the tool result.
 
 ## [0.0.57] - 2026-12-29
 
