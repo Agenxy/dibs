@@ -82,7 +82,7 @@ func (e *Engine) passiveMailboxExceptSocketPrompt(l *core.Agent, now time.Time, 
 	var updates, noticeKeys []string
 	for _, notice := range e.unseenNotices(l.ID) {
 		key := noticeKey(l.ID, notice.Serial)
-		if slices.Contains(offered.promptNotices, key) {
+		if len(offered.promptNotices) > 0 && slices.Contains(offered.promptNotices, restartNoticeKey(l.ID, notice)) {
 			continue
 		}
 		line := notice.Text

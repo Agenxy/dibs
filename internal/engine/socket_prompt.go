@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
@@ -20,6 +21,11 @@ type socketPromptEvidence struct {
 	identity, digest string
 	participants     int
 	credited         bool
+}
+
+type socketPromptMail struct {
+	serial, adopted uint64
+	full            bool
 }
 
 func newSocketPromptEvidence(text string, participants int) *socketPromptEvidence {
@@ -72,7 +78,34 @@ func (e *Engine) nativeSocketOfferCurrent(row *core.Agent, offer socketOffer, se
 		offer.session == session && now.Sub(offer.at) < socketBusyCeiling &&
 		e.socketEpochs[e.socketSessionKey(row)].id == offer.id && e.socketSessionHeld(row, session) &&
 		row.CreatedSerial == offer.created && row.CredentialGeneration == offer.generation &&
-		row.CurrentSession == offer.current && row.SessionID == offer.primary
+		row.CurrentSession == offer.current && row.SessionID == offer.primary && e.nativeSocketSelectionCurrent(row, offer)
+}
+
+func (e *Engine) nativeSocketSelectionCurrent(row *core.Agent, offer socketOffer) bool {
+	for _, item := range offer.promptMail {
+		m := e.state.Messages[item.serial]
+		if m == nil || m.To != row.ID || m.AdoptedAt != item.adopted {
+			return false
+		}
+	}
+	if len(offer.announcements) > 0 {
+		_, unacked := e.dueAnnouncements(row.ID)
+		for _, key := range offer.announcements {
+			if !slices.Contains(unacked, key) {
+				return false
+			}
+		}
+	}
+	if len(offer.promptNotices) == 0 {
+		return true
+	}
+	notices := e.unseenNotices(row.ID)
+	for _, key := range offer.promptNotices {
+		if !slices.ContainsFunc(notices, func(n notice) bool { return restartNoticeKey(row.ID, n) == key }) {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *Engine) completeSocketNoticeKeys(agent string, wanted map[string]bool, complete map[uint64]uint64) []string {
@@ -82,7 +115,7 @@ func (e *Engine) completeSocketNoticeKeys(agent string, wanted map[string]bool, 
 		// An outcome summary can point at a parent without including any of
 		// the individual updates. Credit only fully quoted outcome units.
 		if wanted[key] && (!n.ReadParent || n.Serial <= complete[n.Msg]) {
-			keys = append(keys, key)
+			keys = append(keys, restartNoticeKey(agent, n))
 		}
 	}
 	return keys
@@ -105,6 +138,6 @@ func (e *Engine) creditNativeSocketPrompt(match nativeSocketPrompt) {
 		// handoff delivery and outcome read watermarks.
 		e.markPresentation(row, "mail:", complete)
 		e.markPresentation(row, "announcement:", offer.announcements)
-		e.markNoticePresentation(row, offer.promptNotices)
+		e.markPresentation(row, "", offer.promptNotices)
 	}
 }

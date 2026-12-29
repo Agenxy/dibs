@@ -41,7 +41,11 @@ func (e *Engine) socketBatchPresentation(
 		}
 		mail, fyis := e.socketMailPresentation(a.ID, now, offer.mail, &budget)
 		offer.mail = presentedMailKeys(a.ID, fyis)
-		offer.promptMail = fyis
+		for _, item := range fyis {
+			offer.promptMail = append(offer.promptMail, socketPromptMail{
+				serial: item.serial, adopted: e.state.Messages[item.serial].AdoptedAt, full: item.full,
+			})
+		}
 		members = append(members, socketBatchMember{
 			agent: a, mail: mail, announced: announced, offer: offer,
 		})
