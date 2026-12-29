@@ -316,7 +316,7 @@ func (e *Engine) rearmHostWakes(host string, bridge *hostBridge) {
 			}
 			e.rearmJoinedAntigravityCheck(host, l)
 			if e.owedSince(l, bridge.since) {
-				e.rearmBlockingWake(l, now)
+				e.rearmBlockingWake(l)
 			}
 		}
 		e.startJoinedCodexTurnRecovery(host, bridge)

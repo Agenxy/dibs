@@ -59,7 +59,7 @@ func TestAFinishedRequestIsNamedOnceInThePromptDigest(t *testing.T) {
 		owner := e.state.Agents["owner"]
 		return core.Result{
 			"digest": e.passiveMailboxDigest(owner, time.Now()),
-			"write":  e.waiting(owner.ID, time.Now()),
+			"write":  e.waiting(owner.ID),
 		}
 	})
 	digest, _ := res["digest"].(string)

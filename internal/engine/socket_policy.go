@@ -103,7 +103,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 			continue
 		}
 		key := l.ID + "\x00" + strconv.FormatUint(m.Serial, 10)
-		if e.messagePresented(l.ID, m) || e.notifyPresented(l.ID, m) {
+		if e.messagePresented(l.ID, m) {
 			continue // once, even on reconnect's fresh=false path
 		}
 		if fresh && !wanted[key] {
@@ -135,16 +135,8 @@ func (e *Engine) socketActionableMessage(m *core.Message) bool {
 	return wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("message.sent", m, false))
 }
 
-// A complete bounded FYI presentation consumes it. An announcement spends its
-// initial wake and permits one later passive reminder; unconfirmed socket
-// writes carry no presentation evidence.
-func (e *Engine) notifyPresented(agent string, m *core.Message) bool {
-	if m.Type != core.MsgNotify {
-		return false
-	}
-	return m.FYIPresented() || e.messagePresented(agent, m)
-}
-
+// NotifyAnnouncedAt also records command acceptance, which proves only that
+// a notice was accepted by the harness. It cannot stand in for model context.
 func (e *Engine) messagePresented(agent string, m *core.Message) bool {
 	shown := e.hasPresentation(agent, "mail:"+noticeKey(agent, m.Serial))
 	// A later adoption must not inherit the prior recipient's presentation.

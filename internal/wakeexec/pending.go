@@ -16,11 +16,13 @@ type PendingStatus struct {
 	Unread, Questions, Approvals, Unacknowledged, Announcements, Updates PendingItems
 }
 
+// PendingItems counts the items in one category and samples three distinct serials.
 type PendingItems struct {
 	Count   int
 	Serials [3]uint64
 }
 
+// Add counts an item and records its serial if it fits the sample.
 func (g *PendingItems) Add(serial uint64) {
 	g.Count++
 	for i, shown := range g.Serials {
@@ -51,6 +53,7 @@ func (s *PendingStatus) groups() [len(pendingLabels)]PendingItems {
 	return [...]PendingItems{s.Unread, s.Questions, s.Approvals, s.Unacknowledged, s.Announcements, s.Updates}
 }
 
+// Count returns the total across all pending categories.
 func (s *PendingStatus) Count() int {
 	count := 0
 	for _, g := range s.groups() {
@@ -59,6 +62,7 @@ func (s *PendingStatus) Count() int {
 	return count
 }
 
+// AppendTo adds one status line if any items are pending.
 func (s *PendingStatus) AppendTo(text string) string {
 	if s == nil {
 		return text

@@ -31,7 +31,7 @@ func (e *Engine) socketBatchPresentation(
 		if !e.socketCanPresent(a, now) {
 			continue
 		}
-		announced, announcementKeys := e.socketAnnouncements(a.ID, now)
+		announced, announcementKeys := e.socketAnnouncements(a.ID)
 		offer := socketOffer{
 			canConfirm: e.socketLifecycle(a, now) == "idle",
 			mail:       e.unwrittenSocketKeys("mail:", e.wakeKeys(a.ID, now)), announcements: announcementKeys,
@@ -92,7 +92,7 @@ func (e *Engine) socketMailPresentation(
 	return e.mailPresentationForBudget(agent, now, wanted, budget)
 }
 
-func (e *Engine) socketAnnouncements(agent string, now time.Time) ([]string, []string) {
+func (e *Engine) socketAnnouncements(agent string) ([]string, []string) {
 	lines, keys := e.dueAnnouncements(agent)
 	var out, selected []string
 	for i, key := range keys {

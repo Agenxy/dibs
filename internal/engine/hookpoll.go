@@ -18,10 +18,8 @@ import (
 	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
-// AnnounceRetry is how often an unacknowledged announcement is put back in
-// front of an agent (SPEC-CHANNELS.md §7). Long enough that it does not read as
-// a stuck loop, short enough that a member who ignored it hears again within a
-// few turns.
+// AnnounceRetry is the minimum spacing between offers of an ask without
+// evidence that it reached the model.
 const AnnounceRetry = 120 * time.Second
 
 // strict drops the keys that are Dibs' own diagnosis rather than hook output,
@@ -423,11 +421,7 @@ func (e *Engine) HookPollFrom(
 			// probe for it used, so the probe passed while a spoofed Stop still
 			// worked.
 			digest := e.mailDigest(l.ID, agentMail, announced, modelNotices)
-			status := e.mailboxPendingStatus(l.ID, wake, announceKeys, noticeKeys)
-			if event == "SessionStart" {
-				status = e.mailboxPendingStatus(l.ID)
-			}
-			digest = status.AppendTo(digest)
+			digest = e.hookPendingStatus(event, l.ID, wake, announceKeys, noticeKeys).AppendTo(digest)
 			if err := e.recordHookFYIs(l, event, digest, fyis, now); err != nil {
 				return core.Result{"error": err}
 			}
@@ -580,16 +574,6 @@ func (e *Engine) pendingMail(agent string, now time.Time) []string {
 // future surface gets the quiet version unless it asks for the other one.
 func (e *Engine) mailLines(agent string, now time.Time, quote bool) []string {
 	return e.mailLinesFor(agent, now, quote, nil)
-}
-
-func (e *Engine) freshMailQuoted(agent string, now time.Time) []string {
-	budget := mailQuoteBudget
-	return e.freshMailQuotedBudget(agent, now, &budget)
-}
-
-func (e *Engine) freshMailQuotedBudget(agent string, now time.Time, budget *int) []string {
-	lines, _ := e.freshMailPresentation(agent, now, budget)
-	return lines
 }
 
 func (e *Engine) freshMailPresentation(agent string, now time.Time, budget *int) ([]string, []fyiPresentation) {
@@ -776,13 +760,13 @@ func hookDigestCounts(agent string, mail, announced, notices []string, updates i
 
 // An unrelated authenticated write can mention unseen mailbox activity once.
 // Its count is a pointer, so it does not constitute presentation of an item.
-func (e *Engine) waiting(agent string, now time.Time) string {
+func (e *Engine) waiting(agent string) string {
 	row := e.state.Agents[agent]
 	var hints []string
 	mail, announcements := 0, 0
 	for _, m := range e.state.Inbox(agent) {
 		key := "mail:" + noticeKey(agent, m.Serial)
-		if m.State != core.MsgStatePending || e.messagePresented(agent, m) || e.notifyPresented(agent, m) ||
+		if m.State != core.MsgStatePending || e.messagePresented(agent, m) ||
 			e.hasPresentation(agent, "hint:"+key) {
 			continue
 		}
@@ -1188,7 +1172,7 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 		}
 		key := agent + "\x00" + strconv.FormatUint(m.Serial, 10)
 		live[key] = true
-		if e.messagePresented(agent, m) || e.notifyPresented(agent, m) {
+		if e.messagePresented(agent, m) {
 			continue
 		}
 		last, seen := e.wokeFor[key]

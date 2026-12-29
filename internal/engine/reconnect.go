@@ -153,7 +153,7 @@ func (e *Engine) appReconnectTargets(key string, at time.Time) []reconnectTarget
 			e.remoteHostOf(agent) != "" || !e.hasReconnectMail(id) {
 			continue
 		}
-		if previous == key && !e.restartWakeOwed(agent, at) {
+		if previous == key && !e.restartWakeOwed(agent) {
 			continue
 		}
 		if previous == "" && len(e.freshCommandKeys(id, at)) == 0 {

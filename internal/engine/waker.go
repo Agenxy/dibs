@@ -365,10 +365,9 @@ func (e *Engine) rearmDeferredWakes() int {
 	if e.state == nil {
 		return 0
 	}
-	now := time.Now()
 	n := 0
 	for _, l := range e.state.Agents {
-		if e.rearmBlockingWake(l, now) {
+		if e.rearmBlockingWake(l) {
 			n++
 		}
 	}
@@ -377,8 +376,8 @@ func (e *Engine) rearmDeferredWakes() int {
 
 // On a reconnect, an unread question needs a wake only if its current
 // receiving session has no durable receipt. The recipient still owes a reply.
-func (e *Engine) rearmBlockingWake(l *core.Agent, now time.Time) bool {
-	if !e.hasBlockingMail(l.ID) || !e.restartWakeOwed(l, now) {
+func (e *Engine) rearmBlockingWake(l *core.Agent) bool {
+	if !e.hasBlockingMail(l.ID) || !e.restartWakeOwed(l) {
 		return false
 	}
 	e.retryWakeDecision(l.ID)
@@ -568,7 +567,7 @@ func (e *Engine) oldestBlocking(agent string) (kind, from string) {
 	var oldest *core.Message
 	for _, m := range e.wakeOrderedMail(agent) {
 		if (m.State != core.MsgStatePending && m.State != core.MsgStateDelivered) ||
-			!e.socketActionableMessage(m) || e.notifyPresented(agent, m) {
+			!e.socketActionableMessage(m) || e.messagePresented(agent, m) {
 			continue
 		}
 		oldest = m

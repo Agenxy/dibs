@@ -316,7 +316,7 @@ func (e *Engine) observeAntigravityHub(ctx context.Context, epoch string) {
 
 func (e *Engine) recoverAntigravityWake(l *core.Agent, previous, epoch string, now time.Time) {
 	if previous == epoch {
-		if !e.restartWakeOwed(l, now) {
+		if !e.restartWakeOwed(l) {
 			return
 		}
 	} else {

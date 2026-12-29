@@ -1133,7 +1133,7 @@ func (e *Engine) execWithReceipt(
 	// Everywhere else this reaches an agent whose harness has no hooks, or
 	// whose installed hooks cannot resolve it.
 	if actor != nil && !actor.Gone() && res != nil && op.Kind != core.OpAckBoard && op.MailboxSerials == nil {
-		if w := e.waiting(actor.ID, now); w != "" {
+		if w := e.waiting(actor.ID); w != "" {
 			res["waiting"] = w
 		}
 	}

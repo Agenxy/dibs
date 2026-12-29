@@ -70,7 +70,7 @@ func (e *Engine) markCommandKeysWritten(keys []string, l *core.Agent, queued boo
 			unread = append(unread, serial)
 		}
 		// A hook or read may already have presented the FYI while the command ran.
-		if m == nil || m.Type != core.MsgNotify || e.notifyPresented(l.ID, m) {
+		if m == nil || m.Type != core.MsgNotify || m.Consumed || e.messagePresented(l.ID, m) {
 			continue
 		}
 		if err := e.announceFYI(l, serial, time.Now()); err != nil {

@@ -458,7 +458,7 @@ func TestRestartWakeReceiptCannotCoverAnotherSessionOrMailbox(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e.restartWakes.items = map[string]restartWakeFence{key: tc.fence}
-			if got := e.restartWakeOwed(worker, now); got != tc.want {
+			if got := e.restartWakeOwed(worker); got != tc.want {
 				t.Fatalf("wake owed=%v, want %v for %s", got, tc.want, tc.name)
 			}
 		})

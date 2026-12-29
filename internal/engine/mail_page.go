@@ -391,7 +391,7 @@ func (e *Engine) mailCounts(agent string) core.Result {
 	fresh, seen, owed, other := 0, 0, 0, 0
 	for m := range e.activeInbox(agent) {
 		switch {
-		case m.Type == core.MsgNotify && e.notifyPresented(agent, m):
+		case m.Type == core.MsgNotify && e.messagePresented(agent, m):
 			seen++
 		case !e.messagePresented(agent, m):
 			fresh++
