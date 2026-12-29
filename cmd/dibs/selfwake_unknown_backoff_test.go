@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -20,17 +22,33 @@ import (
 )
 
 type unknownDaemonTransport struct {
+	mu    sync.Mutex
 	fault string
 	reads int
 }
 
+func (r *unknownDaemonTransport) setFault(fault string) {
+	r.mu.Lock()
+	r.fault = fault
+	r.mu.Unlock()
+}
+
+func (r *unknownDaemonTransport) readCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reads
+}
+
 func (r *unknownDaemonTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	r.mu.Lock()
 	r.reads++
-	if r.fault == "refused" {
+	fault := r.fault
+	r.mu.Unlock()
+	if fault == "refused" {
 		return nil, syscall.ECONNREFUSED
 	}
 	status := http.StatusOK
-	if r.fault == "503" {
+	if fault == "503" {
 		status = http.StatusServiceUnavailable
 	}
 	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(
@@ -39,7 +57,7 @@ func (r *unknownDaemonTransport) RoundTrip(*http.Request) (*http.Response, error
 
 // Exercise the real standing reader, refresh request and arrival batch under
 // virtual time. No subprocess or live board participates in this timing proof.
-func unknownBatchFixture(t *testing.T, companion bool) (*inboxWatcher, *inboxStream, *unknownDaemonTransport, string, []byte, *int) {
+func unknownBatchFixture(t *testing.T, companion bool) (*inboxWatcher, *inboxStream, *unknownDaemonTransport, string, []byte, *atomic.Int64) {
 	t.Helper()
 	home, dir := t.TempDir(), cliIPCProfile(t)
 	t.Setenv("HOME", home)
@@ -105,10 +123,10 @@ func unknownBatchFixture(t *testing.T, companion bool) (*inboxWatcher, *inboxStr
 		key: "target", token: token, session: physical, url: where.origin + "/mcp", client: client, native: proof,
 	}}
 	iw := &inboxWatcher{streams: map[string]*inboxStream{"target": st}, refreshSupported: true}
-	writes := new(int)
+	writes := new(atomic.Int64)
 	iw.waker = &selfWaker{
 		currentFn: iw.nativeCurrent, refreshFn: iw.freshNotice,
-		deliverFn: func(string) error { *writes++; return nil },
+		deliverFn: func(string) error { writes.Add(1); return nil },
 	}
 	if proof.standing(client) != nativeCurrent {
 		t.Fatal("setup: actual native standing is not current")
@@ -122,23 +140,24 @@ func TestSelfWakeDaemonOutageDoesNotSpendIdentityBudget(t *testing.T) {
 			t.Run(strconv.FormatBool(companion)+"/"+fault, func(t *testing.T) {
 				iw, st, transport, _, _, writes := unknownBatchFixture(t, companion)
 				synctest.Test(t, func(t *testing.T) {
-					transport.fault = fault
+					transport.setFault(fault)
 					iw.queueWake(st, nil, "waiting event", iw.waker)
 					<-time.After(7 * time.Minute)
 					synctest.Wait()
-					if transport.reads < selfWakeUnknownLimit {
-						t.Fatalf("setup: daemon fault was not exercised, reads=%d", transport.reads)
+					reads := transport.readCount()
+					if reads < selfWakeUnknownLimit {
+						t.Fatalf("setup: daemon fault was not exercised, reads=%d", reads)
 					}
-					if !iw.waker.canReach() || *writes != 0 {
+					if !iw.waker.canReach() || writes.Load() != 0 {
 						t.Fatal("daemon unavailability spent the native identity surrender budget")
 					}
-					if transport.reads <= selfWakeUnknownLimit {
+					if reads <= selfWakeUnknownLimit {
 						t.Fatal("setup: outage did not exceed the identity evaluation limit")
 					}
-					transport.fault = ""
+					transport.setFault("")
 					<-time.After(31 * time.Second)
 					synctest.Wait()
-					if *writes != 1 {
+					if writes.Load() != 1 {
 						t.Fatal("daemon recovery lost or duplicated the retained arrival")
 					}
 				})
@@ -158,7 +177,7 @@ func TestSelfWakeTenSecondSidecarRewriteKeepsArrival(t *testing.T) {
 				iw.queueWake(st, nil, "original waiting arrival", iw.waker)
 				<-time.After(10 * time.Second)
 				synctest.Wait()
-				if !iw.waker.canReach() || *writes != 0 {
+				if !iw.waker.canReach() || writes.Load() != 0 {
 					t.Fatal("a ten-second sidecar rewrite prematurely surrendered the native route")
 				}
 				if err := os.WriteFile(sidecar, original, 0o600); err != nil {
@@ -166,7 +185,7 @@ func TestSelfWakeTenSecondSidecarRewriteKeepsArrival(t *testing.T) {
 				}
 				<-time.After(31 * time.Second)
 				synctest.Wait()
-				if *writes != 1 {
+				if writes.Load() != 1 {
 					t.Fatal("sidecar recovery lost or duplicated the retained arrival")
 				}
 			})
@@ -181,16 +200,22 @@ func TestSelfWakePermanentUnknownUsesMinuteScaleExistingBatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		start := time.Now()
-		var surrenderedAt time.Duration
-		surrenders := 0
-		iw.waker.surrenderFn = func() { surrenders++; surrenderedAt = time.Since(start) }
+		var surrenderedAt, surrenders atomic.Int64
+		iw.waker.surrenderFn = func() { surrenders.Add(1); surrenderedAt.Store(int64(time.Since(start))) }
 		iw.queueWake(st, nil, "original waiting arrival", iw.waker)
 		<-time.After(2 * time.Minute)
 		synctest.Wait()
-		if surrenders != 1 || surrenderedAt < time.Minute || surrenderedAt > 2*time.Minute || *writes != 0 {
-			t.Fatalf("permanent unknown bound: count=%d delay=%s writes=%d", surrenders, surrenderedAt, *writes)
+		delay := time.Duration(surrenderedAt.Load())
+		if surrenders.Load() != 1 || delay < time.Minute || delay > 2*time.Minute || writes.Load() != 0 {
+			t.Fatalf("permanent unknown bound: count=%d delay=%s writes=%d", surrenders.Load(), delay, writes.Load())
 		}
-		if iw.waker.timer != nil || iw.burst != nil {
+		iw.waker.mu.Lock()
+		hasRetry := iw.waker.timer != nil
+		iw.waker.mu.Unlock()
+		iw.mu.Lock()
+		hasBatch := iw.burst != nil
+		iw.mu.Unlock()
+		if hasRetry || hasBatch {
 			t.Fatal("unknown surrender added or retained a retry timer")
 		}
 	})
@@ -205,14 +230,19 @@ func TestSelfWakeNewArrivalChecksEarlyWithoutResettingUnknown(t *testing.T) {
 		iw.queueWake(st, nil, "original waiting arrival", iw.waker)
 		<-time.After(40 * time.Second)
 		synctest.Wait()
+		iw.waker.mu.Lock()
 		before := iw.waker.unknown
+		iw.waker.mu.Unlock()
 		if before == 0 || !iw.waker.canReach() {
 			t.Fatal("setup: missing long unknown retry")
 		}
 		iw.queueWake(st, nil, "new arrival while still unreadable", iw.waker)
 		<-time.After(201 * time.Millisecond)
 		synctest.Wait()
-		if iw.waker.unknown <= before || *writes != 0 {
+		iw.waker.mu.Lock()
+		after := iw.waker.unknown
+		iw.waker.mu.Unlock()
+		if after <= before || writes.Load() != 0 {
 			t.Fatal("new mail reset the unknown budget or failed to trigger an early evaluation")
 		}
 		if err := os.WriteFile(sidecar, original, 0o600); err != nil {
@@ -221,12 +251,15 @@ func TestSelfWakeNewArrivalChecksEarlyWithoutResettingUnknown(t *testing.T) {
 		iw.queueWake(st, nil, "new arrival after evidence recovered", iw.waker)
 		<-time.After(201 * time.Millisecond)
 		synctest.Wait()
-		if *writes != 1 || iw.waker.unknown != 0 || iw.waker.rebuildDelay() != selfWakeBatchWindow {
+		iw.waker.mu.Lock()
+		unknown, delay := iw.waker.unknown, iw.waker.rebuildDelayLocked()
+		iw.waker.mu.Unlock()
+		if writes.Load() != 1 || unknown != 0 || delay != selfWakeBatchWindow {
 			t.Fatal("readable new arrival waited for the long retry or failed to reset pacing")
 		}
 		<-time.After(time.Minute)
 		synctest.Wait()
-		if *writes != 1 {
+		if writes.Load() != 1 {
 			t.Fatal("superseded long callback duplicated the early delivery")
 		}
 	})
