@@ -199,12 +199,8 @@ func nativeAnchoredSources(sources []wakeDigestSource) []wakeDigestSource {
 }
 
 func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error) {
-	switch s.native.standing(s.client) {
-	case nativeRevoked:
-		return "", "", nil
-	case nativeUnknown:
-		return "", "", errWakeIdentityUnknown
-	case nativeCurrent:
+	if standing := s.native.standing(s.client); standing != nativeCurrent {
+		return "", "", standing.withheld()
 	}
 	meta := map[string]any{"com.dibs/token": s.token, mcp.SessionMetaKey: s.session}
 	for k, v := range extra {
@@ -222,11 +218,7 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		err := fmt.Errorf("wake digest read: HTTP %d", resp.StatusCode)
-		if resp.StatusCode >= http.StatusInternalServerError {
-			err = s.unavailableRefresh(err)
-		}
-		return "", "", err
+		return "", "", s.refusedRefresh(resp.StatusCode)
 	}
 	var reply struct {
 		Result *struct {
@@ -270,11 +262,19 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 	return reply.Result.Contents[0].Text, id, nil
 }
 
+func (s wakeDigestSource) refusedRefresh(status int) error {
+	err := fmt.Errorf("wake digest read: HTTP %d", status)
+	if status >= http.StatusInternalServerError {
+		return s.unavailableRefresh(err)
+	}
+	return err
+}
+
 func (s wakeDigestSource) unavailableRefresh(err error) error {
 	if s.native != nil {
 		// No socket write was attempted. A transient daemon/authority read
 		// failure must retain the arrival, not spend its failed-write retry.
-		return fmt.Errorf("%w: %v", errWakeIdentityUnknown, err)
+		return fmt.Errorf("%w: %w", errWakeIdentityUnknown, err)
 	}
 	return err
 }

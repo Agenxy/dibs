@@ -24,6 +24,15 @@ const (
 	nativeRevoked
 )
 
+// withheld is why nothing may be read or written now. A revoked mailbox has
+// nothing left to say here; an unknown one keeps its arrival for later.
+func (n nativeEvidence) withheld() error {
+	if n == nativeUnknown {
+		return errWakeIdentityUnknown
+	}
+	return nil
+}
+
 // Unreadable or incomplete evidence grants no write, but cannot establish a
 // change of owner. Only a positive contradiction retires retained qualification.
 func (p *nativeMailboxProof) standing(client *http.Client) nativeEvidence {
