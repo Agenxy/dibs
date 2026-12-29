@@ -53,6 +53,9 @@ func newRecoveryCacheCLI(t *testing.T) *recoveryCacheCLI {
 	if err := os.WriteFile(filepath.Join(f.dir, "local.secret"), []byte(strings.Repeat("a", 64)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(f.dir, "node_id"), []byte("fixture-board\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	server := newLocalTestServer(t, f.dir, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/recovery-cache-status" {
 			http.NotFound(w, r)
@@ -60,7 +63,10 @@ func newRecoveryCacheCLI(t *testing.T) *recoveryCacheCLI {
 		}
 		f.queries.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"name": r.URL.Query().Get("name"), "open_seats": f.open.Load(), "closed_seats": 1, "older_bridges": nil})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"node": "fixture-board", "name": r.URL.Query().Get("name"),
+			"open_seats": f.open.Load(), "closed_seats": 1, "older_bridges": nil,
+		})
 	}))
 	config := "addr = " + fmt.Sprintf("%q", strings.TrimPrefix(server.URL, "http://")) + "\n"
 	if err := os.WriteFile(filepath.Join(f.dir, "dibs.toml"), []byte(config), 0o600); err != nil {
@@ -203,5 +209,62 @@ func TestRecoveryCacheCLIOpenSeatIsNotAnOfflineOverride(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Error("open-seat refusal changed credentials")
+	}
+}
+
+func TestRecoveryCacheCLIRestoreAddsMissingAndRefusesDifferences(t *testing.T) {
+	f := newRecoveryCacheCLI(t)
+	path := filepath.Join(f.dir, scopedNonceStore)
+	out, err := f.run(t, "--retire", "fixture-old", "--json")
+	if err != nil {
+		t.Fatalf("retirement needed for undo proof is unavailable: %v: %s", err, out)
+	}
+	var receipt struct {
+		Backup string `json:"backup"`
+	}
+	if err := json.Unmarshal(out, &receipt); err != nil || receipt.Backup == "" {
+		t.Fatal("no successful retirement recovery copy")
+	}
+	current, err := readNonceStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current["new-fixture-after-retirement"] = "fixture-new-saved-access"
+	writeNamedRecoveryCache(t, f.dir, scopedNonceStore, current)
+	if out, err := f.run(t, "--restore", receipt.Backup, "--json"); err != nil {
+		t.Fatalf("additive restore failed: %v: %s", err, out)
+	}
+	restored, err := readNonceStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range f.rows {
+		if restored[key] != value {
+			t.Error("additive restore lost an original row")
+		}
+	}
+	for key, value := range current {
+		if restored[key] != value {
+			t.Error("restore lost an intervening saved row or marker")
+		}
+	}
+	// A later accepted selection is not overwritten by historical undo.
+	key := canonicalNonceKey(f.project, f.scope) + "\x00choice"
+	restored[key] = "fixture-current-different-choice"
+	writeNamedRecoveryCache(t, f.dir, scopedNonceStore, restored)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err = f.run(t, "--restore", receipt.Backup, "--json")
+	if err == nil || !strings.Contains(string(out), "different value") {
+		t.Error("conflicting restore did not refuse instead of overwriting a later value")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Error("refused restore changed current credentials")
+	}
+	if _, err := os.Stat(receipt.Backup); err != nil {
+		t.Error("undo copy was deleted")
 	}
 }
