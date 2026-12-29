@@ -76,7 +76,7 @@ func (e *Engine) ConfirmNativeMailbox(ctx context.Context, token, logical string
 		if current == "" {
 			current = row.SessionID
 		}
-		if current != logical {
+		if current != logical && current != bridge.Session {
 			return core.Result{"ok": false}
 		}
 		hold, ok := e.nativeMailboxHolds[token]

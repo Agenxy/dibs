@@ -464,7 +464,8 @@ func (in bridgeCredentialInput) prepareAuthenticated(
 	}
 	switch {
 	case record.permitsExplicitToken(token):
-		return line, nil, nil
+		call.token, call.secondary = token, true
+		return encodeCredentialCall(line, in, call)
 	case token != "" && token != bridgeCredentialValue && !sameBridgeCredential(token, record.Token):
 		return nil, nil, credentialRefusal(line, "the supplied token differs from this bridge's credential",
 			"omit token, or use \""+bridgeCredentialValue+"\" with a cached schema")

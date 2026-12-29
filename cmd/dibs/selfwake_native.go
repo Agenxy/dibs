@@ -89,6 +89,26 @@ func (b *bridgeBootstrap) observeNativeMailbox(call *bridgeCredentialCall, next 
 			!call.route.profile.joined && call.route.profile.kind == localtransport.Local {
 			id, token := agentIDIn(reply), agentTokenIn(reply)
 			logical := argIn(sent, "session_id")
+			var renew *inboxStream
+			if toolNameOf(sent) != "register" && toolNameOf(sent) != "resume" {
+				// An already-qualified native mailbox can acquire its physical
+				// session through an ordinary authenticated check-in. Reconfirm
+				// the retained qualification, never manufacture one from a token.
+				var envelope struct {
+					Error  json.RawMessage `json:"error"`
+					Result struct {
+						IsError bool `json:"isError"`
+					} `json:"result"`
+				}
+				if json.Unmarshal(reply, &envelope) == nil && len(envelope.Error) == 0 && !envelope.Result.IsError {
+					b.watcher.mu.Lock()
+					if old := b.watcher.native[call.token]; old != nil {
+						id, token, logical = old.agent, old.token, old.logical
+						renew = b.watcher.streams[id]
+					}
+					b.watcher.mu.Unlock()
+				}
+			}
 			if id != "" && token != "" && logical != "" {
 				b.watcher.mu.Lock()
 				if b.watcher.native == nil {
@@ -98,6 +118,10 @@ func (b *bridgeBootstrap) observeNativeMailbox(call *bridgeCredentialCall, next 
 					logical: logical, agent: id, token: token, pid: os.Getpid(), started: bridgeStarted()}
 				b.watcher.mu.Unlock()
 				b.managedRoutes.Store(fmtNonceDigest(token), call.route)
+				if renew != nil {
+					s := renew.source
+					b.watcher.startFor(b.workerContext(), s.client, s.url, s.secret, id, token, 0)
+				}
 			}
 		}
 		if next != nil {

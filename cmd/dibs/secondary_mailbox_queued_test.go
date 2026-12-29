@@ -47,9 +47,16 @@ func TestSecondaryMailboxTakeoverDoesNotReuseTheOldBridgesQualification(t *testi
 	waitRecoverySelfWake(t, f, first)
 	waitRecoverySelfWake(t, f, second.id)
 	// Keep the original process alive. A second real bridge, not a label or
-	// PID setter, takes the native principal lane and opens only the primary.
+	// PID setter, is refused that occupied lane. After the old owner exits,
+	// it can acquire the lane but must qualify its own mailboxes afresh.
+	stopOriginal := f.stopAndReadStderr
 	f.startBridge(t, "", "", true)
-	initializeRefusedResumeBridge(t, f)
+	assertCustodyOpening(t, f.exchange("initialize", map[string]any{
+		"protocolVersion": "2025-11-25",
+		"clientInfo":      map[string]any{"name": "claude-code", "version": "2.1.353"},
+	}), false)
+	stopOriginal()
+	f.exchange("tools/list", nil) // the request boundary can now publish its own native lane
 	primary := custodyFixtureCall(t, f, "register", map[string]any{"name": "first-mailbox"})
 	if primary["agent_id"] != first {
 		t.Fatal("setup: takeover did not open the original primary")

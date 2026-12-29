@@ -309,7 +309,7 @@ func (iw *inboxWatcher) startFor(
 	// I serve" is the thing that changed, so it is the thing to compare.
 	// Found by the pre-release review, round sixty-eight.
 	prev := iw.streams[key]
-	if prev != nil && prev.token == token && prev.session == session {
+	if prev != nil && prev.token == token && prev.session == session && prev.source.native == iw.native[token] {
 		return
 	}
 	since := seed

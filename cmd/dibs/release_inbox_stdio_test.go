@@ -66,7 +66,7 @@ func TestStdioReleasesOnlyTheReplacedInboxWatch(t *testing.T) {
 	if oldID == targetID {
 		t.Fatal("setup: both registrations returned the same seat")
 	}
-	waitRecoverySelfWake(t, f, oldID)
+	waitSecondaryRouteClosed(t, f, oldID)
 	waitRecoverySelfWake(t, f, targetID)
 	lead := recoveryStdioOK(t, f.direct(t, "register", map[string]any{
 		"name": "lead", "nonce": "test-watch-lead", "session_id": "other-coordinator-session",

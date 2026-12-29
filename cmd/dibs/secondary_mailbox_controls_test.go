@@ -94,8 +94,20 @@ func TestSecondaryMailboxMoveAndRotationRevokeOldRoute(t *testing.T) {
 				assertCustodyCall(t, f.direct(t, "bind_session", map[string]any{"token": second.token,
 					"session_id": "01a10520-0000-7000-8000-000000000099"}), true)
 			case "rotate":
-				res := f.direct(t, "resume", map[string]any{"nonce": "synthetic-second-mailbox-recovery"})
-				if res["agent_id"] != second.id || res["token"] == nil || res["token"] == second.token {
+				// An ordinary same-activation resume is idempotent, not a
+				// rotation. Enter the actual private rotation RPC instead.
+				logical := (bridgeCredentialCall{session: recoveryFixtureThread}).secondarySession("second-mailbox")
+				wire := f.exchange(mcp.CredentialRotationMethod, map[string]any{
+					"agent_id": second.id, "token": second.token, "session_id": logical,
+					"new_token": strings.Repeat("b", 64), "new_nonce": strings.Repeat("c", 64), "expected_generation": 0,
+				})
+				var rotated struct {
+					Result struct {
+						Agent      string `json:"agent_id"`
+						Generation int    `json:"credential_generation"`
+					} `json:"result"`
+				}
+				if json.Unmarshal(wire, &rotated) != nil || rotated.Result.Agent != second.id || rotated.Result.Generation != 1 {
 					t.Fatal("setup: did not rotate the secondary credential")
 				}
 			case "stream-end":
