@@ -30,8 +30,10 @@ func (e *Engine) RecoveryCacheStatus(ctx context.Context, name string) (core.Res
 			}
 		}
 		olderCount := e.recoveryOlderBridges()
-		return core.Result{"node": e.state.NodeID, "name": name, "open_seats": open,
-			"closed_seats": closed, "older_bridges": olderCount}
+		return core.Result{
+			"node": e.state.NodeID, "name": name, "open_seats": open,
+			"closed_seats": closed, "older_bridges": olderCount,
+		}
 	})
 }
 
