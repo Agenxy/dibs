@@ -1348,11 +1348,10 @@ func TestARetriedWakeNamesTheWorkItIsFor(t *testing.T) {
 	l := bridgeAgent("stuck", "Codex", "019ffe52-0eaf-7f60-81cc-6ab1298d76ec")
 	st.Agents["stuck"] = l
 
-	// A handoff, which is neither a question nor from the agent that would have
-	// been guessed.
+	// An unseen handoff supplies the retry's type and sender.
 	st.Messages[9] = &core.Message{
 		Serial: 9, From: "dispatcher", To: "stuck",
-		Type: core.MsgHandoff, State: core.MsgStateDelivered,
+		Type: core.MsgHandoff, State: core.MsgStatePending,
 	}
 
 	kind, from := e.oldestBlocking("stuck")
@@ -1374,6 +1373,14 @@ func TestARetriedWakeNamesTheWorkItIsFor(t *testing.T) {
 		t.Errorf("the retried command runs %q. {type} and {from} are documented "+
 			"placeholders, and a command told `question` from nobody acts on the "+
 			"wrong thing", joined)
+	}
+
+	// Reading the handoff leaves it open for explicit acknowledgement, but
+	// it can no longer label a retry for another delivery.
+	st.Messages[9].State = core.MsgStateDelivered
+	st.Messages[9].DeliveredAt = 10
+	if kind, from := e.oldestBlocking("stuck"); kind != "notice" || from != "" {
+		t.Errorf("a shown but still open handoff supplied the retry reason: %q from %q", kind, from)
 	}
 
 	// A blocking notice is not mail and must not borrow a message's vocabulary.
