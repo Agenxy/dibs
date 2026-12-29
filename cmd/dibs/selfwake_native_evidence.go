@@ -137,13 +137,15 @@ func (p *nativeMailboxProof) custodyStanding(where bridgeCredentialRoute) native
 	if errors.Is(err, errCredentialBoardChanged) {
 		return nativeRevoked
 	}
-	if err != nil || record.Nonce == "" || record.Agent == "" {
+	if err != nil || record.Nonce == "" {
 		return nativeUnknown
 	}
+	// A rejected former primary can have no current agent/token while a
+	// separately opened explicit mailbox already has its own valid custody.
 	if sameBridgeCredential(record.Token, p.token) || record.Explicit[fmtNonceDigest(p.token)] == p.agent {
 		return nativeCurrent
 	}
-	if record.Token == "" {
+	if record.Agent == "" || record.Token == "" {
 		return nativeUnknown
 	}
 	return nativeRevoked
