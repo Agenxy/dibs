@@ -142,6 +142,7 @@ func newRecoveryStdioWithLimits(
 		t.Fatal(err)
 	}
 	eng := engine.New(core.NewState("recovery-host", limits), led, prober)
+	eng.SetRestartWakeFile(filepath.Join(dir, "wake-receipts.json"))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()
@@ -303,6 +304,7 @@ func newRecoveryStdioWithLimits(
 		ctx, cancel = context.WithCancel(context.Background())
 		done = make(chan struct{})
 		eng = engine.New(state, led, prober)
+		eng.SetRestartWakeFile(filepath.Join(dir, "wake-receipts.json"))
 		f.eng = eng
 		server = mcp.New(eng)
 		go func() { eng.Run(ctx); close(done) }()

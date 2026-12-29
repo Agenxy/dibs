@@ -4,10 +4,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
@@ -139,4 +141,72 @@ func secondaryMailboxSend(t *testing.T, f *recoveryStdio, sender any, to, body s
 	got := f.direct(t, "send", map[string]any{"token": sender, "to": to, "type": "question", "body": body})
 	assertCustodyCall(t, got, true)
 	return got
+}
+
+func TestSecondaryMailboxPresentationAndStatusStayScopedAcrossRestart(t *testing.T) {
+	f, first, second, sender, lines := secondaryMailboxFixture(t, true)
+	waitRecoverySelfWake(t, f, first)
+	waitRecoverySelfWake(t, f, second.id)
+	primary := savedRecoveryCredential(t, f, "first-mailbox")
+	if primary.Agent != first || primary.Token == "" {
+		t.Fatal("setup: missing primary mailbox credential")
+	}
+	hook := func(event string) {
+		t.Helper()
+		result := f.direct(t, "hook_poll", map[string]any{
+			"session_id": recoveryFixtureThread, "event": event, "stop_hook_active": true,
+		})
+		assertCustodyCall(t, result, true)
+	}
+	receive := func(body string) string {
+		t.Helper()
+		wire := collect(lines, 3, 1600*time.Millisecond)
+		if len(wire) != 2 || !strings.Contains(wire[0], `"type":"auth"`) ||
+			!strings.Contains(wire[1], `"type":"user"`) || !strings.Contains(wire[1], body) {
+			t.Fatalf("wanted one authenticated wake for %q, got %d frames", body, len(wire))
+		}
+		return wire[1]
+	}
+	confirm := func(token any) {
+		t.Helper()
+		hook("UserPromptSubmit")
+		got := f.direct(t, "update", map[string]any{"token": token, "description": "fixture handled the wake"})
+		assertCustodyCall(t, got, true)
+		if got["waiting"] != nil {
+			t.Fatalf("activity from the recipient did not confirm its own presentation: %v", got["waiting"])
+		}
+		hook("Stop")
+	}
+	hook("Stop")
+	primaryMail := secondaryMailboxSend(t, f, sender, first, "primary-only-pending")
+	receive("primary-only-pending")
+	confirm(primary.Token)
+
+	old := secondaryMailboxSend(t, f, sender, second.id, "companion-original")
+	receive("companion-original")
+	confirm(second.token)
+	fresh := secondaryMailboxSend(t, f, sender, second.id, "companion-new")
+	primarySerial := uint64(primaryMail["msg_serial"].(float64))
+	oldSerial := uint64(old["msg_serial"].(float64))
+	freshSerial := uint64(fresh["msg_serial"].(float64))
+	want := fmt.Sprintf("Pending: 2 unanswered questions (#%d, #%d).", oldSerial, freshSerial)
+	if got := receive("companion-new"); !strings.Contains(got, want) ||
+		strings.Contains(got, "companion-original") || strings.Contains(got, fmt.Sprintf("#%d", primarySerial)) {
+		t.Fatalf("companion wake must show only its new body and local pending status: %s", got)
+	}
+	confirm(second.token)
+	f.restartBoard()
+	waitRecoverySelfWake(t, f, first)
+	waitRecoverySelfWake(t, f, second.id)
+	if got := collect(lines, 1, 600*time.Millisecond); len(got) != 0 {
+		t.Fatal("daemon restart wrote another frame for the already presented mailbox")
+	}
+	post := secondaryMailboxSend(t, f, sender, second.id, "companion-after-restart")
+	postSerial := uint64(post["msg_serial"].(float64))
+	want = fmt.Sprintf("Pending: 3 unanswered questions (#%d, #%d, #%d).", oldSerial, freshSerial, postSerial)
+	if got := receive("companion-after-restart"); !strings.Contains(got, want) ||
+		strings.Contains(got, "companion-original") || strings.Contains(got, "companion-new") ||
+		strings.Contains(got, fmt.Sprintf("#%d", primarySerial)) {
+		t.Fatalf("after restart, companion wake must show only its new body and local status: %s", got)
+	}
 }
