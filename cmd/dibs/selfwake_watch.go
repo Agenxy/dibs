@@ -291,15 +291,7 @@ func (iw *inboxWatcher) startFor(
 	waker := iw.sharedWaker()
 	session := streamSession()
 	if !waker.serves(session) {
-		if waker.unknownSuspended(session) {
-			return // retain only the qualified cursor for a later completed native call
-		}
-		iw.mu.Lock()
-		if prev := iw.streams[key]; prev != nil {
-			prev.cancel()
-			delete(iw.streams, key)
-		}
-		iw.mu.Unlock()
+		iw.dropUnserved(waker, key, session)
 		return // no proof that this socket belongs to the session we serve
 	}
 	iw.mu.Lock()
@@ -354,6 +346,21 @@ func (iw *inboxWatcher) startFor(
 		recordNativeWakeStream(key, st.source.native)
 	}
 	go iw.run(sub, client, url, secret, st, waker)
+}
+
+// dropUnserved ends the stream of a session this bridge can't prove it serves.
+// A surrender for unknown identity keeps the qualified cursor, for a later
+// completed native call.
+func (iw *inboxWatcher) dropUnserved(waker *selfWaker, key, session string) {
+	if waker.unknownSuspended(session) {
+		return
+	}
+	iw.mu.Lock()
+	defer iw.mu.Unlock()
+	if prev := iw.streams[key]; prev != nil {
+		prev.cancel()
+		delete(iw.streams, key)
+	}
 }
 
 func (iw *inboxWatcher) run(
