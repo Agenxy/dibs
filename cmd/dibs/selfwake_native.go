@@ -115,7 +115,7 @@ func (s wakeDigestSource) confirmNative() bool {
 	}
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": "dibs-native-mailbox", "method": mcp.NativeMailboxMethod,
-		"params": map[string]any{"token": s.token, "logical_session": s.native.logical, "physical_session": s.native.physical},
+		"params": map[string]any{"token": s.token, "logical_session": s.native.logical},
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

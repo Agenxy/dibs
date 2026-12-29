@@ -125,6 +125,11 @@ func (b *bridgeBootstrap) exposesManagedCatalog() bool {
 }
 
 func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct{}) ([]byte, *http.Request, error) {
+	if methodOf(line) == mcp.NativeMailboxMethod {
+		b.out.line(credentialRefusal(line, "native mailbox confirmation is private to the managed bridge",
+			"use the normal Dibs tools; only a completed verified native lifecycle can qualify this route"))
+		return nil, nil, nil
+	}
 	if b.managed {
 		b.publishPrincipalLane(b.route)
 	}

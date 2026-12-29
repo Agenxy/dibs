@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/mcp"
 )
 
 func TestSecondaryMailboxCoalescesOnePhysicalBatch(t *testing.T) {
@@ -68,6 +70,14 @@ func TestSecondaryMailboxRejectsGenuineChildPrincipal(t *testing.T) {
 	}
 	if live, _ := f.eng.SelfWaking(id); live {
 		t.Fatal("unqualified child suppressed daemon delivery")
+	}
+	// Even a raw harness frame with a valid child token and copied scope
+	// cannot invoke the managed bridge's private confirmation control.
+	refused := f.exchange(mcp.NativeMailboxMethod, map[string]any{
+		"token": child["token"], "logical_session": "claude-child:copied-scope",
+	})
+	if !strings.Contains(string(refused), "private to the managed bridge") {
+		t.Fatal("a harness frame could manufacture native qualification through private control")
 	}
 	secondaryMailboxSend(t, f, sender, first, "parent-survives-child-refusal")
 	expectOneRecoveryWake(t, lines, "parent-survives-child-refusal")

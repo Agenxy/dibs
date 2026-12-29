@@ -64,15 +64,14 @@ func nativeMailboxContext(ctx context.Context, session string) context.Context {
 
 func (s *Server) confirmNativeMailbox(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
 	var p struct {
-		Token    string `json:"token"`
-		Logical  string `json:"logical_session"`
-		Physical string `json:"physical_session"`
+		Token   string `json:"token"`
+		Logical string `json:"logical_session"`
 	}
-	if json.Unmarshal(raw, &p) != nil || len(p.Token) > 1024 || len(p.Logical) > 1024 || len(p.Physical) > 128 {
+	if json.Unmarshal(raw, &p) != nil || len(p.Token) > 1024 || len(p.Logical) > 1024 {
 		return nil, &rpcError{Code: -32602, Message: "invalid native mailbox confirmation",
 			Data: hint("retry the private confirmation from the same verified native bridge")}
 	}
-	res, err := s.eng.ConfirmNativeMailbox(nativeMailboxContext(ctx, p.Physical), p.Token, p.Logical)
+	res, err := s.eng.ConfirmNativeMailbox(ctx, p.Token, p.Logical)
 	if err != nil {
 		return nil, rpcErrFrom(err)
 	}
