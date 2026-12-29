@@ -286,8 +286,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"dry_run": map[string]any{"type": "boolean", "description": "counts only"},
 				"fence":   b.str("preview fence"),
 				"release_source_watch": map[string]any{
-					"type": "boolean", "description": "release only the source inbox watch on this stdio bridge. " +
-						"Use the replacement credential and exact source ID, without dry_run or fence.",
+					"type": "boolean", "description": "close the source's inbox watch on this bridge; no dry_run or fence",
 				},
 			}, "token", "agent"),
 		},
