@@ -87,6 +87,7 @@ type recoveryStdio struct {
 	beforeSocketOffer  atomic.Pointer[func()]
 	stopAndReadStderr  func() string
 	cacheStatusAPI     atomic.Pointer[http.Handler]
+	nativeMailboxAPI   atomic.Pointer[http.Handler]
 }
 
 type recoveryResumeReply struct {
@@ -150,6 +151,10 @@ func newRecoveryStdioWithLimits(
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
+		if handler := f.nativeMailboxAPI.Load(); handler != nil && methodOf(b) == mcp.NativeMailboxMethod {
+			(*handler).ServeHTTP(w, r)
+			return
+		}
 		if bytes.Contains(b, []byte(`"com.dibs/socket_offer":true`)) {
 			if before := f.beforeSocketOffer.Swap(nil); before != nil {
 				(*before)()
