@@ -1871,6 +1871,11 @@ Unknown local evidence permits no write, but retains the stream, cursor and
 arrival for the existing batch/reconnect retry. Only positive contradictory
 evidence revokes qualification. A primary stream also needs its own admitted
 physical-writer claim: a current core token/session does not override takeover.
+An ordinary authenticated stream awaiting an exact session rebind may retain a
+pending assertion without suppression or mailbox standing. The recorded rebind
+activates it only with the same token, incarnation, credential generation,
+host, live request and peer/owner standing; an intervening move or newer native
+owner invalidates it. This derived subscription state needs no timer or new call.
 Existing batch/retry callbacks back off from 200 ms to at most 30 seconds.
 After ten unknown identity evaluations and at least one minute (about 111 seconds
 without new arrivals), the bridge surrenders its claims once and warns once.

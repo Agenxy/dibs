@@ -193,7 +193,7 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 
 	var lines <-chan string
 	if optIn {
-		lines = attachJoinedClaudeSelfWake(t, ctx, eng, "relay", relay, hub, secret)
+		lines = attachJoinedClaudeSelfWake(t, ctx, eng, "relay", relay, hub, secret, mode == "rebind")
 	}
 	writeJoinedClaudeEvidence(t, optIn)
 	if lateSeat {
@@ -237,6 +237,18 @@ func runJoinedClaudeDesktop(t *testing.T, mode string) {
 		Body: "private ask only for the intended target",
 	})
 	close(ready)
+	if mode == "rebind" {
+		for {
+			if own, session := eng.SelfWaking("relay"); own && session == joinedClaudeRelay {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("joined Claude rebind did not activate its pending socket claim")
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
 	if !optIn {
 		select {
 		case n := <-feed:
@@ -378,7 +390,7 @@ func writeJoinedClaudeFixture(t *testing.T, path string, value map[string]any) {
 }
 
 func attachJoinedClaudeSelfWake(t *testing.T, ctx context.Context, eng *engine.Engine,
-	agent, relay string, hub *httptest.Server, secret string,
+	agent, relay string, hub *httptest.Server, secret string, pending ...bool,
 ) <-chan string {
 	t.Helper()
 	sock := sockPath(t)
@@ -392,6 +404,14 @@ func attachJoinedClaudeSelfWake(t *testing.T, ctx context.Context, eng *engine.E
 	var watcher inboxWatcher
 	watcher.start(ctx, hub.Client(), hub.URL+"/mcp", secret, relay)
 	for {
+		if len(pending) > 0 && pending[0] {
+			if watcher.sinceOf(relay) != 0 {
+				if own, _ := eng.SelfWaking(agent); own {
+					t.Fatal("a not-yet-current joined stream suppressed the daemon before rebind")
+				}
+				return lines
+			}
+		}
 		if own, session := eng.SelfWaking(agent); own && session == joinedClaudeRelay {
 			return lines
 		}

@@ -200,7 +200,7 @@ func (e *Engine) waitingForJoinedClaudeRelay(target *core.Agent) bool {
 		// During rebind an attached claim can name the next CLI id. This
 		// defers human contact until the observation, but cannot route a wake.
 		self, _ := e.SelfWaking(l.ID)
-		if !self && !e.hasWakeRoute(l) {
+		if !self && !e.hasWakeRoute(l) && !e.pendingJoinedSelfWake(l) {
 			continue
 		}
 		if _, known := e.joinedClaudeEvidence(l); !known {
