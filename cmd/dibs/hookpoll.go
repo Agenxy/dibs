@@ -68,6 +68,9 @@ import (
 // object followed by garbage was "JSON", which the Codex review of this
 // change caught. What the harness wrote is one object and nothing after it.
 func hookPoll(args []string) error {
+	if len(args) == 1 && args[0] == "--claude-plugin" {
+		return claudeHookPoll(os.Stdin)
+	}
 	out, err := hookPollOutput(os.Stdin, sessionStartPoll(args))
 	if err != nil {
 		return fmt.Errorf("hook-poll: %w", err)
