@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -57,8 +56,9 @@ func TestAFinishedRequestIsNamedOnceInThePromptDigest(t *testing.T) {
 	}
 	res, _ := e.query(ctx, func() core.Result {
 		owner := e.state.Agents["owner"]
+		view := e.passiveHookOutput(owner, "UserPromptSubmit", false)
 		return core.Result{
-			"digest": e.passiveMailboxDigest(owner, time.Now()),
+			"digest": fmtResult(view),
 			"write":  e.waiting(owner.ID),
 		}
 	})

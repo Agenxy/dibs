@@ -84,17 +84,6 @@ func resultFitsFYIPresentation(res core.Result) bool {
 	return err == nil && len(raw) <= fyiResultBytes
 }
 
-func (e *Engine) recordHookFYIs(
-	l *core.Agent, event, digest string, shown []fyiPresentation, now time.Time,
-) error {
-	preview := core.Result{}
-	addDelivery(preview, event, digest)
-	if !resultFitsFYIPresentation(preview) {
-		return nil
-	}
-	return e.recordFYIPresentation(l, shown, now)
-}
-
 func (e *Engine) presentMailboxFYIs(res core.Result, l *core.Agent, p mailPage, now time.Time) error {
 	if !resultFitsFYIPresentation(res) {
 		return nil

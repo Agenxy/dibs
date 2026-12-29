@@ -393,8 +393,7 @@ func (e *Engine) HookPollFrom(
 		// Computed, not consumed. The wake is only spent below, if this event
 		// is one that can actually carry it. See wakeKeys.
 		now := time.Now()
-		wake := presentedMailKeys(l.ID, fyis)
-		fresh, blocked := hookWakeTerms(len(wake), len(announced), noticesCount,
+		fresh, blocked := hookWakeTerms(len(fyis), len(announced), noticesCount,
 			waiting, e.somebodyIsWaiting(l.ID))
 		fresh, blocked = e.hookDeliveryCauses(l, event, now, fresh, blocked)
 		if e.deliverToModel(event, fresh, blocked, stopActive) {
@@ -420,13 +419,15 @@ func (e *Engine) HookPollFrom(
 			// the marking only on events that cannot deliver, which is what the
 			// probe for it used, so the probe passed while a spoofed Stop still
 			// worked.
-			digest := e.mailDigest(l.ID, agentMail, announced, modelNotices)
-			digest = e.hookPendingStatus(event, l.ID, wake, announceKeys, noticeKeys).AppendTo(digest)
-			if err := e.recordHookFYIs(l, event, digest, fyis, now); err != nil {
+			view := hookPresentation{
+				text: e.mailDigest(l.ID, agentMail, announced, modelNotices), mail: fyis,
+				notices: noticeKeys, announcements: announceKeys, outcomes: outcomeThrough,
+			}
+			if err := e.presentHook(out, event, l, view, now); err != nil {
 				return core.Result{"error": err}
 			}
-			return e.deliverHookDigest(out, event, strict, l, digest,
-				wake, announceKeys, noticeKeys, outcomeThrough, now)
+			e.noteDeliveringHook(l, event, now)
+			return e.hookOutput(out, strict, event)
 		}
 		return e.deferredHookOutput(l, event, strict)
 	})
@@ -449,24 +450,6 @@ func (e *Engine) noteDeliveringHook(l *core.Agent, event string, now time.Time) 
 		delete(e.hookBoardTurns, l.ID)
 		e.noteSocketBusy(l, now) // this Stop blocked; the turn continues
 	}
-}
-
-func (e *Engine) deliverHookDigest(
-	out core.Result, event string, strict bool, l *core.Agent, digest string,
-	wake, announceKeys, noticeKeys []string,
-	through map[uint64]uint64, now time.Time,
-) core.Result {
-	e.markWoken(wake, now)
-	addDelivery(out, event, digest)
-	if err := e.consumeOutcomes(l.ID, through, now); err != nil {
-		return core.Result{"error": err}
-	}
-	e.markNoticePresentation(l, noticeKeys)
-	e.markInformationalNoticesDelivered(event, l.ID, noticeKeys)
-	e.markPresentation(l, "mail:", wake)
-	e.markPresentation(l, "announcement:", announceKeys)
-	e.noteDeliveringHook(l, event, now)
-	return e.hookOutput(out, strict, event)
 }
 
 // AdoptSession attaches a harness session to an agent that has none.
