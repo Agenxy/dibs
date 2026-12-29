@@ -190,7 +190,8 @@ func (e *Engine) wakesFor(ev core.Event, l *core.Agent) bool {
 	}
 	_, _, requiresAction := situationalNotice(ev)
 	if ev.Type == "announcement.pending" {
-		requiresAction = len(e.state.Unacked(l.ID)) > 0
+		_, unseen := e.dueAnnouncements(l.ID)
+		requiresAction = len(unseen) > 0
 	}
 	return wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake(ev.Type, m, requiresAction))
 }
@@ -1757,7 +1758,7 @@ func (e *Engine) wakePresentation(l *core.Agent, fresh bool) (string, map[uint64
 	} else {
 		mail = e.mailLinesForBudget(l.ID, now, nil, &budget)
 	}
-	announced, _ := e.dueAnnouncements(l.ID, now)
+	announced, _ := e.dueAnnouncements(l.ID)
 	notices, noticeKeys, through := e.dueNoticeLinesBudget(l.ID, now, &budget)
 	if len(mail) == 0 && len(announced) == 0 && len(notices) == 0 {
 		return "", nil, nil

@@ -36,7 +36,8 @@ func (e *Engine) hasUnwrittenSocketCause(l *core.Agent, now time.Time) bool {
 
 func (e *Engine) hasUnwrittenSocketAnnouncement(agent string) bool {
 	for _, a := range e.state.Unacked(agent) {
-		if !e.socketWritten["announcement:"+noticeKey(agent, a.Serial)] {
+		key := "announcement:" + noticeKey(agent, a.Serial)
+		if !e.socketWritten[key] && !e.hasPresentation(agent, key) {
 			return true
 		}
 	}

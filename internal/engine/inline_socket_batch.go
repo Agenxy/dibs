@@ -92,7 +92,7 @@ func (e *Engine) socketMailPresentation(
 }
 
 func (e *Engine) socketAnnouncements(agent string, now time.Time) ([]string, []string) {
-	lines, keys := e.dueAnnouncements(agent, now)
+	lines, keys := e.dueAnnouncements(agent)
 	var out, selected []string
 	for i, key := range keys {
 		if !e.socketWritten["announcement:"+key] {

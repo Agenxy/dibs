@@ -88,12 +88,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 	if l.Retired() || e.WakePolicy() == WakeNone {
 		return false
 	}
-	// A required acknowledgment is an outstanding obligation. Use the same
-	// due-announcement cadence as the delivering hook, without spending it.
-	if !fresh && len(e.state.Unacked(l.ID)) > 0 {
-		return true
-	}
-	due, _ := e.dueAnnouncements(l.ID, now)
+	due, _ := e.dueAnnouncements(l.ID)
 	if wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("announcement.pending", nil, len(due) > 0)) {
 		return true
 	}
@@ -294,10 +289,15 @@ func (e *Engine) wakeAnnouncementEvent(ev core.Event) {
 	if ev.Type != "agent.announce" {
 		return
 	}
+	announcement := e.state.Announcements[ev.Serial]
+	if announcement == nil {
+		return
+	}
 	for _, id := range sortedAgentIDs(e.state) {
 		l := e.state.Agents[id]
-		if !l.Retired() && len(e.state.Unacked(id)) > 0 {
-			e.coalesceEventWake(core.Event{Type: "announcement.pending", To: id})
+		if !l.Retired() && announcement.Required[id] && !announcement.Acked[id] &&
+			!e.hasPresentation(id, "announcement:"+noticeKey(id, ev.Serial)) {
+			e.coalesceEventWake(core.Event{Type: "announcement.pending", To: id, Serial: ev.Serial})
 		}
 	}
 }

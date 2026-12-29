@@ -62,7 +62,8 @@ func (e *Engine) socketMailVersion(l *core.Agent, now time.Time) uint64 {
 		}
 	}
 	for _, a := range e.state.Unacked(l.ID) {
-		if !e.socketWritten["announcement:"+noticeKey(l.ID, a.Serial)] {
+		key := "announcement:" + noticeKey(l.ID, a.Serial)
+		if !e.socketWritten[key] && !e.hasPresentation(l.ID, key) {
 			version = max(version, a.Serial)
 		}
 	}

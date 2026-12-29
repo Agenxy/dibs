@@ -168,14 +168,13 @@ func restartNoticeKey(agent string, n notice) string {
 
 func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, announcements []string) {
 	e.markPresentation(l, "mail:", mail)
+	e.markPresentation(l, "announcement:", announcements)
 	if e.restartWakes.saves == nil {
 		return
 	}
 	var keys []string
-	for kind, items := range map[string][]string{"notice:": notices, "announcement:": announcements} {
-		for _, item := range items {
-			keys = append(keys, kind+item)
-		}
+	for _, item := range notices {
+		keys = append(keys, "notice:"+item)
 	}
 	e.rememberRestartWake(l, keys, "")
 }
@@ -219,7 +218,7 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 			return true
 		}
 	}
-	_, keys := e.dueAnnouncements(l.ID, now)
+	_, keys := e.dueAnnouncements(l.ID)
 	for _, key := range keys {
 		if unsent("announcement:" + key) {
 			return true

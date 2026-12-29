@@ -364,7 +364,7 @@ func (e *Engine) HookPollFrom(
 		// The agent's own copy carries the mail; `mail` above is metadata only.
 		quoteBudget := mailQuoteBudget
 		agentMail, fyis := e.freshMailPresentation(l.ID, time.Now(), &quoteBudget)
-		announced, announceKeys := e.dueAnnouncements(l.ID, time.Now())
+		announced, announceKeys := e.dueAnnouncements(l.ID)
 		// Things done TO this agent that it cannot have inferred: admitted by a
 		// director, promoted from a queue, evicted. Silent until now: an agent
 		// told "awaiting_director" had no way to learn the wait had ended.
@@ -458,7 +458,6 @@ func (e *Engine) deliverHookDigest(
 	through map[uint64]uint64, now time.Time,
 ) core.Result {
 	e.markWoken(wake, now)
-	e.markAnnounced(announceKeys, now)
 	e.markNoticePresentation(noticeKeys, now)
 	addDelivery(out, event, digest)
 	if err := e.consumeOutcomes(l.ID, through, now); err != nil {
@@ -688,26 +687,12 @@ const mailQuoteBudget = 1600
 // digest and leave nine others pointing at themselves.
 const mailQuoteEach = 4000
 
-// dueAnnouncements lists unacknowledged announcements that are due for another
-// showing, WITHOUT recording that they were shown. markAnnounced does that.
-//
-// Throttled to AnnounceRetry. Without it the reminder rides EVERY hook the
-// harness fires, for a busy agent, every turn, and an announcement repeated
-// every turn is indistinguishable from a stuck loop. Repeating it is the point;
-// repeating it constantly destroys the signal that makes it worth reading.
-//
-// THE BUDGET THIS STOPPED SPENDING. It recorded the send here, and HookPoll
-// calls it long before deliverToModel decides whether this event may carry
-// anything. UserPromptSubmit never spends freshness; Stop with stop_hook_active never
-// delivers; WakeNone never delivers. Each of those still burned a retry, and
-// five spaced-out non-delivering polls exhaust the budget, after which the
-// sweep marks the announcement unacked and it drops out of the open-announcement
-// pull path having never once been shown to the agent. The same split the wake
-// path already needed, found in the same review, one function along.
-func (e *Engine) dueAnnouncements(agent string, now time.Time) (out []string, keys []string) {
+// An announcement is eligible until it has been presented. It remains
+// unacknowledged and readable until the agent acknowledges it.
+func (e *Engine) dueAnnouncements(agent string) (out []string, keys []string) {
 	for _, a := range e.state.Unacked(agent) {
 		key := agent + "\x00" + strconv.FormatUint(a.Serial, 10)
-		if last, ok := e.announceSent[key]; ok && now.Sub(last) < AnnounceRetry {
+		if e.hasPresentation(agent, "announcement:"+key) {
 			continue
 		}
 		// Same rule as pendingMail: an unauthenticated caller learns THAT
@@ -1557,13 +1542,4 @@ func unresolvedSession(hint, event string) core.Result {
 	return core.Result{"hookSpecificOutput": map[string]any{
 		"hookEventName": hookEvent(event), "additionalContext": hint,
 	}}
-}
-
-// markAnnounced records that these announcements were shown, and spends one
-// retry each. Called only where a digest was really delivered.
-func (e *Engine) markAnnounced(keys []string, now time.Time) {
-	for _, k := range keys {
-		e.announceSent[k] = now
-		e.announceTries[k]++
-	}
 }

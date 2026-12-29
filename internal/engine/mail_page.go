@@ -383,6 +383,7 @@ func (e *Engine) completeInboxPage(res core.Result, l *core.Agent, p mailPage, n
 	e.refreshMailboxReceipts(res, l, p)
 	res["serial"] = e.state.Serial
 	e.noteSenderMailboxPoll(l, now)
+	e.presentAnnouncementView(l, res)
 	return res
 }
 

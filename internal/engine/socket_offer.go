@@ -166,7 +166,6 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 			continue
 		}
 		e.markWoken(o.mail, o.at)
-		e.markAnnounced(o.announcements, o.at)
 		e.markNoticePresentation(o.notices, o.at)
 		if err := e.recordFYIPresentation(row, o.fyis, false, now); err != nil {
 			panic(err)

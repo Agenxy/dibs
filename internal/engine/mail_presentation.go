@@ -42,3 +42,16 @@ func presentedMailKeys(agent string, items []fyiPresentation) []string {
 	}
 	return keys
 }
+
+// Use only the announcements included in the returned view.
+func (e *Engine) presentAnnouncementView(row *core.Agent, result core.Result) {
+	announcements, _ := result["announcements"].([]core.Result)
+	var keys []string
+	for _, item := range announcements {
+		serial, _ := item["serial"].(uint64)
+		if serial != 0 {
+			keys = append(keys, noticeKey(row.ID, serial))
+		}
+	}
+	e.markPresentation(row, "announcement:", keys)
+}

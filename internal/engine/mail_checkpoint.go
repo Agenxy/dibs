@@ -70,6 +70,7 @@ func (e *Engine) completeMailboxCheckpoint(
 		e.refreshMailboxReceipts(res, actor, *page)
 		res["serial"] = e.state.Serial
 		e.noteSenderMailboxPoll(actor, now)
+		e.presentAnnouncementView(actor, res)
 	}
 	return nil
 }
