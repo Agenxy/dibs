@@ -55,13 +55,19 @@ Refresh, write-boundary fencing and offer settlement exclude revoked members;
 bounded notices name the mailboxes they actually contain. Neither one token nor
 one primary hook grants another mailbox's text. A local release during refresh
 invalidates the captured cohort before it can be written.
+Surviving original arrivals are rebuilt through the same batch window, even
+without another mail event; a no-write membership change spends no socket
+failure retry. Failed-batch receipts remain attached to each live participant,
+so releasing the first member cannot discard another member's original-cause
+fence or authorize an unrelated retry.
 
 Hooks remain primary-only in this change. They must not mark unseen companion
 mail delivered or announced. An earlier busy primary notice cannot suppress a
 new actionable companion item: the primary hook cannot carry it later. Exact
 written-item deduplication still applies, and primary-turn evidence does not
-consume a companion offer in another mailbox. `seat_status.session_route` describes durable
-session reattachment, not whether this ephemeral companion delivery exists.
+consume a companion offer in another mailbox. `seat_status.session_route`
+describes durable session reattachment, not whether this ephemeral companion
+delivery exists.
 The send receipt must not claim an available bridge route when its standing
 cannot deliver. Older bridges retain their old behavior, except that a new
 daemon refuses their mismatched claims and gives an honest receipt.
