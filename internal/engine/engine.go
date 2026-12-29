@@ -163,9 +163,6 @@ type Engine struct {
 	// digest explicitly grants it. So each message wakes once. Only a question
 	// or request that nothing proves the agent saw is offered again.
 	wokeFor map[string]time.Time
-	// stopShown holds the messages a Stop digest carried into the agent's
-	// context, keyed the same way. See markShownAtStop.
-	stopShown map[string]bool
 	// announceTries counts how many times each reminder has been shown, keyed
 	// the same way. Ephemeral for the same reason: it is delivery bookkeeping,
 	// and the decision it feeds is recorded in the sweep op.
@@ -367,7 +364,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 		hookAlive:    map[string]time.Time{},
 		turnEnded:    map[string]time.Time{},
 		announceSent: map[string]time.Time{}, announceTries: map[string]int{},
-		wokeFor: map[string]time.Time{}, stopShown: map[string]bool{}, hinted: map[string]time.Time{},
+		wokeFor: map[string]time.Time{}, hinted: map[string]time.Time{},
 		reminded:   map[string]time.Time{},
 		humanRoles: map[string]bool{},
 		human:      humanState{legacyNonce: humanNonce()},

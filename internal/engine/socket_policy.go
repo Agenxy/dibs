@@ -108,7 +108,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 			continue
 		}
 		key := l.ID + "\x00" + strconv.FormatUint(m.Serial, 10)
-		if e.notifyPresented(l.ID, m) {
+		if e.messagePresented(l.ID, m) || e.notifyPresented(l.ID, m) {
 			continue // once, even on reconnect's fresh=false path
 		}
 		if fresh && !wanted[key] {
@@ -152,7 +152,7 @@ func (e *Engine) notifyPresented(agent string, m *core.Message) bool {
 }
 
 func (e *Engine) messagePresented(agent string, m *core.Message) bool {
-	_, shown := e.wokeFor[agent+"\x00"+strconv.FormatUint(m.Serial, 10)]
+	shown := e.hasPresentation(agent, "mail:"+noticeKey(agent, m.Serial))
 	// A later adoption must not inherit the prior recipient's presentation.
 	deliveredHere := m.State == core.MsgStateDelivered && m.DeliveredAt >= m.AdoptedAt
 	return deliveredHere || shown

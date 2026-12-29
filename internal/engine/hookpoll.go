@@ -395,7 +395,7 @@ func (e *Engine) HookPollFrom(
 		// Computed, not consumed. The wake is only spent below, if this event
 		// is one that can actually carry it. See wakeKeys.
 		now := time.Now()
-		wake := e.wakeKeys(l.ID, now)
+		wake := presentedMailKeys(l.ID, fyis)
 		fresh, blocked := hookWakeTerms(len(wake), len(announced), noticesCount,
 			waiting, e.somebodyIsWaiting(l.ID))
 		fresh, blocked = e.hookDeliveryCauses(l, event, now, fresh, blocked)
@@ -458,7 +458,6 @@ func (e *Engine) deliverHookDigest(
 	through map[uint64]uint64, now time.Time,
 ) core.Result {
 	e.markWoken(wake, now)
-	e.markShownAtStop(event, wake)
 	e.markAnnounced(announceKeys, now)
 	e.markNoticePresentation(noticeKeys, now)
 	addDelivery(out, event, digest)
@@ -632,9 +631,7 @@ func (e *Engine) mailPresentationForBudget(
 		}
 		line, complete := e.mailPresentationLine(m, now, budget)
 		out = append(out, line)
-		if m.Type == core.MsgNotify || m.Type == core.MsgHandoff {
-			shown = append(shown, fyiPresentation{serial: m.Serial, full: complete})
-		}
+		shown = append(shown, fyiPresentation{serial: m.Serial, full: complete})
 	}
 	return out, shown
 }
@@ -1274,7 +1271,7 @@ func (e *Engine) somebodyIsWaiting(agent string) bool {
 		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
 			continue
 		}
-		if m.Expecting() || m.Type == core.MsgHandoff {
+		if !e.messagePresented(agent, m) && (m.Expecting() || m.Type == core.MsgHandoff) {
 			return true
 		}
 	}
@@ -1309,7 +1306,7 @@ type wakeState struct {
 //
 // A question or request is no exception once the agent has seen it: Dibs is a
 // messenger, and following up is the agent's own business. Only one that was
-// offered without proof that it was seen is tried again. See markShownAtStop.
+// offered without proof that it was seen is tried again. See messagePresented.
 func (e *Engine) freshForWake(agent string, now time.Time) bool {
 	keys := e.wakeKeys(agent, now)
 	e.markWoken(keys, now)
@@ -1340,14 +1337,14 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 		}
 		key := agent + "\x00" + strconv.FormatUint(m.Serial, 10)
 		live[key] = true
-		if e.notifyPresented(agent, m) {
-			continue // raw delivered FYIs stay readable, without buying another turn
+		if e.messagePresented(agent, m) || e.notifyPresented(agent, m) {
+			continue
 		}
 		last, seen := e.wokeFor[key]
 		switch {
 		case !seen:
 			// Never announced to this agent: this is the arrival.
-		case m.Expecting() && !e.stopShown[key] && now.Sub(last) >= AnnounceRetry:
+		case m.Expecting() && now.Sub(last) >= AnnounceRetry:
 			// Offered, with no proof that the agent ever saw it.
 		default:
 			continue
@@ -1360,7 +1357,6 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 	for key := range e.wokeFor {
 		if !live[key] && strings.HasPrefix(key, agent+"\x00") {
 			delete(e.wokeFor, key)
-			delete(e.stopShown, key)
 		}
 	}
 	return keys

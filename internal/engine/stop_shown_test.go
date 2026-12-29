@@ -95,3 +95,52 @@ func TestAnUnseenWakeKeepsItsShortRetry(t *testing.T) {
 		at = at.Add(AnnounceRetry)
 	}
 }
+
+// Each authenticated inbox surface and a real blocking Stop can present the
+// question. A daemon restart must preserve that observation without answering it.
+func TestPresentedQuestionStaysQuietAfterRestart(t *testing.T) {
+	for _, surface := range []string{"Stop", "inbox", "check_in", "read_mail"} {
+		t.Run(surface, func(t *testing.T) {
+			board := newWakeRestartBoard(t)
+			e, ctx, stop := board.start(t, nil)
+			worker := contactReplayDo(t, e, ctx, &core.Op{
+				Kind: core.OpRegister, Name: "worker", SessionID: "sess-worker",
+			})["token"].(string)
+			sender := registerAgent(t, e, "sender")
+			serial := contactReplayDo(t, e, ctx, &core.Op{
+				Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgQuestion, Body: "already shown",
+			})["msg_serial"].(uint64)
+			var got core.Result
+			var err error
+			switch surface {
+			case "Stop":
+				if !strings.Contains(stopReason(t, e, "worker"), "already shown") {
+					t.Fatal("setup: question was not shown at Stop")
+				}
+			case "inbox":
+				got, err = e.InboxPage(ctx, worker, "", 0)
+			case "check_in":
+				got, err = e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: worker, MailboxPage: true})
+			case "read_mail":
+				got, err = e.ReadMail(ctx, worker, serial, true)
+			}
+			if surface != "Stop" && (err != nil || !strings.Contains(fmtResult(got), "already shown")) {
+				t.Fatalf("setup: %s did not show the question: %v", surface, err)
+			}
+			stop()
+
+			e, ctx, _ = board.start(t, nil)
+			if got := stopReason(t, e, "worker"); got != "" {
+				t.Fatalf("restart repeated a question already seen through %s: %q", surface, got)
+			}
+			mail, err := e.InboxPage(ctx, worker, "", 0)
+			if err != nil || !strings.Contains(fmtResult(mail), "already shown") {
+				t.Fatal("seen question was removed from the requested inbox")
+			}
+			askThroughEngine(t, e, sender, "worker", "new question")
+			if got := stopReason(t, e, "worker"); !strings.Contains(got, "new question") || strings.Contains(got, "already shown") {
+				t.Fatalf("expected just the new body after restart: %q", got)
+			}
+		})
+	}
+}

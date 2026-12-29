@@ -41,7 +41,7 @@ func (e *Engine) socketBatchPresentation(
 			wanted[key] = true
 		}
 		mail, fyis := e.socketMailPresentation(a.ID, now, offer.mail, &budget)
-		offer.fyis = fyis
+		offer.mail, offer.fyis = presentedMailKeys(a.ID, fyis), fyis
 		members = append(members, socketBatchMember{
 			agent: a, mail: mail, announced: announced, offer: offer,
 		})
