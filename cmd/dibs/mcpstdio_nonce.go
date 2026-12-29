@@ -60,12 +60,15 @@ const (
 	// sufficient. The next lock holder removes it if a writer was interrupted.
 	scopedNoncePending = ".nonces-scoped-pending"
 	legacyNoncePending = ".nonces-legacy-pending"
-	// Allow existing recovery material to remain readable. New writes after
-	// compaction must fit this budget without discarding protected credentials.
+	// Existing material remains readable. New writes after compaction must
+	// fit this budget without discarding protected credentials.
 	scopedNonceWriteBudget = 160 << 20
 )
 
-var errScopedNonceWriteBudget = errors.New("scoped recovery cache write budget exceeded")
+var (
+	nonceStoreWriteLimit      = scopedNonceWriteBudget
+	errScopedNonceWriteBudget = errors.New("scoped recovery cache write budget exceeded")
+)
 
 // rememberedNonce returns the nonce this harness last used for `name` in this
 // project, or "".
@@ -202,8 +205,8 @@ func writeNonces(path string, all map[string]string) error {
 	if err != nil {
 		return err
 	}
-	if scoped && len(b) > scopedNonceWriteBudget {
-		return fmt.Errorf("%w (%d MiB)", errScopedNonceWriteBudget, scopedNonceWriteBudget>>20)
+	if scoped && len(b) > nonceStoreWriteLimit {
+		return fmt.Errorf("%w (%d bytes)", errScopedNonceWriteBudget, nonceStoreWriteLimit)
 	}
 	// 0600: this is a credential. The directory is the daemon's own, already
 	// holding the local secret and the ledger key.
