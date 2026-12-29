@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, board relocation finishes before the background display-name
+  lookup can start, so its child cannot retain the board lock during a
+  relocation crash and delay the next startup.
+
 ## [0.0.57] - 2026-12-29
 
 ### Fixed
