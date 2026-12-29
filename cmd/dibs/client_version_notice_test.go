@@ -158,11 +158,14 @@ func TestClientDriftHookProcess(t *testing.T) {
 	if err := hookPoll([]string{"--claude-plugin"}); err != nil {
 		t.Fatal(err)
 	}
+	os.Exit(0)
 }
 
 func TestClaudeSessionStartAddsVersionContextBeforeRegister(t *testing.T) {
 	fixtureVersionDaemon(t)
 	f := newRecoveryStdioWithBuild(t, "", testVersionDaemonBuild)
+	t.Setenv("HOME", f.dir)
+	writeCustodySession(t, f.dir, recoveryFixtureThread)
 	for _, version := range []string{"0.0.9", testVersionDaemonBuild} {
 		t.Run(version, func(t *testing.T) {
 			fixtureClaudeInstall(t, f.dir, version)
@@ -173,7 +176,7 @@ func TestClaudeSessionStartAddsVersionContextBeforeRegister(t *testing.T) {
 				"DIBS_HOST_ID=recovery-host", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
 				"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(),
 			}
-			cmd.Stdin = strings.NewReader(`{"session_id":"client-drift-start","hook_event_name":"SessionStart"}`)
+			cmd.Stdin = strings.NewReader(`{"session_id":"` + recoveryFixtureThread + `","hook_event_name":"SessionStart"}`)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("setup: SessionStart hook did not run: %v: %s", err, out)
@@ -184,7 +187,7 @@ func TestClaudeSessionStartAddsVersionContextBeforeRegister(t *testing.T) {
 					Context string `json:"additionalContext"`
 				} `json:"hookSpecificOutput"`
 			}
-			if err := json.NewDecoder(strings.NewReader(string(out))).Decode(&result); err != nil {
+			if err := json.Unmarshal(out, &result); len(out) != 0 && err != nil {
 				t.Fatalf("setup: SessionStart hook output was not JSON: %v", err)
 			}
 			got := strings.Contains(result.Hook.Context, "claude plugin update dibs@dibs")
@@ -220,6 +223,8 @@ func TestShippedClaudePluginIsCurrentWithAheadOfReleaseDaemon(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRecoveryStdioWithBuild(t, "", build.Version)
+			t.Setenv("HOME", f.dir)
+			writeCustodySession(t, f.dir, recoveryFixtureThread)
 			fixtureClaudeInstall(t, f.dir, tc.version)
 			hello := f.exchange("server/discover", map[string]any{"clientInfo": map[string]any{"name": "claude-code"}})
 			if got := strings.Contains(string(hello), "Dibs client version is behind"); got != tc.warn {
@@ -232,7 +237,7 @@ func TestShippedClaudePluginIsCurrentWithAheadOfReleaseDaemon(t *testing.T) {
 				"DIBS_HOST_ID=recovery-host", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
 				"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(),
 			}
-			cmd.Stdin = strings.NewReader(`{"session_id":"source-current","hook_event_name":"SessionStart"}`)
+			cmd.Stdin = strings.NewReader(`{"session_id":"` + recoveryFixtureThread + `","hook_event_name":"SessionStart"}`)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("hook setup: %v: %s", err, out)
