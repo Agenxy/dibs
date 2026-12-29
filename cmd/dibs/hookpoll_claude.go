@@ -123,7 +123,8 @@ func callClaudeHook(ctx context.Context, where bridgeCredentialRoute, in claudeH
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024+1024)).Decode(&reply); err != nil || len(reply.Error) != 0 {
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 16*1024+1024))
+	if decoder.Decode(&reply) != nil || len(reply.Error) != 0 {
 		return nil
 	}
 	if reply.Result["error"] != nil {
