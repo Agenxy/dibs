@@ -13,6 +13,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when both watches belong to its own stdio bridge. Recovery previews explain
   which connection holds the watch and require a full idle window after it
   closes.
+- An open question or request no longer extends a turn every two minutes.
+  Reminders at the end of a turn now come after two minutes, one hour, six
+  hours and then once a day, and say that they are reminders. New mail still
+  arrives at once.
 
 ## [0.0.56] - 2026-12-28
 

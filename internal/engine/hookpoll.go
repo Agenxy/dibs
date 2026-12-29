@@ -462,10 +462,15 @@ func (e *Engine) deliverHookDigest(
 	wake, announceKeys, noticeKeys []string,
 	through map[uint64]uint64, now time.Time,
 ) core.Result {
+	reminder := len(announceKeys) == 0 && len(noticeKeys) == 0 && e.allShownAtStop(wake)
 	e.markWoken(wake, now)
+	e.markShownAtStop(event, wake)
 	e.markAnnounced(announceKeys, now)
 	e.markNoticePresentation(noticeKeys, now)
 	addDelivery(out, event, digest)
+	if reminder {
+		markStopReminder(out)
+	}
 	if err := e.consumeOutcomes(l.ID, through, now); err != nil {
 		return core.Result{"error": err}
 	}
@@ -1353,7 +1358,7 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 		switch {
 		case !seen:
 			// Never announced to this agent: this is the arrival.
-		case m.Expecting() && now.Sub(last) >= AnnounceRetry:
+		case m.Expecting() && now.Sub(last) >= stopReminderAfter(e.stopShown[key]):
 			// Somebody is still blocked, and the deadline is still running.
 		default:
 			continue
@@ -1366,6 +1371,7 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 	for key := range e.wokeFor {
 		if !live[key] && strings.HasPrefix(key, agent+"\x00") {
 			delete(e.wokeFor, key)
+			delete(e.stopShown, key)
 		}
 	}
 	return keys
