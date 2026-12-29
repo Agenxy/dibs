@@ -68,7 +68,19 @@ func TestSocketAndStopSharePresentationOnlyAfterTurnEvidence(t *testing.T) {
 				return got
 			}
 			if order == "mid-turn held socket then Stop" {
-				if _, err := e.HookPoll(ctx, sid, "UserPromptSubmit", "", false, false); err != nil {
+				// A normal prompt would already present the unseen question.
+				// A rejected authenticated read establishes activity without
+				// returning any mailbox item.
+				if _, err := e.SpaceRead(ctx, "tok-worker", "missing-space", 1); err == nil {
+					t.Fatal("setup: nonexistent space unexpectedly existed")
+				}
+				if _, err := e.query(ctx, func() core.Result {
+					row := e.state.Agents["worker"]
+					if e.socketLifecycle(row, time.Now()) != "busy" || e.messagePresented(row.ID, e.state.Messages[serial]) {
+						t.Error("setup: the session must be busy with the question still unseen")
+					}
+					return nil
+				}); err != nil {
 					t.Fatal(err)
 				}
 			}

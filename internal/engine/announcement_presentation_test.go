@@ -57,9 +57,12 @@ func TestAnAnnouncementIsPresentedOnceAndStillNeedsAnAck(t *testing.T) {
 				t.Fatalf("seeing the announcement discharged its acknowledgement: %v / %v", mail, err)
 			}
 			fresh := publish("new announcement after restart")
-			if got := stopReason(t, e, "worker"); !strings.Contains(got, fmt.Sprintf("#%d", fresh)) ||
-				strings.Contains(got, fmt.Sprintf("#%d", old)) {
-				t.Fatalf("only the new announcement should be shown: %q", got)
+			reason := stopReason(t, e, "worker")
+			items, status, _ := strings.Cut(reason, "\nPending: ")
+			wantStatus := fmt.Sprintf("2 unacknowledged announcements (#%d, #%d).", old, fresh)
+			if !strings.Contains(items, fmt.Sprintf("#%d ", fresh)) ||
+				strings.Contains(items, fmt.Sprintf("#%d ", old)) || status != wantStatus {
+				t.Fatalf("only the new announcement should be shown, with both in status: %q", reason)
 			}
 		})
 	}
