@@ -52,7 +52,7 @@ func (w *selfWaker) unknownExhausted(err error, version uint64) bool {
 	w.mu.Unlock()
 	if exhausted && w.surrenderFor(true) {
 		slog.Warn("native identity stayed unknown; giving the session socket back",
-			"evaluations", selfWakeUnknownLimit,
+			"identity_evaluation_limit", selfWakeUnknownLimit,
 			"hint", "inspect the native sidecar, board authority and saved custody; "+
 				"the bridge will not reclaim this route without a completed verified native call")
 	}

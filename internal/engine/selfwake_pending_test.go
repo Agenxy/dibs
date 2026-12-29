@@ -49,7 +49,7 @@ func TestPendingSelfWakeRebindKeepsCredentialAndOwnerFences(t *testing.T) {
 				t.Helper()
 				res, err := e.query(ctx, func() core.Result {
 					return core.Result{"ok": e.saveClaudeBinding(e.state.Agents["worker"], harnessenv.SessionProcess{
-						Session: session, PID: process.PID, Start: procinfo.Stamp(process.Start),
+						Session: session, PID: process.PID, Start: process.Start.UnixMilli(),
 					})}
 				})
 				if err != nil || res["ok"] != true {
@@ -98,6 +98,9 @@ func TestPendingSelfWakeRebindKeepsCredentialAndOwnerFences(t *testing.T) {
 			_, held = e.SelfWakeStanding(streamCtx, token, restartClaudeNew, "pending", "", true)
 			if held != (mode == "current") {
 				t.Fatalf("pending claim did not respect %s at rebind: held=%t", mode, held)
+			}
+			if own, _ := e.SelfWaking("worker"); own != (mode == "current") {
+				t.Fatalf("pending claim changed suppression despite %s: held=%t", mode, own)
 			}
 			if mode == "current" {
 				if _, wrongPeer := e.SelfWakeStanding(WithSelfWakePeer(ctx, "different-peer"), token,

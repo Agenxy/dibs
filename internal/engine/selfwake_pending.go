@@ -80,3 +80,24 @@ func (e *Engine) selfWakeOwnerFor(row *core.Agent, session string) string {
 	}
 	return e.selfWakeOwners[host+"\x00"+session]
 }
+
+// A pending assertion is not delivery. It can only defer the existing first
+// host-observation decision while a capable host bridge is connected. Its
+// normal observation response (including unknown) or probe timeout ends that
+// wait; losing the host bridge cannot park human contact indefinitely.
+func (e *Engine) pendingJoinedSelfWake(row *core.Agent) bool {
+	e.pruneSelfWakeBindings()
+	e.hostWakes.mu.Lock()
+	bridge := e.hostWakes.bridges[e.remoteHostOf(row)]
+	capable := bridge != nil && bridge.claudeObservation
+	e.hostWakes.mu.Unlock()
+	if !capable {
+		return false
+	}
+	for _, b := range e.selfWakeBindings {
+		if b.pending && b.agent == row.ID {
+			return true
+		}
+	}
+	return false
+}

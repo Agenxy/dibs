@@ -120,6 +120,9 @@ lifetime and physical peer/owner before activating it. An intervening move,
 credential replacement, closed stream or newer native owner invalidates it.
 This event-driven activation needs no timer or agent call; the same stream's
 digest remains gated by its current standing before and after activation.
+A valid pending joined stream can defer the existing first host-observation
+contact decision, not deliver mail. An unknown reply, the existing probe timeout
+or a disconnected host bridge ends that wait; it adds no timer or fallback route.
 
 ## Focused proof boundaries
 
