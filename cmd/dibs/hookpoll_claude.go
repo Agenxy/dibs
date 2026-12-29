@@ -119,5 +119,20 @@ func callClaudeHook(ctx context.Context, where bridgeCredentialRoute, in claudeH
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 16*1024+1024)).Decode(&reply) != nil || len(reply.Error) != 0 {
 		return nil
 	}
+	if in.Event == "SessionStart" {
+		if info, ok := olderClaudePlugin(resp.Header.Get(mcp.DaemonBuildHeader)); ok {
+			if reply.Result == nil {
+				reply.Result = core.Result{}
+			}
+			candidate := core.Result{}
+			for key, value := range reply.Result {
+				candidate[key] = value
+			}
+			addVersionHookContext(candidate, clientVersionNotice{DaemonBuild: resp.Header.Get(mcp.DaemonBuildHeader), Clients: []behindClient{info}})
+			if raw, err := json.Marshal(candidate); err == nil && len(raw) < 16*1024 {
+				reply.Result = candidate
+			}
+		}
+	}
 	return reply.Result
 }

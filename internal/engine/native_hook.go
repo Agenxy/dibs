@@ -52,12 +52,10 @@ func (e *Engine) PrepareNativeHook(
 		now := time.Now()
 		for _, row := range rows {
 			view := e.nativeHookView(row, event, now)
-			if view.text != "" {
-				plan.views = append(plan.views, nativeHookView{
-					agent: row.ID, token: row.Token, created: row.CreatedSerial, generation: row.CredentialGeneration,
-					current: row.CurrentSession, primary: row.SessionID, view: view,
-				})
-			}
+			plan.views = append(plan.views, nativeHookView{
+				agent: row.ID, token: row.Token, created: row.CreatedSerial, generation: row.CredentialGeneration,
+				current: row.CurrentSession, primary: row.SessionID, view: view,
+			})
 		}
 		plan.output = e.boundNativeHook(plan)
 		return nil
@@ -66,7 +64,7 @@ func (e *Engine) PrepareNativeHook(
 }
 
 func (e *Engine) nativeHookRows(session, host string, saved NativeHookCustody) []*core.Agent {
-	var rows []*core.Agent
+	rows := []*core.Agent{}
 	primary := e.state.AgentForHookOn(session, "", host)
 	if primary != nil && primary.SessionIsCurrent(session) && !primary.Retired() {
 		rows = append(rows, primary)
@@ -109,12 +107,15 @@ func (e *Engine) nativeHookView(row *core.Agent, event string, now time.Time) ho
 	}
 }
 
-func nativeHookOutput(plan *NativeHookPlan) core.Result {
+func (e *Engine) nativeHookOutput(plan *NativeHookPlan) core.Result {
 	out := core.Result{}
 	var text []string
 	for _, item := range plan.views {
 		if item.view.text != "" {
-			text = append(text, "Dibs mailbox "+item.agent+":\n"+item.view.text)
+			view := item.view
+			status := e.hookPendingStatus(plan.event, item.agent, presentedMailKeys(item.agent, view.mail),
+				view.announcements, view.notices)
+			text = append(text, "Dibs mailbox "+item.agent+":\n"+status.AppendTo(view.text))
 		}
 	}
 	if len(text) != 0 {
@@ -124,7 +125,7 @@ func nativeHookOutput(plan *NativeHookPlan) core.Result {
 }
 
 func (e *Engine) boundNativeHook(plan *NativeHookPlan) core.Result {
-	out := nativeHookOutput(plan)
+	out := e.nativeHookOutput(plan)
 	if resultFitsFYIPresentation(out) {
 		return out
 	}
@@ -138,7 +139,7 @@ func (e *Engine) boundNativeHook(plan *NativeHookPlan) core.Result {
 		view.notices = view.notices[:min(8, len(view.notices))]
 		item.view = e.hookPointerView(item.agent, view)
 	}
-	out = nativeHookOutput(plan)
+	out = e.nativeHookOutput(plan)
 	if !resultFitsFYIPresentation(out) {
 		return nil // never credit a result a harness cannot receive inline
 	}
@@ -163,9 +164,19 @@ func (e *Engine) PresentNativeHook(ctx context.Context, plan *NativeHookPlan) (c
 		now := time.Now()
 		for _, item := range plan.views {
 			row := e.state.Agents[item.agent]
+			e.noteHookAlive(row)
+			e.notePromptFrom(row.ID, plan.event)
+			if row.SessionIsCurrent(plan.session) {
+				e.noteTurnState(row, plan.session, plan.event)
+				e.noteBoardHook(row, plan.session, plan.event)
+			}
+			if item.view.text == "" {
+				continue
+			}
 			if err := e.creditHookPresentation(row, plan.event, item.view, now); err != nil {
 				return core.Result{"error": err}
 			}
+			e.noteDeliveringHook(row, plan.event, now)
 		}
 		return plan.output
 	})

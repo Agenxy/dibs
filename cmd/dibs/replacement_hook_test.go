@@ -6,6 +6,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,8 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/mcp"
+	"github.com/agenxy/dibs/internal/plugins"
 	"github.com/agenxy/dibs/internal/procexec"
 )
 
@@ -33,12 +37,23 @@ func TestReplacementHookProcess(t *testing.T) {
 // the installed hook never calls.
 func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event string) map[string]any {
 	t.Helper()
+	return replacementFixtureHookCommand(t, f, session, event, "", "")
+}
+
+func replacementFixtureHookCommand(t *testing.T, f *recoveryStdio, session, event, command, binDir string) map[string]any {
+	t.Helper()
 	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestReplacementHookProcess$")
+	if command != "" {
+		// Execute the shipped hook definition itself, including the existing
+		// shell wrapper. This Go fixture authors no replacement shell script.
+		cmd = procexec.Command(t.Context(), "/bin/sh", "-c", command)
+	}
 	cmd.Env = []string{
 		"DIBS_TEST_REPLACEMENT_HOOK=1", "HOME=" + f.dir, "USERPROFILE=" + f.dir,
 		"DIBS_DIR=" + f.dir, "DIBS_ADDR=" + strings.TrimPrefix(f.srv.URL, "http://"),
 		"DIBS_HOST_ID=recovery-host", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
 		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(),
+		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
 	body, err := json.Marshal(map[string]any{
 		"session_id": session, "hook_event_name": event, "stop_hook_active": true,
@@ -62,6 +77,49 @@ func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event strin
 		t.Fatal("combined native hook exceeded the shared 16 KiB limit")
 	}
 	return result
+}
+
+func TestInstalledClaudeMailboxHooksEndToEnd(t *testing.T) {
+	if !localtransport.Supported() {
+		t.Skip("verified Unix credentials")
+	}
+	plugin, ok := plugins.For("claude-code")
+	if !ok {
+		t.Fatal("setup: no shipped Claude plugin")
+	}
+	var definition struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Type, Command string }
+		}
+	}
+	if err := json.Unmarshal([]byte(plugin.Files["hooks/hooks.json"]), &definition); err != nil {
+		t.Fatal(err)
+	}
+	bin := buildProductionBridge(t)
+	f, _ := nativeMailboxFixture(t, false)
+	seat := custodyFixtureCall(t, f, "register", map[string]any{"name": "installed-hook-seat"})
+	sender := f.direct(t, "register", map[string]any{"name": "installed-hook-sender", "nonce": "synthetic-installed-hook-sender"})
+	id, ok := seat["agent_id"].(string)
+	if !ok || sender["token"] == nil {
+		t.Fatal("setup: missing actual mailboxes")
+	}
+	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop"} {
+		entries := definition.Hooks[event]
+		if len(entries) == 0 || len(entries[0].Hooks) != 1 || entries[0].Hooks[0].Type != "command" {
+			t.Fatalf("installed %s definition never enters the verified command hook", event)
+		}
+		mail := secondaryMailboxSend(t, f, sender["token"], id, "installed-hook-"+event)
+		start := time.Now()
+		got := replacementFixtureHookCommand(t, f, recoveryFixtureThread, event, entries[0].Hooks[0].Command, filepath.Dir(bin))
+		t.Logf("installed %s native command elapsed=%s", event, time.Since(start))
+		if !strings.Contains(string(marshalFixtureResult(t, got)), fmt.Sprintf("#%.0f", mail["msg_serial"])) {
+			t.Fatalf("installed %s definition did not deliver real mailbox mail", event)
+		}
+		legacy := f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "Stop", "strict_output": "true"})
+		if len(legacy) != 0 {
+			t.Fatalf("old installed hook repeated the command hook's item: %v", legacy)
+		}
+	}
 }
 
 func TestReplacementMailboxHookAfterSocketSurrender(t *testing.T) {
@@ -176,5 +234,101 @@ func TestReplacementHookUnverifiedCallerDoesNotReadCustody(t *testing.T) {
 	got := replacementFixtureHook(t, f, recoveryFixtureThread, "SessionStart")
 	if strings.Contains(string(marshalFixtureResult(t, got)), "native-custody-secret-marker") {
 		t.Fatal("unverified hook input unlocked the saved replacement mailbox")
+	}
+}
+
+func TestClaudeNativeHookFailureIsSilentAndLeavesMailUnseen(t *testing.T) {
+	for _, failure := range []string{"old-daemon", "timeout", "inaccessible-custody", "wrong-board"} {
+		t.Run(failure, func(t *testing.T) {
+			f, _ := nativeMailboxFixture(t, false)
+			seat := custodyFixtureCall(t, f, "register", map[string]any{"name": "silent-hook-seat"})
+			sender := f.direct(t, "register", map[string]any{"name": "silent-hook-sender", "nonce": "synthetic-silent-hook-sender"})
+			id, ok := seat["agent_id"].(string)
+			if !ok || sender["token"] == nil {
+				t.Fatal("setup: missing actual mailboxes")
+			}
+			mail := secondaryMailboxSend(t, f, sender["token"], id, "silent-hook-still-unseen")
+			path := filepath.Join(f.dir, scopedNonceStore)
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch failure {
+			case "old-daemon":
+				var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}`)
+				})
+				f.nativeHookAPI.Store(&handler)
+			case "timeout":
+				var handler http.Handler = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+				f.nativeHookAPI.Store(&handler)
+			case "inaccessible-custody":
+				if err := os.WriteFile(path, []byte("unreadable fixture record"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "wrong-board":
+				var entries map[string]string
+				if err := json.Unmarshal(original, &entries); err != nil {
+					t.Fatal(err)
+				}
+				entries[newBridgeCredentialStore(f.dir, "claude:"+recoveryFixtureThread, "recovery-host").ownerKey] = "foreign-board"
+				writeNamedRecoveryCache(t, f.dir, scopedNonceStore, entries)
+			}
+			start := time.Now()
+			if got := replacementFixtureHook(t, f, recoveryFixtureThread, "Stop"); len(got) != 0 {
+				t.Fatalf("%s was not silent0: %v", failure, got)
+			}
+			if elapsed := time.Since(start); elapsed > 3*time.Second {
+				t.Fatalf("aggregate hook deadline was not bounded: %s", elapsed)
+			}
+			f.nativeHookAPI.Store(nil)
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := replacementFixtureHook(t, f, recoveryFixtureThread, "Stop")
+			if !strings.Contains(string(marshalFixtureResult(t, got)), fmt.Sprintf("#%.0f", mail["msg_serial"])) {
+				t.Fatal("failed native hook spent an unseen mailbox item")
+			}
+		})
+	}
+}
+
+func TestClaudeNativeHookNeverForwardsPrompt(t *testing.T) {
+	f, _ := nativeMailboxFixture(t, false)
+	seat := custodyFixtureCall(t, f, "register", map[string]any{"name": "prompt-private-seat"})
+	if seat["agent_id"] == nil {
+		t.Fatal("setup: no saved custody")
+	}
+	const prompt = "synthetic private prompt that must never leave this process"
+	observed := make(chan []byte, 1)
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		observed <- body
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	})
+	f.nativeHookAPI.Store(&handler)
+	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestReplacementHookProcess$")
+	cmd.Env = []string{
+		"DIBS_TEST_REPLACEMENT_HOOK=1", "HOME=" + f.dir, "USERPROFILE=" + f.dir,
+		"DIBS_DIR=" + f.dir, "DIBS_HOST_ID=recovery-host", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
+	}
+	input, err := json.Marshal(map[string]any{
+		"session_id":      recoveryFixtureThread,
+		"hook_event_name": "UserPromptSubmit", "prompt": prompt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdin = strings.NewReader(string(input))
+	if output, err := cmd.CombinedOutput(); err != nil || len(output) != 0 {
+		t.Fatal("quiet prompt hook did not exit0 silently")
+	}
+	select {
+	case body := <-observed:
+		if strings.Contains(string(body), prompt) || strings.Contains(string(body), "prompt") || methodOf(body) != mcp.NativeHookPollMethod {
+			t.Fatal("private prompt escaped through the hook transport")
+		}
+	default:
+		t.Fatal("setup: verified hook did not reach the private daemon method")
 	}
 }
