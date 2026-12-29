@@ -167,24 +167,24 @@ func TestSecondaryMailboxPresentationAndStatusStayScopedAcrossRestart(t *testing
 		}
 		return wire[1]
 	}
-	confirm := func(token any) {
+	read := func(token, serial any, body string) {
 		t.Helper()
 		hook("UserPromptSubmit")
-		got := f.direct(t, "update", map[string]any{"token": token, "description": "fixture handled the wake"})
+		got := f.direct(t, "read_mail", map[string]any{"token": token, "msg_serial": serial, "include_body": true})
 		assertCustodyCall(t, got, true)
-		if got["waiting"] != nil {
-			t.Fatalf("activity from the recipient did not confirm its own presentation: %v", got["waiting"])
+		if !strings.Contains(string(marshalFixtureResult(t, got)), body) {
+			t.Fatal("the recipient did not receive the retained question in its explicit read")
 		}
 		hook("Stop")
 	}
 	hook("Stop")
 	primaryMail := secondaryMailboxSend(t, f, sender, first, "primary-only-pending")
 	receive("primary-only-pending")
-	confirm(primary.Token)
+	read(primary.Token, primaryMail["msg_serial"], "primary-only-pending")
 
 	old := secondaryMailboxSend(t, f, sender, second.id, "companion-original")
 	receive("companion-original")
-	confirm(second.token)
+	read(second.token, old["msg_serial"], "companion-original")
 	fresh := secondaryMailboxSend(t, f, sender, second.id, "companion-new")
 	primarySerial := uint64(primaryMail["msg_serial"].(float64))
 	oldSerial := uint64(old["msg_serial"].(float64))
@@ -194,7 +194,7 @@ func TestSecondaryMailboxPresentationAndStatusStayScopedAcrossRestart(t *testing
 		strings.Contains(got, "companion-original") || strings.Contains(got, fmt.Sprintf("#%d", primarySerial)) {
 		t.Fatalf("companion wake must show only its new body and local pending status: %s", got)
 	}
-	confirm(second.token)
+	read(second.token, fresh["msg_serial"], "companion-new")
 	f.restartBoard()
 	waitRecoverySelfWake(t, f, first)
 	waitRecoverySelfWake(t, f, second.id)

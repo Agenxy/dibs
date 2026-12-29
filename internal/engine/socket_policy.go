@@ -51,8 +51,8 @@ func (e *Engine) noteSocketBusy(l *core.Agent, now time.Time) {
 	}
 	key := e.socketSessionKey(l)
 	e.socketTurns[key] = socketTurn{state: "busy", at: now}
-	// Lifecycle is evidence for acceptance, never permission for another
-	// writer or a new retry budget. Keep the in-flight reservation intact.
+	// Lifecycle does not confirm presentation or grant another writer or
+	// retry budget. Keep the in-flight reservation intact.
 }
 
 func (e *Engine) noteSocketIdle(l *core.Agent, now time.Time) {
@@ -66,7 +66,7 @@ func (e *Engine) noteSocketIdle(l *core.Agent, now time.Time) {
 // be lost. Silence cannot prove idle, but must not suppress wakes forever.
 const socketBusyCeiling = 30 * time.Minute
 
-// Lifecycle is diagnostic and helps distinguish receipt evidence. It never
+// Lifecycle is diagnostic. It never
 // suppresses delivery of new items; stale busy evidence becomes unknown.
 func (e *Engine) socketLifecycle(l *core.Agent, now time.Time) string {
 	if turn := e.socketTurns[e.socketSessionKey(l)]; turn.state != "" {

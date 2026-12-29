@@ -997,11 +997,12 @@ line says so in those words rather than claiming a wake happened.
 A peer notice can enter the harness's queue before a Stop hook presents the
 same mail, yet appear in the conversation after the Stop feedback. A later
 presentation suppresses new socket offers; it cannot recall bytes already
-queued. Without evidence that the harness accepted the peer into a turn, the
-Stop fallback stays available: removing it would lose mail held by the receiving
-permission gate. This can produce two presentations of one message. Only a
-harness receipt establishing acceptance could remove that ambiguity; a successful
-socket write is not that receipt.
+queued. A prompt can start while the receiving permission gate still holds
+the peer message, so the prompt hook presents references from its own bounded
+view. That output records only the items it lists. A later Stop can still
+present anything the prompt omitted. The harness can show both the queued
+notice and the reference in the same turn; Dibs cannot recall the earlier
+write.
 
 **So the two routes are not equals, and the documentation used to imply they
 were.** `[wake.exec]` is the route an operator can rely on: it spawns a process

@@ -504,11 +504,13 @@ func TestSocketEconomyVerdictsUseCurrentWaitingAndCanonicalKind(t *testing.T) {
 				delete(args, "milestones")
 				approver = token // the OS-owned actor must approve its own request
 			}
+			if review {
+				f.hook(t, "UserPromptSubmit")
+			}
 			sent := f.tool(t, "send", args)
 			serial := sent["msg_serial"]
 			if review {
-				// Drain the setup request from the real writer before testing the review.
-				f.hook(t, "UserPromptSubmit")
+				// Drain the setup frame without a prompt that presents the request first.
 				f.waitOffer(t)
 				if len(collect(f.lines, 2, time.Second)) != 2 {
 					t.Fatal("setup request had no socket frame")

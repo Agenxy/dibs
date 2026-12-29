@@ -143,7 +143,7 @@ func TestArchivedSessionMustReattachBeforeInlineDelivery(t *testing.T) {
 	}
 }
 
-func TestConfirmedSocketReadsOnlyTheFullyQuotedPrefix(t *testing.T) {
+func TestSocketAndPromptDoNotReadOutcomeBodies(t *testing.T) {
 	e := New(core.NewState("socket-prefix", core.DefaultLimits()), &memLedger{}, deadProber{})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -190,18 +190,22 @@ func TestConfirmedSocketReadsOnlyTheFullyQuotedPrefix(t *testing.T) {
 	if _, err := e.SocketOfferFor(ctx, lead, "lead-session", offer["offer"].(string), true); err != nil {
 		t.Fatal(err)
 	}
-	// This is an existing production lifecycle receipt, not a test setter or
-	// an ordinary mid-turn call. UserPromptSubmit itself does not quote bodies.
-	if _, err := e.HookPoll(ctx, "lead-session", "UserPromptSubmit", "", false, false); err != nil {
-		t.Fatal(err)
+	prompt, err := e.HookPoll(ctx, "lead-session", "UserPromptSubmit", "", false, false)
+	if err != nil || !strings.Contains(fmtResult(prompt), fmt.Sprintf("progress on your request (msg %d)", parent)) ||
+		strings.Contains(fmtResult(prompt), "complete-socket-report") {
+		t.Fatalf("prompt did not show an outcome reference: %v / %v", prompt, err)
 	}
 	if _, err := e.query(ctx, func() core.Result {
 		m := e.state.Messages[parent]
-		if m.OutcomeReadAt != m.Progress[0].Serial {
-			t.Error("confirmed socket did not read exact complete prefix, or read a trimmed body")
+		if m.OutcomeReadAt >= m.Progress[0].Serial {
+			t.Error("the socket or prompt reference consumed a progress body")
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	read, err := e.ReadMail(ctx, lead, parent, true)
+	if err != nil || !strings.Contains(fmtResult(read), "complete-socket-report") {
+		t.Fatalf("explicit full read lost progress: %v / %v", read, err)
 	}
 }

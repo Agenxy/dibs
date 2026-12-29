@@ -16,6 +16,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Starting a turn after a socket notice keeps held mail available. The hook
+  lists the items it can show, and those items stay quiet at the next Stop.
 - Verified native Claude callers can receive mail for an extra or replacement
   mailbox through their own bridge's single socket writer, without changing
   exclusive session ownership. Each mailbox authenticates separately; genuine

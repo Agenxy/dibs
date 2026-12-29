@@ -13,21 +13,16 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-// A socket write has no receipt from the harness. Keep what was offered,
-// without spending presentation, until BOTH the write succeeds and this
-// session shows new-turn evidence after the offer. Ongoing-turn tool calls
-// cannot confirm mail a permissions gate may have held. Stop alone is no such
-// evidence: a held peer message must still have its hook fallback.
-// Ephemeral and bounded to one offer per agent; no mailbox state is changed.
+// A socket offer is a transport reservation, with no receipt from the harness.
+// Its successful write deduplicates the offered bytes only. Hooks and explicit
+// reads record presentation for the items in their own output.
 type socketOffer struct {
 	id, session         string
 	at                  time.Time
 	written             bool
-	canConfirm          bool
+	pastTurnBoundary    bool
 	mail, announcements []string
 	notices             []string
-	outcomes            map[uint64]uint64 // only the fully quoted prefix in this offer
-	fyis                []fyiPresentation
 }
 
 func (e *Engine) beginSocketOffer(l *core.Agent, session string) core.Result {
@@ -71,11 +66,6 @@ func (e *Engine) beginSocketOffers(agents []*core.Agent, session string) core.Re
 	e.socketEpochs[key] = socketEpoch{id: id, at: now}
 	res := core.Result{"digest": strings.Join(texts, "\n"), "offer": id}
 	for agent, offer := range presented {
-		if !resultFitsFYIPresentation(res) {
-			// A harness may replace an oversized digest with a file pointer.
-			// New-turn evidence cannot make that full body presentation.
-			offer.fyis = nil
-		}
 		offer.id, offer.session, offer.at = id, session, now
 		e.socketOffers[agent] = offer
 	}
@@ -86,8 +76,8 @@ func (e *Engine) beginSocketOffers(agents []*core.Agent, session string) core.Re
 // socketNoticeQueued reports a notice already written into this session while
 // it was mid-turn and not yet taken up. Claude Code queues a peer message
 // that arrives during a turn and presents it at the next turn boundary, and
-// the UserPromptSubmit hook that runs then presents everything outstanding,
-// so a second notice behind the first carries nothing the first does not.
+// the UserPromptSubmit hook at a new turn can present outstanding mail.
+// Releasing this queue hold does not establish what reached the model.
 //
 // Every new item was written regardless (#419), on the reasoning that the
 // harness decides what to do with mail during a turn. It does: it queues all
@@ -97,8 +87,8 @@ func (e *Engine) beginSocketOffers(agents []*core.Agent, session string) core.Re
 //
 // The plain busy ceiling does not apply here. It exists so a lost Stop does
 // not suppress wakes forever, and it cannot: a notice written to a session
-// that is really idle starts a turn, whose UserPromptSubmit confirms the
-// offer and lifts this. A session blocked on the person stays busy for as
+// that is really idle can start a turn, whose UserPromptSubmit lifts the
+// queue hold and separately presents its own bounded view. A session blocked on the person stays busy for as
 // long as the person takes, which is exactly the case this is for. A Stop
 // makes the session idle and restores a write per new item, so a notice the
 // receiver held rather than queued cannot starve the ones after the turn.
@@ -147,53 +137,32 @@ func (e *Engine) settleSocketParticipant(who, key string, offer socketOffer) {
 		delete(e.socketOffers, who)
 		return
 	}
+	e.noteSocketWritten(offer)
+	if offer.pastTurnBoundary {
+		delete(e.socketOffers, who)
+		return
+	}
 	offer.written = true
 	e.socketOffers[who] = offer
-	e.noteSocketWritten(offer)
-	if e.seen[who].After(offer.at) {
-		e.confirmSocketOffer(row, e.seen[who])
-	}
 }
 
-// Called only by model activity and starting hooks, never event observers,
-// finishing hooks, lease probes or socket bookkeeping itself.
-func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
-	key := e.socketSessionKey(l)
-	for who, o := range e.socketOffers {
-		row := e.state.Agents[who]
-		if row == nil || e.socketSessionKey(row) != key || !e.socketSessionHeld(row, o.session) ||
-			!o.written || !o.canConfirm || !now.After(o.at) {
-			continue
-		}
-		if who != l.ID && e.companionBeyondHook(row, o.session) {
-			continue // a primary turn does not prove this companion's notice was seen
-		}
-		e.markWoken(o.mail, o.at)
-		e.markNoticePresentation(row, o.notices)
-		if err := e.recordFYIPresentation(row, o.fyis, now); err != nil {
-			panic(err)
-		}
-		if err := e.consumeOutcomes(who, o.outcomes, now); err != nil {
-			panic(err)
-		}
-		e.markPresentation(row, "mail:", o.mail)
-		e.markPresentation(row, "announcement:", o.announcements)
-		delete(e.socketOffers, who)
-	}
-}
-
-// A starting lifecycle event explicitly distinguishes a new turn from
-// tool traffic in a turn that was already running when mail was offered.
+// A starting hook lifts the busy queue hold without confirming that the peer
+// message arrived. If the write is still settling, retain its reservation so
+// the eventual receipt can deduplicate the actual write.
 func (e *Engine) noteSocketTurnStart(l *core.Agent, now time.Time) {
 	key := e.socketSessionKey(l)
 	for who, o := range e.socketOffers {
 		row := e.state.Agents[who]
-		if row != nil && e.socketSessionKey(row) == key && now.After(o.at) && e.socketSessionHeld(row, o.session) {
-			o.canConfirm = true
+		if row == nil || e.socketSessionKey(row) != key || !now.After(o.at) || !e.socketSessionHeld(row, o.session) {
+			continue
+		}
+		if o.written {
+			delete(e.socketOffers, who)
+		} else {
+			o.pastTurnBoundary = true
 			e.socketOffers[who] = o
 		}
 	}
-	e.confirmSocketOffer(l, now)
 }
 
 // Delivery timing is separate from the notices themselves. check_in and

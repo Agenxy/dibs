@@ -239,8 +239,6 @@ func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) bool {
 			e.wakers.queuedPrompt[l.ID] = e.seen[l.ID]
 			e.wakers.mu.Unlock()
 			e.noteSocketTurnStart(l, e.seen[l.ID])
-		} else {
-			e.confirmSocketOffer(l, e.seen[l.ID])
 		}
 	case "blocked":
 		// Waiting for a permission response is still the current turn.

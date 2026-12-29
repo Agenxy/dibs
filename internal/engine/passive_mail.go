@@ -84,7 +84,8 @@ func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message, now 
 	var shown []fyiPresentation
 	for _, m := range mail {
 		item := e.compactMail(m, now)
-		full := m.Type == core.MsgNotify && item["body_truncated"] != true
+		written := e.socketWritten["mail:"+noticeKey(m.To, m.Serial)]
+		full := m.Type == core.MsgNotify && !written && item["body_truncated"] != true
 		shown = append(shown, fyiPresentation{serial: m.Serial, full: full})
 		if full {
 			fmt.Fprintf(b, "  #%d notify from %q: %q.\n", m.Serial, e.agentName(m.From), item["body"])

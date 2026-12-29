@@ -1126,8 +1126,8 @@ recipient's `respond` (responding proves receipt). GC eligibility requires
   request collapse into one counted `read_mail` summary; that summary does not
   consume them or enlarge the unit allowance. Newest requests first, oldest
   unread prefix within a request. Complete units advance a durable read prefix;
-  partial quotes and pointers do not. Socket writes alone never do; the existing
-  confirmed new-turn receipt may read only the exact participant prefix quoted.
+  partial quotes and pointers do not. Socket writes and later turn activity
+  do not read any prefix of the socket digest.
   Outcome and recipient-review reads are independent from envelope consumption.
   Event `ack` reads the acknowledged prefix, returning older unread event serials
   in `also_read`; repeating it appends nothing. `initialize_review_read` records
@@ -1475,9 +1475,9 @@ Stop and SubagentStop use this same typed actionable cause before blocking a
 finished turn. An eligible notify blocks once and delivers its words. A
 repeated Stop does not deliver it again.
 Leaving an already-presented notify unacknowledged does not rearm it across
-later idle epochs, command reconsideration or app reconnect. A confirmed
-socket presentation and ledgered mailbox delivery count; an unconfirmed
-socket write and command execution alone do not count as read receipts.
+later idle epochs, command reconsideration or app reconnect. References
+returned by hooks and ledgered mailbox delivery count as presentation.
+Socket writes and command execution do not count as read receipts.
 Successful command delivery records only the original item keys
 captured before execution: an exit recheck skips those items and can offer new
 arrivals. The writer keeps these derived receipts bounded by retained coordination;
@@ -1517,8 +1517,11 @@ release the reservation, retain their original cause fence and get at most one
 retry. Neither lifecycle activity nor another item resets that original item's
 socket write receipt. An unconfirmed write retains the full held-peer Stop
 fallback, separately from transport deduplication.
-Starting hooks confirm presentation of every owned mailbox
-quoted in the accepted batch, without consuming raw mail. A bridge may supply
+Starting hooks release the busy queue hold and present their own bounded
+mailbox view. Only the items in that output receive presentation credit.
+A session that holds peer messages can still produce all the same lifecycle
+events and authenticated calls. None confirms what the socket delivered.
+A bridge may supply
 additional mailbox tokens in `com.dibs/socket_tokens` only when the daemon
 advertises `com.dibs/socket_batch`; every token is authenticated separately and
 other host/session rows are excluded. Old dormant bridges can deliver one
@@ -1918,9 +1921,8 @@ The session id is a same-machine capability for a hook without an agent token.
 A local peer holding the board secret and knowing that id can receive the
 session's bounded quoted digest, spend presentation and record its complete
 outcome prefix as read. A fitting full-body FYI presentation consumes the FYI;
-an announced, unpresented FYI is consumed after at most one further passive
-reminder at a later natural boundary. Unconfirmed socket writes do not consume
-FYIs. This is an accepted same-user trade, not recipient authentication:
+a reference leaves its body available to read explicitly. A socket write
+does not consume FYIs. This is an accepted same-user trade, not recipient authentication:
 consumed FYIs leave the inbox and unread counts, and authenticated `read_mail`
 recovers them only while normal consumed-mail retention keeps them. Requests
 and questions remain owed until answered. Forged events can also delay timed

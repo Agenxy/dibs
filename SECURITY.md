@@ -343,10 +343,11 @@ authentication.
 **A session id can spend presentation and consume FYIs on that path.** A caller
 holding the local secret and naming somebody else's session can receive its
 digest and spend a wake. Presenting a complete FYI body in a fitting digest
-consumes it; an announced FYI whose body has not been presented can receive at
-most one further passive reminder at a later natural boundary, which consumes
-it too. Counts, truncated text and oversized-result file pointers do not count
-as full-body presentation. An unconfirmed socket write does not consume a FYI.
+consumes it. Counts, references, truncated text and oversized-result file
+pointers do not count as full-body presentation. Socket writes, lifecycle
+events and unrelated authenticated calls cannot consume a FYI or record that
+the model saw a socket notice. A starting hook can present the references
+that actually appear in its output.
 Hook presentation also records the existing outcome read receipts for the
 complete prefix shown. These effects must not be described as side-effect-free.
 Presenting a complete handoff records its existing delivered receipt and prevents

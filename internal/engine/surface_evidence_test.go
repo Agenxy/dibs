@@ -29,7 +29,7 @@ func TestSurfaceEvidenceDoesNotRefreshRecencyOrConfirmSocketMail(t *testing.T) {
 	l.Status = core.StatusDormant
 	e.seen[l.ID] = old
 	e.contact = map[string]contactEvidence{l.ID: {at: old, created: l.CreatedSerial}}
-	e.socketOffers = map[string]socketOffer{l.ID: {id: "keep-offer", session: l.SessionID, at: old, written: true, canConfirm: true}}
+	e.socketOffers = map[string]socketOffer{l.ID: {id: "keep-offer", session: l.SessionID, at: old, written: true}}
 	e.socketTurns = map[string]socketTurn{socketSessionKey(l): {state: "idle", at: old}}
 	if e.recentlyInTouch(l) {
 		t.Fatal("setup: old dormant row already reads recently in touch")

@@ -1072,7 +1072,6 @@ func (e *Engine) execWithReceipt(
 	if lid, ok := res["agent_id"].(string); ok && lid != "" {
 		e.seen[lid] = now
 		if l := e.state.Agents[lid]; l != nil {
-			e.confirmSocketOffer(l, now)
 			e.noteAgentFolders(l.Agent)
 			if board, ok := res["board"].(map[string]any); ok {
 				e.decorateFolderAccess(board)
