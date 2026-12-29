@@ -115,6 +115,13 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 
 func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed bool, prober engine.Prober) *recoveryStdio {
 	t.Helper()
+	return newRecoveryStdioWithLimits(t, pin, bridgeBuild, managed, prober, core.DefaultLimits())
+}
+
+func newRecoveryStdioWithLimits(
+	t *testing.T, pin, bridgeBuild string, managed bool, prober engine.Prober, limits core.Limits,
+) *recoveryStdio {
+	t.Helper()
 	dir := cliIPCProfile(t)
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -124,7 +131,7 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng := engine.New(core.NewState("recovery-host", core.DefaultLimits()), led, prober)
+	eng := engine.New(core.NewState("recovery-host", limits), led, prober)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()
