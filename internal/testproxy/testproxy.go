@@ -12,7 +12,6 @@
 package testproxy
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -25,23 +24,24 @@ func New(target *url.URL, base http.RoundTripper) *httputil.ReverseProxy {
 		base = http.DefaultTransport
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = ownedBody{base}
+	proxy.Transport = knownEnd{base}
 	return proxy
 }
 
-// ownedBody sends a copy of the body, which no incoming connection can close.
-type ownedBody struct{ base http.RoundTripper }
+// knownEnd reports the end of a body from its stated length, without going back
+// to the incoming connection for it. Uploads still stream as they arrive. A
+// body without a stated length is passed on unchanged.
+type knownEnd struct{ base http.RoundTripper }
 
-func (o ownedBody) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Body == nil || req.Body == http.NoBody {
-		return o.base.RoundTrip(req)
+func (k knownEnd) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body == nil || req.ContentLength <= 0 {
+		return k.base.RoundTrip(req)
 	}
-	raw, err := io.ReadAll(req.Body)
-	_ = req.Body.Close()
-	if err != nil {
-		return nil, err
-	}
+	body := req.Body
 	req = req.Clone(req.Context())
-	req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-	return o.base.RoundTrip(req)
+	req.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.LimitReader(body, req.ContentLength), body}
+	return k.base.RoundTrip(req)
 }
