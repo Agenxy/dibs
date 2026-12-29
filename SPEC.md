@@ -1866,14 +1866,19 @@ takeover and source-watch release revoke stale associations. A still-live
 qualified bridge re-confirms after daemon restart without registering or
 starting a model turn. Old bridges do not gain this capability implicitly.
 Rechecks of retained bindings are passive and do not renew credential-contact
-recovery windows; closing the final stream drops the corresponding native hold.
+recovery windows; closing the final stream drops its native hold unless a newer
+authenticated confirmation is already pending for the replacement subscription.
 Unknown local evidence permits no write, but retains the stream, cursor and
 arrival for the existing batch/reconnect retry. Only positive contradictory
 evidence revokes qualification. A primary stream also needs its own admitted
 physical-writer claim: a current core token/session does not override takeover.
-After eight consecutive unknown no-write evaluations on existing batch/retry
-callbacks, the bridge surrenders its claims once and warns once. No timer or
-companion fallback permission is added. Primary Stop remains available;
+Existing batch/retry callbacks back off from 200 ms to at most 30 seconds.
+After ten unknown identity evaluations and at least one minute (about 111 seconds
+without new arrivals), the bridge surrenders its claims once and warns once.
+New mail triggers one early evaluation without resetting the budget. A clear
+answer resets budget and pacing. Unreachable daemons, 5xx and unreadable replies
+retain the arrival and use the slower retry without spending identity evidence.
+No timer or companion fallback permission is added. Primary Stop remains available;
 companion mail stays unread until its verified native caller completes a new
 call and requalifies delivery. Reconnect or readable files alone do not reclaim.
 

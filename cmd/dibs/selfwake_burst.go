@@ -26,7 +26,15 @@ func (iw *inboxWatcher) queueWake(st *inboxStream, meta map[string]any, line str
 		return
 	}
 	iw.arrivals = append(iw.arrivals, bridgeWakeArrival{st, meta, line})
-	if iw.burst != nil || iw.sending {
+	if iw.sending {
+		iw.early = true
+		return
+	}
+	if iw.burst != nil {
+		if iw.burstRetry && iw.burst.Stop() {
+			iw.burstRetry = false
+			iw.burst = time.AfterFunc(selfWakeBatchWindow, func() { iw.flushWakeBatch(waker) })
+		}
 		return
 	}
 	iw.burst = time.AfterFunc(selfWakeBatchWindow, func() { iw.flushWakeBatch(waker) })
@@ -36,13 +44,19 @@ func (iw *inboxWatcher) flushWakeBatch(waker *selfWaker) {
 	iw.mu.Lock()
 	batch := iw.arrivals
 	iw.arrivals, iw.burst, iw.sending = nil, nil, true
+	iw.burstRetry, iw.early = false, false
 	iw.mu.Unlock()
 	defer func() {
 		iw.mu.Lock()
 		defer iw.mu.Unlock()
 		iw.sending = false
 		if len(iw.arrivals) > 0 && waker.canReach() {
-			iw.burst = time.AfterFunc(selfWakeBatchWindow, func() { iw.flushWakeBatch(waker) })
+			delay := waker.rebuildDelay()
+			if iw.early {
+				delay = selfWakeBatchWindow
+			}
+			iw.burstRetry = delay > selfWakeBatchWindow
+			iw.burst = time.AfterFunc(delay, func() { iw.flushWakeBatch(waker) })
 		}
 	}()
 	if len(batch) == 0 || !waker.canReach() {

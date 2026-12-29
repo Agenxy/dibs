@@ -94,6 +94,8 @@ type selfWaker struct {
 	// spawns a bridge.
 	surrendered      bool
 	unknown          int // consecutive unknown no-write evaluations, across new arrivals
+	uncertain        int // identity or daemon uncertainty, for retry pacing only
+	unknownSince     time.Time
 	unknownSurrender bool
 	surrenderDone    bool   // the previous claim-release callback has completed
 	surrenderFn      func() // release the live daemon claims at the failure event
@@ -130,6 +132,8 @@ var errWakeEmpty = errors.New("the fresh wake digest is empty")
 var errWakeCohortChanged = errors.New("the owned mailbox cohort changed before the socket write")
 
 var errWakeIdentityUnknown = errors.New("the native identity cannot be confirmed right now")
+
+var errWakeDaemonUnavailable = errors.New("the daemon cannot refresh the waiting notice right now")
 
 // send performs this waker's write: the session socket, or a test's stand-in.
 func (w *selfWaker) send(notice string) error {
@@ -353,7 +357,8 @@ func (w *selfWaker) retryFailed(notice string, version uint64) {
 }
 
 func wakeNeedsRebuild(err error) bool {
-	return errors.Is(err, errWakeCohortChanged) || errors.Is(err, errWakeIdentityUnknown)
+	return errors.Is(err, errWakeCohortChanged) || errors.Is(err, errWakeIdentityUnknown) ||
+		errors.Is(err, errWakeDaemonUnavailable)
 }
 
 func (w *selfWaker) rebuildFailedCohort(notice string, version uint64) {
@@ -364,7 +369,7 @@ func (w *selfWaker) rebuildFailedCohort(notice string, version uint64) {
 	}
 	w.pending, w.retry = true, true
 	recordWakePending(true, notice)
-	w.timer = time.AfterFunc(selfWakeBatchWindow, func() { w.retryFailed(notice, version) })
+	w.timer = time.AfterFunc(w.rebuildDelayLocked(), func() { w.retryFailed(notice, version) })
 }
 
 // deliver writes the auth line and one notice to the session socket.

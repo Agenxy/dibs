@@ -46,6 +46,11 @@ func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_IDENTITY_RECOVERY_BRIDGE") != "1" {
 		return
 	}
+	if os.Getenv("DIBS_TEST_UNKNOWN_FAST") == "1" {
+		// The production timing policy is proved with synctest. This isolated
+		// subprocess keeps the real release/Stop/requalification proof fast.
+		selfWakeUnknownGrace, selfWakeUnknownRetryCap = 0, selfWakeBatchWindow
+	}
 	if os.Getenv("DIBS_TEST_NONCE_SAVE_LIMITS") == "1" {
 		lockNonceScopeForWrite = paths.LockNonceScope
 		nonceStoreWriteLimit = 4096
@@ -381,6 +386,9 @@ func (f *recoveryStdio) startBridge(t *testing.T, pin, bridgeBuild string, manag
 	}
 	if os.Getenv("DIBS_TEST_NONCE_SAVE_LIMITS") == "1" {
 		cmd.Env = append(cmd.Env, "DIBS_TEST_NONCE_SAVE_LIMITS=1")
+	}
+	if os.Getenv("DIBS_TEST_UNKNOWN_FAST") == "1" {
+		cmd.Env = append(cmd.Env, "DIBS_TEST_UNKNOWN_FAST=1")
 	}
 	if pin != "" {
 		cmd.Env = append(cmd.Env, "DIBS_AGENT_NONCE="+pin)

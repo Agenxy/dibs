@@ -16,6 +16,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   promise a notice or suppress the daemon's delivery route.
 - Closing an old native subscription cannot erase the confirmed replacement
   subscription's standing while it attaches, including after mailbox adoption.
+- Unreadable native identity evidence retries with backoff before giving up
+  its socket claim after one to two minutes. Daemon outages retain waiting mail
+  without spending that identity grace; new mail can bring a retry forward.
 - A replacement seat can explicitly release the original seat's inbox watch
   when both watches belong to its own stdio bridge. Recovery previews explain
   which connection holds the watch and require a full idle window after it
