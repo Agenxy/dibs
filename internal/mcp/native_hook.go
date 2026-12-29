@@ -60,7 +60,8 @@ func lockNativeHookCache(dir string) (func(), error) {
 	}
 	path := filepath.Join(dir, "harness-nonces.json.scope.lock")
 	// Same lock all managed cache writers hold, but NEVER wait for one.
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- exact lock inside the verified private board.
+	// #nosec G304 -- exact lock inside the verified private board.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

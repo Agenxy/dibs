@@ -36,6 +36,11 @@ type claudeHookInput struct {
 
 const claudeHookDeadline = 2 * time.Second
 
+func (in claudeHookInput) validNativeBoundary() bool {
+	return in.AgentID == "" && core.LooksLikeThreadID(in.SessionID) &&
+		(in.Event == "Stop" || in.Event == "SessionStart" || in.Event == "UserPromptSubmit")
+}
+
 // Every stage, including bounded stdin and native observation, shares one
 // deadline. Failure is silent0 for this Claude-only command; Gemini's existing
 // error contract and the daemon's legacy mcp_tool hook are unchanged.
@@ -60,9 +65,7 @@ func claudeHookPoll(input io.Reader) error {
 func claudeHookResult(ctx context.Context, input io.Reader) core.Result {
 	raw, err := io.ReadAll(io.LimitReader(input, hookInputLimit+1))
 	var in claudeHookInput
-	if err != nil || len(raw) > hookInputLimit || json.Unmarshal(raw, &in) != nil ||
-		in.AgentID != "" || !core.LooksLikeThreadID(in.SessionID) ||
-		(in.Event != "Stop" && in.Event != "SessionStart" && in.Event != "UserPromptSubmit") {
+	if err != nil || len(raw) > hookInputLimit || json.Unmarshal(raw, &in) != nil || !in.validNativeBoundary() {
 		return nil
 	}
 	started, err := procinfo.Inspect(os.Getpid())

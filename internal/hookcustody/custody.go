@@ -16,11 +16,14 @@ import (
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
+// File is the existing managed native credential cache.
 const File = "harness-session-nonces-v1.json"
 
-// Key and OwnerKey are the existing managed-credential wire keys.
+// Key is the existing board-scoped managed-credential wire key.
 func Key(scope, board string) string { return "credential:v1:" + digest(scope+"\x00"+board) }
-func OwnerKey(scope string) string   { return "custody-session:v1:" + digest(scope) }
+
+// OwnerKey is the physical native session's board-ownership fence.
+func OwnerKey(scope string) string { return "custody-session:v1:" + digest(scope) }
 
 func digest(s string) string {
 	h := sha256.Sum256([]byte(s))
