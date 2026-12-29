@@ -34,7 +34,7 @@ func TestInlineRendererLeavesExpiredReviewSnapshotsUnread(t *testing.T) {
 		{agent: "worker", message: &core.Message{Serial: 6}},
 	}
 	budget := mailQuoteBudget
-	lines, through := e.presentGroupedOutcomes(groups, &budget, nil)
+	lines, through := e.presentGroupedOutcomes(groups, &budget, nil, nil)
 	if len(lines["worker"]) != 1 || !strings.Contains(lines["worker"][0], "still retained") {
 		t.Fatalf("empty snapshot changed retained presentation: %v", lines)
 	}

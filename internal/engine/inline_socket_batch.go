@@ -52,7 +52,8 @@ func (e *Engine) socketBatchPresentation(
 		groups = append(groups, e.outcomeGroups(a.ID)...)
 	}
 	selectSocketNoticeKeys(groups, wanted)
-	updates, complete := e.presentGroupedOutcomes(groups, &budget, wanted)
+	shown := map[string]bool{}
+	updates, _ := e.presentGroupedOutcomes(groups, &budget, wanted, shown)
 	var texts []string
 	presented := map[string]socketOffer{}
 	for _, member := range members {
@@ -67,7 +68,7 @@ func (e *Engine) socketBatchPresentation(
 		// the requester whose own mailbox currently has no presentation. Its
 		// write receipt must settle/release the batch.
 		member.offer.notices = selectedSocketNoticeKeys(member.offer.notices, wanted)
-		member.offer.promptNotices = e.completeSocketNoticeKeys(a.ID, wanted, complete[a.ID])
+		member.offer.promptNotices = e.socketPromptNotices(a.ID, wanted, shown)
 		presented[a.ID] = member.offer
 		if text == "" {
 			continue

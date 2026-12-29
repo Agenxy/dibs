@@ -54,7 +54,9 @@ func (e *Engine) PrepareNativeHook(
 	return plan, err
 }
 
-func (e *Engine) prepareNativeHook(session, event, host string, saved NativeHookCustody, matchedOffer string) *NativeHookPlan {
+func (e *Engine) prepareNativeHook(
+	session, event, host string, saved NativeHookCustody, matchedOffer string,
+) *NativeHookPlan {
 	rows := e.nativeHookRows(session, host, saved)
 	if rows == nil {
 		return nil
@@ -123,11 +125,14 @@ func (e *Engine) nativeHookOutput(plan *NativeHookPlan) core.Result {
 	out := core.Result{}
 	var text []string
 	for _, item := range plan.views {
-		if item.view.text != "" {
-			view := item.view
-			status := e.hookPendingStatus(plan.event, item.agent, presentedMailKeys(item.agent, view.mail),
-				view.announcements, view.notices)
-			text = append(text, "Dibs mailbox "+item.agent+":\n"+status.AppendTo(view.text))
+		if item.view.text == "" && plan.event != "SessionStart" {
+			continue
+		}
+		view := item.view
+		status := e.hookPendingStatus(plan.event, item.agent, presentedMailKeys(item.agent, view.mail),
+			view.announcements, view.notices)
+		if body := status.AppendTo(view.text); body != "" {
+			text = append(text, "Dibs mailbox "+item.agent+":\n"+body)
 		}
 	}
 	if len(text) != 0 {
@@ -143,6 +148,9 @@ func (e *Engine) boundNativeHook(plan *NativeHookPlan) core.Result {
 	}
 	for i := range plan.views {
 		item := &plan.views[i]
+		if item.view.text == "" {
+			continue
+		}
 		// Reserve references for both mailboxes. Omitted items keep their
 		// original freshness; no independent per-mailbox budget is spent.
 		view := item.view

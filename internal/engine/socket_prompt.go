@@ -28,6 +28,11 @@ type socketPromptMail struct {
 	full            bool
 }
 
+type socketPromptNotice struct {
+	key  string
+	full bool
+}
+
 func newSocketPromptEvidence(text string, participants int) *socketPromptEvidence {
 	digest := sha256.Sum256([]byte(text))
 	return &socketPromptEvidence{identity: rand.Text(), digest: hex.EncodeToString(digest[:]), participants: participants}
@@ -40,7 +45,9 @@ type nativeSocketPrompt struct {
 
 // NativeSocketPromptLookup must be entered through verified native hook
 // ingress. It reads only the private offer identity and expected text hash.
-func (e *Engine) NativeSocketPromptLookup(ctx context.Context, session, host string, saved NativeHookCustody) (core.Result, error) {
+func (e *Engine) NativeSocketPromptLookup(
+	ctx context.Context, session, host string, saved NativeHookCustody,
+) (core.Result, error) {
 	return e.query(ctx, func() core.Result {
 		if ctx.Err() != nil {
 			return nil
@@ -53,7 +60,9 @@ func (e *Engine) NativeSocketPromptLookup(ctx context.Context, session, host str
 	})
 }
 
-func (e *Engine) currentNativeSocketPrompt(rows []*core.Agent, session, identity string, now time.Time) nativeSocketPrompt {
+func (e *Engine) currentNativeSocketPrompt(
+	rows []*core.Agent, session, identity string, now time.Time,
+) nativeSocketPrompt {
 	var match nativeSocketPrompt
 	for _, row := range rows {
 		offer := e.socketOffers[row.ID]
@@ -100,25 +109,25 @@ func (e *Engine) nativeSocketSelectionCurrent(row *core.Agent, offer socketOffer
 		return true
 	}
 	notices := e.unseenNotices(row.ID)
-	for _, key := range offer.promptNotices {
-		if !slices.ContainsFunc(notices, func(n notice) bool { return restartNoticeKey(row.ID, n) == key }) {
+	for _, shown := range offer.promptNotices {
+		if !slices.ContainsFunc(notices, func(n notice) bool { return restartNoticeKey(row.ID, n) == shown.key }) {
 			return false
 		}
 	}
 	return true
 }
 
-func (e *Engine) completeSocketNoticeKeys(agent string, wanted map[string]bool, complete map[uint64]uint64) []string {
-	var keys []string
+func (e *Engine) socketPromptNotices(agent string, wanted, shown map[string]bool) []socketPromptNotice {
+	var visible []socketPromptNotice
 	for _, n := range e.unseenNotices(agent) {
 		key := noticeKey(agent, n.Serial)
-		// An outcome summary can point at a parent without including any of
-		// the individual updates. Credit only fully quoted outcome units.
-		if wanted[key] && (!n.ReadParent || n.Serial <= complete[n.Msg]) {
-			keys = append(keys, restartNoticeKey(agent, n))
+		full, listed := shown[key]
+		// An aggregate outcome summary contains no individual update.
+		if wanted[key] && (!n.ReadParent || listed) {
+			visible = append(visible, socketPromptNotice{key: restartNoticeKey(agent, n), full: !n.ReadParent || full})
 		}
 	}
-	return keys
+	return visible
 }
 
 func (e *Engine) creditNativeSocketPrompt(match nativeSocketPrompt) {
@@ -138,6 +147,12 @@ func (e *Engine) creditNativeSocketPrompt(match nativeSocketPrompt) {
 		// handoff delivery and outcome read watermarks.
 		e.markPresentation(row, "mail:", complete)
 		e.markPresentation(row, "announcement:", offer.announcements)
-		e.markPresentation(row, "", offer.promptNotices)
+		var notices []string
+		for _, item := range offer.promptNotices {
+			if item.full {
+				notices = append(notices, item.key)
+			}
+		}
+		e.markPresentation(row, "", notices)
 	}
 }

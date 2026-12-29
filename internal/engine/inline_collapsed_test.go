@@ -88,7 +88,7 @@ func TestCollapsedSummaryPreservesTheSelectedUnitLimit(t *testing.T) {
 	lines, through := e.presentGroupedOutcomes([]outcomeGroup{group, {
 		agent: "other", message: &core.Message{Serial: 0},
 		units: []outcomeUnit{{serial: 1, text: "older", body: "words"}},
-	}}, &budget, nil)
+	}}, &budget, nil, nil)
 	want := fmt.Sprintf("%d unquoted updates on 1: read_mail(1) has them", maxInlineOutcomes)
 	if len(lines["lead"]) != 1 || lines["lead"][0] != want || len(lines["other"]) != 0 || len(through) != 0 {
 		t.Fatalf("summary enlarged the unit allowance or read an omitted unit: %v %v", lines, through)
@@ -114,7 +114,7 @@ func TestCollapsedSummaryCannotReadAcrossAnUnselectedOrPartialUnit(t *testing.T)
 				{serial: 3, text: "middle", body: "middle words"},
 				{serial: 4, text: "last", body: "last words"},
 			}}
-			lines, prefix, selected := e.presentOutcomeGroup(group, &tc.budget, tc.wanted, maxInlineOutcomes)
+			lines, prefix, selected := e.presentOutcomeGroup(group, &tc.budget, tc.wanted, nil, maxInlineOutcomes)
 			if prefix != tc.prefix || len(lines) != tc.lines || selected > maxInlineOutcomes ||
 				!strings.Contains(lines[len(lines)-1], "read_mail(1)") || strings.Contains(fmt.Sprint(lines), "last words") {
 				t.Fatalf("unsafe collapsed prefix: %v prefix=%d selected=%d", lines, prefix, selected)

@@ -25,7 +25,7 @@ type socketOffer struct {
 	notices             []string
 	prompt              *socketPromptEvidence
 	promptMail          []socketPromptMail
-	promptNotices       []string
+	promptNotices       []socketPromptNotice
 	created, generation uint64
 	current, primary    string
 }

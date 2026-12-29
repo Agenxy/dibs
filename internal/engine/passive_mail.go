@@ -65,16 +65,7 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) hookPresenta
 }
 
 func (e *Engine) passiveMailboxExceptSocketPrompt(l *core.Agent, now time.Time, offered socketOffer) hookPresentation {
-	var mail []*core.Message
-	for _, m := range e.wakeOrderedMail(l.ID) {
-		if len(mail) == core.MaxMailboxPage {
-			break
-		}
-		if m.Consumed || m.Terminal() || e.messagePresented(l.ID, m) || slices.Contains(offered.mail, noticeKey(l.ID, m.Serial)) {
-			continue
-		}
-		mail = append(mail, m)
-	}
+	mail := e.passiveMailSelection(l.ID, offered.mail)
 	announcements, announceKeys := e.dueAnnouncements(l.ID)
 	announcements, announceKeys = omitSocketPromptAnnouncements(announcements, announceKeys, offered.announcements)
 	// The prompt hook provides references to the selected updates. It does
@@ -82,7 +73,7 @@ func (e *Engine) passiveMailboxExceptSocketPrompt(l *core.Agent, now time.Time, 
 	var updates, noticeKeys []string
 	for _, notice := range e.unseenNotices(l.ID) {
 		key := noticeKey(l.ID, notice.Serial)
-		if len(offered.promptNotices) > 0 && slices.Contains(offered.promptNotices, restartNoticeKey(l.ID, notice)) {
+		if len(offered.promptNotices) > 0 && socketPromptNamesNotice(l.ID, notice, offered.promptNotices) {
 			continue
 		}
 		line := notice.Text
@@ -107,6 +98,25 @@ func (e *Engine) passiveMailboxExceptSocketPrompt(l *core.Agent, now time.Time, 
 	return hookPresentation{
 		text: strings.TrimSpace(b.String()), mail: shown, notices: noticeKeys, announcements: announceKeys,
 	}
+}
+
+func (e *Engine) passiveMailSelection(agent string, offered []string) []*core.Message {
+	var mail []*core.Message
+	for _, m := range e.wakeOrderedMail(agent) {
+		if len(mail) == core.MaxMailboxPage {
+			break
+		}
+		if m.Consumed || m.Terminal() || e.messagePresented(agent, m) || slices.Contains(offered, noticeKey(agent, m.Serial)) {
+			continue
+		}
+		mail = append(mail, m)
+	}
+	return mail
+}
+
+func socketPromptNamesNotice(agent string, n notice, shown []socketPromptNotice) bool {
+	key := restartNoticeKey(agent, n)
+	return slices.ContainsFunc(shown, func(item socketPromptNotice) bool { return item.key == key })
 }
 
 func omitSocketPromptAnnouncements(lines, keys, offered []string) (remaining, remainingKeys []string) {

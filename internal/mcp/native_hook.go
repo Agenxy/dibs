@@ -22,10 +22,12 @@ import (
 	"github.com/agenxy/dibs/internal/procinfo"
 )
 
-// NativeHookPollMethod is private, additive command-hook control. The method
-// name selects a path; only independently observed local evidence authorizes it.
-const NativeHookPollMethod = "dibs/hooks/poll-native"
-const NativeHookOfferMethod = "dibs/hooks/offer-native"
+const (
+	// NativeHookPollMethod handles the lifecycle event of a verified command hook.
+	NativeHookPollMethod = "dibs/hooks/poll-native"
+	// NativeHookOfferMethod reads the current offer proof for that same verified hook.
+	NativeHookOfferMethod = "dibs/hooks/offer-native"
+)
 
 type nativeHookInput struct {
 	Session string `json:"session_id"`
@@ -99,7 +101,9 @@ func (s *Server) pollNativeHook(ctx context.Context, raw json.RawMessage, token 
 		}
 		return out, nil
 	}
-	plan, err := s.eng.PrepareNativeHook(ctx, in.Session, in.Event, s.eng.HostID(), engine.NativeHookCustody(saved), in.Offer)
+	plan, err := s.eng.PrepareNativeHook(
+		ctx, in.Session, in.Event, s.eng.HostID(), engine.NativeHookCustody(saved), in.Offer,
+	)
 	if err != nil || plan == nil {
 		return nil, nativeHookRefusal()
 	}
@@ -120,7 +124,9 @@ func (in nativeHookInput) valid(lookup bool) bool {
 	return in.Event == "Stop" || in.Event == "SessionStart" || in.Event == "UserPromptSubmit"
 }
 
-func (s *Server) nativeHookStillCurrent(ctx context.Context, parent harnessenv.SessionProcess, dir string, in nativeHookInput, saved hookcustody.Saved) bool {
+func (s *Server) nativeHookStillCurrent(
+	ctx context.Context, parent harnessenv.SessionProcess, dir string, in nativeHookInput, saved hookcustody.Saved,
+) bool {
 	again, againDir, ok := nativeHookPeer(ctx, in.Session)
 	current, err := hookcustody.Read(dir, in.Session, s.eng.NodeID())
 	return ok && again == parent && dir == againDir && err == nil && current == saved && ctx.Err() == nil

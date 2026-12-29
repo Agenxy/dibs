@@ -146,26 +146,30 @@ func claudeHookRPC(ctx context.Context, where bridgeCredentialRoute, token, meth
 		Result core.Result     `json:"result"`
 		Error  json.RawMessage `json:"error"`
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 16*1024+1024)).Decode(&reply) != nil || len(reply.Error) != 0 {
-		return nil
-	}
-	if reply.Result["error"] != nil {
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 16*1024+1024))
+	if resp.StatusCode != http.StatusOK || decoder.Decode(&reply) != nil ||
+		len(reply.Error) != 0 || reply.Result["error"] != nil {
 		return nil
 	}
 	if method == mcp.NativeHookPollMethod && params["event"] == "SessionStart" {
-		if info, ok := olderClaudePlugin(resp.Header.Get(mcp.DaemonBuildHeader)); ok {
-			if reply.Result == nil {
-				reply.Result = core.Result{}
-			}
-			candidate := maps.Clone(reply.Result)
-			if hook, ok := candidate["hookSpecificOutput"].(map[string]any); ok {
-				candidate["hookSpecificOutput"] = maps.Clone(hook)
-			}
-			addVersionHookContext(candidate, clientVersionNotice{DaemonBuild: resp.Header.Get(mcp.DaemonBuildHeader), Clients: []behindClient{info}})
-			if raw, err := json.Marshal(candidate); err == nil && len(raw) < 16*1024 {
-				reply.Result = candidate
-			}
-		}
+		return claudeVersionHookResult(reply.Result, resp.Header.Get(mcp.DaemonBuildHeader))
 	}
 	return reply.Result
+}
+
+func claudeVersionHookResult(result core.Result, build string) core.Result {
+	info, ok := olderClaudePlugin(build)
+	if !ok {
+		return result
+	}
+	candidate := core.Result{}
+	maps.Copy(candidate, result)
+	if hook, ok := candidate["hookSpecificOutput"].(map[string]any); ok {
+		candidate["hookSpecificOutput"] = maps.Clone(hook)
+	}
+	addVersionHookContext(candidate, clientVersionNotice{DaemonBuild: build, Clients: []behindClient{info}})
+	if raw, err := json.Marshal(candidate); err == nil && len(raw) < 16*1024 {
+		return candidate
+	}
+	return result
 }

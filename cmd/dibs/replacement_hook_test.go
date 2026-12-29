@@ -311,20 +311,7 @@ func TestClaudeNativeHookNeverForwardsPrompt(t *testing.T) {
 		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
 	})
 	f.nativeHookAPI.Store(&handler)
-	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestReplacementHookProcess$")
-	cmd.Env = []string{
-		"DIBS_TEST_REPLACEMENT_HOOK=1", "HOME=" + f.dir, "USERPROFILE=" + f.dir,
-		"DIBS_DIR=" + f.dir, "DIBS_HOST_ID=recovery-host", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
-	}
-	input, err := json.Marshal(map[string]any{
-		"session_id":      recoveryFixtureThread,
-		"hook_event_name": "UserPromptSubmit", "prompt": prompt,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stdin = strings.NewReader(string(input))
-	if output, err := cmd.CombinedOutput(); err != nil || len(output) != 0 {
+	if output := replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", prompt); len(output) != 0 {
 		t.Fatal("quiet prompt hook did not exit0 silently")
 	}
 	for _, method := range []string{mcp.NativeHookOfferMethod, mcp.NativeHookPollMethod} {

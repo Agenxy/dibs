@@ -9,6 +9,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The Pending line on a socket or hook notice lists only items the notice has yet to mention. It is omitted when the notice covers everything pending.
 - Routine sender delivery reports stay in explicit mailbox and diagnostics views. Delay, failure and usage-limit updates still appear under the existing wake policy.
+- A verified Claude prompt hook skips mail already present in that prompt when it exactly matches the session's current socket notice. The comparison stays local to the hook.
 - Native Claude lifecycle hooks can show the current saved replacement
   mailbox after its socket route is lost, without exposing other mailboxes
   in the same physical session. The combined reply shares one 16 KiB limit
