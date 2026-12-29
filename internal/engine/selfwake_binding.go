@@ -42,6 +42,10 @@ type selfWakeBinding struct {
 	claim                                                     string
 	peer                                                      string
 	release                                                   func()
+	pending                                                   bool
+	host                                                      string
+	lifetime                                                  context.Context
+	principal                                                 core.HostPrincipal
 }
 
 // RememberNativeMailbox records a successful native lifecycle's transport
@@ -146,7 +150,7 @@ func (e *Engine) admitSelfWakeBinding(
 	}
 	if logical == "" {
 		peer, _ := ctx.Value(selfWakePeerKey{}).(string)
-		owner := e.selfWakeOwners[e.HostID()+"\x00"+session]
+		owner := e.selfWakeOwnerFor(row, session)
 		return row, bridge, row.SessionIsCurrent(session) && (owner == "" || peer == owner)
 	}
 	hold, confirmed := e.nativeMailboxHolds[token]
@@ -171,6 +175,7 @@ func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, 
 		e.pruneSelfWakeBindings()
 		row, bridge, admitted := e.admitSelfWakeBinding(ctx, token, session, claim, logical)
 		if !admitted {
+			key = e.retainPendingSelfWake(ctx, row, token, session, claim, logical)
 			return nil
 		}
 		if e.selfWakeBindings == nil {
@@ -198,23 +203,31 @@ func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, 
 		accepted = true
 		return nil
 	})
-	if err != nil || !accepted {
+	if err != nil || key == "" {
 		release()
 		return func() {}, false
 	}
-	return release, true
+	return release, accepted
 }
 
-func (e *Engine) selfWakeCredentialCurrent(b selfWakeBinding) bool {
+func (e *Engine) selfWakeIdentityCurrent(b selfWakeBinding) bool {
 	// This is a retained observation, not a caller presenting a credential.
 	// Counting it as contact lets unrelated board operations prevent recovery.
 	row := e.state.Agents[b.agent]
 	if row == nil || row.Retired() || b.token == "" ||
 		subtle.ConstantTimeCompare([]byte(row.Token), []byte(b.token)) != 1 || row.CreatedSerial != b.created ||
-		row.CredentialGeneration != b.generation || row.CurrentSession != b.current || row.SessionID != b.primary {
+		row.CredentialGeneration != b.generation {
 		return false
 	}
 	return true
+}
+
+func (e *Engine) selfWakeCredentialCurrent(b selfWakeBinding) bool {
+	if !e.selfWakeIdentityCurrent(b) {
+		return false
+	}
+	row := e.state.Agents[b.agent]
+	return row.CurrentSession == b.current && row.SessionID == b.primary
 }
 
 func (e *Engine) selfWakeBindingCurrent(b selfWakeBinding) bool {
@@ -223,7 +236,7 @@ func (e *Engine) selfWakeBindingCurrent(b selfWakeBinding) bool {
 	}
 	row := e.state.Agents[b.agent]
 	if b.logical == "" {
-		if owner := e.selfWakeOwners[e.HostID()+"\x00"+b.physical]; owner != "" && b.peer != owner {
+		if owner := e.selfWakeOwnerFor(row, b.physical); owner != "" && b.peer != owner {
 			return false
 		}
 		return row.SessionIsCurrent(b.physical)
@@ -236,7 +249,9 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 	if b, ok := e.selfWakeBindings[key]; ok {
 		delete(e.selfWakeBindings, key)
 		b.release()
-		e.dropUnusedNativeHold(b)
+		if !b.pending {
+			e.dropUnusedNativeHold(b)
+		}
 		if b.logical != "" {
 			for _, other := range e.selfWakeBindings {
 				if other.logical != "" && other.physical == b.physical && other.bridge == b.bridge {
@@ -253,7 +268,7 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 
 func (e *Engine) dropUnusedNativeHold(closing selfWakeBinding) {
 	for _, b := range e.selfWakeBindings {
-		if b.token == closing.token {
+		if b.token == closing.token && !b.pending {
 			return
 		}
 	}
@@ -277,6 +292,12 @@ func (e *Engine) pruneSelfWakeBindings() {
 		}
 	}
 	for key, b := range e.selfWakeBindings {
+		if b.pending {
+			if !e.refreshPendingSelfWake(key, b) {
+				e.dropSelfWakeBinding(key)
+			}
+			continue
+		}
 		if !e.selfWakeBindingCurrent(b) {
 			e.dropSelfWakeBinding(key)
 		}
@@ -362,7 +383,7 @@ func (e *Engine) SelfWakeStanding(
 			}
 			live = e.selfWakeCredentialCurrent(b)
 			if logical == "" {
-				held = live && b.peer == peer
+				held = live && !b.pending && b.peer == peer
 			} else {
 				held = live && b.bridge == bridge.Process && bridge.Session == session
 			}
