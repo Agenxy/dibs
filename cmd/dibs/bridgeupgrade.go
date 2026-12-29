@@ -364,8 +364,8 @@ func restoreCarried(ctx context.Context, client *http.Client, url, secret string
 			if st.Token == "" {
 				continue
 			}
-			if st.Native != nil && bootstrap != nil {
-				w.restoreNativeMailbox(bootstrap, client, st)
+			if st.Native != nil && len(bootstrap) > 0 && bootstrap[0] != nil {
+				w.restoreNativeMailbox(bootstrap[0], client, st)
 			}
 			w.startFor(ctx, client, url, secret, st.Key, st.Token, st.Since)
 			if st.Refresh {

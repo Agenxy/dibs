@@ -158,3 +158,27 @@ func (iw *inboxWatcher) nativeCurrent() bool {
 	}
 	return true
 }
+
+// A local release or credential replacement during the HTTP refresh must
+// invalidate its captured cohort before the shared writer uses that text.
+func (iw *inboxWatcher) nativeFence() func() bool {
+	iw.mu.Lock()
+	streams := make(map[string]*inboxStream, len(iw.streams))
+	for key, st := range iw.streams {
+		streams[key] = st
+	}
+	iw.mu.Unlock()
+	return func() bool {
+		iw.mu.Lock()
+		defer iw.mu.Unlock()
+		if len(streams) != len(iw.streams) {
+			return false
+		}
+		for key, st := range streams {
+			if st.released || iw.streams[key] != st {
+				return false
+			}
+		}
+		return true
+	}
+}

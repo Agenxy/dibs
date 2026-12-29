@@ -119,6 +119,7 @@ type selfWaker struct {
 	offerFn      func(notice string) (string, func(bool), error)
 	retryOfferFn func(notice string) (string, func(bool), error)
 	currentFn    func() bool
+	fenceFn      func() func() bool
 }
 
 var errWakeEmpty = errors.New("the fresh wake digest is empty")
@@ -131,6 +132,10 @@ func (w *selfWaker) send(notice string) error {
 func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bool), error)) error {
 	if w.currentFn != nil && !w.currentFn() {
 		return errWakeEmpty
+	}
+	var stillCurrent func() bool
+	if w.fenceFn != nil {
+		stillCurrent = w.fenceFn()
 	}
 	// A queued batch, failed-write retry or upgrade must not deliver after
 	// this bridge starts serving a different session.
@@ -162,7 +167,8 @@ func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bo
 	}
 	// Refresh may wait on HTTP while another incoming MCP call changes the
 	// served thread. Re-read identity at the write boundary as well.
-	if w.session != "" && w.session != streamSession() || w.currentFn != nil && !w.currentFn() {
+	if w.session != "" && w.session != streamSession() || w.currentFn != nil && !w.currentFn() ||
+		stillCurrent != nil && !stillCurrent() {
 		return errWakeEmpty
 	}
 	if w.deliverFn != nil {

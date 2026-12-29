@@ -73,6 +73,7 @@ type recoveryStdio struct {
 	resumeReply        atomic.Value
 	stripBuild         atomic.Bool
 	restart            func()
+	restartBoard       func()
 	bridgeTestBinary   string
 	wakeSocket         string
 	refuse             atomic.Bool
@@ -138,7 +139,7 @@ func newRecoveryStdioWithLimits(
 	go func() { eng.Run(ctx); close(done) }()
 	f := &recoveryStdio{dir: dir, eng: eng, thread: recoveryFixtureThread}
 	server := mcp.New(eng)
-	srv := newLocalTestServer(t, dir, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if handler := f.cacheStatusAPI.Load(); handler != nil && r.URL.Path == "/api/recovery-cache-status" {
 			(*handler).ServeHTTP(w, r)
 			return
@@ -232,7 +233,8 @@ func newRecoveryStdioWithLimits(
 			return
 		}
 		server.ServeHTTP(w, r)
-	}))
+	})
+	srv := newLocalTestServer(t, dir, handler)
 	f.srv = srv.Server
 	t.Cleanup(func() {
 		srv.Close()
@@ -252,6 +254,32 @@ func newRecoveryStdioWithLimits(
 	f.restart = func() {
 		closeBridge()
 		closeBridge = f.startBridge(t, pin, bridgeBuild, managed)
+	}
+	f.restartBoard = func() {
+		// Keep the real stdio process and its selected board authority. Only
+		// this private board's listeners, writer and derived views restart.
+		srv.Close()
+		cancel()
+		<-done
+		if err := led.Close(); err != nil {
+			t.Fatal(err)
+		}
+		led, err = ledger.Open(filepath.Join(dir, "ledger.jsonl"), "recovery-host", box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := core.NewState("recovery-host", limits)
+		if _, err := led.Replay(state); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel = context.WithCancel(context.Background())
+		done = make(chan struct{})
+		eng = engine.New(state, led, prober)
+		f.eng = eng
+		server = mcp.New(eng)
+		go func() { eng.Run(ctx); close(done) }()
+		srv = newLocalTestServer(t, dir, handler)
+		f.srv = srv.Server
 	}
 	return f
 }

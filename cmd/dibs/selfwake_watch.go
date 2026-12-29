@@ -126,6 +126,7 @@ func (iw *inboxWatcher) sharedWaker() *selfWaker {
 		iw.waker = newSelfWaker()
 		if iw.waker != nil {
 			iw.waker.currentFn = iw.nativeCurrent
+			iw.waker.fenceFn = iw.nativeFence
 			iw.waker.refreshFn = iw.freshNotice
 			iw.waker.offerFn = iw.offerNotice
 			iw.waker.retryOfferFn = iw.retryNotice

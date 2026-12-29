@@ -128,3 +128,18 @@ func waitSecondaryRouteClosed(t *testing.T, f *recoveryStdio, id string) {
 		}
 	}
 }
+
+func TestSecondaryMailboxSurvivesDaemonRestartWithoutANativeTurn(t *testing.T) {
+	f, first, second, sender, lines := secondaryMailboxFixture(t, true)
+	waitRecoverySelfWake(t, f, first)
+	waitRecoverySelfWake(t, f, second.id)
+	registrations := f.forwardedRegisters.Load()
+	f.restartBoard()
+	waitRecoverySelfWake(t, f, first)
+	waitRecoverySelfWake(t, f, second.id)
+	if f.forwardedRegisters.Load() != registrations {
+		t.Fatal("reconfirmation replayed a registration instead of restoring only the ephemeral route")
+	}
+	secondaryMailboxSend(t, f, sender, second.id, "secondary-after-daemon-restart")
+	expectOneRecoveryWake(t, lines, "secondary-after-daemon-restart")
+}
