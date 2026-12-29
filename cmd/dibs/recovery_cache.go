@@ -114,9 +114,10 @@ func printRecoveryCache(r recoveryCacheReceipt) error {
 	if r.BoardUnavailable {
 		fmt.Println("The board could not answer; its absence was explicitly overridden.")
 	}
-	if r.CopyIdentity == "marker-verified" {
+	switch r.CopyIdentity {
+	case "marker-verified":
 		fmt.Println("Recovery-copy hash verified against this name's retirement marker.")
-	} else if r.CopyIdentity == "not-recorded" {
+	case "not-recorded":
 		fmt.Println("This copy's hash is not recorded by this name's marker; private copy selected explicitly.")
 	}
 	if r.Backup != "" {
