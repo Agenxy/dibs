@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The stdio bridge reports recovery-cache save failures in successful
+  registration replies and explains how to keep and reuse the recovery nonce.
+
 ## [0.0.54] - 2026-12-28
 
 ### Added

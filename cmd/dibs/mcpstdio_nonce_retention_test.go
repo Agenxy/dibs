@@ -239,7 +239,7 @@ func TestStdioRefusedExplicitRegistrationLeavesNoDurableAlias(t *testing.T) {
 			thread := f.thread
 			for i := range 8 {
 				f.thread = fmt.Sprintf("01a10520-0000-7000-8000-%012d", i+100)
-				if got := f.call("register", args); got["code"] != "E_BAD_KIND" {
+				if got := f.call("register", args); got["code"] != "E_BAD_KIND" || got["recovery_cache_note"] != nil {
 					t.Fatalf("setup: expected the daemon's kind refusal, got %v", got)
 				}
 			}
@@ -263,15 +263,19 @@ func TestStdioRefusedExplicitRegistrationLeavesNoDurableAlias(t *testing.T) {
 func acceptScopedNonceFixture(t *testing.T, args map[string]any) {
 	t.Helper()
 	request, err := json.Marshal(map[string]any{
-		"method": "tools/call", "params": map[string]any{
+		"id": 1, "method": "tools/call", "params": map[string]any{
 			"name": "register", "arguments": args, "_meta": map[string]any{"threadId": "current"},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := []byte(`{"result":{"content":[{"text":"{\"token\":\"fixture\",\"agent_id\":\"worker\"}"}]}}`)
-	if maintain := rememberRegistrationNonce(request, reply, "", false); maintain != nil {
+	reply := []byte(`{"id":1,"result":{"content":[{"text":"{\"token\":\"fixture\",\"agent_id\":\"worker\"}"}]}}`)
+	advice, maintain := rememberRegistrationNonce(request, reply, "", false)
+	if advice.note != "" {
+		t.Fatal("setup: accepted fixture could not save its recovery value")
+	}
+	if maintain != nil {
 		maintain() // accepted fixture reply has been delivered, like forward's stdout path
 	}
 }

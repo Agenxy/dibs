@@ -38,7 +38,9 @@ func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 		os.Exit(0)
 	}
 	if nonce := os.Getenv("DIBS_TEST_CACHE_WRITE_NONCE"); nonce != "" {
-		rememberNonce(os.Getenv("DIBS_TEST_CACHE_PROJECT"), "worker", nonce)
+		if err := recordNonce(os.Getenv("DIBS_TEST_CACHE_PROJECT"), "worker", nonce, ""); err != nil {
+			t.Fatal(err)
+		}
 		return
 	}
 	if os.Getenv("DIBS_TEST_IDENTITY_RECOVERY_BRIDGE") != "1" {

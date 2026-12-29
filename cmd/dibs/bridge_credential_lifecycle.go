@@ -391,6 +391,11 @@ func (c *bridgeCredentialCall) finishExplicit(line, reply []byte, id, token stri
 	}
 	if err := c.store.rememberExplicit(id, token); err != nil {
 		slog.Warn("could not remember an explicit mailbox; its credential remains in the reply")
+		reply = withRecoveryCacheAdvice(reply, recoveryCacheAdvice{
+			note: "The bridge could not remember this separate mailbox's token. Keep the returned token and your " +
+				"recovery nonce. If the bridge refuses the token later, restore access to the local credential " +
+				"cache and retry the same " + tool + ".",
+		})
 	}
 	return reply, true
 }

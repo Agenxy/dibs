@@ -95,7 +95,9 @@ func TestConcurrentBridgesDoNotCorruptTheNonceStore(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			rememberNonce("/project", string(rune('a'+i%24)), "nonce-value")
+			if err := recordNonce("/project", string(rune('a'+i%24)), "nonce-value", ""); err != nil {
+				t.Error(err)
+			}
 		}()
 	}
 	wg.Wait()

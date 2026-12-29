@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -68,6 +69,7 @@ const (
 var (
 	nonceStoreWriteLimit      = scopedNonceWriteBudget
 	errScopedNonceWriteBudget = errors.New("scoped recovery cache write budget exceeded")
+	errNonceStoreUnavailable  = errors.New("recovery cache location is unavailable")
 )
 
 // rememberedNonce returns the nonce this harness last used for `name` in this
@@ -83,23 +85,12 @@ func rememberedNonce(project, name string) string {
 	return ""
 }
 
-// rememberNonce records the nonce for next time. Best effort: a failure here
-// costs a sibling, which is what happened before this existed, and must never
-// cost the registration itself.
-func rememberNonce(project, name, nonce string) {
-	recordNonce(project, name, nonce, "", false)
-}
-
-func rememberChosenNonce(project, name, nonce string) {
-	recordNonce(project, name, nonce, "", true)
-}
-
-func recordNonce(project, name, nonce, scope string, chosen bool) {
+func recordNonce(project, name, nonce, scope string) error {
 	if project == "" || name == "" || (nonce == "" && scope == "") {
-		return
+		return nil
 	}
-	updateNonceStore(name, func(all map[string]string) bool {
-		changed := nonce != "" && recordNonceIn(all, project, name, nonce, chosen)
+	return updateNonceStore(name, func(all map[string]string) bool {
+		changed := nonce != "" && recordNonceIn(all, project, name, nonce, false)
 		if scope != "" {
 			changed = noteNonceScopeUse(all, name, scope, time.Now()) || changed
 		}
@@ -125,15 +116,17 @@ func maintainAcceptedNonceScope(name string) {
 			break
 		}
 	}
-	updateNonceStore(name, func(all map[string]string) bool {
+	if err := updateNonceStore(name, func(all map[string]string) bool {
 		return maintainNonceScopes(all, name, now, inventory)
-	})
+	}); err != nil {
+		slog.Warn("could not finish recovery cache housekeeping")
+	}
 }
 
-func updateNonceStore(name string, change func(map[string]string) bool) {
+func updateNonceStore(name string, change func(map[string]string) bool) error {
 	path := nonceStorePath(name)
 	if path == "" {
-		return
+		return errNonceStoreUnavailable
 	}
 	// Serialised, and written atomically.
 	//
@@ -152,7 +145,7 @@ func updateNonceStore(name string, change func(map[string]string) bool) {
 	// effort; the automatic transaction refuses before forwarding on failure.
 	guard, err := lockScopedNonceStore(noncePath())
 	if err != nil {
-		return // explicit credentials still work when their cache cannot be written
+		return err
 	}
 	defer guard()
 	if path == noncePath() {
@@ -162,11 +155,12 @@ func updateNonceStore(name string, change func(map[string]string) bool) {
 
 	all, err := readNonceStore(path)
 	if err != nil {
-		return // never replace a damaged store with an empty one
+		return err // never replace a damaged store with an empty one
 	}
 	if change(all) {
-		_ = writeNonces(path, all)
+		return writeNonces(path, all)
 	}
+	return nil
 }
 
 func recordNonceIn(all map[string]string, project, name, nonce string, chosen bool) bool {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -59,12 +60,18 @@ func readNonceStore(path string) (map[string]string, error) {
 // legacy deletion follows it and is retried by the owning session after a crash.
 func scopedNoncePlan(project, role, scope, chosen string) ([]string, error) {
 	legacyPath := noncePath()
-	if project == "" || legacyPath == "" {
+	if project == "" {
+		return nil, nil
+	}
+	if legacyPath == "" {
+		if chosen != "" {
+			return nil, errNonceStoreUnavailable
+		}
 		return nil, nil
 	}
 	guard, err := lockScopedNonceStore(legacyPath)
 	if err != nil {
-		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
+		if chosen == "" && (os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR)) {
 			return nil, nil
 		}
 		return nil, err
@@ -105,7 +112,12 @@ func transactScopedNonce(legacyPath, project, role, scope, chosen string) ([]str
 	}
 	if all[owner] == name {
 		if err := removeClaimedLegacyCopies(all, legacy, project, role, name, legacyPath); err != nil {
-			return nil, err
+			if chosen == "" {
+				return nil, err
+			}
+			// The scoped choice is already durable. A later lock holder can
+			// retry removing the legacy copies without asking the agent.
+			slog.Warn("could not remove superseded entries from the legacy recovery cache")
 		}
 	}
 	return candidates, nil
