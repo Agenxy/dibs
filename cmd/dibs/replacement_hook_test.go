@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,25 @@ func TestInstalledClaudeMailboxHooksEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := buildProductionBridge(t)
+	// One competing CPU-bound worker inside this admitted lab job measures
+	// command latency under load, not only on an otherwise idle fixture.
+	stopLoad, loadDone := make(chan struct{}), make(chan uint64, 1)
+	go func() {
+		work := uint64(1)
+		for {
+			select {
+			case <-stopLoad:
+				loadDone <- work
+				return
+			default:
+				for range 10000 {
+					work = work*6364136223846793005 + 1
+				}
+				runtime.Gosched()
+			}
+		}
+	}()
+	defer func() { close(stopLoad); <-loadDone }()
 	f, _ := nativeMailboxFixture(t, false)
 	seat := custodyFixtureCall(t, f, "register", map[string]any{"name": "installed-hook-seat"})
 	sender := f.direct(t, "register", map[string]any{"name": "installed-hook-sender", "nonce": "synthetic-installed-hook-sender"})
@@ -108,16 +128,18 @@ func TestInstalledClaudeMailboxHooksEndToEnd(t *testing.T) {
 		if len(entries) == 0 || len(entries[0].Hooks) != 1 || entries[0].Hooks[0].Type != "command" {
 			t.Fatalf("installed %s definition never enters the verified command hook", event)
 		}
-		mail := secondaryMailboxSend(t, f, sender["token"], id, "installed-hook-"+event)
-		start := time.Now()
-		got := replacementFixtureHookCommand(t, f, recoveryFixtureThread, event, entries[0].Hooks[0].Command, filepath.Dir(bin))
-		t.Logf("installed %s native command elapsed=%s", event, time.Since(start))
-		if !strings.Contains(string(marshalFixtureResult(t, got)), fmt.Sprintf("#%.0f", mail["msg_serial"])) {
-			t.Fatalf("installed %s definition did not deliver real mailbox mail", event)
-		}
-		legacy := f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "Stop", "strict_output": "true"})
-		if len(legacy) != 0 {
-			t.Fatalf("old installed hook repeated the command hook's item: %v", legacy)
+		for attempt := range 3 {
+			mail := secondaryMailboxSend(t, f, sender["token"], id, "installed-hook-"+event)
+			start := time.Now()
+			got := replacementFixtureHookCommand(t, f, recoveryFixtureThread, event, entries[0].Hooks[0].Command, filepath.Dir(bin))
+			t.Logf("installed %s native command under one CPU worker trial=%d elapsed=%s", event, attempt+1, time.Since(start))
+			if !strings.Contains(string(marshalFixtureResult(t, got)), fmt.Sprintf("#%.0f", mail["msg_serial"])) {
+				t.Fatalf("installed %s definition did not deliver real mailbox mail", event)
+			}
+			legacy := f.direct(t, "hook_poll", map[string]any{"session_id": recoveryFixtureThread, "event": "Stop", "strict_output": "true"})
+			if len(legacy) != 0 {
+				t.Fatalf("old installed hook repeated the command hook's item: %v", legacy)
+			}
 		}
 	}
 }
