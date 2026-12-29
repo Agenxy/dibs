@@ -15,7 +15,7 @@ import (
 )
 
 func TestCanonicalPreviewReaderFenceSurvivesRawReplayAndCompaction(t *testing.T) {
-	canonicalPreviewReaderFixture(t, "")
+	previewReaderFixture(t, "", core.FeatureCanonicalPreviewCollections)
 }
 
 func TestCanonicalPreviewFeatureRefusesActualPredecessor(t *testing.T) {
@@ -23,10 +23,14 @@ func TestCanonicalPreviewFeatureRefusesActualPredecessor(t *testing.T) {
 	if old == "" {
 		t.Skip("set DIBS_TEST_CANONICAL_PREVIEW_OLD_DAEMON to an unmodified pre-canonical-preview dibd")
 	}
-	canonicalPreviewReaderFixture(t, old)
+	previewReaderFixture(t, old, core.FeatureCanonicalPreviewCollections)
 }
 
-func canonicalPreviewReaderFixture(t *testing.T, old string) {
+func TestSharedRecoveryReaderFenceSurvivesRawReplayAndCompaction(t *testing.T) {
+	previewReaderFixture(t, "", core.FeatureSharedProcessRecovery)
+}
+
+func previewReaderFixture(t *testing.T, old, feature string) {
 	t.Helper()
 	led, path := newLedger(t)
 	dir := filepath.Dir(path)
@@ -39,7 +43,7 @@ func canonicalPreviewReaderFixture(t *testing.T, old string) {
 		t.Fatal(err)
 	}
 	if old != "" {
-		actualFeatureReader(t, old, dir, path, core.FeatureCanonicalPreviewCollections, false)
+		actualFeatureReader(t, old, dir, path, feature, false)
 	}
 	writer, err := Open(path, "test", led.box)
 	if err != nil {
@@ -49,7 +53,7 @@ func canonicalPreviewReaderFixture(t *testing.T, old string) {
 	if _, err := writer.Replay(st); err != nil {
 		t.Fatal("setup: actual writer replay", err)
 	}
-	marker := &core.Op{Kind: core.OpRequireV24Features, RequiredFeatures: []string{core.FeatureCanonicalPreviewCollections}}
+	marker := &core.Op{Kind: core.OpRequireV24Features, RequiredFeatures: []string{feature}}
 	if err := st.Admit(marker); err != nil {
 		t.Fatal("setup: writer format admission", err)
 	}
@@ -58,7 +62,7 @@ func canonicalPreviewReaderFixture(t *testing.T, old string) {
 		t.Fatal(err)
 	}
 	if old != "" {
-		actualFeatureReader(t, old, dir, path, core.FeatureCanonicalPreviewCollections, true)
+		actualFeatureReader(t, old, dir, path, feature, true)
 	}
 	for _, compact := range []bool{false, true} {
 		reader, err := Open(path, "test", led.box)
@@ -72,21 +76,33 @@ func canonicalPreviewReaderFixture(t *testing.T, old string) {
 		replayed := core.NewState("test", core.DefaultLimits())
 		if _, err := reader.Replay(replayed); err != nil || replayed.Serial != 1 ||
 			!slices.Equal(replayed.RequiredFeatures, marker.RequiredFeatures) {
-			t.Fatal("current reader lost canonical preview requirement", compact, err)
+			t.Fatal("current reader lost preview requirement", compact, err)
 		}
 		if err := reader.Close(); err != nil {
 			t.Fatal(err)
 		}
 		if compact {
 			header, exists, err := readSnapshotHeader(filepath.Join(dir, SnapshotName))
-			if err != nil || !exists || !slices.Contains(header.Features, core.FeatureCanonicalPreviewCollections) {
-				t.Fatal("actual compacted snapshot lost canonical format requirement", err)
+			if err != nil || !exists || !slices.Contains(header.Features, feature) {
+				t.Fatal("actual compacted snapshot lost preview requirement", err)
 			}
 			if info, err := os.Stat(path); err != nil || info.Size() != 0 {
 				t.Fatal("setup: actual compaction did not remove the ledger prefix", err)
 			}
+			reopened, err := Open(path, "test", led.box)
+			if err != nil {
+				t.Fatal("current reader could not open compacted snapshot:", err)
+			}
+			restored := core.NewState("test", core.DefaultLimits())
+			if _, err := reopened.Replay(restored); err != nil || restored.Serial != 1 ||
+				!slices.Equal(restored.RequiredFeatures, marker.RequiredFeatures) {
+				t.Fatal("current reader could not replay compacted snapshot:", err)
+			}
+			if err := reopened.Close(); err != nil {
+				t.Fatal(err)
+			}
 			if old != "" {
-				actualFeatureReader(t, old, dir, path, core.FeatureCanonicalPreviewCollections, true)
+				actualFeatureReader(t, old, dir, path, feature, true)
 			}
 		}
 	}

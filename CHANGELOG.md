@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A coordinator can propose mailbox recovery when the lost seat and its newer
+  replacement still share a verified local process. A full idle observation
+  window without the source credential and consent from the replacement are
+  required before mail moves.
+
 ## [0.0.55] - 2026-12-28
 
 ### Added

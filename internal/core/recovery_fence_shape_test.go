@@ -12,9 +12,9 @@ import (
 
 func TestRecoveryAdmissionRequiresSelfDescribingFenceShape(t *testing.T) {
 	legacy := "sha256:" + strings.Repeat("a", 64)
-	currentVersion, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(recoveryCurrentFencePrefix, "v"), ":"))
+	currentVersion, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(sharedRecoveryFencePrefix, "v"), ":"))
 	if err != nil || currentVersion < 1 {
-		t.Fatalf("invalid current production recovery prefix %q: %v", recoveryCurrentFencePrefix, err)
+		t.Fatalf("invalid shared-process recovery prefix %q: %v", sharedRecoveryFencePrefix, err)
 	}
 	unknownPrefix := "v" + strconv.Itoa(currentVersion+1) + ":"
 	for _, tc := range []struct {
@@ -26,6 +26,10 @@ func TestRecoveryAdmissionRequiresSelfDescribingFenceShape(t *testing.T) {
 		{"v3", "v3:" + legacy, true},
 		{"v4", recoveryConsentV4Prefix + legacy, true},
 		{"current", recoveryCurrentFencePrefix + legacy, true},
+		{"shared-process", sharedRecoveryFencePrefix + legacy, true},
+		{"shared-process-short", sharedRecoveryFencePrefix + legacy[:70], false},
+		{"shared-process-long", sharedRecoveryFencePrefix + legacy + "a", false},
+		{"nested-shared", sharedRecoveryFencePrefix + recoveryCurrentFencePrefix + legacy, false},
 		{"empty", "", false},
 		{"short", legacy[:70], false},
 		{"long", legacy + "a", false},

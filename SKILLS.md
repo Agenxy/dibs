@@ -928,6 +928,15 @@ proposal. Read it and use your existing `respond(..., disposition:"approve")`
 to consent. The coordinator cannot consent for you; neither request direction
 moves anything before the other hand approves. The same safety checks run again.
 
+If the lost seat still appears active because its original process also holds
+the replacement, ask an independent coordinator to preview the same
+`merge_agents` call. The daemon verifies the same local host, live PID and
+process start, and that the replacement opened later. It waits for a full
+idle limit without contact using the source's credential. The preview reports
+the remaining time. A daemon restart starts that observation over. A declared
+parent-child relationship or an open source declaration or claim blocks the
+move. The replacement must consent through the recovery request.
+
 `dibs doctor` reports live local bridge processes whose last served tool catalog
 differs from the daemon, or is unknown. Serving a list is not proof that the
 client adopted it. Use the client's own refresh if the person chooses one, or a

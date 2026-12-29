@@ -199,7 +199,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		"merge_into":  true,
 		"merge_actor": true, "merge": true,
 		// Recovery is additive; all historical keys stay unchanged.
-		"recovery": true, "recovery_actor": true, "recovery_declaration_times": true,
+		"recovery": true, "recovery_actor": true, "recovery_declaration_times": true, "shared_recovery_window": true,
 		"path": true, "mode": true, "note": true,
 		"space": true, "exclusive": true, "predicted": true,
 		// The coordinate systems a declaration was scored in (#39): the
@@ -515,7 +515,12 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preFoldOp := map[string]bool{}
 	preHumanBindingOp := map[string]bool{}
 	preSeatHoldOp := map[string]bool{}
+	preSharedRecoveryOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "shared_recovery_window" {
+			continue
+		}
+		preSharedRecoveryOp[key] = true
 		if key == "record_seat_hold" || key == "close_session_route" {
 			continue
 		}
@@ -550,6 +555,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		default:
 			legacyOp[key] = true
 		}
+	}
+	if got := fingerprint(preSharedRecoveryOp); got != "sha256:4fc1747de1b9c860" {
+		t.Fatalf("existing op tags changed with shared process recovery: %s", got)
 	}
 	if got := fingerprint(preSeatHoldOp); got != "sha256:3f2b1bc3407ae1c3" {
 		t.Fatalf("existing op tags changed with seat hold: %s", got)
@@ -628,7 +636,7 @@ const (
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
 	// Fold inputs add one more; the complete #908 vocabulary stays independent.
-	frozenOpFingerprint                = "sha256:4fc1747de1b9c860"
+	frozenOpFingerprint                = "sha256:391268b92c0f2b4f"
 	frozenPreHumanBindingOpFingerprint = "sha256:9485ed0a6816ec3c"
 	frozenEnvelopeFingerprint          = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the
@@ -1166,6 +1174,7 @@ func TestMergeDecisionFieldsAreFrozen(t *testing.T) {
 			"from": true, "into": true, "by": true, "serial": true, "displaced": true, "rotated": true,
 		}, "sha256:9fdb5d3fdaea9cdf"},
 		{"recovery effect", reflect.TypeOf(core.RecoveryRequest{}), map[string]bool{"from": true, "into": true, "source_created_serial": true, "survivor_created_serial": true, "coordinator_created_serial": true, "fence": true}, "sha256:ee4fe1d74c52ca59"},
+		{"shared recovery window", reflect.TypeOf(core.SharedRecoveryWindow{}), map[string]bool{"source_opened_serial": true, "survivor_opened_serial": true, "since": true, "observed_at": true}, "sha256:c387b68788a06d3c"},
 		{"recovered address", reflect.TypeOf(core.RecoveredAddress{}), map[string]bool{"source": true, "source_created_serial": true, "into": true, "survivor_created_serial": true, "by": true, "serial": true}, "sha256:47da394c6d3234ee"},
 		{"inherited declaration", reflect.TypeOf(core.InheritedDeclaration{}), map[string]bool{"source": true, "source_created_serial": true, "host": true, "recovered_serial": true, "updated_at": true, "declaration": true}, "sha256:3973358160c7aa37"},
 		{"Codex turn report", reflect.TypeOf(core.CodexTurnReport{}), map[string]bool{

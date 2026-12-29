@@ -33,6 +33,7 @@ func recordedProcess(l *core.Agent) processActivation {
 // authObserve and does not enter here. The seen stamps in boot and in exec's
 // register/resume result path deliberately do not create authenticated contact.
 func (e *Engine) noteAuthenticatedContact(l *core.Agent, process harnessenv.SessionProcess, now time.Time) error {
+	e.recoveryClock.noteContact(l, now)
 	if err := e.refreshAuthenticatedProcess(l, process, now); err != nil {
 		return err
 	}
@@ -92,5 +93,6 @@ func (e *Engine) trimContactEvidence(now time.Time) {
 			delete(e.contact, id)
 		}
 	}
+	e.recoveryClock.prune(e.state)
 	e.trimBoardTurns()
 }

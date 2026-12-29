@@ -57,7 +57,7 @@ func (e *Engine) recoverLocked(token, from string, opt MergeOptions) (core.Resul
 	if lead == nil {
 		return nil, core.ErrNoCoordinator
 	}
-	plan, effect, err := e.recoveryPlan(from, survivor, lead)
+	plan, effect, err := e.recoveryPlan(from, survivor, lead, survivor.ID, false, now)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,6 @@ func (e *Engine) recoverLocked(token, from string, opt MergeOptions) (core.Resul
 	if opt.Fence == "" || opt.Fence != plan["fence"] {
 		return nil, recoveryStale()
 	}
-	effect.Fence = opt.Fence
 	return e.exec(&core.Op{
 		Kind: core.OpSendMessage, Token: token, To: lead.ID, MsgType: core.MsgRequest,
 		Body: plan["routing_effect"].(string), Recovery: effect,
@@ -75,7 +74,9 @@ func (e *Engine) recoverLocked(token, from string, opt MergeOptions) (core.Resul
 }
 
 // recoveryPlan is shared by both directions; it grants no read or ownership.
-func (e *Engine) recoveryPlan(from string, survivor, lead *core.Agent) (core.Result, *core.RecoveryRequest, error) {
+func (e *Engine) recoveryPlan(
+	from string, survivor, lead *core.Agent, proposer string, shared bool, now time.Time,
+) (core.Result, *core.RecoveryRequest, error) {
 	if survivor == nil {
 		return nil, nil, &core.Error{
 			Code: "E_NO_AGENT", Msg: "survivor does not exist", Hint: "use its exact id from the board",
@@ -88,11 +89,19 @@ func (e *Engine) recoveryPlan(from string, survivor, lead *core.Agent) (core.Res
 	if source := e.state.Agents[from]; source != nil {
 		effect.SourceCreated = source.CreatedSerial
 	}
-	if _, err := e.recoveryDecision(effect, lead); err != nil {
+	if shared {
+		if _, _, err := e.sharedRecoveryDecision(effect, lead, now); err != nil {
+			return nil, nil, err
+		}
+		effect.Fence = e.state.SharedRecoveryFence(effect, proposer)
+	} else if _, err := e.recoveryDecision(effect, lead); err != nil {
 		return nil, nil, err
 	}
+	if !shared {
+		effect.Fence = e.state.CurrentRecoveryFence(effect, proposer, 0)
+	}
 	plan := e.state.MergePlan(from, survivor.ID, 0)
-	plan["fence"] = e.state.CurrentRecoveryFence(effect, survivor.ID, 0)
+	plan["fence"] = effect.Fence
 	plan["claims"] = len(plan["claims"].([]*core.Claim))
 	plan["spaces"] = len(plan["spaces"].([]string))
 	source := e.state.Agents[from]
@@ -119,12 +128,14 @@ func (e *Engine) proposeRecoveryLocked(
 	if !actor.IsCoordinator() {
 		return nil, core.ErrNotCoordinator
 	}
-	plan, effect, err := e.recoveryPlan(from, e.state.Agents[into], actor)
+	now := time.Now()
+	source := e.state.Agents[from]
+	shared := source != nil && source.Status == core.StatusActive
+	plan, effect, err := e.recoveryPlan(from, e.state.Agents[into], actor, actor.ID, shared, now)
 	if err != nil {
 		return nil, err
 	}
-	fence := e.state.CurrentRecoveryFence(effect, actor.ID, 0)
-	plan["fence"] = recoveryProposalPrefix + fence
+	plan["fence"] = recoveryProposalPrefix + effect.Fence
 	plan["mode"], plan["approval_by"] = "recovery_request", into
 	plan["routing_effect"] = strings.ReplaceAll(plan["routing_effect"].(string),
 		"After coordinator approval", "After the survivor consents with respond(approve)")
@@ -134,11 +145,10 @@ func (e *Engine) proposeRecoveryLocked(
 	if opt.Fence != plan["fence"] {
 		return nil, recoveryStale()
 	}
-	effect.Fence = fence
 	return e.exec(&core.Op{
 		Kind: core.OpSendMessage, Token: token, To: into, MsgType: core.MsgRequest,
 		Body: plan["routing_effect"].(string), Recovery: effect,
-	}, time.Now())
+	}, now)
 }
 
 func recoveryStale() error {
@@ -159,6 +169,10 @@ func (e *Engine) recoveryDecision(r *core.RecoveryRequest, coordinator *core.Age
 	}
 	if err := e.recoveryCustody(from, into, coordinator); err != nil {
 		return nil, err
+	}
+	if from.Status == core.StatusActive {
+		return nil, mergeProcessRefusal(from.ID,
+			"ask an independent coordinator to preview merge_agents(dry_run:true) for a replacement in the same process, or sign off the source")
 	}
 	evidence := e.mergeEvidence(from.ID)
 	if !evidence.Known || evidence.Live {
@@ -183,7 +197,7 @@ func (e *Engine) recoveryDecision(r *core.RecoveryRequest, coordinator *core.Age
 
 // Both request and approval use the ordinary production send/respond pipeline.
 // No grant or mail read occurs when the survivor records consent.
-func (e *Engine) prepareRecoveryEffect(op *core.Op, actor *core.Agent) error {
+func (e *Engine) prepareRecoveryEffect(op *core.Op, actor *core.Agent, now time.Time) error {
 	if actor == nil {
 		return nil
 	}
@@ -201,7 +215,16 @@ func (e *Engine) prepareRecoveryEffect(op *core.Op, actor *core.Agent) error {
 	if err != nil {
 		return err
 	}
-	decision, err := e.recoveryDecision(r, coordinator)
+	var decision *core.MergeActor
+	var window *core.SharedRecoveryWindow
+	if r.UsesSharedRecoveryFence() {
+		if coordinator == nil || proposer != coordinator.ID || proposer == r.Into {
+			return recoveryWrongHand()
+		}
+		decision, window, err = e.sharedRecoveryDecision(r, coordinator, now)
+	} else {
+		decision, err = e.recoveryDecision(r, coordinator)
+	}
 	if err != nil {
 		return err
 	}
@@ -210,6 +233,7 @@ func (e *Engine) prepareRecoveryEffect(op *core.Op, actor *core.Agent) error {
 	}
 	if approving {
 		op.RecoveryActor = decision
+		op.SharedRecoveryWindow = window
 		op.RecoveryDeclarationTimes = map[string]time.Time{}
 		from := e.state.Agents[r.From]
 		for id, slot := range from.Slots {

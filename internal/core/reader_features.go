@@ -86,7 +86,7 @@ var readerRequirements = map[string][]string{
 		FeatureBoardLinkMail, FeatureHiveLinks, FeatureCodexRefusalNotices, FeatureCodexHostTurnReports,
 		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
 		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
-		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections, FeatureSeatHold,
+		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections, FeatureSeatHold, FeatureSharedProcessRecovery,
 	},
 }
 
@@ -135,6 +135,9 @@ func (s *State) FeatureData() []string {
 	var features []string
 	if s.HasCanonicalPreviewData() {
 		features = append(features, FeatureCanonicalPreviewCollections)
+	}
+	if s.HasSharedRecoveryData() {
+		features = append(features, FeatureSharedProcessRecovery)
 	}
 	if s.HasSeatHoldData() {
 		features = append(features, FeatureSeatHold)

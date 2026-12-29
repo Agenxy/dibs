@@ -61,7 +61,9 @@ func (e *Engine) mergeLocked(token, from, into string, options []MergeOptions) (
 		return e.applyAndLedger(op, now)
 	}
 	opt := options[0]
-	if strings.HasPrefix(opt.Fence, recoveryProposalPrefix) {
+	source := e.state.Agents[from]
+	if strings.HasPrefix(opt.Fence, recoveryProposalPrefix) ||
+		opt.DryRun && a.IsCoordinator() && source != nil && source.Status == core.StatusActive {
 		return e.proposeRecoveryLocked(a, token, from, into, opt)
 	}
 	if err := e.state.MergeSafety(from, into); err != nil {

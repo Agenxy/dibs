@@ -89,6 +89,7 @@ type Engine struct {
 	// Actual model contact, fenced to the row incarnation; boot and registration
 	// grace are not authenticated model calls. See contact.go.
 	contact              map[string]contactEvidence
+	recoveryClock        recoveryObservation
 	processContact       map[string]processActivation
 	queuedOpenContacts   map[string]queuedOpenContact      // retained queue recovery; writer-owned
 	nativeTurnWatches    map[string]nativeTurnWatch        // recent app turn receipts; writer-owned
@@ -393,6 +394,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 // boot preserves active agents whose registered local process is still running.
 // For other agents, SPEC §7 bounds restart grace by the durable checkpoint.
 func (e *Engine) boot(now time.Time) {
+	e.recoveryClock = recoveryObservation{started: now, serial: e.state.Serial}
 	e.initializeReaderFeatures(now)
 	e.initializeReviewRead(now)
 	// Preserve the existing aggregate requirements and historical read cutoff
@@ -472,6 +474,7 @@ func (e *Engine) execWithReceipt(
 	op.MergeActor = nil     // authentication decision is never caller input
 	op.MergeAdoptions = nil // the writer selects exact requests before the merge
 	op.RecoveryActor = nil
+	op.SharedRecoveryWindow = nil
 	op.RecoveryDeclarationTimes = nil
 	op.MailTrafficV1 = op.Kind == core.OpSendMessage
 	op.DeliveryStart = false // ingress owns the new-send semantic flag
@@ -818,7 +821,7 @@ func (e *Engine) execWithReceipt(
 			}
 			// A refused recovery must not even ledger an incidental actor wake.
 			// Its request/approval evidence is checked on this same writer trip.
-			if err := e.prepareRecoveryEffect(op, actor); err != nil {
+			if err := e.prepareRecoveryEffect(op, actor, now); err != nil {
 				return nil, err
 			}
 			e.wakeIfSleeping(actor, now)
@@ -1083,6 +1086,11 @@ func (e *Engine) execWithReceipt(
 	if lid, ok := res["agent_id"].(string); ok && lid != "" {
 		e.seen[lid] = now
 		if l := e.state.Agents[lid]; l != nil {
+			// A credential-backed registration retry can prove contact even
+			// when it does not change the opening or the public activity source.
+			if (op.Kind == core.OpRegister || op.Kind == core.OpResume) && op.Nonce != "" && op.Nonce == l.Nonce {
+				e.recoveryClock.noteContact(l, now)
+			}
 			e.confirmSocketOffer(l, now)
 			e.noteAgentFolders(l.Agent)
 			if board, ok := res["board"].(map[string]any); ok {

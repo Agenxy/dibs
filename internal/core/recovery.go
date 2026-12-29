@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	recoveryProposalV2Prefix = "v2:"
-	recoveryConsentV3Prefix  = "v3:"
-	recoveryConsentV4Prefix  = "v4:"
+	recoveryProposalV2Prefix  = "v2:"
+	recoveryConsentV3Prefix   = "v3:"
+	recoveryConsentV4Prefix   = "v4:"
+	sharedRecoveryFencePrefix = "v5:"
 	// New previews follow this alias; recorded version prefixes stay frozen.
 	recoveryCurrentFencePrefix = recoveryConsentV4Prefix
 )
@@ -48,7 +49,7 @@ func (s *State) recoveryProposalRows(from, into string) []*Agent {
 // prefix alone, never from current state, time or build. Current ingress and
 // consent use RecoveryFence instead, so a pending v1 proposal requires review.
 func (s *State) recordedRecoveryFence(r *RecoveryRequest, proposer string, ignore uint64) string {
-	if r.UsesV3Fence() || r.UsesCanonicalFence() {
+	if r.UsesV3Fence() || r.UsesCanonicalFence() || r.UsesSharedRecoveryFence() {
 		return s.CurrentRecoveryFence(r, proposer, ignore)
 	}
 	if proposer != r.Into && !strings.HasPrefix(r.Fence, recoveryProposalV2Prefix) {
@@ -58,10 +59,10 @@ func (s *State) recordedRecoveryFence(r *RecoveryRequest, proposer string, ignor
 }
 
 // RecoveryFence selects a recorded projection. Unprefixed survivor requests
-// retain their original byte-for-byte merge projection; v3/v4 name explicit
-// later projections and never change their recorded encoding during replay.
+// retain their original byte-for-byte merge projection. Later versioned
+// fences never change their recorded encoding during replay.
 func (s *State) RecoveryFence(r *RecoveryRequest, proposer string, ignore uint64) string {
-	if r.UsesV3Fence() || r.UsesCanonicalFence() {
+	if r.UsesV3Fence() || r.UsesCanonicalFence() || r.UsesSharedRecoveryFence() {
 		return s.CurrentRecoveryFence(r, proposer, ignore)
 	}
 	if proposer == r.Into {
@@ -70,9 +71,9 @@ func (s *State) RecoveryFence(r *RecoveryRequest, proposer string, ignore uint64
 	return s.RecoveryProposalFence(r.From, r.Into, ignore)
 }
 
-// CurrentRecoveryFence mints canonical v4 for fresh previews and preserves an
-// explicitly recorded v3 projection. Both bind source custody while allowing
-// the survivor's normal activity. Only copied attempt/suppression markers are
+// CurrentRecoveryFence mints canonical v4 for ordinary recovery and uses
+// explicit prefixes for historical v3 and shared-process v5. Each binds source
+// custody while allowing the survivor's normal activity. Only copied attempt/suppression markers are
 // cleared; stored mail, delivery/debt/retention and eligibility stay intact.
 // No historical projection is selected from a reader version or current clock.
 func (s *State) CurrentRecoveryFence(r *RecoveryRequest, proposer string, ignore uint64) string {
@@ -80,6 +81,9 @@ func (s *State) CurrentRecoveryFence(r *RecoveryRequest, proposer string, ignore
 		return s.recoveryConsentFence(r, proposer, ignore, recoveryConsentV3Prefix, "v3")
 	}
 	canonical, _ := s.canonicalPreviewCollections(r.From, r.Into)
+	if r.UsesSharedRecoveryFence() {
+		return canonical.recoveryConsentFence(r, proposer, ignore, sharedRecoveryFencePrefix, "v5")
+	}
 	return canonical.recoveryConsentFence(
 		r, proposer, ignore, recoveryCurrentFencePrefix, strings.TrimSuffix(recoveryCurrentFencePrefix, ":"),
 	)
@@ -298,6 +302,9 @@ func (s *State) admitRecovery(op *Op) error {
 			}
 		}
 	}
+	if err := s.admitSharedProcessRecovery(op); err != nil {
+		return err
+	}
 	return s.admitRecoveryAddressReuse(op)
 }
 
@@ -318,6 +325,8 @@ func admitRecoveryRequest(op *Op) error {
 
 func validRecoveryFence(fence string) bool {
 	switch {
+	case strings.HasPrefix(fence, sharedRecoveryFencePrefix):
+		fence = strings.TrimPrefix(fence, sharedRecoveryFencePrefix)
 	case strings.HasPrefix(fence, recoveryConsentV4Prefix):
 		fence = strings.TrimPrefix(fence, recoveryConsentV4Prefix)
 	case strings.HasPrefix(fence, recoveryConsentV3Prefix):

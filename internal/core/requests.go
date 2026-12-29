@@ -222,7 +222,7 @@ func (s *State) decideRequestEffects(m *Message, op *Op, st string) (granted, ad
 		}
 		if from.Status == StatusActive {
 			return nil, nil, errf("E_AGENT_ACTIVE",
-				"an active agent is reading its own mail; there is nothing abandoned here",
+				activeRecoveryHint,
 				"agent %q is still active", from.ID)
 		}
 		adopted = from
