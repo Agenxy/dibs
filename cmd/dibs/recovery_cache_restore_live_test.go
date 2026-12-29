@@ -143,7 +143,7 @@ func TestRecoveryCacheRestoreAfterActualRegistrationAndDueSweep(t *testing.T) {
 func TestRecoveryCacheRestoreRequiresExactNameAndChecksKnownCopy(t *testing.T) {
 	f := newRecoveryCacheCLI(t)
 	receipt := retireRecoveryCLIFixture(t, f, "fixture-old")
-	if !strings.Contains(receipt.RestoreCommand, "--name fixture-old") {
+	if !strings.Contains(receipt.RestoreCommand, "--name "+shellArg("fixture-old")) {
 		t.Fatal("printed recovery command omitted the exact retired name")
 	}
 	path := filepath.Join(f.dir, scopedNonceStore)
