@@ -27,11 +27,8 @@ func (e *Engine) activeInbox(agent string) iter.Seq[*core.Message] {
 // A digest has already named the supplied items. Exclude them before
 // counting or sampling the serials for its Pending line.
 func (e *Engine) mailboxPendingStatus(agent string, shown ...[]string) *wakeexec.PendingStatus {
-	var shownKeys map[string]bool
+	shownKeys := map[string]bool{}
 	for _, group := range shown {
-		if len(group) > 0 && shownKeys == nil {
-			shownKeys = make(map[string]bool, len(group))
-		}
 		for _, key := range group {
 			shownKeys[key] = true
 		}
