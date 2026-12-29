@@ -127,7 +127,7 @@ func (e *Engine) rememberRestartWake(l *core.Agent, keys []string, codexEpoch st
 	if m.items == nil {
 		m.items = map[string]restartWakeFence{}
 	}
-	fence := restartWakeFence{Created: l.CreatedSerial, Session: socketSessionKey(l), CodexEpoch: codexEpoch}
+	fence := restartWakeFence{Created: l.CreatedSerial, Session: e.socketSessionKey(l), CodexEpoch: codexEpoch}
 	var accepted []string
 	notices := map[string]bool{}
 	for _, key := range keys {
@@ -199,7 +199,7 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 	if l.Retired() || e.WakePolicy() == WakeNone {
 		return false
 	}
-	session := socketSessionKey(l)
+	session := e.socketSessionKey(l)
 	unsent := func(key string) bool {
 		got := e.restartWakes.items[key]
 		return got.Created != l.CreatedSerial || got.Session != session

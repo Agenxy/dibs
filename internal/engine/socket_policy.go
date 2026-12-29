@@ -49,7 +49,7 @@ func (e *Engine) noteSocketBusy(l *core.Agent, now time.Time) {
 	if e.socketTurns == nil {
 		e.socketTurns = map[string]socketTurn{}
 	}
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	e.socketTurns[key] = socketTurn{state: "busy", at: now}
 	// Lifecycle is evidence for acceptance, never permission for another
 	// writer or a new retry budget. Keep the in-flight reservation intact.
@@ -59,7 +59,7 @@ func (e *Engine) noteSocketIdle(l *core.Agent, now time.Time) {
 	if e.socketTurns == nil {
 		e.socketTurns = map[string]socketTurn{}
 	}
-	e.socketTurns[socketSessionKey(l)] = socketTurn{state: "idle", at: now}
+	e.socketTurns[e.socketSessionKey(l)] = socketTurn{state: "idle", at: now}
 }
 
 // Authenticated calls can come from outside the session's turn, and a Stop can
@@ -69,7 +69,7 @@ const socketBusyCeiling = 30 * time.Minute
 // Lifecycle is diagnostic and helps distinguish receipt evidence. It never
 // suppresses delivery of new items; stale busy evidence becomes unknown.
 func (e *Engine) socketLifecycle(l *core.Agent, now time.Time) string {
-	if turn := e.socketTurns[socketSessionKey(l)]; turn.state != "" {
+	if turn := e.socketTurns[e.socketSessionKey(l)]; turn.state != "" {
 		if turn.state == "busy" && now.Sub(turn.at) >= socketBusyCeiling {
 			return "unknown"
 		}
@@ -176,10 +176,10 @@ func (e *Engine) socketOwnsDelivery(l *core.Agent) bool {
 }
 
 func (e *Engine) socketHasCause(l *core.Agent, now time.Time) bool {
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	for _, id := range sortedAgentIDs(e.state) {
 		other := e.state.Agents[id]
-		if other.Retired() || socketSessionKey(other) != key {
+		if other.Retired() || e.socketSessionKey(other) != key {
 			continue
 		}
 		mail := e.WakePolicy() != WakeNone && e.hasUnwrittenSocketCause(other, now)
@@ -191,11 +191,11 @@ func (e *Engine) socketHasCause(l *core.Agent, now time.Time) bool {
 }
 
 func (e *Engine) socketParticipants(l *core.Agent) []*core.Agent {
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	var rows []*core.Agent
 	for _, id := range sortedAgentIDs(e.state) {
 		row := e.state.Agents[id]
-		if !row.Retired() && socketSessionKey(row) == key {
+		if !row.Retired() && e.socketSessionKey(row) == key {
 			rows = append(rows, row)
 		}
 	}
@@ -242,7 +242,7 @@ func (e *Engine) pruneSocketState() {
 		if l.Retired() {
 			continue
 		}
-		live[socketSessionKey(l)] = true
+		live[e.socketSessionKey(l)] = true
 
 	}
 	for key := range e.socketTurns {

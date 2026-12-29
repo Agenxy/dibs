@@ -76,6 +76,7 @@ type inboxWatcher struct {
 	// one's subscription, so only the last registered mailbox kept its
 	// self-wake. Found by the pre-release review, round fifty-four.
 	streams          map[string]*inboxStream
+	native           map[string]*nativeMailboxProof
 	connection       string            // advisory identity shared by this bridge's inbox watches
 	refreshSupported bool              // once advertised, never fall back to captured text
 	offerSupported   bool              // additive; old dormant bridges cannot assert receipt support
@@ -124,6 +125,7 @@ func (iw *inboxWatcher) sharedWaker() *selfWaker {
 	if iw.waker == nil {
 		iw.waker = newSelfWaker()
 		if iw.waker != nil {
+			iw.waker.currentFn = iw.nativeCurrent
 			iw.waker.refreshFn = iw.freshNotice
 			iw.waker.offerFn = iw.offerNotice
 			iw.waker.retryOfferFn = iw.retryNotice
@@ -211,6 +213,9 @@ func (iw *inboxWatcher) listenBody(st *inboxStream) []byte {
 	if iw.sharedWaker().serves(st.session) {
 		meta[mcp.SelfWakeMetaKey] = true
 		meta[mcp.SelfWakeClaimMetaKey] = st.claim
+		if st.source.native != nil {
+			meta[mcp.NativeMailboxMetaKey] = st.source.native.logical
+		}
 		if st.connection != "" {
 			meta[mcp.InboxWatchConnectionMetaKey] = st.connection
 		}
@@ -326,6 +331,7 @@ func (iw *inboxWatcher) startFor(
 		source: wakeDigestSource{
 			key: key, token: token, session: session, client: client, url: url, secret: secret,
 			worker: ctx,
+			native: iw.native[token],
 		},
 	}
 	if prev != nil {
@@ -365,6 +371,9 @@ func (iw *inboxWatcher) run(
 func (iw *inboxWatcher) stream(
 	ctx context.Context, client *http.Client, url, secret string, st *inboxStream, waker *selfWaker,
 ) {
+	if !st.source.confirmNative() {
+		return
+	}
 	ctx = fenceBackgroundCredential(ctx, st.token)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(iw.listenBody(st)))
 	if err != nil {
@@ -372,6 +381,9 @@ func (iw *inboxWatcher) stream(
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Dibs-Local", secret)
+	if st.source.native != nil {
+		req.Header.Set(mcp.NativeMailboxHeader, st.source.native.physical)
+	}
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -416,6 +428,9 @@ type streamFrame struct {
 // the DECISION in a function of its own also makes it testable without a
 // server, which the loop around it is not.
 func (iw *inboxWatcher) onFrame(st *inboxStream, msg streamFrame, waker *selfWaker) bool {
+	if !iw.nativeCurrent() {
+		return false
+	}
 	// The acknowledgement is not mail. Only an actual resource update means
 	// something arrived for this agent, and only some of that is worth a
 	// notice.

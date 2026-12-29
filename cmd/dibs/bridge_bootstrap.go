@@ -179,8 +179,11 @@ func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byt
 	if method == "tools/list" {
 		b.managedCatalog = view
 	}
-	if call := credentialCallFrom(req); call != nil && call.lifecycle {
-		saw = b.observeManagedLifecycle(call, saw)
+	if call := credentialCallFrom(req); call != nil && (toolNameOf(line) == "register" || toolNameOf(line) == "resume") {
+		saw = b.observeNativeMailbox(call, saw)
+		if call.lifecycle {
+			saw = b.observeManagedLifecycle(call, saw)
+		}
 	}
 	forwardWith(b.client, req, line, b.out, saw, b.exchange)
 }

@@ -21,6 +21,7 @@ type wakeDigestSource struct {
 	key, token, session, url, secret string
 	client                           *http.Client
 	worker                           context.Context
+	native                           *nativeMailboxProof
 }
 
 func (iw *inboxWatcher) markRefresh(key string) {
@@ -179,6 +180,9 @@ func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool)
 }
 
 func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error) {
+	if s.native != nil && !s.native.current(s.client) {
+		return "", "", nil
+	}
 	meta := map[string]any{"com.dibs/token": s.token, mcp.SessionMetaKey: s.session}
 	for k, v := range extra {
 		meta[k] = v
@@ -255,6 +259,9 @@ func (s wakeDigestSource) request(ctx context.Context, body []byte) (*http.Respo
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Dibs-Local", s.secret)
+		if s.native != nil {
+			req.Header.Set(mcp.NativeMailboxHeader, s.native.physical)
+		}
 		resp, err := client.Do(req)
 		if attempt > 0 || !dialFailed(err) {
 			return resp, err

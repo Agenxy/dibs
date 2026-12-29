@@ -220,6 +220,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(withBridgeCredentialCustody(authorityCtx, r.Header.Get(BridgeCredentialCustodyHeader)))
+	r = r.WithContext(nativeMailboxContext(r.Context(), r.Header.Get(NativeMailboxHeader)))
 	s.observeRequest(r.Context(), &req)
 
 	if req.ID == nil { // notification (e.g. legacy notifications/initialized)
@@ -530,7 +531,7 @@ func bearer(r *http.Request) string {
 }
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
-	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod {
+	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod || req.Method == NativeMailboxMethod {
 		w.Header().Set("Cache-Control", "no-store")
 		return
 	}
@@ -643,6 +644,8 @@ func (s *Server) dispatch(
 		return s.rotateAgentCredentials(ctx, req.Params)
 	case CredentialConfirmationMethod:
 		return s.confirmBridgeCredential(ctx, bearerToken)
+	case NativeMailboxMethod:
+		return s.confirmNativeMailbox(ctx, req.Params)
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
 	case "server/discover": // 2026-07-28 primary discovery
@@ -1512,6 +1515,9 @@ func (s *Server) decorate(
 	}
 	if name != "register" && name != "resume" {
 		return res
+	}
+	if token, _ := res["token"].(string); token != "" {
+		s.eng.RememberNativeMailbox(ctx, token)
 	}
 	// A resume is the same agent in a NEW process with no context at all,
 	// which is the population most certain to have forgotten how to read what

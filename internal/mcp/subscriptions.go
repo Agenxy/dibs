@@ -207,6 +207,7 @@ func (s *Server) serveResourceSubscription(
 	// whether the token still names it, is asked as each notification is
 	// about to go out. See core.StreamStanding.
 	session, _ := p.Meta[SessionMetaKey].(string)
+	claim, _ := p.Meta[SelfWakeClaimMetaKey].(string)
 	standing := func() (bool, bool) {
 		if token == "" {
 			// A stream following the board alone answers to no credential.
@@ -215,7 +216,7 @@ func (s *Server) serveResourceSubscription(
 			// by the pre-release review, round sixty.
 			return true, true
 		}
-		return s.eng.StreamStanding(r.Context(), token, session)
+		return s.eng.SelfWakeStanding(r.Context(), token, session, claim)
 	}
 	// The gap too: a left-behind bridge that reconnected after a daemon
 	// restart was handed the mail it had missed, and woke on it. The standing
@@ -475,7 +476,11 @@ func (s *Server) selfWakeRoute(
 	}
 	session, _ := p.Meta[SessionMetaKey].(string)
 	claim, _ := p.Meta[SelfWakeClaimMetaKey].(string)
-	release := s.eng.AttachSelfWakerClaim(agentID, session, claim)
+	logical, _ := p.Meta[NativeMailboxMetaKey].(string)
+	release, held := s.eng.AttachSelfWakerFor(r.Context(), token, session, claim, logical)
+	if !held {
+		return nil, release
+	}
 	return func(ev core.Event) string {
 		from, _ := ev.Data["from"].(string)
 		kind, _ := ev.Data["msg_type"].(string)

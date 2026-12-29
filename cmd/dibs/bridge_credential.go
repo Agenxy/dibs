@@ -62,6 +62,7 @@ type bridgeCredentialCall struct {
 	lifecycle         bool
 	privateCredential bool
 	secondary         bool
+	nativeVerified    bool
 	session           string
 	childID           string
 	parentAgent       string
@@ -324,6 +325,7 @@ func (b *bridgeBootstrap) prepareBridgeCredential(line []byte) ([]byte, *bridgeC
 	call := bridgeCredentialCall{
 		route: where, store: store, session: principal.Session,
 		secondary: principal.ChildID != "", childID: principal.ChildID,
+		nativeVerified: true,
 	}
 	return b.prepareVerifiedCredentialCall(line, in, call)
 }
@@ -537,6 +539,10 @@ func encodeCredentialCall(
 func configureCredentialRequest(req *http.Request, call *bridgeCredentialCall) *http.Request {
 	if call == nil {
 		return req
+	}
+	if call.nativeVerified && call.childID == "" && call.session != "" && !call.route.profile.joined &&
+		call.route.profile.kind == localtransport.Local && (call.lifecycle || call.secondary) {
+		req.Header.Set(mcp.NativeMailboxHeader, call.session)
 	}
 	if call.privateCredential {
 		req.Header.Set(mcp.BridgeCredentialCustodyHeader, "1")

@@ -84,6 +84,7 @@ func (iw *inboxWatcher) stopSource(source *inboxStream) {
 	source.released = true
 	source.cancel()
 	delete(iw.streams, source.key)
+	delete(iw.native, source.token)
 	delete(iw.failedOffers, source.key)
 	iw.arrivals = slices.DeleteFunc(iw.arrivals, func(arrival bridgeWakeArrival) bool {
 		return arrival.stream == source

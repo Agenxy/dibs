@@ -40,7 +40,7 @@ func (e *Engine) beginSocketOffer(l *core.Agent, session string) core.Result {
 func (e *Engine) beginSocketOffers(agents []*core.Agent, session string) core.Result {
 	now := time.Now()
 	l := agents[0]
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	if e.socketNoticeQueued(key) {
 		slog.Info("socket wake not written: an earlier notice is still queued in this session's turn",
 			"agent", l.ID, "session_id", l.CurrentSession,
@@ -108,7 +108,7 @@ func (e *Engine) socketNoticeQueued(key string) bool {
 	}
 	for who, o := range e.socketOffers {
 		row := e.state.Agents[who]
-		if o.written && row != nil && socketSessionKey(row) == key && row.SessionIsCurrent(o.session) {
+		if o.written && row != nil && e.socketSessionKey(row) == key && e.socketSessionHeld(row, o.session) {
 			return true
 		}
 	}
@@ -121,14 +121,14 @@ func (e *Engine) settleSocketOffer(agent, session, id string, written bool) {
 		return
 	}
 	l := e.state.Agents[agent]
-	if !written || l == nil || !l.SessionIsCurrent(session) {
-		if l != nil && e.socketEpochs[socketSessionKey(l)].id == id {
-			delete(e.socketEpochs, socketSessionKey(l))
+	if !written || l == nil || !e.socketSessionHeld(l, session) {
+		if l != nil && e.socketEpochs[e.socketSessionKey(l)].id == id {
+			delete(e.socketEpochs, e.socketSessionKey(l))
 		}
 		e.releaseSocketOffer(id, written)
 		return
 	}
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	if epoch := e.socketEpochs[key]; epoch.id == id {
 		epoch.written = true
 		e.socketEpochs[key] = epoch
@@ -143,7 +143,7 @@ func (e *Engine) settleSocketOffer(agent, session, id string, written bool) {
 
 func (e *Engine) settleSocketParticipant(who, key string, offer socketOffer) {
 	row := e.state.Agents[who]
-	if row == nil || !row.SessionIsCurrent(offer.session) || socketSessionKey(row) != key {
+	if row == nil || !e.socketSessionHeld(row, offer.session) || e.socketSessionKey(row) != key {
 		delete(e.socketOffers, who)
 		return
 	}
@@ -158,10 +158,10 @@ func (e *Engine) settleSocketParticipant(who, key string, offer socketOffer) {
 // Called only by model activity and starting hooks, never event observers,
 // finishing hooks, lease probes or socket bookkeeping itself.
 func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	for who, o := range e.socketOffers {
 		row := e.state.Agents[who]
-		if row == nil || socketSessionKey(row) != key || !row.SessionIsCurrent(o.session) ||
+		if row == nil || e.socketSessionKey(row) != key || !e.socketSessionHeld(row, o.session) ||
 			!o.written || !o.canConfirm || !now.After(o.at) {
 			continue
 		}
@@ -182,10 +182,10 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 // A starting lifecycle event explicitly distinguishes a new turn from
 // tool traffic in a turn that was already running when mail was offered.
 func (e *Engine) noteSocketTurnStart(l *core.Agent, now time.Time) {
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	for who, o := range e.socketOffers {
 		row := e.state.Agents[who]
-		if row != nil && socketSessionKey(row) == key && now.After(o.at) && row.SessionIsCurrent(o.session) {
+		if row != nil && e.socketSessionKey(row) == key && now.After(o.at) && e.socketSessionHeld(row, o.session) {
 			o.canConfirm = true
 			e.socketOffers[who] = o
 		}
@@ -310,7 +310,8 @@ func (e *Engine) SocketOffersRetryFor(
 		if !e.socketHostAuthorized(ctx, tokens) {
 			return core.Result{"error": core.HostScopeError()}
 		}
-		agents := e.socketAuthorizedParticipants(tokens, session)
+		e.pruneSelfWakeBindings()
+		agents := e.socketAuthorizedParticipants(ctx, tokens, session)
 		if len(agents) == 0 {
 			if len(tokens) == 1 && e.credentialAgent(tokens[0]) == nil {
 				return core.Result{"error": core.ErrBadToken}
@@ -350,15 +351,15 @@ func (e *Engine) socketHostAuthorized(ctx context.Context, tokens []string) bool
 	return true
 }
 
-func (e *Engine) socketAuthorizedParticipants(tokens []string, session string) []*core.Agent {
+func (e *Engine) socketAuthorizedParticipants(ctx context.Context, tokens []string, session string) []*core.Agent {
 	var agents []*core.Agent
 	seen := map[string]bool{}
 	for _, token := range tokens {
 		l := e.credentialAgent(token)
-		if l == nil || !l.SessionIsCurrent(session) {
+		if l == nil || !e.socketSessionCurrent(ctx, l, session) {
 			continue // a moved/revoked mailbox cannot suppress its live peers
 		}
-		if len(agents) > 0 && socketSessionKey(l) != socketSessionKey(agents[0]) {
+		if len(agents) > 0 && e.socketSessionKey(l) != e.socketSessionKey(agents[0]) {
 			continue // never aggregate another host or current session
 		}
 		if !seen[l.ID] {

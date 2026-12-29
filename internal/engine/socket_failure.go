@@ -21,7 +21,7 @@ type socketFailure struct {
 }
 
 func (e *Engine) socketDaemonReady(l *core.Agent, now time.Time) bool {
-	rec := e.socketFailures[socketSessionKey(l)]
+	rec := e.socketFailures[e.socketSessionKey(l)]
 	if rec.count == 0 || rec.version != e.socketCauseVersion(l, now) {
 		return true
 	}
@@ -30,9 +30,9 @@ func (e *Engine) socketDaemonReady(l *core.Agent, now time.Time) bool {
 
 func (e *Engine) socketCauseVersion(l *core.Agent, now time.Time) uint64 {
 	var version uint64
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	for _, row := range e.state.Agents {
-		if row.Retired() || socketSessionKey(row) != key {
+		if row.Retired() || e.socketSessionKey(row) != key {
 			continue
 		}
 		version = max(version, e.socketMailVersion(row, now))
@@ -77,7 +77,7 @@ func (e *Engine) recordSocketOutcome(plan wakePlan, written bool) {
 		if l == nil || !l.SessionIsCurrent(plan.session) {
 			return nil
 		}
-		key := socketSessionKey(l)
+		key := e.socketSessionKey(l)
 		if written {
 			delete(e.socketFailures, key)
 			return nil

@@ -465,7 +465,7 @@ func (e *Engine) FreshWakeDigestFor(ctx context.Context, token, session string) 
 		if l == nil {
 			return core.Result{"error": core.ErrBadToken}
 		}
-		if !l.SessionIsCurrent(session) {
+		if !e.socketSessionCurrent(ctx, l, session) {
 			return core.Result{"digest": ""}
 		}
 		return core.Result{"digest": e.socketDigest(l, time.Now())}

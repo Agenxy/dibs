@@ -48,7 +48,7 @@ func (e *Engine) passivePresentationFor(l *core.Agent) passivePresentation {
 		fmt.Fprintf(&b, "announcement:%d:%s\n", a.Serial, a.State)
 	}
 	return passivePresentation{
-		session: socketSessionKey(l), created: l.CreatedSerial,
+		session: e.socketSessionKey(l), created: l.CreatedSerial,
 		state: sha256.Sum256([]byte(b.String())),
 	}
 }
@@ -56,7 +56,7 @@ func (e *Engine) passivePresentationFor(l *core.Agent) passivePresentation {
 func (e *Engine) prunePassivePresentations() {
 	for id, p := range e.passivePresented {
 		l := e.state.Agents[id]
-		if l == nil || l.Retired() || l.CreatedSerial != p.created || socketSessionKey(l) != p.session {
+		if l == nil || l.Retired() || l.CreatedSerial != p.created || e.socketSessionKey(l) != p.session {
 			delete(e.passivePresented, id)
 		}
 	}

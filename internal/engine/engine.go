@@ -31,11 +31,15 @@ import (
 
 // Engine owns all state. Public methods are safe for concurrent use.
 type Engine struct {
-	linkWork         chan struct{}
-	linkContacts     map[string]struct{} // writer-owned pending peer contact events
-	linkContact      chan struct{}
-	linkDirectories  map[string][]core.Result
-	fullBoardDefault atomic.Pointer[fullBoardDefault]
+	selfWakeBindings    map[string]selfWakeBinding // writer-owned, subscription lifetime only
+	selfWakeOwners      map[string]string
+	nextSelfWakeBinding uint64
+	nativeMailboxHolds  map[string]selfWakeBinding
+	linkWork            chan struct{}
+	linkContacts        map[string]struct{} // writer-owned pending peer contact events
+	linkContact         chan struct{}
+	linkDirectories     map[string][]core.Result
+	fullBoardDefault    atomic.Pointer[fullBoardDefault]
 	// Nil uses humanauth.Check. Only compile-time fixtures replace the OS
 	// boundary; no setting, environment flag or exported setter can do so.
 	desktopApprovalPresence desktopPresenceChecker

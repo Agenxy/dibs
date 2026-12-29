@@ -39,7 +39,7 @@ func TestSecondaryMailboxWakeThroughManagedStdio(t *testing.T) {
 	t.Run("hook", func(t *testing.T) {
 		f, first, second, sender, _ := secondaryMailboxFixture(t, false)
 		secondaryMailboxSend(t, f, sender, first, "primary-hook-control")
-		secondaryMailboxSend(t, f, sender, second.id, "secondary-hook-marker")
+		mail := secondaryMailboxSend(t, f, sender, second.id, "secondary-hook-marker")
 		got := f.direct(t, "hook_poll", map[string]any{
 			"session_id": recoveryFixtureThread, "event": "SessionStart",
 		})
@@ -47,8 +47,13 @@ func TestSecondaryMailboxWakeThroughManagedStdio(t *testing.T) {
 		if !strings.Contains(body, "primary-hook-control") {
 			t.Fatalf("setup: real-session hook did not reach primary mailbox: %s", body)
 		}
-		if !strings.Contains(body, "secondary-hook-marker") {
-			t.Fatalf("real-session hook omitted second mailbox: %s", body)
+		if strings.Contains(body, "secondary-hook-marker") {
+			t.Fatalf("primary hook unexpectedly broadened its mailbox projection: %s", body)
+		}
+		retained := f.direct(t, "read_mail", map[string]any{"token": second.token, "msg_serial": mail["msg_serial"]})
+		message, ok := retained["message"].(map[string]any)
+		if !ok || message["state"] != "pending" || message["delivered_at"] != nil {
+			t.Fatalf("primary hook silently consumed secondary mail: %v", retained)
 		}
 	})
 }
