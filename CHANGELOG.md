@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.55] - 2026-12-28
+
 ### Added
 
 - `dibs recovery-cache` reports private recovery-cache counts without values.
