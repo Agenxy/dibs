@@ -130,22 +130,27 @@ func callClaudeHook(ctx context.Context, where bridgeCredentialRoute, in claudeH
 	if reply.Result["error"] != nil {
 		return nil
 	}
-	if in.Event == "SessionStart" {
-		if info, ok := olderClaudePlugin(resp.Header.Get(mcp.DaemonBuildHeader)); ok {
-			if reply.Result == nil {
-				reply.Result = core.Result{}
-			}
-			candidate := maps.Clone(reply.Result)
-			if hook, ok := candidate["hookSpecificOutput"].(map[string]any); ok {
-				candidate["hookSpecificOutput"] = maps.Clone(hook)
-			}
-			addVersionHookContext(candidate, clientVersionNotice{
-				DaemonBuild: resp.Header.Get(mcp.DaemonBuildHeader), Clients: []behindClient{info},
-			})
-			if raw, err := json.Marshal(candidate); err == nil && len(raw) < 16*1024 {
-				reply.Result = candidate
-			}
-		}
+	return claudeHookVersionContext(reply.Result, in.Event, resp.Header.Get(mcp.DaemonBuildHeader))
+}
+
+func claudeHookVersionContext(result core.Result, event, daemonBuild string) core.Result {
+	if event != "SessionStart" {
+		return result
 	}
-	return reply.Result
+	info, ok := olderClaudePlugin(daemonBuild)
+	if !ok {
+		return result
+	}
+	candidate := maps.Clone(result)
+	if candidate == nil {
+		candidate = core.Result{}
+	}
+	if hook, ok := candidate["hookSpecificOutput"].(map[string]any); ok {
+		candidate["hookSpecificOutput"] = maps.Clone(hook)
+	}
+	addVersionHookContext(candidate, clientVersionNotice{DaemonBuild: daemonBuild, Clients: []behindClient{info}})
+	if raw, err := json.Marshal(candidate); err == nil && len(raw) < 16*1024 {
+		return candidate
+	}
+	return result
 }
