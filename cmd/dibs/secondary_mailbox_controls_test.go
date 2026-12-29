@@ -43,8 +43,8 @@ func TestSecondaryMailboxCoalescesOnePhysicalBatch(t *testing.T) {
 }
 
 func TestSecondaryMailboxRejectsGenuineChildPrincipal(t *testing.T) {
-	f, first, _, sender, lines := secondaryMailboxFixture(t, true)
-	args := map[string]any{"name": "genuine-child", "nonce": "synthetic-child-identity", "kind": "ephemeral"}
+	f, first, second, sender, lines := secondaryMailboxFixture(t, true)
+	args := map[string]any{"name": "a-genuine-child", "nonce": "synthetic-child-identity", "kind": "ephemeral"}
 	folder := principalDirectory(f.dir)
 	lane, ok := readPrincipalLane(filepath.Join(folder, "lane-"+recoveryFixtureThread), recoveryFixtureThread)
 	if !ok {
@@ -82,6 +82,8 @@ func TestSecondaryMailboxRejectsGenuineChildPrincipal(t *testing.T) {
 	}
 	secondaryMailboxSend(t, f, sender, first, "parent-survives-child-refusal")
 	expectOneRecoveryWake(t, lines, "parent-survives-child-refusal")
+	secondaryMailboxSend(t, f, sender, second.id, "companion-survives-earlier-sorted-child")
+	expectOneRecoveryWake(t, lines, "companion-survives-earlier-sorted-child")
 }
 
 func TestSecondaryMailboxMoveAndRotationRevokeOldRoute(t *testing.T) {
