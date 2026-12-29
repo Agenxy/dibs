@@ -81,7 +81,13 @@ func (f *recoveryCacheCLI) run(t *testing.T, args ...string) ([]byte, error) {
 	defer cancel()
 	cmd := procexec.Command(ctx, f.binary, append([]string{"recovery-cache"}, args...)...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + f.dir, "USERPROFILE=" + f.dir, "DIBS_DIR=" + f.dir, "DIBS_ADMIN=1", "DIBS_NOTIFY=off"}
-	return cmd.CombinedOutput()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if err != nil {
+		return append(stdout.Bytes(), stderr.Bytes()...), err
+	}
+	return stdout.Bytes(), nil
 }
 
 func TestRecoveryCacheCLIReportIsCountsOnlyAndReadOnly(t *testing.T) {

@@ -87,6 +87,9 @@ func transactScopedNonce(legacyPath, project, role, scope, chosen string) ([]str
 	if err != nil {
 		return nil, err
 	}
+	if err := refuseRetiredRecovery(all, project, role, name, chosen); err != nil {
+		return nil, err
+	}
 	// An explicit choice reaches this transaction only after registration
 	// succeeds. Store its use and the chosen nonce in one atomic write.
 	changed := chosen != "" && noteNonceScopeUse(all, name, scope, time.Now())
@@ -229,6 +232,11 @@ func nonceCacheRefusal(line []byte, err error) []byte {
 	if errors.Is(err, errScopedNonceWriteBudget) {
 		hint = "retry register with your existing nonce or configured DIBS_AGENT_NONCE. " +
 			"Keep the private recovery cache for the operator to review its retained scopes"
+	}
+	var retired *retiredRecoveryError
+	if errors.As(err, &retired) {
+		message = "This name's saved recovery access was retired. Registration was not forwarded."
+		hint = retired.hint()
 	}
 	reply, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": idOf(line), "error": map[string]any{
