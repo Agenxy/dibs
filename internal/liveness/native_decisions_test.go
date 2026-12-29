@@ -8,6 +8,7 @@ package liveness
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -79,8 +80,19 @@ func TestNativeDecisionsRetainDetachedOwnerAndRejectDeadOrReusedPID(t *testing.T
 	commands := map[string]int{}
 	restore := procexec.ObserveCommands(func(name string) { mu.Lock(); commands[name]++; mu.Unlock() })
 	defer restore()
+	// Reproduce the single exhausted native snapshot budget reported by Solis.
+	snapshot := snapshotProcesses
+	t.Cleanup(func() { snapshotProcesses = snapshot })
+	attempts := 0
+	snapshotProcesses = func(ctx context.Context) ([]procinfo.Process, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		return snapshot(ctx)
+	}
 	var observed *Agent
-	for _, agent := range Discover() {
+	for _, agent := range discover(nativeDecisionInventory(t, ctx)) {
 		if agent.PID == pid {
 			row := agent
 			observed = &row
@@ -102,6 +114,40 @@ func TestNativeDecisionsRetainDetachedOwnerAndRejectDeadOrReusedPID(t *testing.T
 	defer mu.Unlock()
 	if len(commands) != 0 {
 		t.Fatalf("native death/reuse/parent decisions prepared child processes: %v", commands)
+	}
+	if attempts < 2 {
+		t.Fatal("setup did not reach a native snapshot after the injected timeout")
+	}
+}
+
+// This fixture is about a successful native observation. Retry expired native
+// attempts within its existing overall deadline and keep the production
+// fallback behavior covered independently.
+func nativeDecisionInventory(t *testing.T, ctx context.Context) []rawProc {
+	t.Helper()
+	for {
+		rows, err := nativeProcesses(ctx)
+		if err == nil {
+			return rows
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			t.Fatalf("could not get a native process inventory: %v", err)
+		}
+	}
+}
+
+func TestDiscoverFallsBackWhenNativeInventoryTimesOut(t *testing.T) {
+	snapshot := snapshotProcesses
+	t.Cleanup(func() { snapshotProcesses = snapshot })
+	snapshotProcesses = func(context.Context) ([]procinfo.Process, error) {
+		return nil, context.DeadlineExceeded
+	}
+	var commands []string
+	restore := procexec.ObserveCommands(func(name string) { commands = append(commands, name) })
+	defer restore()
+	Discover()
+	if len(commands) != 1 || commands[0] != "ps" {
+		t.Fatalf("native inventory timeout should run ps once, got %v", commands)
 	}
 }
 
