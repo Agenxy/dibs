@@ -156,23 +156,29 @@ func claudeHookRPC(
 		len(reply.Error) != 0 || reply.Result["error"] != nil {
 		return nil
 	}
-	if method == mcp.NativeHookPollMethod && params["event"] == "SessionStart" {
-		return claudeVersionHookResult(reply.Result, resp.Header.Get(mcp.DaemonBuildHeader))
+	if method == mcp.NativeHookPollMethod {
+		event, _ := params["event"].(string)
+		return claudeHookVersionContext(reply.Result, event, resp.Header.Get(mcp.DaemonBuildHeader))
 	}
 	return reply.Result
 }
 
-func claudeVersionHookResult(result core.Result, build string) core.Result {
-	info, ok := olderClaudePlugin(build)
+func claudeHookVersionContext(result core.Result, event, daemonBuild string) core.Result {
+	if event != "SessionStart" {
+		return result
+	}
+	info, ok := olderClaudePlugin(daemonBuild)
 	if !ok {
 		return result
 	}
-	candidate := core.Result{}
-	maps.Copy(candidate, result)
+	candidate := maps.Clone(result)
+	if candidate == nil {
+		candidate = core.Result{}
+	}
 	if hook, ok := candidate["hookSpecificOutput"].(map[string]any); ok {
 		candidate["hookSpecificOutput"] = maps.Clone(hook)
 	}
-	addVersionHookContext(candidate, clientVersionNotice{DaemonBuild: build, Clients: []behindClient{info}})
+	addVersionHookContext(candidate, clientVersionNotice{DaemonBuild: daemonBuild, Clients: []behindClient{info}})
 	if raw, err := json.Marshal(candidate); err == nil && len(raw) < 16*1024 {
 		return candidate
 	}

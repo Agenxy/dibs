@@ -17,17 +17,17 @@ func TestNativeHookSharesBudgetAndCreditsOnlyIncludedMailboxes(t *testing.T) {
 	board := newWakeRestartBoard(t)
 	e, ctx, stop := board.start(t, nil)
 	const session, nonce = "native-hook-session", "replacement-cache-nonce"
-	register := func(name, logical string) NativeHookCustody {
+	register := func(name, logical, recordNonce string) NativeHookCustody {
 		t.Helper()
 		r := contactReplayDo(t, e, ctx, &core.Op{
 			Kind: core.OpRegister, Name: name, SessionID: logical,
-			Nonce: nonce + name, Agent: &core.AgentInfo{HostID: e.HostID()},
+			Nonce: recordNonce, Agent: &core.AgentInfo{HostID: e.HostID()},
 		})
-		return NativeHookCustody{Agent: r["agent_id"].(string), Token: r["token"].(string), Nonce: nonce}
+		return NativeHookCustody{Agent: r["agent_id"].(string), Token: r["token"].(string), Nonce: recordNonce}
 	}
-	first := register("hook-primary", session)
-	heir := register("hook-replacement", hookcustody.ReplacementSession(session, nonce))
-	foreign := register("hook-foreign", "unrelated-logical-session")
+	first := register("hook-primary", session, "primary-cache-nonce")
+	heir := register("hook-replacement", hookcustody.ReplacementSession(session, nonce), nonce)
+	foreign := register("hook-foreign", "unrelated-logical-session", "foreign-cache-nonce")
 	sender := registerAgent(t, e, "hook-sender")
 	ids := map[string][]uint64{}
 	for _, row := range []NativeHookCustody{first, heir, foreign} {
