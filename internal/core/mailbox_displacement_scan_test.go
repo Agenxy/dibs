@@ -166,8 +166,8 @@ func TestCapacityDisplacementKeepsLegacyDebtAndDuplicateSupersedes(t *testing.T)
 		t.Fatal("legacy accepted debt below watermark stopped counting")
 	}
 	s.Agents["reader"].TruncatedBefore = 0
-	s.Messages[1] = &Message{Serial: 1, To: "reader", Type: MsgRequest, State: MsgStatePending}
-	s.Messages[2] = &Message{Serial: 2, To: "reader", Type: MsgRequest, State: MsgStatePending}
+	s.putMessage(&Message{Serial: 1, To: "reader", Type: MsgRequest, State: MsgStatePending})
+	s.putMessage(&Message{Serial: 2, To: "reader", Type: MsgRequest, State: MsgStatePending})
 	op := &Op{To: "reader", MsgType: MsgRequest, MailboxUnreadOnly: true, Supersedes: []uint64{1, 1}}
 	if m, refused := s.capacityDisplacementWithLimit(op, 1); m != nil || refused {
 		t.Fatal("per-occurrence historical supersedes deduction was normalized")

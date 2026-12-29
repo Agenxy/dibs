@@ -18,10 +18,16 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Starts and offline checks with a long mail history take less time, because
-  replay is much faster: mailbox-capacity checks scan retained messages once
-  instead of rebuilding the global sorted mail index for each send.
-  Historical debt, read-watermark and displacement rules stay unchanged.
+- Starts and offline checks with a long mail history take much less time.
+  Mailbox-capacity checks visit only the recipient's retained messages, reading
+  one inbox sorts only that inbox instead of every mailbox on the board, and
+  comparing declared work and expiring mail allocate far less. Historical debt,
+  capacity, displacement, adoption, retention and read-watermark rules stay
+  unchanged.
+- A managed bridge can save an explicitly supplied replacement token once the
+  board confirms it belongs to the bridge's saved seat.
+- A Claude Desktop relay seat's wake names the session its notice is for. Before,
+  the wake showed the whole notice without it, so the relay could not pass it on.
 - Mailbox adoption receipts explain that the replacement must call `check_in`
   after approval to enable wakes in its session.
 - `dibs admin lock` removes its local CLI session even if the daemon refuses

@@ -68,6 +68,12 @@ func TestClaudeDesktopRelayThroughSend(t *testing.T) {
 	if _, err := e.ReadMail(ctx, relay, first["msg_serial"].(uint64), true); err == nil {
 		t.Fatal("relay obtained access to the source ask")
 	}
+	// The wake shows the whole notice, which consumes it. The session has to be
+	// in the same text, or the relay learns of mail it has nowhere to pass on.
+	digest, err := e.FreshWakeDigestFor(ctx, relay, "relay-thread")
+	if err != nil || !strings.Contains(digest, "claude_relay_session "+relayFixtureApp) {
+		t.Fatalf("the relay's wake does not name the target session: %q / %v", digest, err)
+	}
 	if delivery := first["delivery"].(core.Result); delivery["relay_agent"] != "relay" || delivery["relay"] != nil {
 		t.Fatalf("send did not assign the opted-in relay: %v", delivery)
 	}
@@ -103,6 +109,10 @@ func TestClaudeDesktopRelayThroughSend(t *testing.T) {
 	mails := inbox()
 	if len(mails) != 1 || mails[0]["claude_relay_session"] != nil {
 		t.Fatalf("target turn start left a usable stale relay instruction: %v", mails)
+	}
+	if digest, err := e.FreshWakeDigestFor(ctx, relay, "relay-thread"); err != nil ||
+		strings.Contains(digest, relayFixtureApp) {
+		t.Fatalf("a closed relay episode still names its session: %q / %v", digest, err)
 	}
 	if serial, ok := mails[0]["serial"].(float64); !ok ||
 		uint64(serial) <= next["msg_serial"].(uint64) {

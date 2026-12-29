@@ -146,29 +146,37 @@ func TestReconnectCompletionIsJoinedBeforeDaemonDone(t *testing.T) {
 
 func TestReconnectCompletionHasItsOwnRetryDeadline(t *testing.T) {
 	srv, _, s := newServerWithEngine(t)
-	returned := make(chan error, 1)
+	type observation struct {
+		entered, deadline time.Time
+		err               error
+	}
+	returned := make(chan observation, 1)
 	s.bridges.batchProbe = func(ctx context.Context, _ []harnessenv.BridgeIncarnation) ([]harnessenv.BridgeObservation, error) {
+		entered := time.Now()
+		deadline, _ := ctx.Deadline()
 		<-ctx.Done()
-		returned <- ctx.Err()
+		returned <- observation{entered, deadline, ctx.Err()}
 		return nil, ctx.Err()
 	}
 	started := time.Now()
-	// The worker owns two seconds from admission, with the existing 500ms
-	// scheduling slack. A fixed 1500ms wait AFTER a now-500ms RPC instead
-	// races the worker's own timer. Anchor both bounds to the request start.
-	deadline := time.NewTimer(time.Until(started.Add(2500 * time.Millisecond)))
-	defer deadline.Stop()
 	result(t, rpc(t, srv, "2026-07-28", "server/discover", reconnectParams(s, 8700)), "bounded request")
+	var got observation
 	select {
-	case err := <-returned:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("worker ended without its own deadline: %v", err)
-		}
-	case <-deadline.C:
-		t.Fatal("completion exceeded its original inventory-plus-retry budget")
+	case got = <-returned:
+	case <-time.After(30 * time.Second): // a stuck worker, not a measurement
+		t.Fatal("completion never reached its deadline")
 	}
-	if elapsed := time.Since(started); elapsed > 2500*time.Millisecond {
-		t.Fatalf("worker bought a new retry budget: %s", elapsed)
+	if !errors.Is(got.err, context.DeadlineExceeded) {
+		t.Fatalf("worker ended without its own deadline: %v", got.err)
+	}
+	// The worker owns two seconds from admission, which lies between these two
+	// times. Reading the deadline it was given, not how long the machine took
+	// to act on it, holds on a loaded machine too.
+	if got.deadline.Before(started.Add(2 * time.Second)) {
+		t.Fatalf("worker had only %s from the request, not its own two seconds", got.deadline.Sub(started))
+	}
+	if got.deadline.After(got.entered.Add(2 * time.Second)) {
+		t.Fatalf("worker bought a new retry budget: %s from entry", got.deadline.Sub(got.entered))
 	}
 }
 

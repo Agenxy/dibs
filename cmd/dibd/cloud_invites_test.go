@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,6 +33,7 @@ import (
 	"github.com/agenxy/dibs/internal/mcp"
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testport"
+	"github.com/agenxy/dibs/internal/testproxy"
 	"github.com/agenxy/dibs/internal/transfer"
 	"github.com/agenxy/dibs/internal/web"
 )
@@ -147,7 +147,7 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy.Config.Handler = httputil.NewSingleHostReverseProxy(target)
+	proxy.Config.Handler = testproxy.New(target, nil)
 	proxy.StartTLS()
 	t.Cleanup(proxy.Close)
 	hash, err := requestPasswordHash("operator-proof")
@@ -551,7 +551,7 @@ func cloudDaemonRunAttempt(t *testing.T, forceCollision bool) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy.Config.Handler = httputil.NewSingleHostReverseProxy(target)
+	proxy.Config.Handler = testproxy.New(target, nil)
 	proxy.StartTLS()
 	t.Cleanup(proxy.Close)
 	key, err := (invites.Store{Dir: dir}).Mint("run-worker", time.Hour, time.Now())

@@ -996,6 +996,10 @@ type State struct {
 
 	// Derived and never encoded: see mailIndex.
 	mailIdx *mailIndex
+	// Persistent across ops, but never stored: recipient membership only.
+	// A by-value State copy (canonicalPreviewCollections) shares both Messages
+	// and this index. Such copies must never add, remove or readdress mail.
+	recipientIdx *recipientMailIndex
 }
 
 // NewState returns an empty state for a node.

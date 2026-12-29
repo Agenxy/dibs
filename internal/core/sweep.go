@@ -158,8 +158,16 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 	//
 	// Sorted, like every other loop here that emits: expiring several messages in
 	// one sweep produced them in map order, which differs per process, so the
-	// audit stream reordered itself on replay.
-	for _, serial := range sortedKeys(s.Messages) {
+	// audit stream reordered itself on replay. Only mail that can expire is
+	// sorted: most of a board's retained mail is finished or expects nothing.
+	var expiring []uint64
+	for serial, m := range s.Messages {
+		if !m.Terminal() && m.Expecting() {
+			expiring = append(expiring, serial)
+		}
+	}
+	slices.Sort(expiring)
+	for _, serial := range expiring {
 		m := s.Messages[serial]
 		if m.Terminal() || !m.Expecting() {
 			continue
@@ -348,8 +356,7 @@ func (s *State) gcWithLimits(now time.Time, purgeMail, clampWatermark, keepOwed 
 			continue // an MCP task its sender may still poll: see Message.Tracked
 		}
 		if m.Terminal() && m.Consumed && m.consumedRetentionExpired(now, limits.ConsumedRetention) {
-			delete(s.Messages, serial) // sender had its read window (real-agent finding)
-			s.mailChanged()
+			s.removeMessage(serial) // sender had its read window (real-agent finding)
 			pruned = true
 			continue
 		}
@@ -375,8 +382,7 @@ func (s *State) gcWithLimits(now time.Time, purgeMail, clampWatermark, keepOwed 
 			fence = l.TruncatedBefore
 		}
 		for _, m := range evict {
-			delete(s.Messages, m.Serial)
-			s.mailChanged()
+			s.removeMessage(m.Serial)
 			// A DELETION IS A CHANGE EVEN WHEN NOBODY IS LEFT TO TELL.
 			//
 			// This relied on the event below, which is only emitted when the
@@ -518,8 +524,7 @@ func (s *State) gcWithLimits(now time.Time, purgeMail, clampWatermark, keepOwed 
 			m := s.Messages[serial]
 			switch {
 			case m.To == id:
-				delete(s.Messages, serial)
-				s.mailChanged()
+				s.removeMessage(serial)
 				mail++
 			case m.From == id:
 				m.From = RetiredSender(id)

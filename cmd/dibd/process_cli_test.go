@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -27,6 +26,7 @@ import (
 	"github.com/agenxy/dibs/internal/procexec"
 	"github.com/agenxy/dibs/internal/testexec"
 	"github.com/agenxy/dibs/internal/testport"
+	"github.com/agenxy/dibs/internal/testproxy"
 )
 
 // Both executables enter through their real command dispatch. The guest has
@@ -72,7 +72,7 @@ func TestProcessCLIThroughPublicDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forward := httputil.NewSingleHostReverseProxy(target)
+	forward := testproxy.New(target, nil)
 	var loseRegistrationReply atomic.Bool
 	forward.ModifyResponse = func(*http.Response) error {
 		if loseRegistrationReply.Swap(false) {

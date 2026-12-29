@@ -1544,8 +1544,7 @@ func (s *State) finishSend(
 		effect := *op.Merge
 		m.Merge = &effect
 	}
-	s.Messages[serial] = m
-	s.mailChanged()
+	s.putMessage(m)
 	data := m.WakeMailData()
 	data["attachments"] = len(op.Attachments)
 	if op.ProjectID != "" {

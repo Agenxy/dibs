@@ -509,10 +509,13 @@ func (s *State) slotOverlaps(me, them *Agent, want map[string]bool, mine Slot) [
 	return out
 }
 
+// Built once: a replacer sets up its tables on first use.
+var refReplacer = strings.NewReplacer(" ", "", "#", "", "/", ":")
+
 // normRef canonicalizes an objective id so "PR #101" and "pr:1186" match.
 func normRef(r string) string {
 	r = strings.ToLower(strings.TrimSpace(r))
-	r = strings.NewReplacer(" ", "", "#", "", "/", ":").Replace(r)
+	r = refReplacer.Replace(r)
 	return strings.Trim(r, ":")
 }
 

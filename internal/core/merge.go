@@ -93,8 +93,7 @@ func (s *State) moveMail(from, into string) int {
 	for _, serial := range sortedMessageKeys(s.Messages) {
 		m := s.Messages[serial]
 		if m.To == from {
-			s.mailChanged()
-			m.To = into
+			s.readdressMessage(m, into)
 			moved++
 		}
 		if m.From == from {

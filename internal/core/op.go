@@ -626,7 +626,7 @@ type Op struct {
 // finish assigns the op's serial and stamps events.
 func (s *State) finish(evs *[]Event, now time.Time) uint64 {
 	s.Serial++
-	s.mailIdx = nil // see mailIndex: no derived view survives an op
+	s.mailIdx = nil // sorted idle view only; recipient membership survives
 	for i := range *evs {
 		(*evs)[i].Serial = s.Serial
 		(*evs)[i].Sub = i
