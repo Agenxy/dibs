@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,11 +19,13 @@ import (
 	"github.com/agenxy/dibs/internal/paths"
 )
 
+var lockNonceScopeForWrite = paths.LockNonceScopeForWrite
+
 // All new cache writers share this kernel lock. The older create/unlink lock
 // remains inside it for old bridges, but its timed unlocked fallback cannot
 // allow two NEW claimers to transfer one legacy credential.
 func lockScopedNonceStore(path string) (func(), error) {
-	release, err := paths.LockNonceScopeForWrite(path)
+	release, err := lockNonceScopeForWrite(path)
 	if err != nil {
 		return nil, err
 	}
@@ -57,12 +60,18 @@ func readNonceStore(path string) (map[string]string, error) {
 // legacy deletion follows it and is retried by the owning session after a crash.
 func scopedNoncePlan(project, role, scope, chosen string) ([]string, error) {
 	legacyPath := noncePath()
-	if project == "" || legacyPath == "" {
+	if project == "" {
+		return nil, nil
+	}
+	if legacyPath == "" {
+		if chosen != "" {
+			return nil, errNonceStoreUnavailable
+		}
 		return nil, nil
 	}
 	guard, err := lockScopedNonceStore(legacyPath)
 	if err != nil {
-		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
+		if chosen == "" && (os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR)) {
 			return nil, nil
 		}
 		return nil, err
@@ -76,6 +85,9 @@ func transactScopedNonce(legacyPath, project, role, scope, chosen string) ([]str
 	path := nonceStorePath(name)
 	all, err := readNonceStore(path)
 	if err != nil {
+		return nil, err
+	}
+	if err := refuseRetiredRecovery(all, project, role, name, chosen); err != nil {
 		return nil, err
 	}
 	// An explicit choice reaches this transaction only after registration
@@ -103,7 +115,12 @@ func transactScopedNonce(legacyPath, project, role, scope, chosen string) ([]str
 	}
 	if all[owner] == name {
 		if err := removeClaimedLegacyCopies(all, legacy, project, role, name, legacyPath); err != nil {
-			return nil, err
+			if chosen == "" {
+				return nil, err
+			}
+			// The scoped choice is already durable. A later lock holder can
+			// retry removing the legacy copies without asking the agent.
+			slog.Warn("could not remove superseded entries from the legacy recovery cache")
 		}
 	}
 	return candidates, nil
@@ -215,6 +232,11 @@ func nonceCacheRefusal(line []byte, err error) []byte {
 	if errors.Is(err, errScopedNonceWriteBudget) {
 		hint = "retry register with your existing nonce or configured DIBS_AGENT_NONCE. " +
 			"Keep the private recovery cache for the operator to review its retained scopes"
+	}
+	var retired *retiredRecoveryError
+	if errors.As(err, &retired) {
+		message = "This name's saved recovery access was retired. Registration was not forwarded."
+		hint = retired.hint()
 	}
 	reply, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": idOf(line), "error": map[string]any{
