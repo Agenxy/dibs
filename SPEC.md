@@ -1497,8 +1497,7 @@ passive reminder before consumption. Counts, truncated lines and oversized
 results replaced by file pointers are not full presentation. Agent mail produces
 no hook `systemMessage` for the person. Counts distinguish new mail, announced FYIs, seen
 messages awaiting action and requests still owed; update counts count actual
-outstanding units, not rendered lines. Bounded declared-work continuation
-remains an independent Stop cause.
+outstanding units, not rendered lines. Stop continues a turn for new mail.
 
 A send result's live route note uses the same authored-message decision as
 socket and Stop delivery. Authored mail receives a best-effort wake attempt
@@ -1539,7 +1538,7 @@ events. Known timestamps expose per-slot `updated_at` and `unchanged_for_s`
 (wall time, clamped at zero). Missing event history means unknown age.
 `stalled` is a read-time label when open work and activity are at least 30 minutes
 old; waiting remains waiting. Reads neither append nor send notices.
-Mail, app-restart/reconnect events and Stop continuation remain. Mail arriving
+Mail and delivery recovery remain. Mail arriving
 while a command is running is reconsidered immediately at that command's exit,
 without a successful-command cooldown timer; a stale thread's exit cannot
 release its replacement activation's exclusion. A derived

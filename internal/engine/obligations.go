@@ -18,8 +18,7 @@ import (
 //
 // Until the agent reports it done (respond disposition "done"), it is an open
 // obligation and counts exactly like a declaration that says the agent is
-// working: a turn Dibs started that ends with one open is continued
-// (continuation.go), and the row lists what it owes. Part E of the
+// working, and the board row lists it. Part E of the
 // design agreed with k7-dev (Dibs #1129): a worker that approved #1123 and
 // stopped looked exactly like one that had finished it.
 //

@@ -243,19 +243,13 @@ them mentioned.
   port second gets "address already in use" and no idea why, and nothing else
   Dibs tracks can see it coming.
 
-**A declaration says you are WORKING, and Dibs holds you to it.** If Dibs woke
-you and your turn ends while you still hold a declaration, your Stop is answered
-with that declaration quoted back and the turn continues: that is how a worker
-woken for one question gets back to the job it said it was doing. So keep the
-declaration true. Finished? `undeclare`. Blocked? Declare it again with
-`waiting` (on whom or what: an agent id, `"ci"`). A waiting declaration is
-never continued. Changing the declaration (new text, a `pr:` ref when you open
-one) tells Dibs you made progress.
+A declaration records work in progress. Use `undeclare` when it is complete
+and `declare(waiting:...)` when it is blocked. The agent follows up on its
+own work.
 
 Dibs does not schedule rechecks or later stall wakes. `recheck_after` was removed;
 any call that still includes it is refused with a corrective hint. Arrange your
-own timer when needed and declare waiting without it. Mail, app restart/reconnect
-and the bounded Stop continuation still wake through their event paths.
+own timer when needed and declare waiting without it. New mail and delivery recovery still wake through their event paths.
 On the board, `status` describes registration and reachability. `active` is
 an active registration. `turn` reports observed harness activity as `in_turn`,
 `between_turns`, or `unknown` when Dibs has no current evidence. Known turn
@@ -1102,8 +1096,7 @@ remain the fallback when your harness cannot make byte-plane HTTP requests.
 ## Accepted work you will start later
 
 For an ordinary request, `respond(msg_serial:N, disposition:"queue")` accepts
-work for later. It stays owed across restarts until done or declined, but does
-not say you are working and does not trigger a Stop continuation or stall.
+work for later. It stays owed across restarts until done or declined, but records that the request is accepted for later.
 `check_in` lists the current page's `task_queue` and `owed_work`, including
 the literal completion call; follow `next_cursor` for more. Start one yourself with `respond(msg_serial:N, disposition:"approve")`;
 finish with `respond(msg_serial:N, disposition:"done", body:...)`. Completing

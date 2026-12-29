@@ -371,7 +371,7 @@ func (e *Engine) HookPollFrom(
 		notices := e.pendingNotices(l.ID)
 		modelNotices, noticeKeys, outcomeThrough := e.dueNoticeLinesBudget(l.ID, time.Now(), &quoteBudget)
 		if len(mail) == 0 && len(announced) == 0 && len(notices) == 0 {
-			return e.quietHookOutput(l, event, stopActive, strict)
+			return e.quietHookOutput(l, event, strict)
 		}
 		if event == "" {
 			event = "Stop"
@@ -429,21 +429,16 @@ func (e *Engine) HookPollFrom(
 			return e.deliverHookDigest(out, event, strict, l, digest,
 				wake, announceKeys, noticeKeys, outcomeThrough, now)
 		}
-		return e.deferredHookOutput(l, event, stopActive, strict)
+		return e.deferredHookOutput(l, event, strict)
 	})
 }
 
-func (e *Engine) deferredHookOutput(l *core.Agent, event string, stopActive, strict bool) core.Result {
-	out := core.Result{}
-	if cont := e.continuationReply(l, event, stopActive); cont != nil {
-		out["decision"], out["reason"] = cont["decision"], cont["reason"]
-	} else {
-		// Informational output is omitted from a strict response by hookOutput.
-		out["queued"] = "informational only: held for this agent's next activation " +
-			"rather than extending a finished turn"
-		out["agent"] = l.ID
-		e.socketIdleEvent(l, event)
+func (e *Engine) deferredHookOutput(l *core.Agent, event string, strict bool) core.Result {
+	out := core.Result{
+		"queued": "informational only: held for this agent's next activation rather than extending a finished turn",
+		"agent":  l.ID,
 	}
+	e.socketIdleEvent(l, event)
 	if event == "SessionStart" {
 		return e.passiveHookOutput(l, event, strict)
 	}
@@ -840,8 +835,7 @@ func (e *Engine) waiting(agent string, now time.Time) string {
 	// the noise that buried their real mail: parked, approved lanes they could
 	// not close yet and had not forgotten. It is still everywhere it belongs:
 	// check_in and inbox list owed_work with each completion call, the board
-	// row carries owes, and an owed request counts as declared work, so a turn
-	// Dibs started is still continued over it at Stop.
+	// row carries owes, and an owed request counts as declared work.
 	if mail == 0 && announced == 0 && notices == 0 {
 		return ""
 	}

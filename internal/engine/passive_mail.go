@@ -176,12 +176,9 @@ func (e *Engine) passiveHookOutput(l *core.Agent, event string, strict bool) cor
 	return e.hookOutput(out, strict, event)
 }
 
-func (e *Engine) quietHookOutput(l *core.Agent, event string, stopActive, strict bool) core.Result {
+func (e *Engine) quietHookOutput(l *core.Agent, event string, strict bool) core.Result {
 	if event == "SessionStart" {
 		return e.passiveHookOutput(l, event, strict)
-	}
-	if cont := e.continuationReply(l, event, stopActive); cont != nil {
-		return e.hookOutput(cont, strict, event)
 	}
 	// The agent id is needed by PreToolUse to resolve a subagent's parent.
 	// No mail digest is injected on this quiet path.

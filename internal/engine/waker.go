@@ -56,10 +56,8 @@ type wakers struct {
 	// relocations is the operator's [relocate.*] table: NOT wake routes, and
 	// never consulted by a wake. See relocate.go.
 	relocations map[string]RelocateCommand
-	// dibsTurn: agents whose current turn a Dibs wake started, and continued:
-	// what each was last continued for. See continuation.go.
-	dibsTurn  map[string]dibsTurnRecord
-	continued map[string]continuation
+	// dibsTurn remembers delivery evidence and the most recent finishing hook.
+	dibsTurn map[string]dibsTurnRecord
 	// queued: when a command wake last succeeded for each agent. See
 	// queuedwake.go.
 	queued        map[string]time.Time

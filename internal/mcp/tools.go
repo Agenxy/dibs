@@ -342,7 +342,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 		{
 			"name": "declare",
 			"description": "Public work declaration; check_in first. Reuse slot_id to update; omission adds a slot. " +
-				"State only facts. Ending a Dibs-started turn with working declarations can continue it. " +
+				"State only facts. " +
 				"Blocked: set waiting. Finished: undeclare.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,

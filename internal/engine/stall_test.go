@@ -21,9 +21,8 @@ func fmtResult(r core.Result) string {
 	return string(b)
 }
 
-// An approved request is work: with nothing declared, a Dibs-started turn that
-// ends while one is open is continued and quoted, the row lists it as owed,
-// and reporting it done ends both and tells the requester.
+// An approved request remains visible until the agent reports it done.
+// The requester receives that outcome independently of the worker's Stop.
 func TestAnApprovedRequestIsOwedUntilReportedDone(t *testing.T) {
 	b := newContinuationBoard(t)
 	lead := b.e
@@ -45,11 +44,8 @@ func TestAnApprovedRequestIsOwedUntilReportedDone(t *testing.T) {
 	}
 	b.wake(t)
 	got := b.stop(t, false)
-	if !continued(got) {
-		t.Fatal("a turn ended with an approved, undelivered request and was not continued")
-	}
-	if r, _ := got["reason"].(string); !strings.Contains(r, "build stacked C") {
-		t.Errorf("the continuation does not say what is owed: %q", r)
+	if continued(got) {
+		t.Fatal("an open approved request interrupted Stop")
 	}
 	owes := func() any {
 		board, err := b.e.Board(b.ctx)
@@ -190,11 +186,8 @@ func TestAWaitingDeclarationThatNamesAnOwedRequestParksIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := b.stop(t, false)
-	if !continued(got) {
-		t.Fatal("setup: an owed request with an unrelated wait was not continued, so nothing below tests parking")
-	}
-	if r, _ := got["reason"].(string); !strings.Contains(r, fmt.Sprintf("request:%d", serial)) {
-		t.Errorf("the continuation does not say how to park the request: %q", r)
+	if continued(got) {
+		t.Fatal("an unrelated waiting declaration interrupted Stop")
 	}
 
 	// Naming it parks it.
@@ -205,7 +198,7 @@ func TestAWaitingDeclarationThatNamesAnOwedRequestParksIt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Same Dibs-started turn chain, a changed declaration: only parking stops it.
+	// Parking changes the board row without interrupting the turn.
 	if got := b.stop(t, false); continued(got) {
 		t.Errorf("an owed request parked by a waiting declaration was continued: %q", got["reason"])
 	}
