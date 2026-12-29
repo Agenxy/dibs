@@ -28,8 +28,9 @@ func walkRecoveryDocument(src io.Reader, observe func(string, string)) error {
 			return errors.New("recovery cache has a duplicate or invalid key; keep it for review")
 		}
 		seen[key] = true
-		var value string
-		if err := dec.Decode(&value); err != nil {
+		token, err = dec.Token()
+		value, ok := token.(string)
+		if err != nil || !ok {
 			return errors.New("recovery cache has an unreadable non-string value")
 		}
 		observe(key, value)
