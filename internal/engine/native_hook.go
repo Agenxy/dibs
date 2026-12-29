@@ -5,6 +5,9 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,8 +31,8 @@ type nativeHookView struct {
 // NativeHookPlan keeps selection and credit separate so ingress can recheck
 // the native process and saved custody before any presentation is recorded.
 type NativeHookPlan struct {
-	serial               uint64
 	session, event, host string
+	saved                NativeHookCustody
 	views                []nativeHookView
 	output               core.Result
 }
@@ -44,23 +47,27 @@ func (e *Engine) PrepareNativeHook(
 		if ctx.Err() != nil {
 			return nil
 		}
-		rows := e.nativeHookRows(session, host, saved)
-		if rows == nil {
-			return nil
-		}
-		plan = &NativeHookPlan{serial: e.state.Serial, session: session, event: event, host: host}
-		now := time.Now()
-		for _, row := range rows {
-			view := e.nativeHookView(row, event, now)
-			plan.views = append(plan.views, nativeHookView{
-				agent: row.ID, token: row.Token, created: row.CreatedSerial, generation: row.CredentialGeneration,
-				current: row.CurrentSession, primary: row.SessionID, view: view,
-			})
-		}
-		plan.output = e.boundNativeHook(plan)
+		plan = e.prepareNativeHook(session, event, host, saved)
 		return nil
 	})
 	return plan, err
+}
+
+func (e *Engine) prepareNativeHook(session, event, host string, saved NativeHookCustody) *NativeHookPlan {
+	rows := e.nativeHookRows(session, host, saved)
+	if rows == nil {
+		return nil
+	}
+	plan := &NativeHookPlan{session: session, event: event, host: host, saved: saved}
+	now := time.Now()
+	for _, row := range rows {
+		plan.views = append(plan.views, nativeHookView{
+			agent: row.ID, token: row.Token, created: row.CreatedSerial, generation: row.CredentialGeneration,
+			current: row.CurrentSession, primary: row.SessionID, view: e.nativeHookView(row, event, now),
+		})
+	}
+	plan.output = e.boundNativeHook(plan)
+	return plan
 }
 
 func (e *Engine) nativeHookRows(session, host string, saved NativeHookCustody) []*core.Agent {
@@ -126,7 +133,7 @@ func (e *Engine) nativeHookOutput(plan *NativeHookPlan) core.Result {
 
 func (e *Engine) boundNativeHook(plan *NativeHookPlan) core.Result {
 	out := e.nativeHookOutput(plan)
-	if resultFitsFYIPresentation(out) {
+	if nativeHookFits(out) {
 		return out
 	}
 	for i := range plan.views {
@@ -140,36 +147,41 @@ func (e *Engine) boundNativeHook(plan *NativeHookPlan) core.Result {
 		item.view = e.hookPointerView(item.agent, view)
 	}
 	out = e.nativeHookOutput(plan)
-	if !resultFitsFYIPresentation(out) {
+	if !nativeHookFits(out) {
 		return nil // never credit a result a harness cannot receive inline
 	}
 	return out
 }
 
+func nativeHookFits(out core.Result) bool {
+	raw, err := json.Marshal(out)
+	return err == nil && len(raw) < fyiResultBytes // reserve the command's newline
+}
+
 // PresentNativeHook commits only an unchanged plan after off-writer ingress
-// revalidation. A changed mailbox, board serial or expired request defers all
+// revalidation. A changed mailbox or expired request defers all
 // items to a later hook instead of crediting a stale projection.
 func (e *Engine) PresentNativeHook(ctx context.Context, plan *NativeHookPlan) (core.Result, error) {
 	return e.query(ctx, func() core.Result {
-		if plan == nil || plan.output == nil || ctx.Err() != nil || plan.serial != e.state.Serial {
+		if plan == nil || plan.output == nil || ctx.Err() != nil {
 			return nil
 		}
-		for _, item := range plan.views {
-			row := e.state.Agents[item.agent]
-			if row == nil || row.Retired() || row.Token != item.token || row.CreatedSerial != item.created ||
-				row.CredentialGeneration != item.generation || row.CurrentSession != item.current || row.SessionID != item.primary {
-				return nil
-			}
+		fresh := e.prepareNativeHook(plan.session, plan.event, plan.host, plan.saved)
+		if fresh == nil || !slices.EqualFunc(plan.views, fresh.views, sameNativeHookView) {
+			return nil
 		}
 		now := time.Now()
 		for _, item := range plan.views {
 			row := e.state.Agents[item.agent]
 			e.noteHookAlive(row)
+			e.noteHookFor("poll", row, "", plan.host)
 			e.notePromptFrom(row.ID, plan.event)
-			if row.SessionIsCurrent(plan.session) {
-				e.noteTurnState(row, plan.session, plan.event)
-				e.noteBoardHook(row, plan.session, plan.event)
+			logical := row.CurrentSession
+			if logical == "" {
+				logical = row.SessionID
 			}
+			e.noteTurnState(row, logical, plan.event)
+			e.noteBoardHook(row, logical, plan.event)
 			if item.view.text == "" {
 				continue
 			}
@@ -180,4 +192,12 @@ func (e *Engine) PresentNativeHook(ctx context.Context, plan *NativeHookPlan) (c
 		}
 		return plan.output
 	})
+}
+
+func sameNativeHookView(a, b nativeHookView) bool {
+	return a.agent == b.agent && a.token == b.token && a.created == b.created && a.generation == b.generation &&
+		a.current == b.current && a.primary == b.primary && a.view.text == b.view.text &&
+		slices.Equal(a.view.mail, b.view.mail) && slices.Equal(a.view.notices, b.view.notices) &&
+		slices.Equal(a.view.announcements, b.view.announcements) &&
+		slices.Equal(a.view.pointerIdentities, b.view.pointerIdentities) && maps.Equal(a.view.outcomes, b.view.outcomes)
 }

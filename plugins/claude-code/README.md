@@ -60,15 +60,20 @@ Claude Code silently drops events on a channel it did not register.
 
 
 A model has no inbound space: only its harness can put something into the running
-context. Claude Code's hooks support `type: "mcp_tool"`, which is exactly that hook: the
-hook calls a tool on the MCP connection the model *already holds*, and whatever the tool
-returns in `hookSpecificOutput.additionalContext` is injected into the model's context.
-No shell, no second process, no polling.
+context. At `SessionStart`, `UserPromptSubmit` and `Stop`, the shipped plugin calls
+`dibs hook-poll --claude-plugin`. This short command verifies its native parent
+and physical session, then authenticates the selected local board's current saved
+mailbox. The daemon independently verifies the Unix peer and the same custody.
+It projects the legacy primary plus that one saved replacement, not every extra
+mailbox in the session, into one reply capped at 16 KiB. Each mailbox keeps its
+own seen-once credit, including across daemon restarts. Prompt text stays inside
+the hook process and is never sent to the daemon.
 
-Dibs uses it at three lifecycle points. `SessionStart`, `Stop` and `SubagentStop`,
-calling `hook_poll` and `hook_session`. If your agent has mail, an announcement you still
-owe an acknowledgement on, or something that happened *to* it (admitted to an agent,
-promoted from a queue, evicted), the hook returns it and Claude sees it on its next turn.
+The whole command has a two-second deadline. An unavailable daemon, unknown
+native identity, inaccessible custody or unsupported daemon returns silently
+without crediting a presentation. Older installed `mcp_tool` hooks remain
+supported. Subagent hooks and `hook_session` continue using the existing MCP path;
+this does not widen a child caller's authority.
 
 **This deliberately does not use a background monitor.** An earlier version did: Claude
 Code can run a `dibs monitor` subprocess for the lifetime of a session and deliver its
@@ -77,8 +82,8 @@ loads in *interactive* sessions, never under `claude -p`, `--input-format stream
 or the SDK, so the wake silently vanished exactly where automation runs. And a
 long-lived subprocess Dibs spawns to poke the harness is Dibs driving the harness,
 which [PHILOSOPHY.md](https://github.com/agenxy/dibs/blob/main/PHILOSOPHY.md) rules
-out. The hook path has neither problem: no subprocess exists, and the harness calls
-Dibs rather than the other way round.
+out. The short command is not a background monitor: the harness calls Dibs at
+its own boundary, then the process exits.
 
 **Honest limits:**
 

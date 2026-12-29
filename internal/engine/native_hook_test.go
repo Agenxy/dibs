@@ -32,6 +32,11 @@ func TestNativeHookSharesBudgetAndCreditsOnlyIncludedMailboxes(t *testing.T) {
 	ids := map[string][]uint64{}
 	for _, row := range []NativeHookCustody{first, heir, foreign} {
 		for i := range 18 {
+			if i%4 == 0 {
+				if err := e.SetRateTokens(ctx, "hook-sender", 60); err != nil {
+					t.Fatal(err)
+				}
+			}
 			serial := contactReplayDo(t, e, ctx, &core.Op{
 				Kind: core.OpSendMessage, Token: sender, To: row.Agent,
 				MsgType: core.MsgNotify, Body: fmt.Sprintf("%s-%d %s", row.Agent, i, strings.Repeat("quoted \\\" ", 600)),
@@ -82,10 +87,10 @@ func TestNativeHookChangedOrCancelledPlanCreditsNothing(t *testing.T) {
 	e, id := boardWithAgent(t)
 	ctx := t.Context()
 	sender := registerAgent(t, e, "native-plan-sender")
-	serial := contactReplayDo(t, e, ctx, &core.Op{
+	contactReplayDo(t, e, ctx, &core.Op{
 		Kind: core.OpSendMessage, Token: sender, To: id,
-		MsgType: core.MsgNotify, Body: "native-plan-unseen",
-	})["msg_serial"].(uint64)
+		MsgType: core.MsgQuestion, Body: "native-plan-first",
+	})
 	prepare := func() *NativeHookPlan {
 		t.Helper()
 		plan, err := e.PrepareNativeHook(ctx, "sess-"+id, "Stop", e.HostID(), NativeHookCustody{})
@@ -95,10 +100,18 @@ func TestNativeHookChangedOrCancelledPlanCreditsNothing(t *testing.T) {
 		return plan
 	}
 	plan := prepare()
-	contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpRegister, Name: "intervening-change"})
+	// A legacy hook can present a question using derived seen-once evidence
+	// without advancing the ledger serial. Recheck presentation, not a serial.
+	if _, err := e.HookPoll(ctx, "sess-"+id, "Stop", "", false, true); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := e.PresentNativeHook(ctx, plan); err != nil || len(got) != 0 {
 		t.Fatal("stale plan was presented")
 	}
+	serial := contactReplayDo(t, e, ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: sender, To: id,
+		MsgType: core.MsgQuestion, Body: "native-plan-unseen",
+	})["msg_serial"].(uint64)
 	plan = prepare()
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
