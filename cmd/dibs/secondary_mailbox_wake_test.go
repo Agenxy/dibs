@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
@@ -99,11 +100,18 @@ func secondaryMailboxFixture(t *testing.T, socket bool, limits ...core.Limits) (
 
 func nativeMailboxFixture(t *testing.T, socket bool, limits ...core.Limits) (*recoveryStdio, <-chan string) {
 	t.Helper()
+	return nativeMailboxFixtureWithProber(t, socket, nil, limits...)
+}
+
+func nativeMailboxFixtureWithProber(
+	t *testing.T, socket bool, prober engine.Prober, limits ...core.Limits,
+) (*recoveryStdio, <-chan string) {
+	t.Helper()
 	selected := core.DefaultLimits()
 	if len(limits) > 0 {
 		selected = limits[0]
 	}
-	f := newRecoveryStdioWithLimits(t, "", "", true, nil, selected)
+	f := newRecoveryStdioWithLimits(t, "", "", true, prober, selected)
 	t.Setenv("HOME", f.dir)
 	var lines <-chan string
 	if socket {

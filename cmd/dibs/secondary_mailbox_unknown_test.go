@@ -70,10 +70,23 @@ func testSecondaryTransientSidecar(t *testing.T, seat, phase, fault string) {
 		f.beforeSocketOffer.Store(&before)
 	}
 	secondaryMailboxSend(t, f, sender, target, "waiting-across-unknown-sidecar")
-	select {
-	case <-observed:
-	case <-time.After(3 * time.Second):
-		t.Fatal("setup: production notification/flush did not reach the fixture barrier")
+	deadline := time.After(3 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+awaitFrame:
+	for {
+		select {
+		case <-observed:
+			break awaitFrame
+		case <-tick.C:
+			for _, id := range []string{first, second.id} {
+				if live, _ := f.eng.SelfWaking(id); !live {
+					t.Fatal("temporary sidecar uncertainty revoked a live native mailbox")
+				}
+			}
+		case <-deadline:
+			t.Fatal("setup: production notification/flush did not reach the fixture barrier")
+		}
 	}
 	if phase == "flush" {
 		breakSidecar()

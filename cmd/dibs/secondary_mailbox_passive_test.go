@@ -16,12 +16,25 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/mcp"
+	"github.com/agenxy/dibs/internal/procinfo"
 )
+
+type nativeRecoveryProcess struct{}
+
+func (nativeRecoveryProcess) Alive(pid int) bool {
+	_, err := procinfo.Inspect(pid)
+	return err == nil
+}
+
+func (nativeRecoveryProcess) StartMillis(pid int) (int64, bool) {
+	started, err := procinfo.Start(pid)
+	return started.UnixMilli(), err == nil
+}
 
 func TestSecondaryMailboxReleasedSourceIdlesWhileOtherAgentsWrite(t *testing.T) {
 	limits := core.DefaultLimits()
 	limits.IdleTTL = 500 * time.Millisecond
-	f, _ := nativeMailboxFixture(t, true, limits)
+	f, _ := nativeMailboxFixtureWithProber(t, true, nativeRecoveryProcess{}, limits)
 	custodyFixtureCall(t, f, "register", map[string]any{"name": "primary"})
 	opened := custodyFixtureCall(t, f, "register", map[string]any{
 		"name": "native-source", "nonce": "synthetic-source-recovery", "kind": "persistent",
