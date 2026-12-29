@@ -35,12 +35,18 @@ counts and hashes, never values. No program path deletes that private copy,
 including a failed operation. Interrupted/incomplete copies must be reviewed,
 not treated as verified copies merely because a pathname exists.
 
-The printed command uses `--restore` with the copy's full absolute path. Under
-the writer lock it ONLY adds missing original rows. If any original key now has
-a different value, the entire restore refuses without overwriting anything.
-Every row saved since retirement remains; retirement markers remain too, and
+The printed command uses `--restore` with the copy's full absolute path and
+`--name NAME` for the exact retired name. Under the writer lock it recomputes that
+name's eligible removed rows from the copy and ONLY adds those that are missing.
+If one of those rows now has a different value, the entire restore refuses.
+Unrelated sweep/use records can change normally; unrelated rows removed by
+housekeeping do not come back. Every row saved since retirement remains;
+retirement markers remain too, and
 the restored scopes' own rows take priority over them. The copy is retained.
 Do not replace the whole live file with the copy: that could erase later saves.
+When this name's marker identifies the selected copy, restore verifies its full
+hash before changing anything. A later or otherwise unrecorded private copy is
+explicitly reported as `copy_identity: "not-recorded"`, not marker-verified.
 
 An updated bridge with no own-scope credential for a retired name refuses the
 implicit registration before forwarding it. Supply the existing nonce/pin if

@@ -13,7 +13,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/agenxy/dibs/internal/localtransport"
 )
@@ -87,7 +86,7 @@ func retireRecoveryCache(dir, path string, o recoveryCacheOptions) (recoveryCach
 		return r, err
 	}
 	r.Backup = backup
-	r.RestoreCommand = "dibs recovery-cache --restore " + shellArg(backup)
+	r.RestoreCommand = recoveryRestoreCommand(backup, o.retire)
 	// The operator can recover even if the process dies in the next write.
 	fmt.Fprintf(os.Stderr, "Private recovery copy: %s\nRestore: %s\n", backup, r.RestoreCommand)
 	marker := retiredRecoveryName{Name: o.retire, Backup: filepath.Base(backup), SHA256: r.OriginalSHA256}
@@ -178,59 +177,4 @@ func verifyRecoveryCopy(path string, raw []byte) error {
 		return errors.New("private recovery copy verification failed; original cache was not replaced")
 	}
 	return nil
-}
-
-func restoreRecoveryCache(dir, path, backup string) (recoveryCacheReceipt, error) {
-	backup = filepath.Clean(backup)
-	if !filepath.IsAbs(backup) || filepath.Dir(backup) != dir ||
-		!strings.HasPrefix(filepath.Base(backup), recoveryCacheBackupPrefix) {
-		return recoveryCacheReceipt{}, errors.New("restore requires a private " +
-			"recovery-cache-before-retirement copy beside this cache")
-	}
-	unlock, err := lockScopedNonceStore(filepath.Join(dir, nonceStore))
-	if err != nil {
-		return recoveryCacheReceipt{}, err
-	}
-	defer unlock()
-	originalRaw, original, err := readRecoveryDocument(backup)
-	if err != nil {
-		return recoveryCacheReceipt{}, err
-	}
-	if originalRaw == nil {
-		return recoveryCacheReceipt{}, errors.New("the private recovery copy is missing; current access is unchanged")
-	}
-	raw, current, err := readRecoveryDocument(path)
-	if err != nil {
-		return recoveryCacheReceipt{}, err
-	}
-	r := recoveryReceipt(raw, current)
-	next := maps.Clone(current)
-	for key, value := range original {
-		if now, exists := next[key]; exists {
-			if now != value {
-				return r, errors.New("restore refused: an original row now has a different value; " +
-					"current access and the private copy are unchanged")
-			}
-			continue
-		}
-		next[key] = value
-		r.AddedRows++
-	}
-	if r.AddedRows == 0 {
-		return r, nil
-	}
-	replacement, err := json.Marshal(next)
-	if err != nil {
-		return r, err
-	}
-	if len(replacement) > scopedNonceWriteBudget {
-		return r, errScopedNonceWriteBudget
-	}
-	if err := writeNonceDocument(path, replacement, true); err != nil {
-		return r, err
-	}
-	r.Bytes = int64(len(replacement))
-	r.ReplacementSHA256 = recoveryDocumentHash(replacement)
-	r.Names = recoveryNameCounts(next)
-	return r, nil
 }

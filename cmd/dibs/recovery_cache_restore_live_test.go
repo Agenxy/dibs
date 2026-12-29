@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,7 +40,7 @@ func TestRecoveryCacheRestoreKeepsChangingSweepAndOtherUse(t *testing.T) {
 	}
 	current[nonceScopeLastSweep], current[use] = "200", `{"kind":"future-use","last_used":200}`
 	writeNamedRecoveryCache(t, f.dir, scopedNonceStore, current)
-	if out, err := f.run(t, "--restore", receipt.Backup, "--json"); err != nil {
+	if out, err := f.run(t, "--restore", receipt.Backup, "--name", "fixture-old", "--json"); err != nil {
 		t.Fatalf("normal sweep/use updates blocked selected-name undo: %v: %s", err, out)
 	}
 	after, err := readNonceStore(path)
@@ -66,7 +67,7 @@ func TestRecoveryCacheRestoreDoesNotResurrectOtherNames(t *testing.T) {
 	}
 	delete(current, other)
 	writeNamedRecoveryCache(t, f.dir, scopedNonceStore, current)
-	if out, err := f.run(t, "--restore", receipt.Backup, "--json"); err != nil {
+	if out, err := f.run(t, "--restore", receipt.Backup, "--name", "fixture-old", "--json"); err != nil {
 		t.Fatalf("selected-name restore: %v: %s", err, out)
 	}
 	after, err := readNonceStore(path)
@@ -120,7 +121,7 @@ func TestRecoveryCacheRestoreAfterActualRegistrationAndDueSweep(t *testing.T) {
 	if _, exists := current[expiredKey]; exists {
 		t.Fatal("real housekeeping did not remove the expired unrelated scope")
 	}
-	if out, err := cli.run(t, "--restore", receipt.Backup, "--json"); err != nil {
+	if out, err := cli.run(t, "--restore", receipt.Backup, "--name", "fixture-retired", "--json"); err != nil {
 		t.Fatalf("actual registration housekeeping blocked selected-name undo: %v: %s", err, out)
 	}
 	after, err := readNonceStore(path)
@@ -136,5 +137,70 @@ func TestRecoveryCacheRestoreAfterActualRegistrationAndDueSweep(t *testing.T) {
 	}
 	if _, err := os.Stat(receipt.Backup); err != nil {
 		t.Fatal("permanent private copy disappeared")
+	}
+}
+
+func TestRecoveryCacheRestoreRequiresExactNameAndChecksKnownCopy(t *testing.T) {
+	f := newRecoveryCacheCLI(t)
+	receipt := retireRecoveryCLIFixture(t, f, "fixture-old")
+	if !strings.Contains(receipt.RestoreCommand, "--name fixture-old") {
+		t.Fatal("printed recovery command omitted the exact retired name")
+	}
+	path := filepath.Join(f.dir, scopedNonceStore)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run(t, "--restore", receipt.Backup, "--json"); err == nil {
+		t.Fatal("restore guessed a name instead of requiring it")
+	}
+	out, err := f.run(t, "--restore", receipt.Backup, "--name", "fixture-old", "--json")
+	if err != nil {
+		t.Fatalf("known-copy restore: %v: %s", err, out)
+	}
+	var restored recoveryCacheReceipt
+	if err := json.Unmarshal(out, &restored); err != nil || restored.CopyIdentity != "marker-verified" ||
+		restored.CopySHA256 != receipt.OriginalSHA256 {
+		t.Fatal("restore omitted known-marker hash verification")
+	}
+	// Return to the selected retired state without modifying the real copy.
+	if err := os.WriteFile(path, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copyRows, err := readNonceStore(receipt.Backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyRows["unknown-fixture"] = "fixture-changed-copy"
+	writeNamedRecoveryCache(t, f.dir, filepath.Base(receipt.Backup), copyRows)
+	out, err = f.run(t, "--restore", receipt.Backup, "--name", "fixture-old", "--json")
+	if err == nil || !strings.Contains(string(out), "hash differs") {
+		t.Fatal("a modified marker-known private copy was accepted")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("copy-hash refusal changed current access")
+	}
+}
+
+func TestRecoveryCacheRestoreDisclosesUnrecordedCopyIdentity(t *testing.T) {
+	f := newRecoveryCacheCLI(t)
+	receipt := retireRecoveryCLIFixture(t, f, "fixture-old")
+	raw, err := os.ReadFile(receipt.Backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(f.dir, recoveryCacheBackupPrefix+"later-fixture.json")
+	if err := os.WriteFile(other, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.run(t, "--restore", other, "--name", "fixture-old", "--json")
+	if err != nil {
+		t.Fatalf("explicit unrecorded-copy restore: %v: %s", err, out)
+	}
+	var restored recoveryCacheReceipt
+	if err := json.Unmarshal(out, &restored); err != nil || restored.CopyIdentity != "not-recorded" ||
+		restored.CopySHA256 != receipt.OriginalSHA256 || restored.AddedRows != receipt.RemovedRows {
+		t.Fatal("receipt silently treated an unrecorded copy as marker-verified")
 	}
 }

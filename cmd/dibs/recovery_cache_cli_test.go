@@ -239,7 +239,7 @@ func TestRecoveryCacheCLIRestoreAddsMissingAndRefusesDifferences(t *testing.T) {
 	}
 	current["new-fixture-after-retirement"] = "fixture-new-saved-access"
 	writeNamedRecoveryCache(t, f.dir, scopedNonceStore, current)
-	if out, err := f.run(t, "--restore", receipt.Backup, "--json"); err != nil {
+	if out, err := f.run(t, "--restore", receipt.Backup, "--name", "fixture-old", "--json"); err != nil {
 		t.Fatalf("additive restore failed: %v: %s", err, out)
 	}
 	restored, err := readNonceStore(path)
@@ -264,7 +264,7 @@ func TestRecoveryCacheCLIRestoreAddsMissingAndRefusesDifferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err = f.run(t, "--restore", receipt.Backup, "--json")
+	out, err = f.run(t, "--restore", receipt.Backup, "--name", "fixture-old", "--json")
 	if err == nil || !strings.Contains(string(out), "different value") {
 		t.Error("conflicting restore did not refuse instead of overwriting a later value")
 	}

@@ -28,7 +28,7 @@ func (e *retiredRecoveryError) Error() string {
 func (e *retiredRecoveryError) hint() string {
 	return "This registration was not sent and no second seat was created. " +
 		"Supply your existing nonce or configured DIBS_AGENT_NONCE. " +
-		"The administrator can add missing original rows with dibs recovery-cache --restore " + shellArg(e.marker.Backup) +
+		"The administrator can add missing retired rows with " + recoveryRestoreCommand(e.marker.Backup, e.marker.Name) +
 		" (use the full private-copy path beside the cache). A retained value is not a credential offered to another scope."
 }
 

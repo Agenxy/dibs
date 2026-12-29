@@ -10,7 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `dibs recovery-cache` reports private recovery-cache counts without values.
   An administrator can explicitly retire one closed name's untracked scopes,
   preserving owned/tracked/unknown records and historical values, with a verified
-  synced private copy and additive, conflict-refusing undo. Updated bridges
+  synced private copy and named, selected-row, conflict-refusing undo that leaves
+  unrelated housekeeping alone and checks marker-known copy hashes. Updated bridges
   explain retired implicit access instead of minting a second seat; older
   bridges do not understand that marker and retain the documented limitation.
   `dibs doctor` warns above 40 MB and points to the explicit command. Nothing is
