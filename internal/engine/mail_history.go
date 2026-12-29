@@ -96,7 +96,7 @@ func (e *Engine) historyReauthorize(ctx context.Context, token string, reader co
 func (e *Engine) historyAuthorityLocked(token string, reader core.Agent, index *mailhistory.Index,
 	page mailhistory.Page, upper, fence uint64,
 ) core.Result {
-	a := e.state.AgentByToken(token)
+	a := e.credentialAgent(token)
 	if a == nil || a.ID != reader.ID || a.CreatedSerial != reader.CreatedSerial {
 		return core.Result{"error": core.ErrBadToken}
 	}

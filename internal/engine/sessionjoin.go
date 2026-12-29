@@ -28,7 +28,7 @@ func (e *Engine) preserveBoundSessionOnPlaceholder(op *core.Op) {
 	default:
 		return
 	}
-	l := e.state.AgentByToken(op.Token)
+	l := e.credentialAgent(op.Token)
 	if l == nil {
 		return
 	}
@@ -248,10 +248,10 @@ func (e *Engine) mayClaimSession(sid, token, nonce, host string) (ok bool, taken
 		return true, "" // unclaimed
 	}
 	// Already ours is fine and idempotent; already somebody else's is not.
-	if e.state.AgentByToken(token) == holder {
+	if e.credentialAgent(token) == holder {
 		return true, ""
 	}
-	if nonce != "" && e.state.Nonces[nonce] == holder.ID {
+	if e.credentialNonce(nonce) == holder {
 		return true, ""
 	}
 	if e.state.ReservedIdentityRow(holder.ID) {

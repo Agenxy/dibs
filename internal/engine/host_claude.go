@@ -233,7 +233,7 @@ func (e *Engine) VerifyJoinedClaudeRelay(ctx context.Context, token string) bool
 		return false
 	}
 	r, err := e.query(WithHostAgentToken(ctx, token), func() core.Result {
-		obs, ok := e.joinedClaudeEvidence(e.state.AgentByToken(token))
+		obs, ok := e.joinedClaudeEvidence(e.credentialAgent(token))
 		return core.Result{"verified": ok && obs.principal == p && obs.Process.PID > 1}
 	})
 	return err == nil && r["verified"] == true

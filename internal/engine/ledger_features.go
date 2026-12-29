@@ -78,6 +78,13 @@ func (e *Engine) initializeReaderFeatures(now time.Time) {
 			panic(err)
 		}
 	}
+	if e.state.HasSharedRecoveryData() {
+		if err := e.requireReaderVersion(
+			core.OpRequireV24Features, []string{core.FeatureSharedProcessRecovery}, now,
+		); err != nil {
+			panic(err)
+		}
+	}
 	if e.state.HasSeatHoldData() {
 		if err := e.requireReaderVersion(core.OpRequireV24Features, []string{core.FeatureSeatHold}, now); err != nil {
 			panic(err)
@@ -126,7 +133,7 @@ func (e *Engine) seatHoldRequirements(op *core.Op, now time.Time) []string {
 		return []string{core.FeatureSeatHold}
 	}
 	if op.Kind == core.OpUpdate && op.CloseSessionRoute {
-		if a := e.state.AgentByToken(op.Token); a != nil && a.NonceMinted {
+		if a := e.credentialAgent(op.Token); a != nil && a.NonceMinted {
 			return []string{core.FeatureSeatHold}
 		}
 	}
@@ -143,6 +150,9 @@ func (e *Engine) checkSeatHoldFence(op *core.Op) {
 
 func v24Requirements(op *core.Op) []string {
 	features := agentCredentialRequirements(op)
+	if op.Recovery.UsesSharedRecoveryFence() || op.SharedRecoveryWindow != nil {
+		features = append(features, core.FeatureSharedProcessRecovery)
+	}
 	if op.UsesCanonicalPreview() {
 		features = append(features, core.FeatureCanonicalPreviewCollections)
 	}

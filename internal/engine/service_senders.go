@@ -152,7 +152,7 @@ func (e *Engine) manageServiceSendersLocked(op *core.Op, action, credential stri
 	}
 	op.AgentID = core.HumanActor
 	if !op.ServiceAdmin {
-		actor := e.state.AgentByToken(op.Token)
+		actor := e.credentialAgent(op.Token)
 		if actor == nil || !actor.IsAdmin() {
 			return nil, core.ErrNotAdmin
 		}

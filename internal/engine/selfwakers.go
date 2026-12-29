@@ -155,7 +155,7 @@ func (sw *selfWakers) releaseNamed(agent, session, id string) bool {
 // Probe off the writer, then reconsider the original owed mail at this event.
 func (e *Engine) ReleaseSelfWakerFor(ctx context.Context, token, session, claim string) error {
 	res, err := e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil {
 			return core.Result{"error": core.ErrBadToken}
 		}
@@ -182,7 +182,7 @@ func (e *Engine) ReleaseSelfWakerFor(ctx context.Context, token, session, claim 
 	e.peers.mu.Unlock()
 	e.primePeerSessions()
 	_, err = e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil || l.ID != agent || !l.SessionIsCurrent(session) {
 			return nil
 		}

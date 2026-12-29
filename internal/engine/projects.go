@@ -25,7 +25,7 @@ func (e *Engine) prepareProjectIngress(op *core.Op) error {
 	op.ProjectAssignment = ""
 	op.ProjectPower = false
 	if op.ProjectID != "" {
-		if actor := e.state.AgentByToken(op.Token); actor != nil {
+		if actor := e.credentialAgent(op.Token); actor != nil {
 			op.ProjectActorHuman = e.isTheHuman(actor.ID)
 		}
 	}
@@ -37,7 +37,7 @@ func (e *Engine) prepareProjectIngress(op *core.Op) error {
 	}
 	if op.Kind == core.OpSendMessage && len(e.state.Projects) != 0 {
 		human := e.humanRowLocked()
-		actor := e.state.AgentByToken(op.Token)
+		actor := e.credentialAgent(op.Token)
 		op.ProjectMailHuman = op.To == core.HumanActor || human != "" &&
 			(op.To == human || actor != nil && actor.ID == human)
 		op.ProjectAssignment = e.state.ProjectAssignment(op)
@@ -71,7 +71,7 @@ func (e *Engine) deliverProjectNotices(id string, now time.Time) {
 		if err != nil {
 			return
 		}
-		row = e.state.AgentByToken(tok)
+		row = e.credentialAgent(tok)
 	}
 	count := 0
 	for _, op := range pending {

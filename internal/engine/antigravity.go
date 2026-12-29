@@ -42,7 +42,7 @@ const antigravityRoute = "antigravity_app"
 // Its proof is the verified current conversation, never a PID or credential.
 func (e *Engine) BindAntigravity(ctx context.Context, token, conversation string) {
 	_, _ = e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if !e.localAntigravity(l) {
 			return nil
 		}

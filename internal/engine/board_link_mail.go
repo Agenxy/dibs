@@ -22,7 +22,7 @@ func (e *Engine) resolveIngressAddresses(op *core.Op) (map[string]string, error)
 	if err != nil {
 		return nil, err
 	}
-	actor := e.state.AgentByToken(op.Token)
+	actor := e.credentialAgent(op.Token)
 	op.ProjectMailHuman = actor != nil && e.isTheHuman(actor.ID)
 	op.Kind, op.LinkID = core.OpLinkEnqueue, link.ID
 	op.LinkTransfer = &core.LinkTransfer{To: party}

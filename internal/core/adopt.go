@@ -46,7 +46,7 @@ func (s *State) applyAdoptAgent(op *Op, l *Agent, now time.Time) (Result, []Even
 	}
 	if from.Status == StatusActive {
 		return nil, nil, errf("E_AGENT_ACTIVE",
-			"an active agent is reading its own mail; there is nothing abandoned to recover",
+			activeRecoveryHint,
 			"agent %q is still active", from.ID)
 	}
 	if into.Status == StatusClosed || into.Status == StatusArchived {

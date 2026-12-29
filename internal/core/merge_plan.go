@@ -85,13 +85,17 @@ func sameMergeIdentity(a, b *Agent) bool {
 
 // MergeSafety is current ingress policy, NEVER a new replay condition.
 func (s *State) MergeSafety(from, into string) error {
+	return s.mergeSafety(from, into, false)
+}
+
+func (s *State) mergeSafety(from, into string, sharedProcessRecovery bool) error {
 	if err := s.admitReservedMerge(from, into); err != nil {
 		return err
 	}
 	if from == into {
 		return errf("E_BAD_TARGET", "choose two different agents", "cannot merge an agent into itself")
 	}
-	if err := s.supportedMergeSafety(from, into); err != nil {
+	if err := s.supportedMergeSafety(from, into, sharedProcessRecovery); err != nil {
 		return err
 	}
 	if s.Agents[from].MergedInto != "" || s.Agents[into].Gone() {
@@ -278,13 +282,13 @@ func mergeAgentHarness(a *Agent) Result {
 
 // Unlike the historical fold, current policy compares absolute paths with
 // their recorded host. Unknown hosts remain conservatively conflicting.
-func (s *State) supportedMergeSafety(from, into string) error {
+func (s *State) supportedMergeSafety(from, into string, sharedProcessRecovery bool) error {
 	a, b := s.Agents[from], s.Agents[into]
 	if a == nil || b == nil {
 		return errf("E_NO_AGENT", "check both exact ids on the board", "one of the merge identities is absent")
 	}
-	if a.Status == StatusActive {
-		return errf("E_AGENT_LIVE", "stop or sign off the source first", "source %q is active", from)
+	if a.Status == StatusActive && !sharedProcessRecovery {
+		return errf("E_AGENT_LIVE", activeRecoveryHint, "source %q is active", from)
 	}
 	for _, c := range s.Claims {
 		if c.Agent != from {

@@ -444,7 +444,7 @@ func (e *Engine) IndexSuppliedBy(repo string) string {
 // daemon cannot read by definition.
 func (e *Engine) AgentLocation(ctx context.Context, token string) (id, cwd, repoRoot, host string, err error) {
 	res, err := e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil || l.Agent == nil {
 			return core.Result{}
 		}
@@ -745,7 +745,7 @@ func (e *Engine) matchDeclaration(
 	var matches []core.AgentMatch
 	var self, selfCWD string
 	_, _ = e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil {
 			return core.Result{}
 		}
@@ -1845,7 +1845,7 @@ func (e *Engine) locationForToken(ctx context.Context, token string) location {
 		return location{}
 	}
 	res, err := e.query(ctx, func() core.Result {
-		l := e.state.AgentByToken(token)
+		l := e.credentialAgent(token)
 		if l == nil || l.Agent == nil {
 			return core.Result{}
 		}

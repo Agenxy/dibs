@@ -169,7 +169,7 @@ func (e *Engine) hostCredential(
 func (e *Engine) listHostCredentials(ctx context.Context, token string, human bool) (core.Result, error) {
 	return e.query(ctx, func() core.Result {
 		if !human {
-			actor := e.state.AgentByToken(token)
+			actor := e.credentialAgent(token)
 			if err := e.admitHumanAuthorityActorLocked(actor, core.HumanAuthorityHostCredential); err != nil {
 				return core.Result{"error": err}
 			}

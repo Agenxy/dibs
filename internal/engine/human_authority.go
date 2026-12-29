@@ -79,5 +79,5 @@ func (e *Engine) admitHumanAuthorityOpLocked(op *core.Op) error {
 		core.OpRelocate, core.OpRelocateByHuman, core.OpServiceAdd, core.OpServiceRevoke:
 		action = core.HumanAuthorityAdministration
 	}
-	return e.admitHumanAuthorityActorLocked(e.state.AgentByToken(op.Token), action)
+	return e.admitHumanAuthorityActorLocked(e.credentialAgent(op.Token), action)
 }

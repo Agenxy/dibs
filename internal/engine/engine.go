@@ -89,6 +89,7 @@ type Engine struct {
 	// Actual model contact, fenced to the row incarnation; boot and registration
 	// grace are not authenticated model calls. See contact.go.
 	contact              map[string]contactEvidence
+	recoveryClock        recoveryObservation
 	processContact       map[string]processActivation
 	queuedOpenContacts   map[string]queuedOpenContact      // retained queue recovery; writer-owned
 	nativeTurnWatches    map[string]nativeTurnWatch        // recent app turn receipts; writer-owned
@@ -393,6 +394,7 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 // boot preserves active agents whose registered local process is still running.
 // For other agents, SPEC §7 bounds restart grace by the durable checkpoint.
 func (e *Engine) boot(now time.Time) {
+	e.recoveryClock = recoveryObservation{started: now, serial: e.state.Serial}
 	e.initializeReaderFeatures(now)
 	e.initializeReviewRead(now)
 	// Preserve the existing aggregate requirements and historical read cutoff
@@ -472,6 +474,7 @@ func (e *Engine) execWithReceipt(
 	op.MergeActor = nil     // authentication decision is never caller input
 	op.MergeAdoptions = nil // the writer selects exact requests before the merge
 	op.RecoveryActor = nil
+	op.SharedRecoveryWindow = nil
 	op.RecoveryDeclarationTimes = nil
 	op.MailTrafficV1 = op.Kind == core.OpSendMessage
 	op.DeliveryStart = false // ingress owns the new-send semantic flag
@@ -565,13 +568,16 @@ func (e *Engine) execWithReceipt(
 	}
 	var existingLeave core.Result
 	if op.Kind == core.OpProjectJoin || op.Kind == core.OpProjectLeave {
-		existingLeave = e.state.PrepareProjectMembership(e.state.AgentByToken(op.Token), op, now)
+		existingLeave = e.state.PrepareProjectMembership(e.credentialAgent(op.Token), op, now)
 	}
 	if err := e.admitAddressedOp(op); err != nil {
 		return nil, err
 	}
 	if op.Kind == core.OpRotateAgentCredentials {
 		return e.rotateOwnCredentials(op, now)
+	}
+	if op.Kind == core.OpRegister || op.Kind == core.OpResume {
+		e.credentialNonce(op.Nonce)
 	}
 	recovery, err := e.prepareCredentialRecovery(op)
 	if err != nil {
@@ -694,7 +700,7 @@ func (e *Engine) execWithReceipt(
 			// This is the path that reaches agents ALREADY on the board: they
 			// have no reason to register again, and check_in is the one call
 			// they all keep making.
-			if l := e.state.AgentByToken(op.Token); l != nil && l.Agent != nil {
+			if l := e.credentialAgent(op.Token); l != nil && l.Agent != nil {
 				op.SessionAlias = announcedSession(e.children, e.state, l.Agent.CWD, l.Agent.HostID, now)
 			}
 		default:
@@ -788,7 +794,7 @@ func (e *Engine) execWithReceipt(
 			op.NewToken = tok
 		default:
 			// Phase 1: auth. Phase 3: rate. Phase 3.5: ledgered wake.
-			actor = e.state.AgentByToken(op.Token)
+			actor = e.credentialAgent(op.Token)
 			if actor == nil {
 				return nil, core.ErrBadToken // never wakes, never ledgers
 			}
@@ -818,7 +824,7 @@ func (e *Engine) execWithReceipt(
 			}
 			// A refused recovery must not even ledger an incidental actor wake.
 			// Its request/approval evidence is checked on this same writer trip.
-			if err := e.prepareRecoveryEffect(op, actor); err != nil {
+			if err := e.prepareRecoveryEffect(op, actor, now); err != nil {
 				return nil, err
 			}
 			e.wakeIfSleeping(actor, now)
@@ -1684,7 +1690,7 @@ func (e *Engine) hostOfOp(op *core.Op) string {
 func (e *Engine) callerRow(op *core.Op) *core.Agent {
 	switch op.Kind {
 	case core.OpAckBoard, core.OpUpdate:
-		return e.state.AgentByToken(op.Token)
+		return e.credentialAgent(op.Token)
 	case core.OpRegister:
 		if op.Nonce != "" {
 			return e.state.Agents[e.state.Nonces[op.Nonce]]
@@ -1728,7 +1734,7 @@ func (e *Engine) refuseStealingAnotherThreadsSession(op *core.Op) error {
 	}
 	// The caller, when it has one. A register that reattaches by nonce resolves
 	// to the same agent, and re-asserting your own thread is not theft.
-	if self := e.state.AgentByToken(op.Token); self != nil && self.ID == holder.ID {
+	if self := e.credentialAgent(op.Token); self != nil && self.ID == holder.ID {
 		// The holder itself, by its token. Binding to its own row is its own
 		// business; a REGISTER with a fresh name and nonce mints a sibling,
 		// and a sibling that shares the thread is two live holders and a coin

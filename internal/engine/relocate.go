@@ -128,7 +128,7 @@ func (e *Engine) planRelocation(op *core.Op) (relocation, error) {
 	// and nothing about the agent or the board's environments. The fold
 	// checks it again, against the state it applies to.
 	if op.Kind == core.OpRelocate {
-		by := e.state.AgentByToken(op.Token)
+		by := e.credentialAgent(op.Token)
 		if by == nil {
 			return relocation{}, core.ErrBadToken
 		}

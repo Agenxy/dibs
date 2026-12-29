@@ -92,5 +92,6 @@ func (e *Engine) trimContactEvidence(now time.Time) {
 			delete(e.contact, id)
 		}
 	}
+	e.recoveryClock.prune(e.state)
 	e.trimBoardTurns()
 }

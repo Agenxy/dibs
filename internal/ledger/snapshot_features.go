@@ -531,7 +531,7 @@ func validateSnapshotFeatures(h SnapshotHeader) error {
 func snapshotEncodingRequirement(name string) bool {
 	switch name {
 	case core.FeatureBlobAdmissionInputs, core.FeatureRetentionInputs, core.FeatureFoldInputs,
-		core.FeatureCanonicalPreviewCollections:
+		core.FeatureCanonicalPreviewCollections, core.FeatureSharedProcessRecovery:
 		return true
 	default:
 		return false

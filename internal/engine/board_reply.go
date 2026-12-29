@@ -30,7 +30,7 @@ func (e *Engine) projectReplyBoard(op *core.Op, res core.Result) {
 	default:
 		return
 	}
-	if actor := e.state.AgentByToken(op.Token); actor != nil {
+	if actor := e.credentialAgent(op.Token); actor != nil {
 		if len(actor.InheritedDeclarations) > 0 {
 			keys := make([]string, 0, len(actor.InheritedDeclarations))
 			for key := range actor.InheritedDeclarations {

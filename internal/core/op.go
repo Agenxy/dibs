@@ -43,10 +43,11 @@ type Op struct {
 
 	RequiredFeatures []string `json:"required_features,omitempty"`
 
-	RecoverFrom              string               `json:"-"` // ingress-only offer selector; never replayed
-	RecoveryDeclarationTimes map[string]time.Time `json:"recovery_declaration_times,omitempty"`
-	Recovery                 *RecoveryRequest     `json:"recovery,omitempty"`
-	RecoveryActor            *MergeActor          `json:"recovery_actor,omitempty"`
+	RecoverFrom              string                `json:"-"` // ingress-only offer selector; never replayed
+	RecoveryDeclarationTimes map[string]time.Time  `json:"recovery_declaration_times,omitempty"`
+	Recovery                 *RecoveryRequest      `json:"recovery,omitempty"`
+	RecoveryActor            *MergeActor           `json:"recovery_actor,omitempty"`
+	SharedRecoveryWindow     *SharedRecoveryWindow `json:"shared_recovery_window,omitempty"`
 
 	Kind string `json:"kind"`
 

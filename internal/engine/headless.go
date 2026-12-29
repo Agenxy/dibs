@@ -20,7 +20,7 @@ func (e *Engine) FindHeadlessHost(
 	ctx context.Context, name, nonce, token string, ancestors []harnessenv.SessionProcess,
 ) (string, uint64) {
 	res, err := e.query(ctx, func() core.Result {
-		caller := e.state.AgentByToken(token)
+		caller := e.credentialAgent(token)
 		for _, p := range ancestors {
 			host, ambiguous := e.hostingAgentAt(p, name, nonce, caller)
 			if ambiguous {

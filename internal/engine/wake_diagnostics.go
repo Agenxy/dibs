@@ -62,7 +62,7 @@ func (e *Engine) DiagnoseWake(ctx context.Context, token, ref string) (core.Resu
 	}
 	app := wakeexec.DiagnoseAppThread(ctx, target.binary, target.thread)
 	return e.query(ctx, func() core.Result {
-		actor := e.state.AgentByToken(token)
+		actor := e.credentialAgent(token)
 		if actor == nil || !actor.IsCoordinator() {
 			return core.Result{"error": core.ErrNotCoordinator}
 		}

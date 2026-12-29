@@ -175,7 +175,7 @@ func bindingEvidenceVerified(ctx context.Context, target bindingAdviceTarget) bo
 // Called only on the writer. Remote paths and invited pull-only agents cannot
 // be checked against this computer's rollout store or app.
 func (e *Engine) bindingAdviceTarget(token string) bindingAdviceTarget {
-	l := e.state.AgentByToken(token)
+	l := e.credentialAgent(token)
 	if l.Retired() || !e.ownsHost(l) || invitedAgent(l) ||
 		(surfaceOf(l) != harnessenv.ChatGPTApp && surfaceOf(l) != harnessenv.ChatGPTCloudExec) {
 		return bindingAdviceTarget{}
