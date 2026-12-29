@@ -1650,12 +1650,12 @@ func TestASpaceIsReadableAndAnAnnouncementMustSaySomething(t *testing.T) {
 	// The member who WAS present owes it, and the history says so rather than
 	// leaving them to work it out.
 	member := s.SpaceHistory(ch, "member", 0)
-	if ack, _ := member[len(member)-1]["your_ack"].(string); !strings.Contains(ack, "OWED") {
+	if ack, _ := member[len(member)-1]["your_ack"].(string); !strings.Contains(ack, "unacknowledged") {
 		t.Errorf("a member present at announce time still owes it, got %q", ack)
 	}
 	// And the sender does not acknowledge their own news.
 	sender := s.SpaceHistory(ch, "early", 0)
-	if ack, _ := sender[len(sender)-1]["your_ack"].(string); strings.Contains(ack, "OWED") {
+	if ack, _ := sender[len(sender)-1]["your_ack"].(string); strings.Contains(ack, "unacknowledged") {
 		t.Errorf("nobody acknowledges their own announcement, got %q", ack)
 	}
 
