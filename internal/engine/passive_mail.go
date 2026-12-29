@@ -106,7 +106,8 @@ func (e *Engine) passiveMailSelection(agent string, offered []string) []*core.Me
 		if len(mail) == core.MaxMailboxPage {
 			break
 		}
-		if m.Consumed || m.Terminal() || e.messagePresented(agent, m) || slices.Contains(offered, noticeKey(agent, m.Serial)) {
+		if m.Consumed || m.Terminal() || e.messagePresented(agent, m) ||
+			slices.Contains(offered, noticeKey(agent, m.Serial)) {
 			continue
 		}
 		mail = append(mail, m)

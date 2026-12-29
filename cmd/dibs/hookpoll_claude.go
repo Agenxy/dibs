@@ -118,7 +118,9 @@ func matchClaudeSocketOffer(prompt string, offer core.Result) string {
 	return ""
 }
 
-func claudeHookRPC(ctx context.Context, where bridgeCredentialRoute, token, method string, params map[string]any) core.Result {
+func claudeHookRPC(
+	ctx context.Context, where bridgeCredentialRoute, token, method string, params map[string]any,
+) core.Result {
 	// An explicit allowlist, NOT marshaling in: prompt and other harness input
 	// cannot accidentally become protocol fields when a new hook field appears.
 	body, err := json.Marshal(map[string]any{
