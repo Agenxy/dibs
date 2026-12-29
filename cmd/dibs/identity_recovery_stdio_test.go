@@ -84,6 +84,7 @@ type recoveryStdio struct {
 	tokenProof         atomic.Pointer[func(http.ResponseWriter, *httptest.ResponseRecorder)]
 	beforeRegister     atomic.Pointer[func()]
 	stopAndReadStderr  func() string
+	cacheStatusAPI     atomic.Pointer[http.Handler]
 }
 
 type recoveryResumeReply struct {
@@ -130,6 +131,10 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 	f := &recoveryStdio{dir: dir, eng: eng, thread: recoveryFixtureThread}
 	server := mcp.New(eng)
 	srv := newLocalTestServer(t, dir, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if handler := f.cacheStatusAPI.Load(); handler != nil && r.URL.Path == "/api/recovery-cache-status" {
+			(*handler).ServeHTTP(w, r)
+			return
+		}
 		b, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Error(err)

@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/agenxy/dibs/internal/core"
+	"github.com/agenxy/dibs/internal/engine"
+	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/web"
+)
+
+func TestRecoveryCacheStatusCountsArchivedAsOpenThroughLocalAPI(t *testing.T) {
+	state := core.NewState("fixture-status-board", core.DefaultLimits())
+	for id, status := range map[string]core.AgentStatus{"active": core.StatusActive, "archived": core.StatusArchived, "closed": core.StatusClosed} {
+		state.Agents[id] = &core.Agent{ID: id, Name: "fixture-status", Status: status}
+	}
+	e := engine.New(state, nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	surface, err := web.New(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	surface.Register(mux)
+	dir := cliIPCProfile(t)
+	server := newLocalTestServer(t, dir, mux)
+	client := &http.Client{Transport: localtransport.RoundTripper(dir, localtransport.Local, nil), Timeout: 2 * time.Second}
+	t.Cleanup(client.CloseIdleConnections)
+	response, err := client.Get(server.URL + "/api/recovery-cache-status?name=fixture-status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var status recoveryBoardStatus
+	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&status) != nil {
+		t.Fatal("actual local status API did not provide a count reply")
+	}
+	if status.OpenSeats == nil || *status.OpenSeats != 2 || status.ClosedSeats == nil || *status.ClosedSeats != 1 {
+		t.Error("archived resumable seat was mistaken for a closed seat through the production API")
+	}
+	remote, err := server.Client().Get(server.URL + "/api/recovery-cache-status?name=fixture-status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = remote.Body.Close() }()
+	if remote.StatusCode != http.StatusForbidden {
+		t.Error("local-file status query accepted unattested TCP instead of private IPC")
+	}
+}
+
+// Use the real web/engine status door beside the existing real MCP server.
+// Only tests that explicitly enable it gain the additional read-only route.
+func enableRecoveryCacheStatus(t *testing.T, f *recoveryStdio) {
+	t.Helper()
+	surface, err := web.New(f.eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	surface.Register(mux)
+	var handler http.Handler = mux
+	f.cacheStatusAPI.Store(&handler)
+}

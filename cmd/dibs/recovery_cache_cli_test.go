@@ -22,6 +22,7 @@ import (
 
 type recoveryCacheCLI struct {
 	dir, binary    string
+	server         *localTestServer
 	rows           map[string]string
 	scope, project string
 	queries        atomic.Int64
@@ -68,6 +69,7 @@ func newRecoveryCacheCLI(t *testing.T) *recoveryCacheCLI {
 			"open_seats": f.open.Load(), "closed_seats": 1, "older_bridges": nil,
 		})
 	}))
+	f.server = server
 	config := "addr = " + fmt.Sprintf("%q", strings.TrimPrefix(server.URL, "http://")) + "\n"
 	if err := os.WriteFile(filepath.Join(f.dir, "dibs.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
@@ -272,5 +274,34 @@ func TestRecoveryCacheCLIRestoreAddsMissingAndRefusesDifferences(t *testing.T) {
 	}
 	if _, err := os.Stat(receipt.Backup); err != nil {
 		t.Error("undo copy was deleted")
+	}
+}
+
+func TestRecoveryCacheCLIOfflineOverrideMustBeExplicit(t *testing.T) {
+	f := newRecoveryCacheCLI(t)
+	f.server.Close()
+	path := filepath.Join(f.dir, scopedNonceStore)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.run(t, "--retire", "fixture-old", "--json")
+	if err == nil || !strings.Contains(string(out), "cannot ask") {
+		t.Error("unavailable board did not refuse the default retirement")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Error("default unavailable-board refusal changed the file")
+	}
+	out, err = f.run(t, "--retire", "fixture-old", "--allow-board-unavailable", "--json")
+	if err != nil {
+		t.Fatalf("explicit unavailable-board override failed: %v: %s", err, out)
+	}
+	var receipt struct {
+		Unavailable bool `json:"board_unavailable"`
+		Removed     int  `json:"removed_scopes"`
+	}
+	if err := json.Unmarshal(out, &receipt); err != nil || !receipt.Unavailable || receipt.Removed != 1 {
+		t.Error("offline receipt hid the explicit unknown-board choice")
 	}
 }
