@@ -15,7 +15,8 @@ import (
 	"github.com/agenxy/dibs/internal/paths"
 )
 
-const recoveryOldBridgeWarning = "A bridge older than this version does not know the retirement marker and could register a second seat for this name."
+const recoveryOldBridgeWarning = "A bridge older than this version does not know the retirement marker " +
+	"and could register a second seat for this name."
 
 type recoveryCacheOptions struct {
 	retire, restore string
@@ -45,13 +46,15 @@ func recoveryCacheCmd(args []string) error {
 	var o recoveryCacheOptions
 	fs.StringVar(&o.retire, "retire", "", "early-retire untracked scopes for this exact registered name")
 	fs.StringVar(&o.restore, "restore", "", "add missing original rows from this private recovery copy; refuse conflicts")
-	fs.BoolVar(&o.offline, "allow-board-unavailable", false, "explicitly allow retirement when the local board cannot answer; never override an open seat")
+	fs.BoolVar(&o.offline, "allow-board-unavailable", false,
+		"explicitly allow retirement when the local board cannot answer; never override an open seat")
 	fs.BoolVar(&o.json, "json", false, jsonHelp)
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 || o.retire != "" && o.restore != "" || o.offline && o.retire == "" {
-		return errors.New("usage: dibs recovery-cache [--retire NAME | --restore PRIVATE_COPY] [--allow-board-unavailable] [--json]")
+		return errors.New("usage: dibs recovery-cache [--retire NAME | --restore PRIVATE_COPY] " +
+			"[--allow-board-unavailable] [--json]")
 	}
 	return adminOnly("recovery-cache", func() error { return runRecoveryCache(o) })
 }
@@ -103,10 +106,12 @@ func printRecoveryCache(r recoveryCacheReceipt) error {
 		fmt.Println("The board could not answer; its absence was explicitly overridden.")
 	}
 	if r.Backup != "" {
-		fmt.Printf("Private recovery copy (never deleted automatically): %s\nRestore by adding missing rows only: %s\n", r.Backup, r.RestoreCommand)
+		fmt.Printf("Private recovery copy (never deleted automatically): %s\nRestore by adding missing rows only: %s\n",
+			r.Backup, r.RestoreCommand)
 	}
 	if r.RemovedRows > 0 {
-		fmt.Printf("Early-retired %d rows in %d scopes; kept %d disappearing values. Implicit access changes for those scopes.\n", r.RemovedRows, r.RemovedScopes, r.RetainedValues)
+		fmt.Printf("Early-retired %d rows in %d scopes; kept %d disappearing values. "+
+			"Implicit access changes for those scopes.\n", r.RemovedRows, r.RemovedScopes, r.RetainedValues)
 	}
 	if r.AddedRows > 0 {
 		fmt.Printf("Restored %d missing original rows; every intervening row and retirement marker stays.\n", r.AddedRows)

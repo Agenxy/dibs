@@ -28,7 +28,7 @@ and every scope they reference remain. Other names, managed records and unknown
 rows remain. Removed credential values remain under a retention-only reserved
 key, which is never an automatic credential pool for other scopes.
 
-Before replacing anything, the command writes and syncs a0600 private copy beside
+Before replacing anything, the command writes and syncs a 0600 private copy beside
 the cache, checks its bytes and hash, and syncs the directory. It prints the copy's
 path and the exact undo command before replacing the cache. The receipt contains
 counts and hashes, never values. No program path deletes that private copy,

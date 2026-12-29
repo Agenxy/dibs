@@ -34,7 +34,8 @@ func recoveryNonceEntry(key, value string) (recoveryNonceRow, bool) {
 	}
 	rest, found := strings.CutPrefix(scope, scopedNamePrefix)
 	digest, name, hasName := strings.Cut(rest, ":")
-	if !found || !hasName || name == "" || strings.ContainsRune(name, '\x00') || len(digest) != sha256.Size*2 || strings.ToLower(digest) != digest {
+	if !found || !hasName || name == "" || strings.ContainsRune(name, '\x00') ||
+		len(digest) != sha256.Size*2 || strings.ToLower(digest) != digest {
 		return recoveryNonceRow{}, false
 	}
 	if _, err := hex.DecodeString(digest); err != nil {
@@ -82,8 +83,10 @@ func countRecoveryNames(names map[string]*recoveryNameInventory, uses map[string
 				used++
 			}
 		}
-		counts = append(counts, recoveryNameCount{Name: name, Scopes: len(group.scopes), WithUseRecord: used,
-			UntrackedScopes: len(group.scopes) - used, DistinctValues: len(group.values)})
+		counts = append(counts, recoveryNameCount{
+			Name: name, Scopes: len(group.scopes), WithUseRecord: used,
+			UntrackedScopes: len(group.scopes) - used, DistinctValues: len(group.values),
+		})
 	}
 	slices.SortFunc(counts, func(a, b recoveryNameCount) int { return strings.Compare(a.Name, b.Name) })
 	return counts
