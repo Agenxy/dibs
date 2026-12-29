@@ -381,3 +381,71 @@ func TestSharedProcessRecoveryRefusesIfSourceOpensAgain(t *testing.T) {
 		b.requireMailOwner(t, "original")
 	})
 }
+
+func TestSharedProcessRecoveryObserverResetsOnlyItsPrivateClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newSharedRecoveryBoard(t)
+		var last time.Time
+		var source string
+		onLoop(t, b.ctx, b.e, func(s *core.State) {
+			last, source = b.e.lastEvidenceWithSource(s.Agents["original"])
+		})
+		time.Sleep(sharedRecoveryTTL / 2)
+		if status, err := b.e.SeatStatus(b.ctx, b.original, "original"); err != nil || status["agent_id"] != "original" {
+			t.Fatalf("setup observing read must authenticate as source: %v %v", status, err)
+		}
+		onLoop(t, b.ctx, b.e, func(s *core.State) {
+			at, kind := b.e.lastEvidenceWithSource(s.Agents["original"])
+			if !at.Equal(last) || kind != source {
+				t.Errorf("observer changed public last contact from %v/%s to %v/%s", last, source, at, kind)
+			}
+		})
+		time.Sleep(sharedRecoveryTTL / 2)
+		if _, err := b.preview(); !hasRecoveryHint(err, "remaining") {
+			t.Errorf("observing read must reset the private recovery clock: %v", err)
+		}
+		time.Sleep(sharedRecoveryTTL / 2)
+		if _, err := b.preview(); err != nil {
+			t.Fatalf("recovery should be eligible after a full window from the observing read: %v", err)
+		}
+	})
+}
+
+func TestSharedProcessRecoveryRefusesDeclaredSiblings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newSharedRecoveryBoard(t, func(op *core.Op) {
+			if op.Name != "lead" {
+				op.Parent = "lead"
+			}
+		})
+		onLoop(t, b.ctx, b.e, func(s *core.State) {
+			if s.Agents["original"].Parent != "lead" || s.Agents["replacement"].Parent != "lead" {
+				t.Fatal("setup did not register both children of the same parent")
+			}
+		})
+		time.Sleep(sharedRecoveryTTL)
+		if _, err := b.preview(); err == nil {
+			t.Fatal("co-process sibling mailboxes must stay separate")
+		}
+	})
+}
+
+func TestSharedProcessRecoveryRefusesParentOfAnotherLiveRow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newSharedRecoveryBoard(t)
+		contactReplayDo(t, b.e, b.ctx, &core.Op{
+			Kind: core.OpRegister, Name: "other-child", Nonce: "other-child-key", Parent: "original",
+			AgentKind: core.KindPersistent, SessionID: "other-child-session", PID: sharedForkPID, ProcStart: 5000,
+			Agent: &core.AgentInfo{HostID: b.e.HostID(), Harness: "Claude Code", Surface: "claude-desktop"},
+		})
+		onLoop(t, b.ctx, b.e, func(s *core.State) {
+			if child := s.Agents["other-child"]; child.Parent != "original" || child.Status != core.StatusActive {
+				t.Fatal("setup did not register an active child outside the recovery pair")
+			}
+		})
+		time.Sleep(sharedRecoveryTTL)
+		if _, err := b.preview(); err == nil {
+			t.Fatal("an active child in the same process blocks recovery of its declared parent")
+		}
+	})
+}
