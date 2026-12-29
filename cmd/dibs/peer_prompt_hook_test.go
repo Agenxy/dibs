@@ -100,7 +100,8 @@ func TestVerifiedClaudePromptKeepsFallbackAfterOfferTimeout(t *testing.T) {
 		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
 	})
 	f.nativeHookAPI.Store(&handler)
-	replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", replacementHookOptions{prompt: "synthetic timed-out lookup"})
+	opts := replacementHookOptions{prompt: "synthetic timed-out lookup"}
+	replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", opts)
 	select {
 	case body := <-polls:
 		if methodOf(body) != mcp.NativeHookPollMethod || strings.Contains(string(body), "offer_identity") {

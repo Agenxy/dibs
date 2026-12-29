@@ -50,7 +50,9 @@ type replacementHookOptions struct {
 	elapsed *time.Duration
 }
 
-func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event string, options ...replacementHookOptions) map[string]any {
+func replacementFixtureHook(
+	t *testing.T, f *recoveryStdio, session, event string, options ...replacementHookOptions,
+) map[string]any {
 	t.Helper()
 	return replacementFixtureHookCommand(t, f, session, event, "", "", options...)
 }
@@ -362,7 +364,8 @@ func TestClaudeNativeHookFailureIsSilentAndLeavesMailUnseen(t *testing.T) {
 			}
 			start := time.Now()
 			var hookElapsed time.Duration
-			if got := replacementFixtureHook(t, f, recoveryFixtureThread, "Stop", replacementHookOptions{elapsed: &hookElapsed}); len(got) != 0 {
+			opts := replacementHookOptions{elapsed: &hookElapsed}
+			if got := replacementFixtureHook(t, f, recoveryFixtureThread, "Stop", opts); len(got) != 0 {
 				t.Fatalf("%s was not silent0: %v", failure, got)
 			}
 			if hookElapsed > 3*time.Second {
