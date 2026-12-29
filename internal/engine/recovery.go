@@ -172,7 +172,8 @@ func (e *Engine) recoveryDecision(r *core.RecoveryRequest, coordinator *core.Age
 	}
 	if from.Status == core.StatusActive {
 		return nil, mergeProcessRefusal(from.ID,
-			"ask an independent coordinator to preview merge_agents(dry_run:true) for a replacement in the same process, or sign off the source")
+			"ask an independent coordinator to preview merge_agents(dry_run:true) for a replacement "+
+				"in the same process, or sign off the source")
 	}
 	evidence := e.mergeEvidence(from.ID)
 	if !evidence.Known || evidence.Live {
@@ -215,16 +216,7 @@ func (e *Engine) prepareRecoveryEffect(op *core.Op, actor *core.Agent, now time.
 	if err != nil {
 		return err
 	}
-	var decision *core.MergeActor
-	var window *core.SharedRecoveryWindow
-	if r.UsesSharedRecoveryFence() {
-		if coordinator == nil || proposer != coordinator.ID || proposer == r.Into {
-			return recoveryWrongHand()
-		}
-		decision, window, err = e.sharedRecoveryDecision(r, coordinator, now)
-	} else {
-		decision, err = e.recoveryDecision(r, coordinator)
-	}
+	decision, window, err := e.recoveryEffectDecision(r, coordinator, proposer, now)
 	if err != nil {
 		return err
 	}
@@ -241,6 +233,19 @@ func (e *Engine) prepareRecoveryEffect(op *core.Op, actor *core.Agent, now time.
 		}
 	}
 	return e.state.Admit(op)
+}
+
+func (e *Engine) recoveryEffectDecision(
+	r *core.RecoveryRequest, coordinator *core.Agent, proposer string, now time.Time,
+) (*core.MergeActor, *core.SharedRecoveryWindow, error) {
+	if r.UsesSharedRecoveryFence() {
+		if coordinator == nil || proposer != coordinator.ID || proposer == r.Into {
+			return nil, nil, recoveryWrongHand()
+		}
+		return e.sharedRecoveryDecision(r, coordinator, now)
+	}
+	decision, err := e.recoveryDecision(r, coordinator)
+	return decision, nil, err
 }
 
 func recoveryIncarnations(r *core.RecoveryRequest, from, into, coordinator *core.Agent) bool {

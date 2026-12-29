@@ -190,7 +190,9 @@ func (e *Engine) SubscribeInfo(ctx context.Context, token string) (string, uint6
 	return e.subscribeInfo(ctx, token, nil)
 }
 
-func (e *Engine) subscribeInfo(ctx context.Context, token string, seat *subscriptionSeat) (agentID string, since uint64, err error) {
+func (e *Engine) subscribeInfo(
+	ctx context.Context, token string, seat *subscriptionSeat,
+) (agentID string, since uint64, err error) {
 	res, qerr := e.query(ctx, func() core.Result {
 		now := time.Now()
 		if token == "" {

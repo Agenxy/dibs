@@ -63,7 +63,7 @@ func TestQuietInboxSubscriptionBlocksSharedProcessRecovery(t *testing.T) {
 		case <-finished:
 			t.Fatalf("setup listener ended instead of opening: %s", rec.Body.String())
 		}
-		time.Sleep(recoverySubscriptionTTL + time.Second)
+		<-time.After(recoverySubscriptionTTL + time.Second)
 		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
 			t.Errorf("a quiet authenticated inbox stream must block recovery: %v", err)
 		}
@@ -93,7 +93,7 @@ func TestLegacyInboxSubscriptionBlocksSharedProcessRecoveryUntilUnsubscribe(t *t
 			}
 		}
 		call("resources/subscribe")
-		time.Sleep(recoverySubscriptionTTL + time.Second)
+		<-time.After(recoverySubscriptionTTL + time.Second)
 		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
 			t.Errorf("legacy authenticated inbox subscription must block recovery: %v", err)
 		}
@@ -107,7 +107,7 @@ func requireWindowFromSubscriptionClose(t *testing.T, preview func() error) {
 	if err := preview(); !recoverySubscriptionHint(err, "remaining") {
 		t.Errorf("a full quiet window must start after subscription close: %v", err)
 	}
-	time.Sleep(recoverySubscriptionTTL)
+	<-time.After(recoverySubscriptionTTL)
 	if err := preview(); err != nil {
 		t.Fatalf("recovery should be eligible after the closed subscription's full quiet window: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestLegacyInboxSubscriptionRestoresOldSessionAndDelivers(t *testing.T) {
 			!strings.Contains(rec.Body.String(), "dibs://inbox") {
 			t.Fatalf("old session's GET stream did not receive the inbox update: %s", rec.Body.String())
 		}
-		time.Sleep(recoverySubscriptionTTL)
+		<-time.After(recoverySubscriptionTTL)
 		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
 			t.Fatalf("restored legacy subscription must retain its recovery hold: %v", err)
 		}
@@ -219,7 +219,7 @@ func TestEvictingARestoredLegacyInboxSessionReleasesItsRecoveryHold(t *testing.T
 		session := New(e).sessions.create(false, nil)
 		srv := New(e)
 		subscribeLegacyRecoveryInbox(t, srv, session, source)
-		time.Sleep(recoverySubscriptionTTL)
+		<-time.After(recoverySubscriptionTTL)
 		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
 			t.Fatalf("restored subscription never acquired its recovery hold: %v", err)
 		}
@@ -294,7 +294,7 @@ func TestLegacyInboxRestorationSurvivesDelayedEviction(t *testing.T) {
 		if !srv.legacy.get(session).inbox {
 			t.Fatal("delayed eviction removed the restored inbox subscription")
 		}
-		time.Sleep(recoverySubscriptionTTL)
+		<-time.After(recoverySubscriptionTTL)
 		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
 			t.Fatalf("delayed eviction released the restored subscription's hold: %v", err)
 		}

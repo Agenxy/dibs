@@ -113,9 +113,7 @@ func (e *Engine) applyAndLedgerWithReceipt(
 		e.requestStage.mark("writer")
 		fsyncStage()
 		appended()
-		if op.RecordSeatHold {
-			e.recoveryClock.noteOpenings(e.state, evs)
-		}
+		e.recoveryClock.noteOpenings(e.state, op, evs)
 		historyObserved, err = e.finishReaderBackstop(op, res, mailBefore, evs, now)
 		if err != nil {
 			return nil, err

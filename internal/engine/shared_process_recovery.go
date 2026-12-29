@@ -25,7 +25,10 @@ type recoveryObservation struct {
 	subscriptions map[subscriptionSeat]int
 }
 
-func (o *recoveryObservation) noteOpenings(st *core.State, events []core.Event) {
+func (o *recoveryObservation) noteOpenings(st *core.State, op *core.Op, events []core.Event) {
+	if !op.RecordSeatHold {
+		return
+	}
 	for _, event := range events {
 		row := st.Agents[event.Agent]
 		if row == nil || row.SeatHold == nil || row.SeatHold.Serial != event.Serial {
@@ -58,11 +61,14 @@ func (o *recoveryObservation) prune(st *core.State) {
 	}
 }
 
-func (o *recoveryObservation) window(a, b *core.Agent, now time.Time, ttl time.Duration) (*core.SharedRecoveryWindow, error) {
+func (o *recoveryObservation) window(
+	a, b *core.Agent, now time.Time, ttl time.Duration,
+) (*core.SharedRecoveryWindow, error) {
 	if o.subscriptions[subscriptionSeat{id: a.ID, created: a.CreatedSerial}] > 0 {
 		return nil, &core.Error{
 			Code: "E_AGENT_LIVE", Msg: "the source still holds an authenticated inbox subscription",
-			Hint: "close the source's inbox subscriptions, then allow a full idle window before previewing merge_agents(dry_run:true)",
+			Hint: "close the source's inbox subscriptions, then allow a full idle window before " +
+				"previewing merge_agents(dry_run:true)",
 		}
 	}
 	since := o.started
@@ -85,8 +91,11 @@ func (o *recoveryObservation) window(a, b *core.Agent, now time.Time, ttl time.D
 	if remaining := ttl - now.Sub(since); remaining > 0 {
 		remaining = (remaining + time.Second - 1).Truncate(time.Second)
 		return nil, &core.Error{
-			Code: "E_AGENT_LIVE", Msg: "replacement recovery has not observed a full idle window without source credential contact",
-			Hint: fmt.Sprintf("%s remaining without source credential contact. Keep this daemon running, then preview merge_agents(dry_run:true) again", remaining),
+			Code: "E_AGENT_LIVE",
+			Msg:  "replacement recovery has not observed a full idle window without source credential contact",
+			Hint: fmt.Sprintf(
+				"%s remaining without source credential contact. Keep this daemon running, then preview "+
+					"merge_agents(dry_run:true) again", remaining),
 		}
 	}
 	return &core.SharedRecoveryWindow{
@@ -120,7 +129,9 @@ func (e *Engine) sharedRecoveryDecision(
 	if err != nil {
 		return nil, nil, err
 	}
-	return &core.MergeActor{ID: lead.ID, Created: lead.CreatedSerial, Authority: "coordinator", Evidence: evidence}, window, nil
+	return &core.MergeActor{
+		ID: lead.ID, Created: lead.CreatedSerial, Authority: "coordinator", Evidence: evidence,
+	}, window, nil
 }
 
 // Only a kernel observation on this host can verify a shared live process.

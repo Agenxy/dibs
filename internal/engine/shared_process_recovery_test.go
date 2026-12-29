@@ -22,7 +22,7 @@ func TestSharedProcessRecoveryRequiresObservationAndSurvivorConsent(t *testing.T
 		if _, err := board.preview(); !hasRecoveryHint(err, "remaining") {
 			t.Errorf("preview before the full observation window should state the time remaining: %v", err)
 		}
-		time.Sleep(sharedRecoveryTTL - time.Second)
+		<-time.After(sharedRecoveryTTL - time.Second)
 		// A real lifecycle hook proves process activity, but it did not use A's credential.
 		if _, err := board.e.HookPollFrom(board.ctx, "original-session", "UserPromptSubmit", "", board.e.HostID(), false, false); err != nil {
 			t.Fatalf("setup session activity: %v", err)
@@ -32,7 +32,7 @@ func TestSharedProcessRecoveryRequiresObservationAndSurvivorConsent(t *testing.T
 				t.Errorf("setup expected shared-process activity, got %s", source)
 			}
 		})
-		time.Sleep(time.Second)
+		<-time.After(time.Second)
 		onLoop(t, board.ctx, board.e, func(s *core.State) {
 			a, b := s.Agents["original"], s.Agents["replacement"]
 			if a.PID != b.PID || a.ProcStart != b.ProcStart || a.SeatStatus()["session_route"] != "closed" ||
@@ -69,7 +69,7 @@ func TestSharedProcessRecoveryRequiresObservationAndSurvivorConsent(t *testing.T
 func TestSharedProcessRecoveryRechecksSourceContactAtConsent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		board := newSharedRecoveryBoard(t)
-		time.Sleep(sharedRecoveryTTL)
+		<-time.After(sharedRecoveryTTL)
 		plan, err := board.preview()
 		if err != nil {
 			t.Fatalf("preview after idle window: %v", err)
@@ -205,7 +205,7 @@ func newSharedRecoveryBoard(t *testing.T, edits ...func(*core.Op)) sharedRecover
 		t.Fatal("setup grant:", err)
 	}
 	original := register("original", sharedForkPID)
-	time.Sleep(time.Second)
+	<-time.After(time.Second)
 	replacement := register("replacement", sharedForkPID)
 	mail := contactReplayDo(t, e, ctx, &core.Op{
 		Kind: core.OpSendMessage, Token: lead, To: "original", MsgType: core.MsgNotify, Body: "mail to retain",
@@ -306,7 +306,7 @@ func TestSharedProcessRecoveryRejectsUnsafePairs(t *testing.T) {
 func TestSharedProcessRecoveryRestartsTheObservationWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newSharedRecoveryBoard(t)
-		time.Sleep(sharedRecoveryTTL)
+		<-time.After(sharedRecoveryTTL)
 		plan, err := b.preview()
 		if err != nil {
 			t.Fatal("initial preview:", err)
@@ -320,7 +320,7 @@ func TestSharedProcessRecoveryRestartsTheObservationWindow(t *testing.T) {
 			t.Fatalf("approval after daemon restart should require a new full window: %v", err)
 		}
 		b.requireMailOwner(t, "original")
-		time.Sleep(sharedRecoveryTTL)
+		<-time.After(sharedRecoveryTTL)
 		if _, err := b.preview(); err != nil {
 			t.Fatal("preview after full post-restart observation:", err)
 		}
@@ -334,7 +334,7 @@ func TestSharedProcessRecoveryRestartsTheObservationWindow(t *testing.T) {
 func TestSharedProcessRecoveryCannotUseExistingDirectRoutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newSharedRecoveryBoard(t)
-		time.Sleep(sharedRecoveryTTL)
+		<-time.After(sharedRecoveryTTL)
 		if _, err := b.e.RecoverAgent(b.ctx, b.replacement, "original", MergeOptions{DryRun: true}); !hasRecoveryHint(err, "coordinator") {
 			t.Fatalf("survivor must use coordinator preview: %v", err)
 		}
@@ -365,7 +365,7 @@ func TestSharedProcessRecoveryCannotUseExistingDirectRoutes(t *testing.T) {
 func TestSharedProcessRecoveryRefusesIfSourceOpensAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newSharedRecoveryBoard(t)
-		time.Sleep(sharedRecoveryTTL)
+		<-time.After(sharedRecoveryTTL)
 		plan, err := b.preview()
 		if err != nil {
 			t.Fatal("setup preview:", err)
@@ -390,7 +390,7 @@ func TestSharedProcessRecoveryObserverResetsOnlyItsPrivateClock(t *testing.T) {
 		onLoop(t, b.ctx, b.e, func(s *core.State) {
 			last, source = b.e.lastEvidenceWithSource(s.Agents["original"])
 		})
-		time.Sleep(sharedRecoveryTTL / 2)
+		<-time.After(sharedRecoveryTTL / 2)
 		if status, err := b.e.SeatStatus(b.ctx, b.original, "original"); err != nil || status["agent_id"] != "original" {
 			t.Fatalf("setup observing read must authenticate as source: %v %v", status, err)
 		}
@@ -400,11 +400,11 @@ func TestSharedProcessRecoveryObserverResetsOnlyItsPrivateClock(t *testing.T) {
 				t.Errorf("observer changed public last contact from %v/%s to %v/%s", last, source, at, kind)
 			}
 		})
-		time.Sleep(sharedRecoveryTTL / 2)
+		<-time.After(sharedRecoveryTTL / 2)
 		if _, err := b.preview(); !hasRecoveryHint(err, "remaining") {
 			t.Errorf("observing read must reset the private recovery clock: %v", err)
 		}
-		time.Sleep(sharedRecoveryTTL / 2)
+		<-time.After(sharedRecoveryTTL / 2)
 		if _, err := b.preview(); err != nil {
 			t.Fatalf("recovery should be eligible after a full window from the observing read: %v", err)
 		}
@@ -423,7 +423,7 @@ func TestSharedProcessRecoveryRefusesDeclaredSiblings(t *testing.T) {
 				t.Fatal("setup did not register both children of the same parent")
 			}
 		})
-		time.Sleep(sharedRecoveryTTL)
+		<-time.After(sharedRecoveryTTL)
 		if _, err := b.preview(); err == nil {
 			t.Fatal("co-process sibling mailboxes must stay separate")
 		}
@@ -443,7 +443,7 @@ func TestSharedProcessRecoveryRefusesParentOfAnotherLiveRow(t *testing.T) {
 				t.Fatal("setup did not register an active child outside the recovery pair")
 			}
 		})
-		time.Sleep(sharedRecoveryTTL)
+		<-time.After(sharedRecoveryTTL)
 		if _, err := b.preview(); err == nil {
 			t.Fatal("an active child in the same process blocks recovery of its declared parent")
 		}

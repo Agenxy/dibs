@@ -79,7 +79,9 @@ func (e *Engine) initializeReaderFeatures(now time.Time) {
 		}
 	}
 	if e.state.HasSharedRecoveryData() {
-		if err := e.requireReaderVersion(core.OpRequireV24Features, []string{core.FeatureSharedProcessRecovery}, now); err != nil {
+		if err := e.requireReaderVersion(
+			core.OpRequireV24Features, []string{core.FeatureSharedProcessRecovery}, now,
+		); err != nil {
 			panic(err)
 		}
 	}
