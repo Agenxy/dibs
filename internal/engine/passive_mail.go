@@ -34,13 +34,6 @@ func (e *Engine) mailboxCountsText(agent string) string {
 	return e.countsText(agent, true)
 }
 
-// mailboxNewsText is the same counts without the work the agent owes or the
-// FYIs it has already been reminded of: what is new to it, not what it has
-// already said it will do or already been told about.
-func (e *Engine) mailboxNewsText(agent string) string {
-	return e.countsText(agent, false)
-}
-
 // passiveCountsText is for the passive hook digest, which lists the backlog
 // itself: it keeps already-announced FYIs (it is presenting them) and drops
 // only owed work.

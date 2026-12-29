@@ -189,7 +189,7 @@ func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, annou
 func (e *Engine) pruneRestartWakes(live map[string]bool) {
 	old := len(e.restartWakes.items) + len(e.restartWakes.presented)
 	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool { return !live[key] })
-	maps.DeleteFunc(e.restartWakes.presented, func(key string, _ uint64) bool { return !live[key] })
+	maps.DeleteFunc(e.restartWakes.presented, func(key string, _ uint64) bool { return !live[strings.TrimPrefix(key, "hint:")] })
 	if len(e.restartWakes.items)+len(e.restartWakes.presented) != old {
 		e.saveRestartWakes()
 	}

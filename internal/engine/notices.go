@@ -553,18 +553,6 @@ func (e *Engine) pendingNotices(agent string) []string {
 // timestamp makes fresh mail or a fresh update look hours old. Conversely an
 // outstanding outcome reconstructed from the envelope may have no cache entry.
 // Notices with no time are skipped: unknown age must not become ancient mail.
-func (e *Engine) oldestNotice(agent string) time.Time {
-	var oldest time.Time
-	for _, n := range e.takeNotices(agent) {
-		if n.At.IsZero() {
-			continue
-		}
-		if oldest.IsZero() || n.At.Before(oldest) {
-			oldest = n.At
-		}
-	}
-	return oldest
-}
 
 // clearNoticesFor drops the notices that pointed at one message, leaving the
 // rest outstanding.

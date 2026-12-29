@@ -774,65 +774,41 @@ func hookDigestCounts(agent string, mail, announced, notices []string, updates i
 	return b.String()
 }
 
-// waiting summarises what this agent has not dealt with, in one line, or "".
-//
-// This is the delivery path of last resort, and on most harnesses it is the
-// only one. A lifecycle hook can push mail into a session, but only two
-// harnesses have hooks, only if the plugin is installed, only if it was loaded
-// before the session started, and only if the agent registered with the session
-// id the hook will quote. Every one of those is a real way to end up with an
-// agent that is told mail arrives by itself and never sees any: measured on
-// this machine, on an agent that had registered without a session id, whose
-// mail sat unread while `dibs doctor` reported hooks resolving perfectly.
-//
-// A tool RESULT is the one channel that always exists. The agent is already
-// paying for it, it needs no configuration, no plugin and no hook, and it
-// cannot be misrouted, because it goes back down the connection the caller
-// authenticated on. So every write an agent makes is a chance to say that
-// something is waiting, and it costs nothing on the overwhelmingly common path
-// where nothing is.
-//
-// Counts and corrective read calls, never content: the same rule pendingMail
-// follows. The reads are authenticated and return the real thing; a shortened
-// inbox update names its full parent read so the agent can actually clear it.
+// An unrelated authenticated write can mention unseen mailbox activity once.
+// Its count is a pointer, so it does not constitute presentation of an item.
 func (e *Engine) waiting(agent string, now time.Time) string {
-	// ONE walk of the inbox, for both the count and the age.
-	//
-	// Inbox() scans every message on the board, allocates, and sorts. This
-	// function rides on every authenticated write, which is what makes it the
-	// most reliable delivery path here and also what makes a second scan
-	// expensive: splitting the age out into its own helper had it calling
-	// Inbox() again, doubling the cost of the hottest path in the daemon to
-	// re-derive something the first walk already had in hand.
-	mail, oldestMail := e.unreadAndOldest(agent)
-	// Deliberately NOT dueAnnouncements: that one RECORDS having shown the
-	// reminder, and throttles on that record. Calling it here would burn the
-	// hook path's retry budget on a line the agent may not be reading for
-	// announcements at all, and the two would then take turns going silent.
-	unacked := e.state.Unacked(agent)
-	announced, notices := len(unacked), e.outstandingUpdateCount(agent)
-	// Work the agent OWES is not news, so it is not in this line. It rode on
-	// every authenticated write, and in the 2026-10-18 fleet survey five
-	// agents named the same "35 owed requests ... oldest waiting 13 days" as
-	// the noise that buried their real mail: parked, approved lanes they could
-	// not close yet and had not forgotten. It is still everywhere it belongs:
-	// check_in and inbox list owed_work with each completion call, the board
-	// row carries owes, and an owed request counts as declared work.
-	if mail == 0 && announced == 0 && notices == 0 {
+	row := e.state.Agents[agent]
+	var hints []string
+	mail, announcements := 0, 0
+	for _, m := range e.state.Inbox(agent) {
+		key := "mail:" + noticeKey(agent, m.Serial)
+		if m.State != core.MsgStatePending || e.messagePresented(agent, m) || e.notifyPresented(agent, m) ||
+			e.hasPresentation(agent, "hint:"+key) {
+			continue
+		}
+		hints = append(hints, key)
+		mail++
+	}
+	for _, a := range e.state.Unacked(agent) {
+		key := "announcement:" + noticeKey(agent, a.Serial)
+		if !e.hasPresentation(agent, key) && !e.hasPresentation(agent, "hint:"+key) {
+			hints = append(hints, key)
+			announcements++
+		}
+	}
+	var notices []notice
+	for _, n := range e.takeNotices(agent) {
+		key := restartNoticeKey(agent, n)
+		if e.noticeDue(agent, n, now) && !e.hasPresentation(agent, "hint:"+key) {
+			hints = append(hints, key)
+			notices = append(notices, n)
+		}
+	}
+	if len(hints) == 0 || row == nil {
 		return ""
 	}
-	line := e.mailboxNewsText(agent)
-	if extra := waitingCounts(0, announced, notices); extra != "" {
-		if line != "" {
-			line += ", "
-		}
-		line += extra
-	}
-	line += ": " + waitingReadHint(mail, announced, e.takeNotices(agent))
-	if age := waitedFor(e.oldestWaiting(oldestMail, agent, unacked), now); age != "" {
-		line += " The oldest has been waiting " + age + "."
-	}
-	return line
+	e.markPresentation(row, "hint:", hints)
+	return waitingCounts(mail, announcements, len(notices)) + ": " + waitingReadHint(mail, announcements, notices)
 }
 
 // Point at the full envelope for outcomes and reviews: inbox may only quote a
@@ -935,36 +911,11 @@ func boundedDeliverable(value string) string {
 	return value
 }
 
-// unreadAndOldest counts what is unread and when the earliest of it was sent,
-// in one pass, because the caller needs both and the walk is not cheap.
-func (e *Engine) unreadAndOldest(agent string) (int, time.Time) {
-	var n int
-	var oldest time.Time
-	for _, m := range e.state.Inbox(agent) {
-		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
-			continue
-		}
-		// An FYI a wake already ANNOUNCED has had its reminder (FYIs are read
-		// once, never nagged). Counting it here appended "43 announced FYIs
-		// awaiting presentation" to every send, declare and respond reply
-		// (agenxy-dev-0, gpt-agenxy-dev-1, 2026-10-21 survey). check_in and
-		// inbox still list them, first among seen mail.
-		if m.Type == core.MsgNotify && m.NotifyAnnouncedAt >= max(m.AdoptedAt, 1) {
-			continue
-		}
-		n++
-		if !m.SentAt.IsZero() && (oldest.IsZero() || m.SentAt.Before(oldest)) {
-			oldest = m.SentAt
-		}
-	}
-	return n, oldest
-}
-
 // waitingCounts is the "2 unread message(s), 1 update(s) to you" half.
 func waitingCounts(mail, announced, notices int) string {
 	var parts []string
 	if mail > 0 {
-		parts = append(parts, fmt.Sprintf("%d unread message(s)", mail))
+		parts = append(parts, fmt.Sprintf("%d new", mail))
 	}
 	if announced > 0 {
 		parts = append(parts, fmt.Sprintf("%d unacknowledged announcement(s)", announced))
@@ -975,66 +926,7 @@ func waitingCounts(mail, announced, notices int) string {
 	return strings.Join(parts, ", ")
 }
 
-// oldestWaiting is when the earliest thing this line reports actually arrived,
-// across ALL of the kinds it reports rather than just the mail.
-//
-// It used to be folded into waiting and read the inbox alone, so an
-// announcement-only or update-only nudge printed the same bytes on call one and
-// on call four hundred: exactly the habituation the age was added to cure, left
-// alive on two of the three sources. The line does not announce unread MAIL, it
-// announces what is waiting, so the age has to be the age of the oldest of
-// those, whichever kind it turns out to be.
-//
-// Found by a pre-release review that read the fix instead of the claim: the
-// changelog said both surfaces now carry the age of what is waiting, and the
-// code carried the age of one source in three.
-//
-// Takes the mail time and `unacked` rather than fetching either, because the
-// caller has already walked both and neither walk is cheap: Inbox scans every
-// message on the board and sorts, Unacked scans every announcement. Fetching
-// them here read better and made the line that rides on EVERY authenticated
-// write do all of that twice.
-func (e *Engine) oldestWaiting(
-	fromMail time.Time, agent string, unacked []*core.Announcement,
-) time.Time {
-	oldest := fromMail
-	older := func(t time.Time) {
-		if !t.IsZero() && (oldest.IsZero() || t.Before(oldest)) {
-			oldest = t
-		}
-	}
-	for _, a := range unacked {
-		older(a.MadeAt)
-	}
-	older(e.oldestNotice(agent))
-	return oldest
-}
-
-// waitedFor renders how long the oldest unread thing has sat, or "" if it has
-// not sat long enough to be worth saying.
-//
-// THIS IS THE ESCALATION, and it is the whole point of the line.
-//
-// The nudge above is delivered on every authenticated write, which makes it the
-// most reliable channel in the product: no hook, no plugin, no session id, and
-// it cannot be misrouted. It worked perfectly and an agent ignored it anyway,
-// forty times in one session, because it said exactly the same words on call 40
-// as on call 1. A sentence that never changes stops being read: the eye learns
-// its shape and skips it, which is habituation and not disobedience. The
-// project already knew this about the OTHER channel and wrote it down: "an
-// unread notify never escalates, the digest line is identical at one unread and
-// at twenty, so an agent in a loop habituates within a few turns".
-//
-// An age fixes it without shouting, and does it two ways at once. It is a FACT
-// the agent can weigh, which a repeated imperative is not: five minutes and two
-// hours call for different responses and the old line could not tell them
-// apart. And it is different text every time, so there is no fixed shape to
-// learn.
-//
-// Under the floor it says nothing. Mail that has been waiting ninety seconds is
-// not a problem, and an age on it would spend the novelty of a changing
-// sentence on the case that does not need one, which is how this line went
-// blind in the first place.
+// waitedFor formats elapsed time for views that include an age.
 func waitedFor(oldest, now time.Time) string {
 	if oldest.IsZero() {
 		return ""
