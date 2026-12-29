@@ -169,3 +169,134 @@ func recoveryStreamFixture(t *testing.T) (*engine.Engine, string, func() error) 
 		return err
 	}
 }
+
+func TestLegacyInboxSubscriptionRestoresOldSessionAndDelivers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, source, preview := recoveryStreamFixture(t)
+		// Recreate the transport with empty session stores, as it starts
+		// after a daemon restart with the agent's board credential intact.
+		old := New(e)
+		session := old.sessions.create(true, &clientInfoJSON{Name: "legacy-client"})
+		srv := New(e)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/mcp", nil)
+		req.Header.Set("Accept", "text/event-stream")
+		req.Header.Set("Mcp-Session-Id", session)
+		rec := httptest.NewRecorder()
+		finished := make(chan struct{})
+		go func() {
+			srv.ServeHTTP(rec, req)
+			close(finished)
+		}()
+		synctest.Wait()
+		subscribeLegacyRecoveryInbox(t, srv, session, source)
+		if srv.sessions.wantsUI(req) || srv.sessions.clientFor(req) != nil {
+			t.Fatal("restored session inherited capabilities or client info from before restart")
+		}
+		if _, err := e.Do(t.Context(), &core.Op{
+			Kind: core.OpSendMessage, Token: source, To: "source", MsgType: core.MsgNotify, Body: "mail after transport restart",
+		}); err != nil {
+			t.Fatal("setup send:", err)
+		}
+		synctest.Wait()
+		cancel()
+		<-finished
+		if !strings.Contains(rec.Body.String(), "notifications/resources/updated") ||
+			!strings.Contains(rec.Body.String(), "dibs://inbox") {
+			t.Fatalf("old session's GET stream did not receive the inbox update: %s", rec.Body.String())
+		}
+		time.Sleep(recoverySubscriptionTTL)
+		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
+			t.Fatalf("restored legacy subscription must retain its recovery hold: %v", err)
+		}
+	})
+}
+
+func TestEvictingARestoredLegacyInboxSessionReleasesItsRecoveryHold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, source, preview := recoveryStreamFixture(t)
+		session := New(e).sessions.create(false, nil)
+		srv := New(e)
+		subscribeLegacyRecoveryInbox(t, srv, session, source)
+		time.Sleep(recoverySubscriptionTTL)
+		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
+			t.Fatalf("restored subscription never acquired its recovery hold: %v", err)
+		}
+		for range maxSessions {
+			srv.sessions.create(false, nil)
+		}
+		if srv.legacy.get(session).inbox {
+			t.Fatal("restored inbox subscription outlived its evicted session")
+		}
+		requireWindowFromSubscriptionClose(t, preview)
+	})
+}
+
+func subscribeLegacyRecoveryInbox(t *testing.T, srv *Server, session, source string) {
+	t.Helper()
+	req := recoverySubscriptionRequest(t, t.Context(), "2025-11-25", session, "resources/subscribe", map[string]any{
+		"uri": "dibs://inbox", "_meta": map[string]any{metaTokenKey: source},
+	})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	var env map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("legacy inbox subscription returned invalid JSON: %s", rec.Body.String())
+	}
+	if env["error"] != nil || env["result"] == nil {
+		t.Fatalf("legacy inbox subscription must accept an old session ID: %s", rec.Body.String())
+	}
+}
+
+func TestLegacyInboxRestorationSurvivesDelayedEviction(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, source, preview := recoveryStreamFixture(t)
+		srv := New(e)
+		session := srv.sessions.create(true, &clientInfoJSON{Name: "legacy-client"})
+		subscribeLegacyRecoveryInbox(t, srv, session, source)
+		req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+		req.Header.Set("Mcp-Session-Id", session)
+		if client := srv.sessions.clientFor(req); client == nil || client.Name != "legacy-client" || !srv.sessions.wantsUI(req) {
+			t.Fatal("subscribing replaced a known session's handshake metadata")
+		}
+		for i := 1; i < maxSessions; i++ {
+			srv.sessions.create(false, nil)
+		}
+
+		evicted := make(chan struct{})
+		continueEviction := make(chan struct{})
+		var once sync.Once
+		resumeEviction := func() { once.Do(func() { close(continueEviction) }) }
+		defer resumeEviction()
+		forget := srv.sessions.onEvict
+		srv.sessions.onEvict = func(id string) {
+			if id == session {
+				close(evicted)
+				<-continueEviction
+			}
+			forget(id)
+		}
+		finished := make(chan struct{})
+		go func() {
+			srv.sessions.create(false, nil)
+			close(finished)
+		}()
+		select {
+		case <-evicted:
+		case <-finished:
+			t.Fatal("subscribing to an existing session changed its FIFO position")
+		}
+		subscribeLegacyRecoveryInbox(t, srv, session, source)
+		resumeEviction()
+		<-finished
+
+		if !srv.legacy.get(session).inbox {
+			t.Fatal("delayed eviction removed the restored inbox subscription")
+		}
+		time.Sleep(recoverySubscriptionTTL)
+		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
+			t.Fatalf("delayed eviction released the restored subscription's hold: %v", err)
+		}
+	})
+}
