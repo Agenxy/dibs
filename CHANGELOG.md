@@ -18,6 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when both watches belong to its own stdio bridge. Recovery previews explain
   which connection holds the watch and require a full idle window after it
   closes.
+- An open question or request no longer comes back every two minutes at the
+  end of a turn. Once a turn's end has shown it to the agent, Dibs does not
+  bring it up there again. It stays in the inbox, and following up is the
+  agent's own decision.
 
 ## [0.0.56] - 2026-12-28
 

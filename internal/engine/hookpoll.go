@@ -463,6 +463,7 @@ func (e *Engine) deliverHookDigest(
 	through map[uint64]uint64, now time.Time,
 ) core.Result {
 	e.markWoken(wake, now)
+	e.markShownAtStop(event, wake)
 	e.markAnnounced(announceKeys, now)
 	e.markNoticePresentation(noticeKeys, now)
 	addDelivery(out, event, digest)
@@ -1312,10 +1313,9 @@ type wakeState struct {
 // judgement the digest explicitly grants it, and re-waking it every turn would
 // be taking that back.
 //
-// Work somebody is BLOCKED on is the exception, and comes back on the same
-// retry an unacknowledged announcement uses. A question with nobody answering
-// is not a decision, it is a peer waiting, and the whole point of a deadline is
-// that somebody notices before it expires.
+// A question or request is no exception once the agent has seen it: Dibs is a
+// messenger, and following up is the agent's own business. Only one that was
+// offered without proof that it was seen is tried again. See markShownAtStop.
 func (e *Engine) freshForWake(agent string, now time.Time) bool {
 	keys := e.wakeKeys(agent, now)
 	e.markWoken(keys, now)
@@ -1353,8 +1353,8 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 		switch {
 		case !seen:
 			// Never announced to this agent: this is the arrival.
-		case m.Expecting() && now.Sub(last) >= AnnounceRetry:
-			// Somebody is still blocked, and the deadline is still running.
+		case m.Expecting() && !e.stopShown[key] && now.Sub(last) >= AnnounceRetry:
+			// Offered, with no proof that the agent ever saw it.
 		default:
 			continue
 		}
@@ -1366,6 +1366,7 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 	for key := range e.wokeFor {
 		if !live[key] && strings.HasPrefix(key, agent+"\x00") {
 			delete(e.wokeFor, key)
+			delete(e.stopShown, key)
 		}
 	}
 	return keys
