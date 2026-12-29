@@ -268,7 +268,7 @@ func (s wakeDigestSource) unavailableRefresh(err error) error {
 	if s.native != nil {
 		// No socket write was attempted. A transient daemon/authority read
 		// failure must retain the arrival, not spend its failed-write retry.
-		return fmt.Errorf("%w: %w", errWakeIdentityUnknown, err)
+		return fmt.Errorf("%w: %w", errWakeDaemonUnavailable, err)
 	}
 	return err
 }

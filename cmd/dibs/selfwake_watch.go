@@ -89,10 +89,12 @@ type inboxWatcher struct {
 	// waker is the ONE route to this session's socket, shared by every
 	// stream. New mail shares a fixed 200 ms arrival batch; only an actual
 	// failed write can arm the shared writer's bounded retry.
-	waker    *selfWaker
-	burst    *time.Timer
-	arrivals []bridgeWakeArrival
-	sending  bool // serialize batch callbacks into the one shared writer
+	waker      *selfWaker
+	burst      *time.Timer
+	burstRetry bool // a backoff callback may be brought forward by genuinely new mail
+	early      bool // new arrival while a batch is being evaluated
+	arrivals   []bridgeWakeArrival
+	sending    bool // serialize batch callbacks into the one shared writer
 	// cooldown overrides the shared waker's failure retry delay before the
 	// first start; a test knob, like reconnect.
 	cooldown time.Duration

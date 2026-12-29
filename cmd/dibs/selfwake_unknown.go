@@ -6,11 +6,20 @@ package main
 import (
 	"errors"
 	"log/slog"
+	"time"
 )
 
-// Count evaluations, not elapsed time or arrivals. Repeated mail cannot reset
-// this budget; only a clear result does. The existing batch/retry timer drives it.
-const selfWakeUnknownLimit = 8
+// Existing batch callbacks back off, rather than polling a rewritten sidecar
+// five times a second. New arrivals can trigger an early check, so the elapsed
+// floor also prevents a mail burst from exhausting this grace in seconds.
+const selfWakeUnknownLimit = 10
+
+// Overridden only inside the isolated stdio test subprocess. Production never
+// reads a flag or environment variable that can shorten this policy.
+var (
+	selfWakeUnknownGrace    = time.Minute
+	selfWakeUnknownRetryCap = 30 * time.Second
+)
 
 func (w *selfWaker) unknownExhausted(err error, version uint64) bool {
 	w.mu.Lock()
@@ -18,15 +27,28 @@ func (w *selfWaker) unknownExhausted(err error, version uint64) bool {
 		w.mu.Unlock()
 		return false
 	}
-	if !errors.Is(err, errWakeIdentityUnknown) {
-		w.unknown = 0
+	identityUnknown := errors.Is(err, errWakeIdentityUnknown)
+	if !identityUnknown && !errors.Is(err, errWakeDaemonUnavailable) {
+		w.unknown, w.uncertain, w.unknownSince = 0, 0, time.Time{}
 		w.mu.Unlock()
 		return false
+	}
+	if w.uncertain < selfWakeUnknownLimit {
+		w.uncertain++
+	}
+	// An unreachable server says nothing about the native caller and cannot
+	// take over its route. Keep the arrival without spending identity evidence.
+	if !identityUnknown {
+		w.mu.Unlock()
+		return false
+	}
+	if w.unknownSince.IsZero() {
+		w.unknownSince = time.Now()
 	}
 	if w.unknown < selfWakeUnknownLimit {
 		w.unknown++
 	}
-	exhausted := w.unknown == selfWakeUnknownLimit
+	exhausted := w.unknown == selfWakeUnknownLimit && time.Since(w.unknownSince) >= selfWakeUnknownGrace
 	w.mu.Unlock()
 	if exhausted && w.surrenderFor(true) {
 		slog.Warn("native identity stayed unknown; giving the session socket back",
@@ -35,6 +57,17 @@ func (w *selfWaker) unknownExhausted(err error, version uint64) bool {
 				"the bridge will not reclaim this route without a completed verified native call")
 	}
 	return exhausted
+}
+
+func (w *selfWaker) rebuildDelay() time.Duration {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.rebuildDelayLocked()
+}
+
+func (w *selfWaker) rebuildDelayLocked() time.Duration {
+	delay := selfWakeBatchWindow << w.uncertain
+	return min(delay, selfWakeUnknownRetryCap)
 }
 
 func (w *selfWaker) unknownSuspended(session string) bool {
@@ -60,6 +93,7 @@ func (w *selfWaker) resumeUnknown(session string) bool {
 	w.version++
 	w.surrendered, w.unknownSurrender, w.surrenderDone = false, false, false
 	w.unknown, w.timer = 0, nil
+	w.uncertain, w.unknownSince = 0, time.Time{}
 	return true
 }
 

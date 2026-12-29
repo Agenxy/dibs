@@ -10,12 +10,17 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
 
 func TestSelfWakeUnknownBudgetSurvivesEventsButClearsOnAWrite(t *testing.T) {
+	synctest.Test(t, testSelfWakeUnknownBudget)
+}
+
+func testSelfWakeUnknownBudget(t *testing.T) {
 	unknown, surrenders := true, 0
 	w := &selfWaker{currentFn: func() error {
 		if unknown {
@@ -24,7 +29,7 @@ func TestSelfWakeUnknownBudgetSurvivesEventsButClearsOnAWrite(t *testing.T) {
 		return nil
 	}, deliverFn: func(string) error { return nil }}
 	w.surrenderFn = func() { surrenders++ }
-	for range 7 {
+	for range selfWakeUnknownLimit - 1 {
 		if err := w.wake("new event"); !errors.Is(err, errWakeIdentityUnknown) {
 			t.Fatal("setup: no unknown evidence")
 		}
@@ -37,19 +42,25 @@ func TestSelfWakeUnknownBudgetSurvivesEventsButClearsOnAWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	unknown = true
-	for range 7 {
+	for range selfWakeUnknownLimit - 1 {
 		_ = w.wake("another new event")
 	}
 	if !w.canReach() || surrenders != 0 {
 		t.Fatal("a confirmed write did not reset the unknown budget")
 	}
-	_ = w.wake("eighth unresolved evaluation")
+	_ = w.wake("tenth unresolved evaluation before the elapsed floor")
+	if !w.canReach() || surrenders != 0 {
+		t.Fatal("new arrivals exhausted the unknown grace before a minute")
+	}
+	<-time.After(time.Minute)
+	_ = w.wake("unresolved evaluation after the elapsed floor")
 	if w.canReach() || surrenders != 1 || w.timer != nil {
 		t.Fatal("permanent unknown did not surrender once without adding a timer")
 	}
 }
 
 func TestSecondaryMailboxPermanentUnknownSurrendersToFallback(t *testing.T) {
+	t.Setenv("DIBS_TEST_UNKNOWN_FAST", "1")
 	for _, seat := range []string{"primary", "companion"} {
 		t.Run(seat, func(t *testing.T) {
 			f, first, second, sender, lines := secondaryMailboxFixture(t, true)
