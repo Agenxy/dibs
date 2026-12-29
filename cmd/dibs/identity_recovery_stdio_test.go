@@ -94,6 +94,7 @@ type recoveryStdio struct {
 	cacheStatusAPI     atomic.Pointer[http.Handler]
 	nativeMailboxAPI   atomic.Pointer[http.Handler]
 	nativeHookAPI      atomic.Pointer[http.Handler]
+	boardAPI           atomic.Pointer[http.Handler]
 	afterInboxFrame    atomic.Pointer[func()]
 	afterNativeConfirm atomic.Pointer[func(*httptest.ResponseRecorder)]
 }
@@ -168,6 +169,10 @@ func newRecoveryStdioWithLimits(
 			return
 		}
 		if handler := f.nativeHookAPI.Load(); handler != nil && (methodOf(b) == mcp.NativeHookPollMethod || methodOf(b) == mcp.NativeHookOfferMethod) {
+			(*handler).ServeHTTP(w, r)
+			return
+		}
+		if handler := f.boardAPI.Load(); handler != nil && toolNameOf(b) == "board" {
 			(*handler).ServeHTTP(w, r)
 			return
 		}
