@@ -1126,8 +1126,8 @@ recipient's `respond` (responding proves receipt). GC eligibility requires
   request collapse into one counted `read_mail` summary; that summary does not
   consume them or enlarge the unit allowance. Newest requests first, oldest
   unread prefix within a request. Complete units advance a durable read prefix;
-  partial quotes and pointers do not. Socket writes alone never do; the existing
-  confirmed new-turn receipt may read only the exact participant prefix quoted.
+  partial quotes and pointers do not. Socket writes and later turn activity
+  do not read any prefix of the socket digest.
   Outcome and recipient-review reads are independent from envelope consumption.
   Event `ack` reads the acknowledged prefix, returning older unread event serials
   in `also_read`; repeating it appends nothing. `initialize_review_read` records
@@ -1475,9 +1475,9 @@ Stop and SubagentStop use this same typed actionable cause before blocking a
 finished turn. An eligible notify blocks once and delivers its words. A
 repeated Stop does not deliver it again.
 Leaving an already-presented notify unacknowledged does not rearm it across
-later idle epochs, command reconsideration or app reconnect. A confirmed
-socket presentation and ledgered mailbox delivery count; an unconfirmed
-socket write and command execution alone do not count as read receipts.
+later idle epochs, command reconsideration or app reconnect. References
+returned by hooks and ledgered mailbox delivery count as presentation.
+Socket writes and command execution do not count as read receipts.
 Successful command delivery records only the original item keys
 captured before execution: an exit recheck skips those items and can offer new
 arrivals. The writer keeps these derived receipts bounded by retained coordination;
@@ -1497,8 +1497,7 @@ passive reminder before consumption. Counts, truncated lines and oversized
 results replaced by file pointers are not full presentation. Agent mail produces
 no hook `systemMessage` for the person. Counts distinguish new mail, announced FYIs, seen
 messages awaiting action and requests still owed; update counts count actual
-outstanding units, not rendered lines. Bounded declared-work continuation
-remains an independent Stop cause.
+outstanding units, not rendered lines. Stop continues a turn for new mail.
 
 A send result's live route note uses the same authored-message decision as
 socket and Stop delivery. Authored mail receives a best-effort wake attempt
@@ -1518,8 +1517,11 @@ release the reservation, retain their original cause fence and get at most one
 retry. Neither lifecycle activity nor another item resets that original item's
 socket write receipt. An unconfirmed write retains the full held-peer Stop
 fallback, separately from transport deduplication.
-Starting hooks confirm presentation of every owned mailbox
-quoted in the accepted batch, without consuming raw mail. A bridge may supply
+Starting hooks release the busy queue hold and present their own bounded
+mailbox view. Only the items in that output receive presentation credit.
+A session that holds peer messages can still produce all the same lifecycle
+events and authenticated calls. None confirms what the socket delivered.
+A bridge may supply
 additional mailbox tokens in `com.dibs/socket_tokens` only when the daemon
 advertises `com.dibs/socket_batch`; every token is authenticated separately and
 other host/session rows are excluded. Old dormant bridges can deliver one
@@ -1539,7 +1541,7 @@ events. Known timestamps expose per-slot `updated_at` and `unchanged_for_s`
 (wall time, clamped at zero). Missing event history means unknown age.
 `stalled` is a read-time label when open work and activity are at least 30 minutes
 old; waiting remains waiting. Reads neither append nor send notices.
-Mail, app-restart/reconnect events and Stop continuation remain. Mail arriving
+Mail and delivery recovery remain. Mail arriving
 while a command is running is reconsidered immediately at that command's exit,
 without a successful-command cooldown timer; a stale thread's exit cannot
 release its replacement activation's exclusion. A derived
@@ -1851,6 +1853,50 @@ presentation filters a later socket refresh too. This timing is ephemeral,
 changes no ledger/mailbox state, and preserves existing reminder intervals.
 Plain reads and older writers remain non-consuming; advertising a capability
 does not spend anything before the writer implements its handshake.
+
+**Native companion mailboxes (2026-12-29).** A verified managed Claude caller
+may have an extra or replacement mailbox whose logical session differs from
+the physical notice destination. A successful non-`ChildID` lifecycle qualifies
+that mailbox on the caller's own local bridge. Each mailbox authenticates its
+own subscription and digest. Private authenticated control re-confirms the
+retained qualification against the current kernel peer, native lane, selected
+board/host and credential incarnation before a subscription may suppress daemon
+delivery; copied subscription labels alone grant nothing. Associations are
+ephemeral, preserve exclusive core session ownership and use one verified
+physical host/session batch. Moves, rotation, recreation, stream end, native
+takeover and source-watch release revoke stale associations. A still-live
+qualified bridge re-confirms after daemon restart without registering or
+starting a model turn. Old bridges do not gain this capability implicitly.
+Rechecks of retained bindings are passive and do not renew credential-contact
+recovery windows; closing the final stream drops its native hold unless a newer
+authenticated confirmation is already pending for the replacement subscription.
+Unknown local evidence permits no write, but retains the stream, cursor and
+arrival for the existing batch/reconnect retry. Only positive contradictory
+evidence revokes qualification. A primary stream also needs its own admitted
+physical-writer claim: a current core token/session does not override takeover.
+An ordinary authenticated stream awaiting an exact session rebind may retain a
+pending assertion without suppression or mailbox standing. The recorded rebind
+activates it only with the same token, incarnation, credential generation,
+host, live request and peer/owner standing; an intervening move or newer native
+owner invalidates it. This derived subscription state needs no timer or new call.
+Existing batch/retry callbacks back off from 200 ms to at most 30 seconds.
+After ten unknown identity evaluations and at least one minute (about 111 seconds
+without new arrivals), the bridge surrenders its claims once and warns once.
+New mail triggers one early evaluation without resetting the budget. A clear
+answer resets budget and pacing. Unreachable daemons, 5xx and unreadable replies
+retain the arrival and use the slower retry without spending identity evidence.
+No timer or companion fallback permission is added. Primary Stop remains available;
+companion mail stays unread until its verified native caller completes a new
+call and requalifies delivery. Reconnect or readable files alone do not reclaim.
+
+Hooks remain primary-only. New unwritten actionable companion items are not
+covered by an earlier busy primary notice, and primary-turn evidence cannot
+consume another companion's offer. Exact written-item deduplication and ordinary
+primary busy suppression remain. This corrects an observed second mailbox's
+claim standing down the daemon while its inbox stream withheld every wake;
+receipts must not promise that unheld route. See
+[native mailbox delivery](docs/NATIVE-MAILBOX-DELIVERY.md) for proof boundaries.
+
 Agent updates share the presentation cadence. Informational updates actually
 included in a delivering Stop are not presented by later hooks again, even
 after the cadence expires; blocking notices retain their reminder rules.
@@ -1875,9 +1921,8 @@ The session id is a same-machine capability for a hook without an agent token.
 A local peer holding the board secret and knowing that id can receive the
 session's bounded quoted digest, spend presentation and record its complete
 outcome prefix as read. A fitting full-body FYI presentation consumes the FYI;
-an announced, unpresented FYI is consumed after at most one further passive
-reminder at a later natural boundary. Unconfirmed socket writes do not consume
-FYIs. This is an accepted same-user trade, not recipient authentication:
+a reference leaves its body available to read explicitly. A socket write
+does not consume FYIs. This is an accepted same-user trade, not recipient authentication:
 consumed FYIs leave the inbox and unread counts, and authenticated `read_mail`
 recovers them only while normal consumed-mail retention keeps them. Requests
 and questions remain owed until answered. Forged events can also delay timed

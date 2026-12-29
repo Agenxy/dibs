@@ -193,7 +193,10 @@ func TestNothingIsSaidToTheHumanWhenTheyType(t *testing.T) {
 			"pressed return: %v", msg)
 	}
 
-	// Stop keeps fresh model delivery and does not hand agent mail to the person.
+	if text := fmt.Sprint(typed["hookSpecificOutput"]); !strings.Contains(text, "read_mail(") || strings.Contains(text, "anything") {
+		t.Fatalf("the model did not receive just a mail reference: %q", text)
+	}
+	// Stop stays quiet after the model received the reference.
 	ended, err := e.HookPoll(ctx, "sid-w", "Stop", "", false, false)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +204,7 @@ func TestNothingIsSaidToTheHumanWhenTheyType(t *testing.T) {
 	if _, ok := ended["systemMessage"]; ok {
 		t.Error("agent mail was handed to the human at Stop")
 	}
-	if ended["decision"] != "block" || !strings.Contains(fmt.Sprint(ended["reason"]), "anything") {
-		t.Error("passive recovery spent the subsequent fresh Stop delivery")
+	if ended["decision"] == "block" || deliveredSomething(ended) {
+		t.Error("Stop repeated mail already shown to the model")
 	}
 }

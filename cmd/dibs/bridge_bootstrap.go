@@ -33,6 +33,7 @@ type bridgeBootstrap struct {
 	secret          string
 	out             *syncWriter
 	streams         *sync.WaitGroup
+	watcher         *inboxWatcher
 	managed         bool
 	route           *bridgeRoute
 	mu              sync.Mutex
@@ -124,6 +125,11 @@ func (b *bridgeBootstrap) exposesManagedCatalog() bool {
 }
 
 func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct{}) ([]byte, *http.Request, error) {
+	if methodOf(line) == mcp.NativeMailboxMethod {
+		b.out.line(credentialRefusal(line, "native mailbox confirmation is private to the managed bridge",
+			"use the normal Dibs tools; only a completed verified native lifecycle can qualify this route"))
+		return nil, nil, nil
+	}
 	if b.managed {
 		b.publishPrincipalLane(b.route)
 	}
@@ -148,7 +154,11 @@ func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct
 	if custody != nil && custody.route.profile.joined {
 		custody.joinedCache = &b.route.joined
 	}
-	return line, configureCredentialRequest(req, custody), nil
+	req = configureCredentialRequest(req, custody)
+	if b.releaseRecoveryWatch(line, req) {
+		return nil, nil, nil
+	}
+	return line, req, nil
 }
 
 func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byte, []byte)) {
@@ -174,8 +184,11 @@ func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byt
 	if method == "tools/list" {
 		b.managedCatalog = view
 	}
-	if call := credentialCallFrom(req); call != nil && call.lifecycle {
-		saw = b.observeManagedLifecycle(call, saw)
+	if call := credentialCallFrom(req); call != nil {
+		saw = b.observeNativeMailbox(call, saw)
+		if call.lifecycle {
+			saw = b.observeManagedLifecycle(call, saw)
+		}
 	}
 	forwardWith(b.client, req, line, b.out, saw, b.exchange)
 }

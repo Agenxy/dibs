@@ -6,6 +6,7 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,7 +152,7 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	leadWaiting := func() string {
 		t.Helper()
 		var line string
-		if _, err := f.e.query(f.ctx, func() core.Result { line = f.e.waiting("lead", time.Now()); return nil }); err != nil {
+		if _, err := f.e.query(f.ctx, func() core.Result { line = f.e.waiting("lead"); return nil }); err != nil {
 			t.Fatal(err)
 		}
 		return line
@@ -159,17 +160,19 @@ func TestCodexTerminalRolloutReportsFailureAndOneContactPerEpisode(t *testing.T)
 	if line := leadWaiting(); !strings.Contains(line, "clear at your next check_in") {
 		t.Fatalf("stuck notice hint does not say how it clears: %q", line)
 	}
-	if _, err := f.e.Inbox(f.ctx, coordinator); err != nil {
-		t.Fatal(err)
+	inbox, err := f.e.Inbox(f.ctx, coordinator)
+	if err != nil || !strings.Contains(fmt.Sprint(inbox["agent_updates"]), "consecutive Codex turn failures") {
+		t.Fatalf("explicit inbox lost the stuck notice: %v / %v", inbox, err)
 	}
-	if line := leadWaiting(); !strings.Contains(line, "consecutive Codex turn failures") && !strings.Contains(line, "check_in") {
-		t.Fatalf("setup: inbox was expected to leave the notice outstanding: %q", line)
+	if line := leadWaiting(); line != "" {
+		t.Fatalf("routine call repeated the already presented stuck notice: %q", line)
 	}
 	if _, err := f.e.Do(f.ctx, &core.Op{Kind: core.OpAckBoard, Token: coordinator}); err != nil {
 		t.Fatal(err)
 	}
-	if line := leadWaiting(); strings.Contains(line, "check_in") {
-		t.Fatalf("check_in did not clear the stuck notice the hint pointed it at: %q", line)
+	empty, err := f.e.Inbox(f.ctx, coordinator)
+	if err != nil || strings.Contains(fmt.Sprint(empty["agent_updates"]), "consecutive Codex turn failures") {
+		t.Fatalf("check_in did not clear the stuck notice: %v / %v", empty, err)
 	}
 	diagnosis, err = f.e.DiagnoseWake(f.ctx, coordinator, "worker")
 	if err != nil || diagnosis["turn"] != "stuck" {

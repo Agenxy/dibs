@@ -13,8 +13,8 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-func TestHandoffSocketWithdrawalNeedsConfirmedPresentation(t *testing.T) {
-	for _, stage := range []string{"offered", "written", "confirmed"} {
+func TestHandoffSocketWithdrawalNeedsCompletePresentation(t *testing.T) {
+	for _, stage := range []string{"offered", "written", "unrelated activity", "prompt reference", "complete hook"} {
 		t.Run(stage, func(t *testing.T) {
 			e := New(core.NewState("handoff-socket", core.DefaultLimits()), &memLedger{}, deadProber{})
 			ctx, cancel := context.WithCancel(context.Background())
@@ -47,21 +47,32 @@ func TestHandoffSocketWithdrawalNeedsConfirmedPresentation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if stage == "confirmed" {
-				// Model activity confirms the earlier complete offer without
-				// independently reading or presenting its envelope.
+			switch stage {
+			case "unrelated activity":
+				// A held socket write can be followed by ordinary tool activity.
 				if _, err := e.SpaceRead(ctx, tokens["reader"], "missing-space", 1); err == nil {
 					t.Fatal("setup: nonexistent space existed")
 				}
+			case "prompt reference":
+				got, err := e.HookPoll(ctx, "reader-session", "UserPromptSubmit", "", false, false)
+				if err != nil || !strings.Contains(fmt.Sprint(got), fmt.Sprintf("read_mail(%d)", id)) ||
+					strings.Contains(fmt.Sprint(got), "complete-socket-handoff") {
+					t.Fatalf("prompt did not show just the handoff reference: %v %v", got, err)
+				}
+			case "complete hook":
+				got, err := e.HookPoll(ctx, "reader-session", "Stop", "", false, false)
+				if err != nil || !strings.Contains(fmt.Sprint(got["reason"]), "complete-socket-handoff") {
+					t.Fatalf("Stop did not present the complete handoff: %v %v", got, err)
+				}
 			}
 			res, err := e.Do(ctx, &core.Op{Kind: core.OpRespond, Token: tokens["sender"], MsgSerial: id, Disposition: "withdraw"})
-			if stage == "confirmed" {
+			if stage == "complete hook" {
 				var refusal *core.Error
 				if !errors.As(err, &refusal) || refusal.Code != "E_MSG_FINAL" {
 					t.Fatalf("confirmed handoff could be withdrawn: %v %v", res, err)
 				}
 			} else if err != nil || res["state"] != core.MsgStateWithdrawn {
-				t.Fatalf("socket offer/write invented a read: %v %v", res, err)
+				t.Fatalf("handoff without complete presentation could not be withdrawn: %v %v", res, err)
 			}
 		})
 	}

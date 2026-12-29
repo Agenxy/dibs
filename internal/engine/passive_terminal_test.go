@@ -49,7 +49,7 @@ func TestAnExpiredQuestionIsNotListedInTheHookDigest(t *testing.T) {
 	res, _ := e.query(ctx, func() core.Result {
 		e.state.Messages[expired].State = core.MsgStateExpiredDormant
 		e.state.Messages[live].Deadline = time.Now().Add(time.Hour)
-		return core.Result{"digest": e.passiveMailboxDigest(e.state.Agents["reader"], time.Now())}
+		return core.Result{"digest": e.passiveMailboxDigest(e.state.Agents["reader"], time.Now()).text}
 	})
 	digest, _ := res["digest"].(string)
 	if !strings.Contains(digest, fmt.Sprintf("#%d ", live)) {

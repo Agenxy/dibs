@@ -66,7 +66,7 @@ func (e *Engine) socketWakeNote(l *core.Agent, m *core.Message, self bool) strin
 }
 
 func (e *Engine) sendWakeCauseNote(l *core.Agent, m *core.Message) string {
-	if e.notifyPresented(l.ID, m) {
+	if m.Type == core.MsgNotify && (m.Consumed || e.messagePresented(l.ID, m)) {
 		return "delivered to " + l.ID + "'s mailbox; this notify was already presented, so " +
 			"no new wake was sent. read_mail retains recently consumed FYIs under the normal retention bounds."
 	}

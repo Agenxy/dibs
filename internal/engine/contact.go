@@ -55,7 +55,6 @@ func (e *Engine) noteAuthenticatedContact(l *core.Agent, process harnessenv.Sess
 		e.processContact[l.ID] = recordedProcess(l)
 	}
 	e.noteSocketBusy(l, now)
-	e.confirmSocketOffer(l, now)
 	return nil
 }
 

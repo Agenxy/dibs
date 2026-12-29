@@ -213,7 +213,7 @@ func (e *Engine) subscribeInfo(
 			return refused
 		}
 		if seat != nil {
-			*seat = e.recoveryClock.openSubscription(l)
+			*seat = e.recoveryClock.openSubscription(l, seat.connection)
 		}
 		return core.Result{"agent_id": l.ID, "since": e.state.Serial}
 	})
@@ -465,7 +465,7 @@ func (e *Engine) FreshWakeDigestFor(ctx context.Context, token, session string) 
 		if l == nil {
 			return core.Result{"error": core.ErrBadToken}
 		}
-		if !l.SessionIsCurrent(session) {
+		if !e.socketSessionCurrent(ctx, l, session) {
 			return core.Result{"digest": ""}
 		}
 		return core.Result{"digest": e.socketDigest(l, time.Now())}
@@ -602,6 +602,7 @@ func (e *Engine) Inbox(ctx context.Context, token string) (core.Result, error) {
 			res["agent_updates"] = pending
 		}
 		res["serial"] = e.state.Serial
+		e.presentAnnouncementView(l, res)
 		return res
 	})
 }
@@ -656,6 +657,7 @@ func (e *Engine) SpaceRead(ctx context.Context, token, agent string, limit int) 
 		} else {
 			res["subscribed"] = true
 		}
+		e.presentAnnouncementView(l, res)
 		return res
 	})
 }

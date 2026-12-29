@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
 
 	"github.com/agenxy/dibs/internal/mcp"
@@ -33,8 +34,19 @@ func (iw *inboxWatcher) releaseClaims() {
 	iw.mu.Lock()
 	var streams []*inboxStream
 	for _, st := range iw.streams {
+		st.released = true
 		streams = append(streams, st)
 	}
+	iw.arrivals = nil
+	if iw.burst != nil {
+		iw.burst.Stop()
+		iw.burst = nil
+	}
+	liveWake.mu.Lock()
+	for _, st := range streams {
+		delete(liveWake.streams, st.key)
+	}
+	liveWake.mu.Unlock()
 	iw.mu.Unlock()
 	for _, st := range streams {
 		if st.cancel != nil {
@@ -43,6 +55,10 @@ func (iw *inboxWatcher) releaseClaims() {
 	}
 	for _, st := range streams {
 		if _, _, err := st.source.readOffer(map[string]any{mcp.SelfWakeReleaseMetaKey: st.claim}); err != nil {
+			if errors.Is(err, errWakeIdentityUnknown) {
+				slog.Debug("native identity unknown; closing the subscription releases its claim")
+				continue
+			}
 			slog.Warn("explicit socket handoff failed; subscription closed, original mail remains owed", "err", err)
 		}
 	}

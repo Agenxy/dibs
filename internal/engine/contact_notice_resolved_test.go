@@ -77,8 +77,7 @@ func TestResolvedContactNoticeStopsBlockingHooksAndReplay(t *testing.T) {
 			if got := strings.Contains(state["news"].(string), needle); got != (resolution == "unresolved") {
 				t.Errorf("%s contact notice outstanding=%v: %v", resolution, got, state)
 			}
-			// Each phase begins before presentation: the replay fixture must
-			// not inherit the live Stop's newly durable contact read.
+			// Each phase begins before presentation.
 			for _, phase := range []string{"replay", "live"} {
 				current, currentCtx := e, ctx
 				if phase == "replay" {
@@ -120,9 +119,9 @@ func TestResolvedContactNoticeStopsBlockingHooksAndReplay(t *testing.T) {
 				for _, n := range e.notices["lead"] {
 					cachedContact = cachedContact || n.Kind == "contact.escalated"
 				}
-				if cachedContact ||
+				if cachedContact != (resolution == "unresolved") ||
 					!strings.Contains(fmt.Sprint(e.takeNotices("lead")), "unrelated coordination news") {
-					t.Error("new notice retained obsolete protected contact or lost unrelated news")
+					t.Error("contact cache did not follow resolution or lost unrelated news")
 				}
 				return nil
 			}); err != nil {

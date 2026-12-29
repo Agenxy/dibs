@@ -12,7 +12,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-func TestSocketBatchSharesMailFirstBudgetAndReadsEachQuotedParticipant(t *testing.T) {
+func TestSocketBatchSharesMailFirstBudgetWithoutReadingAnyParticipant(t *testing.T) {
 	e := New(core.NewState("inline-batch", core.DefaultLimits()), &memLedger{}, deadProber{})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -80,15 +80,15 @@ func TestSocketBatchSharesMailFirstBudgetAndReadsEachQuotedParticipant(t *testin
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.HookPoll(ctx, "shared-session", "UserPromptSubmit", "", false, false); err != nil {
-		t.Fatal(err)
+	prompt, err := e.HookPoll(ctx, "shared-session", "UserPromptSubmit", "", false, false)
+	if err != nil || !strings.Contains(fmtResult(prompt), fmt.Sprintf("APPROVED your request (msg %d)", parents["lead-a"])) ||
+		strings.Contains(fmtResult(prompt), fmt.Sprintf("(msg %d)", parents["lead-c"])) {
+		t.Fatalf("prompt did not limit its references to its own mailbox: %v / %v", prompt, err)
 	}
 	if _, err := e.query(ctx, func() core.Result {
 		for id, parent := range parents {
-			read := e.state.Messages[parent].OutcomeReadAt
-			// Newest request C is complete; B is partial and A only a pointer.
-			if (id == "lead-c" && read == 0) || (id != "lead-c" && read != 0) {
-				t.Errorf("wrong participant prefix read: %s read=%d", id, read)
+			if read := e.state.Messages[parent].OutcomeReadAt; read != 0 {
+				t.Errorf("socket or prompt reference read participant %s: %d", id, read)
 			}
 		}
 		return nil

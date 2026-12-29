@@ -133,7 +133,8 @@ func (s *Server) serveResourceSubscription(
 			return
 		}
 	}
-	agentID, since, releaseCredential, err := s.eng.BeginInboxSubscription(r.Context(), token)
+	connection := inboxWatchConnection(p.Meta)
+	agentID, since, releaseCredential, err := s.eng.BeginInboxSubscription(r.Context(), token, connection)
 	if err != nil {
 		writeRPC(w, http.StatusOK, req.ID, nil, rpcErrFrom(err))
 		return
@@ -142,7 +143,7 @@ func (s *Server) serveResourceSubscription(
 	// BEFORE THE ACKNOWLEDGMENT, so there is no window in which this stream is
 	// live and the daemon still believes it owns the session socket. See
 	// selfWakeRoute.
-	digest, releaseClaim := s.selfWakeRoute(r, p, token, agentID, wantInbox)
+	digest, releaseClaim := s.selfWakeRoute(r, p, token, wantInbox)
 	defer releaseClaim()
 	// A reconnecting subscriber says where it left off, and the gap is
 	// replayed from the ring rather than lost.
@@ -206,6 +207,9 @@ func (s *Server) serveResourceSubscription(
 	// whether the token still names it, is asked as each notification is
 	// about to go out. See core.StreamStanding.
 	session, _ := p.Meta[SessionMetaKey].(string)
+	claim, _ := p.Meta[SelfWakeClaimMetaKey].(string)
+	logical, _ := p.Meta[NativeMailboxMetaKey].(string)
+	selfWakes, _ := p.Meta[SelfWakeMetaKey].(bool)
 	standing := func() (bool, bool) {
 		if token == "" {
 			// A stream following the board alone answers to no credential.
@@ -214,7 +218,7 @@ func (s *Server) serveResourceSubscription(
 			// by the pre-release review, round sixty.
 			return true, true
 		}
-		return s.eng.StreamStanding(r.Context(), token, session)
+		return s.eng.SelfWakeStanding(selfWakePeerContext(r.Context()), token, session, claim, logical, selfWakes)
 	}
 	// The gap too: a left-behind bridge that reconnected after a daemon
 	// restart was handed the mail it had missed, and woke on it. The standing
@@ -466,7 +470,7 @@ func wakeResourceMeta(wr engine.WakeRequest) map[string]any {
 // Released with the stream. A bridge that goes away hands the socket route
 // straight back, which is the behaviour of every harness that declares nothing.
 func (s *Server) selfWakeRoute(
-	r *http.Request, p subscriptionParams, token, agentID string, wantInbox bool,
+	r *http.Request, p subscriptionParams, token string, wantInbox bool,
 ) (digestFunc, func()) {
 	selfWakes, _ := p.Meta[SelfWakeMetaKey].(bool)
 	if !selfWakes || !wantInbox || token == "" {
@@ -474,7 +478,11 @@ func (s *Server) selfWakeRoute(
 	}
 	session, _ := p.Meta[SessionMetaKey].(string)
 	claim, _ := p.Meta[SelfWakeClaimMetaKey].(string)
-	release := s.eng.AttachSelfWakerClaim(agentID, session, claim)
+	logical, _ := p.Meta[NativeMailboxMetaKey].(string)
+	release, _ := s.eng.AttachSelfWakerFor(selfWakePeerContext(r.Context()), token, session, claim, logical)
+	// The ordinary claim may be pending a recorded session rebind. Standing
+	// gates every replay/live notification; keeping the closure does not read
+	// mail before that gate, and lets the same open stream deliver afterwards.
 	return func(ev core.Event) string {
 		from, _ := ev.Data["from"].(string)
 		kind, _ := ev.Data["msg_type"].(string)

@@ -5,7 +5,6 @@ package engine
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -14,139 +13,79 @@ import (
 
 func (e *Engine) outstandingUpdateCount(agent string) int {
 	n := 0
+	e.eachOutstandingUpdate(agent, func(uint64) { n++ })
+	return n
+}
+
+func (e *Engine) eachOutstandingUpdate(agent string, visit func(uint64)) {
 	for _, g := range e.outcomeGroups(agent) {
-		n += len(g.units)
+		for _, u := range g.units {
+			visit(u.serial)
+		}
 	}
 	groups := map[senderWakeTurnGroup]bool{}
 	for _, notice := range e.takeNotices(agent) {
 		if group, grouped := notice.senderWakeTurnGroup(); grouped {
-			groups[group] = true
+			if !groups[group] {
+				visit(notice.Serial)
+				groups[group] = true
+			}
 			continue
 		}
 		if !notice.ReadParent {
-			n++
+			visit(notice.Serial)
 		}
 	}
-	return n + len(groups)
 }
 
-func (e *Engine) mailboxCountsText(agent string) string {
-	return e.countsText(agent, true)
-}
-
-// mailboxNewsText is the same counts without the work the agent owes or the
-// FYIs it has already been reminded of: what is new to it, not what it has
-// already said it will do or already been told about.
-func (e *Engine) mailboxNewsText(agent string) string {
-	return e.countsText(agent, false)
-}
-
-// passiveCountsText is for the passive hook digest, which lists the backlog
-// itself: it keeps already-announced FYIs (it is presenting them) and drops
-// only owed work.
-func (e *Engine) passiveCountsText(agent string) string {
-	return e.countsTextSkipping(agent, "owed_requests")
-}
-
-func (e *Engine) countsText(agent string, full bool) string {
-	if full {
-		return e.countsTextSkipping(agent)
-	}
-	return e.countsTextSkipping(agent, "owed_requests", "announced_fyis")
-}
-
-func (e *Engine) countsTextSkipping(agent string, skip ...string) string {
-	c := e.mailCounts(agent)
-	var parts []string
-	for _, x := range []struct{ key, label string }{
-		{"new", "new"},
-		{"announced_fyis", "announced FYIs awaiting presentation"},
-		{"seen_awaiting_action", "seen messages awaiting action"},
-		{"owed_requests", "owed requests"},
-	} {
-		if slices.Contains(skip, x.key) {
+// Natural hooks show only items that have not already been presented.
+// Mail and update pointers remain separate from acknowledgements and reads.
+func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) hookPresentation {
+	var mail []*core.Message
+	for _, m := range e.wakeOrderedMail(l.ID) {
+		if len(mail) == core.MaxMailboxPage {
+			break
+		}
+		if m.Consumed || m.Terminal() || e.messagePresented(l.ID, m) {
 			continue
 		}
-		if n := c[x.key].(int); n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, x.label))
+		mail = append(mail, m)
+	}
+	announcements, announceKeys := e.dueAnnouncements(l.ID)
+	// The prompt hook provides references to the selected updates. It does
+	// not quote outcome bodies or advance their explicit read watermark.
+	var updates, noticeKeys []string
+	for _, notice := range e.unseenNotices(l.ID) {
+		line := notice.Text
+		if notice.ReadParent && notice.Kind == "message.done" {
+			if m := e.state.Messages[notice.Msg]; m != nil && m.Deliverable != "" {
+				line += ": delivered at " + boundedDeliverable(m.Deliverable)
+			}
 		}
+		updates = append(updates, line)
+		noticeKeys = append(noticeKeys, noticeKey(l.ID, notice.Serial))
 	}
-	return strings.Join(parts, ", ")
-}
-
-// Natural activations recover outstanding state independently of one-shot
-// wake freshness. No continuation, no human-facing field, and no read prefix
-// is advanced for a compact pointer or shortened body.
-func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) string {
-	p, err := e.mailboxPage(l, "", 0, false, now)
-	if err != nil {
-		return ""
-	}
-	// Only mail that still wants the agent: a page fills its tail with
-	// finished mail, and an expired question the agent had already read was
-	// listed at every prompt with nothing it could do to clear it (k7-dev,
-	// 2026-10-14).
-	waiting := p.mail[:0:0]
-	for _, m := range p.mail {
-		if !m.Terminal() {
-			waiting = append(waiting, m)
-		}
-	}
-	p.mail = waiting
-	updates := e.outstandingUpdateCount(l.ID)
-	announcements := len(e.state.Unacked(l.ID))
-	if len(p.mail) == 0 && updates == 0 && announcements == 0 {
-		return ""
+	if len(mail)+len(announcements)+len(updates) == 0 {
+		return hookPresentation{}
 	}
 	var b strings.Builder
-	// Owed work is not repeated on every prompt (claude-agenxy-dev, 2026-10-21:
-	// "3 owed requests" on every hook for work it could not close).
-	counts := e.passiveCountsText(l.ID)
-	if counts == "" {
-		counts = "outstanding coordination state"
+	if len(announcements)+len(updates) > 0 {
+		b.WriteString(hookDigestCounts(e.agentName(l.ID), nil, announcements, updates, len(updates)))
+	} else {
+		fmt.Fprintf(&b, "Dibs: %d new mail item(s).\n", len(mail))
 	}
-	fmt.Fprintf(&b, "Dibs: %s for your agent %q", counts, e.agentName(l.ID))
-	if updates > 0 {
-		fmt.Fprintf(&b, "; %d outstanding update units", updates)
+	shown := e.passiveMailLines(&b, mail, now)
+	return hookPresentation{
+		text: strings.TrimSpace(b.String()), mail: shown, notices: noticeKeys, announcements: announceKeys,
 	}
-	if announcements > 0 {
-		fmt.Fprintf(&b, "; %d unacknowledged announcements", announcements)
-	}
-	b.WriteString(".\n")
-	shown := e.passiveMailLines(&b, p.mail)
-	if p.more > 0 {
-		fmt.Fprintf(&b, "  %d more mailbox items; inbox returns compact pages and next_cursor.\n", p.more)
-	}
-	if updates > 0 || announcements > 0 {
-		e.passiveUpdateLines(&b, l.ID, announcements)
-	}
-	// Reserve both hook carriers, including JSON escaping, even though a
-	// passive activation normally needs only additionalContext.
-	preview := core.Result{}
-	addDelivery(preview, "Stop", b.String())
-	if resultFitsFYIPresentation(preview) {
-		if err := e.recordFYIPresentation(l, shown, true, now); err != nil {
-			panic(err)
-		}
-	}
-	return strings.TrimSpace(b.String())
 }
 
-// passiveUpdateLines names any answer to the agent's own requests as the Stop
-// hook does, then the read hint for every outstanding update.
-func (e *Engine) passiveUpdateLines(b *strings.Builder, agent string, announcements int) {
-	notices := e.takeNotices(agent)
-	for _, line := range e.verdictLines(notices) {
-		b.WriteString("  AGENT: " + line + "\n")
-	}
-	b.WriteString("  " + waitingReadHint(0, announcements, notices) + "\n")
-}
-
-func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message) []fyiPresentation {
+func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message, now time.Time) []fyiPresentation {
 	var shown []fyiPresentation
 	for _, m := range mail {
-		item := e.compactMail(m, time.Now())
-		full := m.Type == core.MsgNotify && item["body_truncated"] != true
+		item := e.compactMail(m, now)
+		written := e.socketWritten["mail:"+noticeKey(m.To, m.Serial)]
+		full := m.Type == core.MsgNotify && !written && item["body_truncated"] != true
 		shown = append(shown, fyiPresentation{serial: m.Serial, full: full})
 		if full {
 			fmt.Fprintf(b, "  #%d notify from %q: %q.\n", m.Serial, e.agentName(m.From), item["body"])
@@ -160,28 +99,16 @@ func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message) []fy
 
 func (e *Engine) passiveHookOutput(l *core.Agent, event string, strict bool) core.Result {
 	out := core.Result{"agent": l.ID, "queued": "passive recovery at a natural activation; wake freshness is unchanged"}
-	presentation := e.passivePresentationFor(l)
-	if previous, ok := e.passivePresented[l.ID]; ok && previous == presentation {
-		return e.hookOutput(out, strict, event)
+	now := time.Now()
+	if err := e.presentHook(out, event, l, e.passiveMailboxDigest(l, now), now); err != nil {
+		return core.Result{"error": err}
 	}
-	if digest := e.passiveMailboxDigest(l, time.Now()); digest != "" {
-		addDelivery(out, event, digest)
-	}
-	if e.passivePresented == nil {
-		e.passivePresented = map[string]passivePresentation{}
-	}
-	// Snapshot BEFORE formatting: presenting a full FYI consumes it. That
-	// changes the set and must let the next call present the next bounded page.
-	e.passivePresented[l.ID] = presentation
 	return e.hookOutput(out, strict, event)
 }
 
-func (e *Engine) quietHookOutput(l *core.Agent, event string, stopActive, strict bool) core.Result {
+func (e *Engine) quietHookOutput(l *core.Agent, event string, strict bool) core.Result {
 	if event == "SessionStart" {
 		return e.passiveHookOutput(l, event, strict)
-	}
-	if cont := e.continuationReply(l, event, stopActive); cont != nil {
-		return e.hookOutput(cont, strict, event)
 	}
 	// The agent id is needed by PreToolUse to resolve a subagent's parent.
 	// No mail digest is injected on this quiet path.

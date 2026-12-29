@@ -5,10 +5,12 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,8 +142,9 @@ func TestASecondWakeIsNotQueuedBehindOneNotYetDelivered(t *testing.T) {
 	if woke() {
 		t.Error("an MCP call re-armed an undelivered queued wake")
 	}
-	if _, err := e.HookPoll(ctx, contThread, "UserPromptSubmit", cwd, false, false); err != nil {
-		t.Fatal(err)
+	prompt, err := e.HookPoll(ctx, contThread, "UserPromptSubmit", cwd, false, false)
+	if err != nil || !strings.Contains(fmtResult(prompt), fmt.Sprintf("read_mail(%d)", first)) {
+		t.Fatalf("the queued turn did not receive the original question reference: %v / %v", prompt, err)
 	}
 	if _, err := e.HookPoll(ctx, contThread, "Stop", cwd, true, false); err != nil {
 		t.Fatal(err)
@@ -156,8 +159,8 @@ func TestASecondWakeIsNotQueuedBehindOneNotYetDelivered(t *testing.T) {
 			"offerable": slices.Contains(e.freshCommandKeys("worker", time.Now()), "mail:"+noticeKey("worker", first)),
 		}
 	})
-	if err != nil || offer["state"] != core.MsgStatePending || offer["offerable"] != true {
-		t.Fatalf("queued turn ended without reading; later delivery must be able to offer the original question: %v / %v", offer, err)
+	if err != nil || offer["state"] != core.MsgStatePending || offer["offerable"] != false {
+		t.Fatalf("the shown question must stay pending without being offered again: %v / %v", offer, err)
 	}
 	if _, err := e.Do(ctx, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"worker"}}); err != nil {
 		t.Fatal(err)

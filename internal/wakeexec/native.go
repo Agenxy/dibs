@@ -52,15 +52,15 @@ func NativeEligible(surface string, f Fields, argv []string) bool {
 // this channel carries neither an imperative nor anybody's message body.
 func ComposeNative(f Fields) string {
 	if f.MsgType == KindAppRestart {
-		return Compose(f.MsgType)
+		return f.Pending.AppendTo(Compose(f.MsgType))
 	}
 	if !nativeNoticeKind(f.MsgType) {
-		return Compose("")
+		return f.Pending.AppendTo(Compose(""))
 	}
 	if nativeSenderSlug(f.From) {
-		return "Dibs: new " + f.MsgType + " from " + f.From + "."
+		return f.Pending.AppendTo("Dibs: new " + f.MsgType + " from " + f.From + ".")
 	}
-	return "Dibs: new " + f.MsgType + "."
+	return f.Pending.AppendTo("Dibs: new " + f.MsgType + ".")
 }
 
 // TryNative runs BEFORE any queue probe, lock, retained receipt or app opener.

@@ -92,7 +92,7 @@ func TestAppReturnQueuesBeforeOneWakeAndOneTurnPerOwedMessage(t *testing.T) {
 		<-time.After(20 * time.Millisecond)
 	}
 	epoch.Store("app:B")
-	nativeAppSend(t, e, ctx, sender)
+	first := nativeAppSend(t, e, ctx, sender)
 	waitWakeDone(t, e, "worker")
 	mu.Lock()
 	early := len(opens)
@@ -138,7 +138,7 @@ func TestAppReturnQueuesBeforeOneWakeAndOneTurnPerOwedMessage(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, stamp); err != nil || !strings.HasPrefix(text, prefix) || !strings.HasSuffix(text, suffix) {
 		t.Fatalf("cold input changed its factual, body-free notice: %q", text)
 	}
-	nativeAppSend(t, e, ctx, sender)
+	latest := nativeAppSend(t, e, ctx, sender)
 	awaitNative(t, app, 1)
 	waitWakeDone(t, e, "worker")
 	native := app.Inputs()
@@ -146,7 +146,8 @@ func TestAppReturnQueuesBeforeOneWakeAndOneTurnPerOwedMessage(t *testing.T) {
 		t.Fatalf("owned follow-up delivered %d native inputs, want one", len(native))
 	}
 	input := native[0]["params"].(map[string]any)["turnStart"].(map[string]any)["request"].(map[string]any)
-	if input["threadId"] != testcodexipc.Thread || input["input"].([]any)[0].(map[string]any)["text"] != "Dibs: new notify from sender." {
+	want := fmt.Sprintf("Dibs: new notify from sender.\nPending: 2 unread messages (#%d, #%d).", first, latest)
+	if input["threadId"] != testcodexipc.Thread || input["input"].([]any)[0].(map[string]any)["text"] != want {
 		t.Fatalf("wrong owned input: %v", input)
 	}
 	mu.Lock()

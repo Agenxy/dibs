@@ -243,19 +243,13 @@ them mentioned.
   port second gets "address already in use" and no idea why, and nothing else
   Dibs tracks can see it coming.
 
-**A declaration says you are WORKING, and Dibs holds you to it.** If Dibs woke
-you and your turn ends while you still hold a declaration, your Stop is answered
-with that declaration quoted back and the turn continues: that is how a worker
-woken for one question gets back to the job it said it was doing. So keep the
-declaration true. Finished? `undeclare`. Blocked? Declare it again with
-`waiting` (on whom or what: an agent id, `"ci"`). A waiting declaration is
-never continued. Changing the declaration (new text, a `pr:` ref when you open
-one) tells Dibs you made progress.
+A declaration records work in progress. Use `undeclare` when it is complete
+and `declare(waiting:...)` when it is blocked. The agent follows up on its
+own work.
 
 Dibs does not schedule rechecks or later stall wakes. `recheck_after` was removed;
 any call that still includes it is refused with a corrective hint. Arrange your
-own timer when needed and declare waiting without it. Mail, app restart/reconnect
-and the bounded Stop continuation still wake through their event paths.
+own timer when needed and declare waiting without it. New mail and delivery recovery still wake through their event paths.
 On the board, `status` describes registration and reachability. `active` is
 an active registration. `turn` reports observed harness activity as `in_turn`,
 `between_turns`, or `unknown` when Dibs has no current evidence. Known turn
@@ -333,9 +327,8 @@ FYIs automatically. A terminal FYI already outside retention can disappear at th
 next sweep after presentation; if a later per-item read is unavailable, call
 `inbox()` for current mail or `mail_history()` for available retained history.
 
-Near 80% capacity, `check_in`, your board row and doctor report pending mail plus
-accepted work debt. Finish or decline asks with `respond`; announced FYIs are
-listed separately. If `send` still returns `E_MAILBOX_FULL`, contact the
+`check_in`, your board row and doctor show incoming mail and accepted requests.
+Announced FYIs appear separately. If `send` still returns `E_MAILBOX_FULL`, contact the
 coordinator or human using `send` as its hint says. Dibs raises a metadata-only
 human contact alert; retrying blindly cannot finish the recipient's work.
 
@@ -350,15 +343,14 @@ outcome to acknowledge; ordinary incoming acknowledgements keep their meaning.
 Counts distinguish new mail, announced FYIs awaiting presentation, seen messages
 awaiting action and requests still owed. A FYI clears automatically when its
 complete body fits in the returned page, full read or quoted digest. A shortened
-line or oversized result is only an announcement: at most one later passive
-reminder is delivered, then it clears. No acknowledgement is needed for FYIs;
+line or oversized result leaves the full FYI available in the mailbox.
+No acknowledgement is needed for FYIs;
 `ack(msg_serial)` remains available. Requests/questions still require a response.
 Recently consumed FYIs remain recoverable with `read_mail` under normal retention.
 
-At UserPromptSubmit and SessionStart, a bounded model-facing pointer recovers
-outstanding backlog even after its one-shot wake was spent. It starts no turn
-and advances no outcome/review read prefix. Fresh SessionStart, Stop and socket
-delivery retain their existing receipt rules. Agent mail is never handed to
+At UserPromptSubmit, a bounded pointer introduces new mailbox items.
+`inbox()` and `read_mail()` remain available for mail you have already seen.
+Stop and confirmed socket deliveries retain their receipt rules. Agent mail is never handed to
 the person through a hook `systemMessage`; notifications addressed to the human
 keep their separate notification route. Update counts count outstanding units,
 not rendered lines or collapsed summaries.
@@ -919,6 +911,14 @@ row; adoption remains one-time. If registering a new recovering identity,
 `recover_from` returns this pending offer while preserving the actual returned
 nonce/token; it never reattaches you by public identity claims.
 
+If a coordinator's preview says the source still has an inbox subscription on
+your own connection, call
+`recover_agent(agent:"<exact source id>", release_source_watch:true)` with your
+replacement credential on that bridge. This closes the original watch and
+leaves your watch running. Ask the coordinator to preview again after a full
+idle window from closure. For a hold on another connection or an unknown
+connection, ask the operator of the client holding it to close that subscription.
+
 If your existing chat cannot see `recover_agent`, ask the coordinator to preview
 `merge_agents(agent:"<lost id>", into:"<your id>", dry_run:true)`. When ordinary
 coordinator merge is ineligible but bounded recovery is safe, the preview says
@@ -1094,8 +1094,7 @@ remain the fallback when your harness cannot make byte-plane HTTP requests.
 ## Accepted work you will start later
 
 For an ordinary request, `respond(msg_serial:N, disposition:"queue")` accepts
-work for later. It stays owed across restarts until done or declined, but does
-not say you are working and does not trigger a Stop continuation or stall.
+work for later. It stays owed across restarts until done or declined, but records that the request is accepted for later.
 `check_in` lists the current page's `task_queue` and `owed_work`, including
 the literal completion call; follow `next_cursor` for more. Start one yourself with `respond(msg_serial:N, disposition:"approve")`;
 finish with `respond(msg_serial:N, disposition:"done", body:...)`. Completing
@@ -1110,9 +1109,8 @@ macOS build has no Time Sensitive entitlement; its receipt reports an ordinary
 active alert and why, including when the bundled notifier is absent and osascript
 posts the fallback. OS acceptance does not prove a banner was visible.
 Request queue ordering is priority, then response deadline, then arrival;
-the deadline still means when a response is due, not when work must finish.
-`overdue` and `overdue_s` describe a passed deadline at these checkpoints;
-queued work alone never starts a turn or adds a hook prompt.
+the deadline applies to the response. Queued work appears in the requested
+mailbox and work views.
 `queue_update` changes your own queued request's priority or position (`before`
 a sibling or `tail`); `reset_priority:true` restores sender priority. Inserting
 new work keeps existing manual relative order. Senders see recorded changes,

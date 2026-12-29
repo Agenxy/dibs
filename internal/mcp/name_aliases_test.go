@@ -40,6 +40,7 @@ func aliasReplayServer(t *testing.T, dir string, limits ...core.Limits) (*httpte
 	}
 	led.OnEvents = nil
 	eng := engine.New(st, led, nil, history)
+	eng.SetRestartWakeFile(filepath.Join(dir, "wake-receipts.json"))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()

@@ -205,7 +205,7 @@ func (s *Server) handleLegacySubscribe(r *http.Request, params json.RawMessage) 
 // A client resubscribing after daemon restart can keep its old ID. Restore
 // that ID and install the interest together so eviction covers both.
 func (s *Server) subscribeLegacyInbox(ctx context.Context, session, token string) (any, *rpcError) {
-	_, _, release, err := s.eng.BeginInboxSubscription(ctx, token)
+	_, _, release, err := s.eng.BeginInboxSubscription(ctx, token, "")
 	if err != nil {
 		return nil, rpcErrFrom(err)
 	}

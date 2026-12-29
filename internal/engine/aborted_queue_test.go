@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -345,11 +344,11 @@ func appendAbortedQueueTurn(t *testing.T, started time.Time) {
 	}
 }
 
-func TestAbortedCodexWakeAlertsCoordinatorForOwedWorkWithoutUnreadMail(t *testing.T) {
+func TestAbortedCodexWakeKeepsDiagnosticWithoutOpenWorkMail(t *testing.T) {
 	f, binary := newAbortedQueueEngine(t)
 	e, ctx := f.e, f.ctx
 	coordinator := f.coordinator(t)
-	owed := f.stalledTestRequest(t, "approve")
+	f.stalledTestRequest(t, "approve")
 	question := contactReplayDo(t, e, ctx, &core.Op{
 		Kind: core.OpSendMessage, Token: f.worker, To: "sender", MsgType: core.MsgQuestion, Body: "question",
 	})["msg_serial"].(uint64)
@@ -368,10 +367,13 @@ func TestAbortedCodexWakeAlertsCoordinatorForOwedWorkWithoutUnreadMail(t *testin
 		t.Fatal(err)
 	}
 	awaitQueuedContactProbe(t, e)
-	mail := f.stalledTestReadNotice(t, coordinator)
-	if !strings.Contains(mail.Body, interruptedQueueHint) || strings.Contains(mail.Body, "codex-hooks") ||
-		!strings.Contains(mail.Body, fmt.Sprintf("request %d", owed)) {
-		t.Fatalf("wrong guidance for stalled approved work: %q", mail.Body)
+	if _, err := e.query(ctx, func() core.Result {
+		if e.state.Agents["worker"].StalledWorkNotice != nil {
+			t.Error("interrupted wake created an unsolicited open-work reminder")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	diag, err := e.DiagnoseWake(ctx, coordinator, "worker")
 	if err != nil {

@@ -49,27 +49,27 @@ func (e *Engine) noteSocketBusy(l *core.Agent, now time.Time) {
 	if e.socketTurns == nil {
 		e.socketTurns = map[string]socketTurn{}
 	}
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	e.socketTurns[key] = socketTurn{state: "busy", at: now}
-	// Lifecycle is evidence for acceptance, never permission for another
-	// writer or a new retry budget. Keep the in-flight reservation intact.
+	// Lifecycle does not confirm presentation or grant another writer or
+	// retry budget. Keep the in-flight reservation intact.
 }
 
 func (e *Engine) noteSocketIdle(l *core.Agent, now time.Time) {
 	if e.socketTurns == nil {
 		e.socketTurns = map[string]socketTurn{}
 	}
-	e.socketTurns[socketSessionKey(l)] = socketTurn{state: "idle", at: now}
+	e.socketTurns[e.socketSessionKey(l)] = socketTurn{state: "idle", at: now}
 }
 
 // Authenticated calls can come from outside the session's turn, and a Stop can
 // be lost. Silence cannot prove idle, but must not suppress wakes forever.
 const socketBusyCeiling = 30 * time.Minute
 
-// Lifecycle is diagnostic and helps distinguish receipt evidence. It never
+// Lifecycle is diagnostic. It never
 // suppresses delivery of new items; stale busy evidence becomes unknown.
 func (e *Engine) socketLifecycle(l *core.Agent, now time.Time) string {
-	if turn := e.socketTurns[socketSessionKey(l)]; turn.state != "" {
+	if turn := e.socketTurns[e.socketSessionKey(l)]; turn.state != "" {
 		if turn.state == "busy" && now.Sub(turn.at) >= socketBusyCeiling {
 			return "unknown"
 		}
@@ -88,12 +88,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 	if l.Retired() || e.WakePolicy() == WakeNone {
 		return false
 	}
-	// A required acknowledgment is an outstanding obligation. Use the same
-	// due-announcement cadence as the delivering hook, without spending it.
-	if !fresh && len(e.state.Unacked(l.ID)) > 0 {
-		return true
-	}
-	due, _ := e.dueAnnouncements(l.ID, now)
+	due, _ := e.dueAnnouncements(l.ID)
 	if wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("announcement.pending", nil, len(due) > 0)) {
 		return true
 	}
@@ -108,7 +103,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 			continue
 		}
 		key := l.ID + "\x00" + strconv.FormatUint(m.Serial, 10)
-		if e.notifyPresented(l.ID, m) {
+		if e.messagePresented(l.ID, m) {
 			continue // once, even on reconnect's fresh=false path
 		}
 		if fresh && !wanted[key] {
@@ -118,13 +113,12 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 			return true
 		}
 	}
-	return e.socketActionableNotices(l, now, fresh)
+	return e.socketActionableNotices(l)
 }
 
-func (e *Engine) socketActionableNotices(l *core.Agent, now time.Time, fresh bool) bool {
+func (e *Engine) socketActionableNotices(l *core.Agent) bool {
 	for _, n := range e.takeNotices(l.ID) {
-		key := l.ID + "\x00" + strconv.FormatUint(n.Serial, 10)
-		if at, shown := e.noticePresented[key]; fresh && (n.Delivered || (shown && now.Sub(at) < AnnounceRetry)) {
+		if !e.noticeDue(l.ID, n) {
 			continue
 		}
 		if e.socketActionableNotice(n) {
@@ -141,18 +135,10 @@ func (e *Engine) socketActionableMessage(m *core.Message) bool {
 	return wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("message.sent", m, false))
 }
 
-// A complete bounded FYI presentation consumes it. An announcement spends its
-// initial wake and permits one later passive reminder; unconfirmed socket
-// writes carry no presentation evidence.
-func (e *Engine) notifyPresented(agent string, m *core.Message) bool {
-	if m.Type != core.MsgNotify {
-		return false
-	}
-	return m.FYIPresented() || e.messagePresented(agent, m)
-}
-
+// NotifyAnnouncedAt also records command acceptance, which proves only that
+// a notice was accepted by the harness. It cannot stand in for model context.
 func (e *Engine) messagePresented(agent string, m *core.Message) bool {
-	_, shown := e.wokeFor[agent+"\x00"+strconv.FormatUint(m.Serial, 10)]
+	shown := e.hasPresentation(agent, "mail:"+noticeKey(agent, m.Serial))
 	// A later adoption must not inherit the prior recipient's presentation.
 	deliveredHere := m.State == core.MsgStateDelivered && m.DeliveredAt >= m.AdoptedAt
 	return deliveredHere || shown
@@ -176,10 +162,10 @@ func (e *Engine) socketOwnsDelivery(l *core.Agent) bool {
 }
 
 func (e *Engine) socketHasCause(l *core.Agent, now time.Time) bool {
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	for _, id := range sortedAgentIDs(e.state) {
 		other := e.state.Agents[id]
-		if other.Retired() || socketSessionKey(other) != key {
+		if other.Retired() || e.socketSessionKey(other) != key {
 			continue
 		}
 		mail := e.WakePolicy() != WakeNone && e.hasUnwrittenSocketCause(other, now)
@@ -191,11 +177,11 @@ func (e *Engine) socketHasCause(l *core.Agent, now time.Time) bool {
 }
 
 func (e *Engine) socketParticipants(l *core.Agent) []*core.Agent {
-	key := socketSessionKey(l)
+	key := e.socketSessionKey(l)
 	var rows []*core.Agent
 	for _, id := range sortedAgentIDs(e.state) {
 		row := e.state.Agents[id]
-		if !row.Retired() && socketSessionKey(row) == key {
+		if !row.Retired() && e.socketSessionKey(row) == key {
 			rows = append(rows, row)
 		}
 	}
@@ -233,7 +219,6 @@ func (e *Engine) signalSocketReady(l *core.Agent) {
 }
 
 func (e *Engine) pruneSocketState() {
-	e.prunePassivePresentations()
 	e.pruneClosedSelfWakers()
 	e.pruneSocketWritten()
 	live := map[string]bool{}
@@ -242,7 +227,7 @@ func (e *Engine) pruneSocketState() {
 		if l.Retired() {
 			continue
 		}
-		live[socketSessionKey(l)] = true
+		live[e.socketSessionKey(l)] = true
 
 	}
 	for key := range e.socketTurns {
@@ -294,10 +279,15 @@ func (e *Engine) wakeAnnouncementEvent(ev core.Event) {
 	if ev.Type != "agent.announce" {
 		return
 	}
+	announcement := e.state.Announcements[ev.Serial]
+	if announcement == nil {
+		return
+	}
 	for _, id := range sortedAgentIDs(e.state) {
 		l := e.state.Agents[id]
-		if !l.Retired() && len(e.state.Unacked(id)) > 0 {
-			e.coalesceEventWake(core.Event{Type: "announcement.pending", To: id})
+		if !l.Retired() && announcement.Required[id] && !announcement.Acked[id] &&
+			!e.hasPresentation(id, "announcement:"+noticeKey(id, ev.Serial)) {
+			e.coalesceEventWake(core.Event{Type: "announcement.pending", To: id, Serial: ev.Serial})
 		}
 	}
 }

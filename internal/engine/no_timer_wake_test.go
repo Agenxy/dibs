@@ -19,13 +19,8 @@ func TestStoppedOpenWorkNeverStartsATimerWake(t *testing.T) {
 	b := newContinuationBoard(t)
 	b.declare(t, "unfinished implementation", "")
 	b.wake(t)
-	for range maxContinuations {
-		if !continued(b.stop(t, false)) {
-			t.Fatal("setup: Stop continuation missing")
-		}
-	}
 	if continued(b.stop(t, false)) {
-		t.Fatal("setup: continuation was not bounded")
+		t.Fatal("setup: open work interrupted Stop")
 	}
 	b.e.SetWakeCommands(map[string]WakeCommand{"codex": {Argv: []string{"/usr/bin/touch", "{thread}"}, Cooldown: time.Millisecond}})
 	var marker string

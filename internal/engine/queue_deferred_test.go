@@ -51,7 +51,8 @@ func TestDeferredQueueWakeReconsidersOriginalMailOnNextSend(t *testing.T) {
 			m := e.state.Messages[serial]
 			offered := e.commandWritten["mail:"+noticeKey("worker", serial)]
 			if observation.Admission != wantedAdmission || offered != presented || m == nil ||
-				m.Consumed || e.notifyPresented("worker", m) != presented || timer != nil || failures != 0 {
+				m.Consumed || e.messagePresented("worker", m) || (m.NotifyAnnouncedAt != 0) != presented ||
+				timer != nil || failures != 0 {
 				t.Errorf("message %d: admission=%q offered=%t mail=%+v has_retry=%t failures=%d, want %q offered=%t",
 					serial, observation.Admission, offered, m, timer != nil, failures, wantedAdmission, presented)
 			}

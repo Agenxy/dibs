@@ -67,7 +67,10 @@ type Agent struct {
 // stall report to an agent that cannot act on it while the one that can hears
 // nothing.
 func Discover() []Agent {
-	processes := listProcesses()
+	return discover(listProcesses())
+}
+
+func discover(processes []rawProc) []Agent {
 	commands := make(map[int]string, len(processes))
 	for _, p := range processes {
 		commands[p.pid] = p.cmd
@@ -178,7 +181,7 @@ type rawProc struct {
 // per-parent lookup. Unavailable native inventory retains the command fallback.
 func listProcesses() []rawProc {
 	if procinfo.Native {
-		procs, err := nativeProcesses()
+		procs, err := nativeProcesses(context.Background())
 		if err == nil {
 			return procs
 		}
@@ -187,8 +190,10 @@ func listProcesses() []rawProc {
 	return psProcesses()
 }
 
-func nativeProcesses() ([]rawProc, error) {
-	rows, err := procinfo.Snapshot(context.Background())
+var snapshotProcesses = procinfo.Snapshot
+
+func nativeProcesses(ctx context.Context) ([]rawProc, error) {
+	rows, err := snapshotProcesses(ctx)
 	if err != nil {
 		return nil, err
 	}

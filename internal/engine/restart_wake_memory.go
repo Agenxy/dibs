@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -29,6 +28,7 @@ func (f restartWakeFence) inCodexEpoch(epoch string) bool {
 type restartWakeReceipts struct {
 	Node             string                      `json:"node"`
 	Items            map[string]restartWakeFence `json:"items"`
+	Presented        map[string]uint64           `json:"presented,omitempty"`
 	AntigravityEpoch string                      `json:"antigravity_epoch,omitempty"`
 	ChatGPTEpoch     string                      `json:"chatgpt_epoch,omitempty"`
 	JoinedCodexEpoch map[string]string           `json:"joined_codex_epoch,omitempty"`
@@ -39,7 +39,8 @@ type restartWakeReceipts struct {
 // new-turn evidence cannot retire a lost wake or its existing Stop fallback.
 type restartWakeMemory struct {
 	path             string
-	items            map[string]restartWakeFence // writer-owned
+	items            map[string]restartWakeFence // accepted transport offers, writer-owned
+	presented        map[string]uint64           // presentation by agent incarnation, writer-owned
 	antigravityEpoch string                      // writer-owned
 	chatGPTEpoch     string                      // writer-owned
 	joinedCodexEpoch map[string]string
@@ -71,6 +72,7 @@ func (e *Engine) SetRestartWakeFile(path string) {
 		return
 	}
 	e.restartWakes.items = saved.Items
+	e.restartWakes.presented = saved.Presented
 	e.restartWakes.antigravityEpoch = saved.AntigravityEpoch
 	e.restartWakes.chatGPTEpoch = saved.ChatGPTEpoch
 	e.restartWakes.joinedCodexEpoch = saved.JoinedCodexEpoch
@@ -114,7 +116,7 @@ func (e *Engine) saveRestartWakes() {
 	default:
 	}
 	m.saves <- restartWakeReceipts{
-		Node: e.state.NodeID, Items: maps.Clone(m.items),
+		Node: e.state.NodeID, Items: maps.Clone(m.items), Presented: maps.Clone(m.presented),
 		AntigravityEpoch: m.antigravityEpoch, ChatGPTEpoch: m.chatGPTEpoch, JoinedCodexEpoch: maps.Clone(m.joinedCodexEpoch),
 	}
 }
@@ -127,7 +129,7 @@ func (e *Engine) rememberRestartWake(l *core.Agent, keys []string, codexEpoch st
 	if m.items == nil {
 		m.items = map[string]restartWakeFence{}
 	}
-	fence := restartWakeFence{Created: l.CreatedSerial, Session: socketSessionKey(l), CodexEpoch: codexEpoch}
+	fence := restartWakeFence{Created: l.CreatedSerial, Session: e.socketSessionKey(l), CodexEpoch: codexEpoch}
 	var accepted []string
 	notices := map[string]bool{}
 	for _, key := range keys {
@@ -163,23 +165,13 @@ func restartNoticeKey(agent string, n notice) string {
 	return fmt.Sprintf("notice:%s\x00%d\x00%s\x00%d\x00%d", agent, n.Serial, n.Kind, n.Msg, n.At.UnixNano())
 }
 
-func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, announcements []string) {
-	if e.restartWakes.saves == nil {
-		return
-	}
-	var keys []string
-	for kind, items := range map[string][]string{"mail:": mail, "notice:": notices, "announcement:": announcements} {
-		for _, item := range items {
-			keys = append(keys, kind+item)
-		}
-	}
-	e.rememberRestartWake(l, keys, "")
-}
-
 func (e *Engine) pruneRestartWakes(live map[string]bool) {
-	old := len(e.restartWakes.items)
+	old := len(e.restartWakes.items) + len(e.restartWakes.presented)
 	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool { return !live[key] })
-	if len(e.restartWakes.items) != old {
+	maps.DeleteFunc(e.restartWakes.presented, func(key string, _ uint64) bool {
+		return !live[strings.TrimPrefix(key, "hint:")]
+	})
+	if len(e.restartWakes.items)+len(e.restartWakes.presented) != old {
 		e.saveRestartWakes()
 	}
 }
@@ -195,11 +187,11 @@ func (e *Engine) resetRestartWakes(agent, keepCodexEpoch string) {
 	}
 }
 
-func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
+func (e *Engine) restartWakeOwed(l *core.Agent) bool {
 	if l.Retired() || e.WakePolicy() == WakeNone {
 		return false
 	}
-	session := socketSessionKey(l)
+	session := e.socketSessionKey(l)
 	unsent := func(key string) bool {
 		got := e.restartWakes.items[key]
 		return got.Created != l.CreatedSerial || got.Session != session
@@ -210,11 +202,11 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if !n.Delivered && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
+		if e.noticeDue(l.ID, n) && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
 			return true
 		}
 	}
-	_, keys := e.dueAnnouncements(l.ID, now)
+	_, keys := e.dueAnnouncements(l.ID)
 	for _, key := range keys {
 		if unsent("announcement:" + key) {
 			return true
@@ -224,5 +216,5 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 }
 
 func (e *Engine) restartUnseenMail(agent string, m *core.Message) bool {
-	return m.UnconsumedEnvelope() && !e.messagePresented(agent, m) && !m.FYIPresented() && e.socketActionableMessage(m)
+	return m.UnconsumedEnvelope() && !e.messagePresented(agent, m) && e.socketActionableMessage(m)
 }

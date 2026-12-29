@@ -12,10 +12,10 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-func TestSocketAndStopSharePresentationOnlyAfterTurnEvidence(t *testing.T) {
+func TestSocketOffersStayEligibleUntilActualPresentation(t *testing.T) {
 	for _, order := range []string{
-		"accepted socket then Stop", "held socket then Stop", "mid-turn held socket then Stop",
-		"explicit new turn then Stop", "Stop then socket",
+		"authenticated activity then Stop", "held socket then Stop", "mid-turn held socket then Stop",
+		"SessionStart presentation then Stop", "Stop then socket",
 	} {
 		t.Run(order, func(t *testing.T) {
 			sock, sid := listeningSession(t)
@@ -68,7 +68,19 @@ func TestSocketAndStopSharePresentationOnlyAfterTurnEvidence(t *testing.T) {
 				return got
 			}
 			if order == "mid-turn held socket then Stop" {
-				if _, err := e.HookPoll(ctx, sid, "UserPromptSubmit", "", false, false); err != nil {
+				// A normal prompt would already present the unseen question.
+				// A rejected authenticated read establishes activity without
+				// returning any mailbox item.
+				if _, err := e.SpaceRead(ctx, "tok-worker", "missing-space", 1); err == nil {
+					t.Fatal("setup: nonexistent space unexpectedly existed")
+				}
+				if _, err := e.query(ctx, func() core.Result {
+					row := e.state.Agents["worker"]
+					if e.socketLifecycle(row, time.Now()) != "busy" || e.messagePresented(row.ID, e.state.Messages[serial]) {
+						t.Error("setup: the session must be busy with the question still unseen")
+					}
+					return nil
+				}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -97,13 +109,14 @@ func TestSocketAndStopSharePresentationOnlyAfterTurnEvidence(t *testing.T) {
 				case <-time.After(time.Second):
 					t.Fatal("setup: no socket write")
 				}
-				accepted := order == "accepted socket then Stop" || order == "explicit new turn then Stop"
-				if order == "explicit new turn then Stop" {
-					if _, err := e.HookPoll(ctx, sid, "SessionStart", "", false, false); err != nil {
-						t.Fatal(err)
+				presented := order == "SessionStart presentation then Stop"
+				if presented {
+					got, err := e.HookPoll(ctx, sid, "SessionStart", "", false, false)
+					if err != nil || !strings.Contains(fmtResult(got), "dedupe-marker") {
+						t.Fatalf("SessionStart did not present the pending question: %v / %v", got, err)
 					}
 				}
-				if order == "accepted socket then Stop" {
+				if order == "authenticated activity then Stop" {
 					// Real tool activity, not a timestamp set by the test. Reading
 					// the board is evidence of a new turn but does not read mail.
 					if _, err := e.SpaceRead(ctx, "tok-worker", "missing-space", 1); err == nil {
@@ -111,11 +124,11 @@ func TestSocketAndStopSharePresentationOnlyAfterTurnEvidence(t *testing.T) {
 					}
 				}
 				got := stop()
-				if accepted && got["reason"] != nil {
-					t.Fatalf("socket plus subsequent turn evidence already presented #%d; Stop duplicated it: %v", serial, got)
+				if presented && got["reason"] != nil {
+					t.Fatalf("Stop duplicated the question shown at SessionStart #%d: %v", serial, got)
 				}
-				if !accepted && got["reason"] == nil {
-					t.Fatal("a successful write with no turn evidence suppressed the held socket's Stop fallback")
+				if !presented && !strings.Contains(fmtResult(got), "dedupe-marker") {
+					t.Fatal("a successful socket write suppressed Stop without a prior presentation")
 				}
 			}
 			if _, err := e.query(ctx, func() core.Result {

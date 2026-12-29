@@ -285,6 +285,9 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 				"token": b.tok, "agent": b.str("lost seat"),
 				"dry_run": map[string]any{"type": "boolean", "description": "counts only"},
 				"fence":   b.str("preview fence"),
+				"release_source_watch": map[string]any{
+					"type": "boolean", "description": "close the source's inbox watch on this bridge; no dry_run or fence",
+				},
 			}, "token", "agent"),
 		},
 		{
@@ -339,7 +342,7 @@ func (b toolSchemas) agentAndMailTools() []map[string]any {
 		{
 			"name": "declare",
 			"description": "Public work declaration; check_in first. Reuse slot_id to update; omission adds a slot. " +
-				"State only facts. Ending a Dibs-started turn with working declarations can continue it. " +
+				"State only facts. " +
 				"Blocked: set waiting. Finished: undeclare.",
 			"inputSchema": b.obj(map[string]any{
 				"token": b.tok,
@@ -759,7 +762,7 @@ func (b toolSchemas) boardAndSpaceTools() []map[string]any {
 		},
 		{
 			"name":        "ack_announcement",
-			"description": "Confirm an announcement was read and accounted for in your work; stops reminders.",
+			"description": "Record that you read an announcement.",
 			"inputSchema": b.obj(
 				map[string]any{"token": b.tok, "msg_serial": b.num("the announcement's serial")}, "token", "msg_serial",
 			),

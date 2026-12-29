@@ -220,6 +220,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(withBridgeCredentialCustody(authorityCtx, r.Header.Get(BridgeCredentialCustodyHeader)))
+	r = r.WithContext(nativeMailboxContext(r.Context(), r.Header.Get(NativeMailboxHeader)))
 	s.observeRequest(r.Context(), &req)
 
 	if req.ID == nil { // notification (e.g. legacy notifications/initialized)
@@ -530,7 +531,8 @@ func bearer(r *http.Request) string {
 }
 
 func credentialCachePolicy(w http.ResponseWriter, req *rpcRequest) {
-	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod {
+	if req.Method == CredentialRotationMethod || req.Method == CredentialConfirmationMethod ||
+		req.Method == NativeMailboxMethod {
 		w.Header().Set("Cache-Control", "no-store")
 		return
 	}
@@ -643,6 +645,8 @@ func (s *Server) dispatch(
 		return s.rotateAgentCredentials(ctx, req.Params)
 	case CredentialConfirmationMethod:
 		return s.confirmBridgeCredential(ctx, bearerToken)
+	case NativeMailboxMethod:
+		return s.confirmNativeMailbox(ctx, req.Params)
 	case BridgeSurfaceEvidenceMethod:
 		return s.callBridgeSurfaceEvidence(ctx, req.Params), nil
 	case "server/discover": // 2026-07-28 primary discovery
@@ -811,9 +815,10 @@ type toolArgs struct {
 	PublicMembers        *[]string `json:"public_members"`
 	NotifyThroughSerial  uint64    `json:"notify_through_serial"`
 
-	Merge  *core.MergeRequest `json:"merge"`
-	DryRun bool               `json:"dry_run"`
-	Fence  string             `json:"fence"`
+	Merge              *core.MergeRequest `json:"merge"`
+	DryRun             bool               `json:"dry_run"`
+	Fence              string             `json:"fence"`
+	ReleaseSourceWatch bool               `json:"release_source_watch"`
 
 	FileSize       *int64            `json:"size"`
 	SHA256         string            `json:"sha256"`
@@ -1449,7 +1454,7 @@ func (s *Server) run(
 	case "merge_spaces":
 		op.Kind, op.Space, op.To, op.Note = core.OpSpaceMerge, a.SpaceID, a.To, a.Note
 	case "recover_agent":
-		return s.eng.RecoverAgent(ctx, a.Token, a.AgentRef, engine.MergeOptions{DryRun: a.DryRun, Fence: a.Fence})
+		return s.recoverAgent(ctx, a)
 	case "merge_agents":
 		return s.eng.MergeAgents(ctx, a.Token, a.AgentRef, a.Into, engine.MergeOptions{DryRun: a.DryRun, Fence: a.Fence})
 	case "settings":
@@ -1511,6 +1516,9 @@ func (s *Server) decorate(
 	}
 	if name != "register" && name != "resume" {
 		return res
+	}
+	if token, _ := res["token"].(string); token != "" {
+		s.eng.RememberNativeMailbox(ctx, token)
 	}
 	// A resume is the same agent in a NEW process with no context at all,
 	// which is the population most certain to have forgotten how to read what

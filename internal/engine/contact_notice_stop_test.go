@@ -51,9 +51,14 @@ func TestContactNoticeReadStopsCoordinatorNag(t *testing.T) {
 			})["msg_serial"].(uint64)
 			contact := waitResolvedContactEscalation(t, events).Serial
 			needle := fmt.Sprintf("contact alert %d", contact)
-			// This matrix exercises authenticated reads as the first
-			// presentation. A delivering Stop is tested separately: it now
-			// consumes contact news too, so it cannot precede this first read.
+			shown, err := e.HookPoll(ctx, "lead-contact-session", "Stop", "", false, false)
+			if err != nil || shown["decision"] != "block" || !strings.Contains(fmt.Sprint(shown), needle) {
+				t.Fatalf("first Stop did not present the contact: %v %v", shown, err)
+			}
+			quiet, err := e.HookPoll(ctx, "lead-contact-session", "Stop", "", false, false)
+			if err != nil || quiet["decision"] == "block" || strings.Contains(fmt.Sprint(quiet), needle) {
+				t.Fatalf("second Stop repeated the contact: %v %v", quiet, err)
+			}
 			if got := readContactStopUpdates(t, e, ctx, tokens["lead"], path); !strings.Contains(got, needle) {
 				t.Fatalf("setup: first authenticated read lacks contact: %s", got)
 			}

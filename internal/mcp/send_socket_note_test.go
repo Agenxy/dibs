@@ -386,9 +386,11 @@ func TestPresentedNotifyNeverRearmsAcrossIdleEpochsThroughMCP(t *testing.T) {
 				case <-time.After(3 * time.Second):
 					t.Fatal("setup: the authored FYI never reached the socket")
 				}
-				// Actual starting-hook evidence confirms the socket presentation;
-				// a kernel write alone must retain the held-peer fallback.
-				call("hook_poll", map[string]any{"session_id": session, "event": "SessionStart"})
+				// SessionStart returns the fitting body itself; the kernel
+				// write cannot spend the held peer's fallback.
+				if got := call("hook_poll", map[string]any{"session_id": session, "event": "SessionStart"}); !mentions(got, marker) {
+					t.Fatalf("SessionStart did not show the socket FYI: %v", got)
+				}
 			}
 			for range 2 {
 				call("hook_poll", map[string]any{"session_id": session, "event": "PreToolUse"})

@@ -5,6 +5,41 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.57] - 2026-12-29
+
+### Changed
+
+- Mail and announcements stay available after presentation. Seen items and
+  open declarations no longer trigger automatic follow-ups.
+- Wakes carrying new mail and session starts can show a short pending
+  mailbox summary, including counts and a few message numbers.
+
+### Fixed
+
+- Starting a turn after a socket notice keeps held mail available. The hook
+  lists the items it can show, and those items stay quiet at the next Stop.
+- Verified native Claude callers can receive mail for an extra or replacement
+  mailbox through their own bridge's single socket writer, without changing
+  exclusive session ownership. Each mailbox authenticates separately; genuine
+  child callers remain separate. Stale or unqualified bridge claims no longer
+  promise a notice or suppress the daemon's delivery route.
+- Closing an old native subscription cannot erase the confirmed replacement
+  subscription's standing while it attaches, including after mailbox adoption.
+- A joined app's authenticated inbox stream can acquire its socket claim when
+  the host observation rebinds the seat to its exact session. Before that
+  rebind it suppresses no daemon route; stale credentials or a newer native
+  owner cannot inherit the pending claim.
+- Unreadable native identity evidence retries with backoff before giving up
+  its socket claim after one to two minutes. Daemon outages retain waiting mail
+  without spending that identity grace; new mail can bring a retry forward.
+- A replacement seat can explicitly release the original seat's inbox watch
+  when both watches belong to its own stdio bridge. Recovery previews explain
+  which connection holds the watch and require a full idle window after it
+  closes.
+- On macOS, board relocation finishes before the background display-name
+  lookup can start, so its child cannot retain the board lock during a
+  relocation crash and delay the next startup.
+
 ## [0.0.56] - 2026-12-28
 
 ### Fixed

@@ -626,7 +626,10 @@ func (b *wakeBridge) executeWakeObserved(
 		slog.Warn("the hub sent wake text of its own; composing the line locally instead",
 			"request", wr.ID, "sent", wr.Notice)
 	}
-	f := wakeexec.Fields{Thread: wr.Thread, Agent: wr.Agent, From: wr.From, MsgType: wr.MsgType, Message: notice}
+	f := wakeexec.Fields{
+		Thread: wr.Thread, Agent: wr.Agent, From: wr.From, MsgType: wr.MsgType,
+		Message: wr.Pending.AppendTo(notice), Pending: wr.Pending,
+	}
 	outcome, handled := b.tryNativeRequest(wr, f, f.Apply(x.Argv))
 	if handled {
 		return outcome.OK, outcome.Detail, outcome
@@ -707,7 +710,7 @@ func (b *wakeBridge) tryNativeRequest(
 
 func (b *wakeBridge) nativeRoute(wr engine.WakeRequest) bool {
 	x := b.routes[strings.ToLower(wr.Harness)]
-	f := wakeexec.Fields{Thread: wr.Thread, Message: wakeexec.Compose(wr.MsgType)}
+	f := wakeexec.Fields{Thread: wr.Thread, Message: wr.Pending.AppendTo(wakeexec.Compose(wr.MsgType))}
 	return wakeexec.NativeEligible(nativeRequestSurface(wr), f, f.Apply(x.Argv))
 }
 

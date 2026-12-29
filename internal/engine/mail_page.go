@@ -383,17 +383,15 @@ func (e *Engine) completeInboxPage(res core.Result, l *core.Agent, p mailPage, n
 	e.refreshMailboxReceipts(res, l, p)
 	res["serial"] = e.state.Serial
 	e.noteSenderMailboxPoll(l, now)
+	e.presentAnnouncementView(l, res)
 	return res
 }
 
 func (e *Engine) mailCounts(agent string) core.Result {
 	fresh, seen, owed, other := 0, 0, 0, 0
-	for _, m := range e.state.Inbox(agent) {
-		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
-			continue
-		}
+	for m := range e.activeInbox(agent) {
 		switch {
-		case m.Type == core.MsgNotify && e.notifyPresented(agent, m):
+		case m.Type == core.MsgNotify && e.messagePresented(agent, m):
 			seen++
 		case !e.messagePresented(agent, m):
 			fresh++

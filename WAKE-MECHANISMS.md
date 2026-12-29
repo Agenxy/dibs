@@ -311,28 +311,15 @@ it to the hub. Existing dormant bridges use their installed
 arrival batching until they upgrade between stdio calls; current bridge and
 daemon offer receipts deduplicate items without inventing receiver acceptance.
 
-Wake-on-mail worked and the Codex workers still stalled. Measured in
-codex-k7-0's own transcript: mail woke it through the ChatGPT app, the turn's
-only prompt was "Dibs: a new question is waiting.", the model took answering it
-as the whole task, declared "Implementing ... C" seconds before the end, wrote
-"No other messages are pending" and completed. Nothing would ever start it
-again. What was missing was continuation, not delivery.
-
-So a turn Dibs started (a wake it delivered) that ends while the agent holds a
-declaration without `waiting` is continued at Stop: `decision: "block"`, with
-the declaration quoted back as the reason, which both harnesses make the next
-prompt of the same turn. No new process, no app focus, no latency. At most
-twice per version of the declarations; a changed declaration or a 10-minute
-turn resets that. Never after a person's prompt (Claude Code reports those;
-the Codex plugin binds no UserPromptSubmit, so there the guard is the wake
-alone), and never on a turn Codex reports a Stop hook already continued.
+A Stop hook may carry new mail. Open work and declarations remain available
+when an agent checks the board. They do not extend the turn.
 
 **No timer-driven wakes** (operator decision, 2026-10-08). The 10/30/60-minute
 stall nudges, declared rechecks and their assigner notices are removed. A stale
 `recheck_after` argument is refused rather than ignored. The board derives wall
 unchanged age from committed slot events and labels old, unobserved open work
 `stalled` on read only. Waiting remains waiting. Neither label starts a turn.
-The Stop continuation above and mail/app restart/reconnect events remain.
+Mail and delivery recovery remain.
 A wake timer may retry one failed delivery once, fenced to its original
 presentation identifiers, including the bridge's authenticated failed-offer ID.
 New bridge mail closes its fixed 200 ms arrival batch; an old daemon must echo support for the
@@ -1010,11 +997,12 @@ line says so in those words rather than claiming a wake happened.
 A peer notice can enter the harness's queue before a Stop hook presents the
 same mail, yet appear in the conversation after the Stop feedback. A later
 presentation suppresses new socket offers; it cannot recall bytes already
-queued. Without evidence that the harness accepted the peer into a turn, the
-Stop fallback stays available: removing it would lose mail held by the receiving
-permission gate. This can produce two presentations of one message. Only a
-harness receipt establishing acceptance could remove that ambiguity; a successful
-socket write is not that receipt.
+queued. A prompt can start while the receiving permission gate still holds
+the peer message, so the prompt hook presents references from its own bounded
+view. That output records only the items it lists. A later Stop can still
+present anything the prompt omitted. The harness can show both the queued
+notice and the reference in the same turn; Dibs cannot recall the earlier
+write.
 
 **So the two routes are not equals, and the documentation used to imply they
 were.** `[wake.exec]` is the route an operator can rely on: it spawns a process
@@ -1122,11 +1110,17 @@ variable nor a client name alone proves this. Missing evidence leaves delivery
 to the daemon's other routes. The hub's Debug handoff names the agent and
 claimed session; the bridge PID is explicitly unavailable in this metadata.
 Older dormant bridges keep their older, weaker claim until they serve a call
-and upgrade; installing a new daemon alone does not refresh them.
+and upgrade; installing a new daemon alone does not refresh them. A new daemon
+nevertheless refuses a claim whose token does not hold its stated session, so
+an old mismatched claim cannot suppress delivery or promise an available route.
+Verified same-native-caller extra/replacement mailboxes use a separately
+authenticated ephemeral companion association, not a widened core session
+binding. Genuine `ChildID` callers remain excluded; hooks stay primary-only.
+See [native mailbox delivery](docs/NATIVE-MAILBOX-DELIVERY.md).
 
 **One writer, and the choice of which one is forced rather than aesthetic.** The
 bridge declares on its `subscriptions/listen` that it can reach its own session
-(`com.dibs/self_wake`), and for as long as that stream is open the daemon does
+(`com.dibs/self_wake`), and while that stream's authenticated standing holds the daemon does
 not write to that agent's socket at all. A newer bridge names the claim with
 `com.dibs/self_wake_claim`; surrender cancels the streams and explicitly
 releases that claim via the hidden authenticated digest resource. The daemon

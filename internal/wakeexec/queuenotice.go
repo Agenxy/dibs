@@ -20,7 +20,8 @@ func queueNoticeAt(argv []string, at time.Time) []string {
 	if !nativeQueueRoute(argv) {
 		return argv
 	}
-	kind, ok := legacyWakeKind(argv[5])
+	notice, pending := splitPending(argv[5])
+	kind, ok := legacyWakeKind(notice)
 	if !ok {
 		return argv
 	}
@@ -29,13 +30,14 @@ func queueNoticeAt(argv []string, at time.Time) []string {
 	}
 	out := append([]string(nil), argv...)
 	out[5] = fmt.Sprintf("Dibs: %s notice issued at %s%s",
-		kind, at.UTC().Truncate(time.Second).Format(time.RFC3339), queueNoticeSuffix)
+		kind, at.UTC().Truncate(time.Second).Format(time.RFC3339), queueNoticeSuffix) + pending
 	return out
 }
 
 // Historical text remains a wire format: dormant writers may still emit it.
 // The event vocabulary, not participant text, decides the variable kind.
 func legacyWakeKind(text string) (string, bool) {
+	text, _ = splitPending(text)
 	kinds := []string{
 		"", core.MsgNotify, core.MsgQuestion, core.MsgRequest, core.MsgHandoff,
 		"notice", KindAppRestart,
@@ -59,6 +61,7 @@ func timestampedWake(text string) bool {
 }
 
 func noticeIssuedAt(text string) (time.Time, bool) {
+	text, _ = splitPending(text)
 	body, ok := strings.CutPrefix(text, "Dibs: ")
 	if !ok {
 		return time.Time{}, false

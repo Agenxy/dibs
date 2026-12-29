@@ -20,6 +20,15 @@ import (
 // Replace only the ambiguous kernel failure; the retry must carry the failed
 // offer ID through the real watcher wiring and write the daemon's fresh body.
 func TestBridgeSubscriptionRetriesTheOriginalFailedOfferOnce(t *testing.T) {
+	testBridgeSubscriptionRetry(t, false)
+}
+
+func TestBridgeBatchRetryRetainsTheSurvivingMailboxesOriginalCause(t *testing.T) {
+	testBridgeSubscriptionRetry(t, true)
+}
+
+func testBridgeSubscriptionRetry(t *testing.T, releaseFirst bool) {
+	t.Helper()
 	sock := sockPath(t)
 	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", sock)
 	fixtureSelfWakeIdentity(t, sock)
@@ -29,6 +38,8 @@ func TestBridgeSubscriptionRetriesTheOriginalFailedOfferOnce(t *testing.T) {
 	t.Cleanup(func() { recordWakePending(false, "") })
 	lines := listenLines(t, sock)
 	var retries atomic.Int32
+	var released atomic.Bool
+	iw := &inboxWatcher{cooldown: 50 * time.Millisecond}
 	hold := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -53,6 +64,11 @@ func TestBridgeSubscriptionRetriesTheOriginalFailedOfferOnce(t *testing.T) {
 		outMeta := map[string]any{}
 		if meta["com.dibs/socket_offer_id"] != nil {
 			text, id = "", ""
+			if releaseFirst && released.CompareAndSwap(false, true) {
+				iw.mu.Lock()
+				iw.stopSource(iw.streams["a-worker"])
+				iw.mu.Unlock()
+			}
 		} else if retry, _ := meta["com.dibs/socket_retry_offer"].(string); retry != "" {
 			if retry != "first-offer" {
 				t.Errorf("retry changed original offer: %q", retry)
@@ -68,7 +84,6 @@ func TestBridgeSubscriptionRetriesTheOriginalFailedOfferOnce(t *testing.T) {
 	}))
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); close(hold); srv.Close() })
-	iw := &inboxWatcher{cooldown: 50 * time.Millisecond}
 	waker := iw.sharedWaker()
 	if waker == nil {
 		t.Fatal("setup: no own-session writer")
@@ -80,13 +95,19 @@ func TestBridgeSubscriptionRetriesTheOriginalFailedOfferOnce(t *testing.T) {
 		}
 		return waker.deliver(notice)
 	}
-	iw.startFor(ctx, srv.Client(), srv.URL, "secret", "worker", "token", 0)
+	iw.startFor(ctx, srv.Client(), srv.URL, "secret", "a-worker", "token", 0)
+	if releaseFirst {
+		iw.startFor(ctx, srv.Client(), srv.URL, "secret", "b-worker", "surviving-token", 0)
+	}
 	got := collect(lines, 2, 3*time.Second)
 	if len(got) != 2 || !strings.Contains(got[1], "fresh original pending mail") {
 		t.Fatalf("retry did not deliver the freshly fenced original offer: %v", got)
 	}
 	if attempts.Load() != 2 || retries.Load() != 1 {
 		t.Fatalf("attempts=%d retries=%d", attempts.Load(), retries.Load())
+	}
+	if releaseFirst && !released.Load() {
+		t.Fatal("setup: the first sorted mailbox never released its stream")
 	}
 	if got := collect(lines, 1, 200*time.Millisecond); len(got) != 0 {
 		t.Fatal("third automatic write", got)

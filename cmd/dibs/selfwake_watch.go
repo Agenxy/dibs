@@ -76,6 +76,8 @@ type inboxWatcher struct {
 	// one's subscription, so only the last registered mailbox kept its
 	// self-wake. Found by the pre-release review, round fifty-four.
 	streams          map[string]*inboxStream
+	native           map[string]*nativeMailboxProof
+	connection       string            // advisory identity shared by this bridge's inbox watches
 	refreshSupported bool              // once advertised, never fall back to captured text
 	offerSupported   bool              // additive; old dormant bridges cannot assert receipt support
 	failedOffers     map[string]string // one failed offer per source, consumed by retry
@@ -87,10 +89,12 @@ type inboxWatcher struct {
 	// waker is the ONE route to this session's socket, shared by every
 	// stream. New mail shares a fixed 200 ms arrival batch; only an actual
 	// failed write can arm the shared writer's bounded retry.
-	waker    *selfWaker
-	burst    *time.Timer
-	arrivals []bridgeWakeArrival
-	sending  bool // serialize batch callbacks into the one shared writer
+	waker      *selfWaker
+	burst      *time.Timer
+	burstRetry bool // a backoff callback may be brought forward by genuinely new mail
+	early      bool // new arrival while a batch is being evaluated
+	arrivals   []bridgeWakeArrival
+	sending    bool // serialize batch callbacks into the one shared writer
 	// cooldown overrides the shared waker's failure retry delay before the
 	// first start; a test knob, like reconnect.
 	cooldown time.Duration
@@ -104,13 +108,16 @@ type inboxStream struct {
 	// captured when it opened. The daemon withholds the inbox from a stream
 	// whose agent has moved elsewhere, so a stream outliving its session is
 	// an open connection that can never wake anybody. See startFor.
-	session   string
-	cancel    context.CancelFunc
-	claim     string // identifies this bridge route across reconnects
-	attempted uint64 // original event already spent its first attempt
-	since     uint64 // the serial of the last notification seen: a reconnect resumes from it
-	refresh   bool   // daemon advertised non-consuming refresh; carried on upgrade
-	source    wakeDigestSource
+	session       string
+	cancel        context.CancelFunc
+	claim         string // identifies this bridge route across reconnects
+	attempted     uint64 // original event already spent its first attempt
+	since         uint64 // the serial of the last notification seen: a reconnect resumes from it
+	refresh       bool   // daemon advertised non-consuming refresh; carried on upgrade
+	source        wakeDigestSource
+	connection    string
+	released      bool // prevents enqueue after release or surrender
+	nativeRefused bool // log a persistent native confirmation refusal once per stream
 }
 
 // sharedWaker is the one route to this session's socket, made on first
@@ -121,6 +128,8 @@ func (iw *inboxWatcher) sharedWaker() *selfWaker {
 	if iw.waker == nil {
 		iw.waker = newSelfWaker()
 		if iw.waker != nil {
+			iw.waker.currentFn = iw.nativeCurrent
+			iw.waker.fenceFn = iw.nativeFence
 			iw.waker.refreshFn = iw.freshNotice
 			iw.waker.offerFn = iw.offerNotice
 			iw.waker.retryOfferFn = iw.retryNotice
@@ -204,10 +213,17 @@ func (iw *inboxWatcher) listenBody(st *inboxStream) []byte {
 	// lasts exactly as long as the stream, so a bridge that dies hands the
 	// socket route back with nothing to clean up.
 	// A surrendered bridge releases its named claims at the failure event and
-	// closes every subscription; it never reclaims the route on reconnect.
+	// closes every subscription; reconnect never reclaims the route. A later
+	// completed verified native call may requalify an unknown-evidence surrender.
 	if iw.sharedWaker().serves(st.session) {
 		meta[mcp.SelfWakeMetaKey] = true
 		meta[mcp.SelfWakeClaimMetaKey] = st.claim
+		if st.source.native != nil {
+			meta[mcp.NativeMailboxMetaKey] = st.source.native.logical
+		}
+		if st.connection != "" {
+			meta[mcp.InboxWatchConnectionMetaKey] = st.connection
+		}
 	}
 	iw.mu.Lock()
 	if st.since > 0 {
@@ -275,12 +291,7 @@ func (iw *inboxWatcher) startFor(
 	waker := iw.sharedWaker()
 	session := streamSession()
 	if !waker.serves(session) {
-		iw.mu.Lock()
-		if prev := iw.streams[key]; prev != nil {
-			prev.cancel()
-			delete(iw.streams, key)
-		}
-		iw.mu.Unlock()
+		iw.dropUnserved(waker, key, session)
 		return // no proof that this socket belongs to the session we serve
 	}
 	iw.mu.Lock()
@@ -297,7 +308,7 @@ func (iw *inboxWatcher) startFor(
 	// I serve" is the thing that changed, so it is the thing to compare.
 	// Found by the pre-release review, round sixty-eight.
 	prev := iw.streams[key]
-	if prev != nil && prev.token == token && prev.session == session {
+	if prev != nil && prev.token == token && prev.session == session && prev.source.native == iw.native[token] {
 		return
 	}
 	since := seed
@@ -310,12 +321,17 @@ func (iw *inboxWatcher) startFor(
 		}
 		prev.cancel()
 	}
+	if iw.connection == "" {
+		iw.connection = rand.Text()
+	}
 	sub, cancel := context.WithCancel(ctx)
 	st := &inboxStream{
 		key: key, token: token, session: session, cancel: cancel, since: since, claim: rand.Text(),
+		connection: iw.connection,
 		source: wakeDigestSource{
 			key: key, token: token, session: session, client: client, url: url, secret: secret,
 			worker: ctx,
+			native: iw.native[token],
 		},
 	}
 	if prev != nil {
@@ -326,7 +342,25 @@ func (iw *inboxWatcher) startFor(
 	}
 	iw.streams[key] = st
 	recordWakeStream(key, token, since) // for the in-place upgrade's handoff
+	if st.source.native != nil {
+		recordNativeWakeStream(key, st.source.native)
+	}
 	go iw.run(sub, client, url, secret, st, waker)
+}
+
+// dropUnserved ends the stream of a session this bridge can't prove it serves.
+// A surrender for unknown identity keeps the qualified cursor, for a later
+// completed native call.
+func (iw *inboxWatcher) dropUnserved(waker *selfWaker, key, session string) {
+	if waker.unknownSuspended(session) {
+		return
+	}
+	iw.mu.Lock()
+	defer iw.mu.Unlock()
+	if prev := iw.streams[key]; prev != nil {
+		prev.cancel()
+		delete(iw.streams, key)
+	}
 }
 
 func (iw *inboxWatcher) run(
@@ -355,6 +389,9 @@ func (iw *inboxWatcher) run(
 func (iw *inboxWatcher) stream(
 	ctx context.Context, client *http.Client, url, secret string, st *inboxStream, waker *selfWaker,
 ) {
+	if !st.confirmNativeRoute() {
+		return
+	}
 	ctx = fenceBackgroundCredential(ctx, st.token)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(iw.listenBody(st)))
 	if err != nil {
@@ -362,6 +399,9 @@ func (iw *inboxWatcher) stream(
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Dibs-Local", secret)
+	if st.source.native != nil {
+		req.Header.Set(mcp.NativeMailboxHeader, st.source.native.physical)
+	}
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -406,6 +446,13 @@ type streamFrame struct {
 // the DECISION in a function of its own also makes it testable without a
 // server, which the loop around it is not.
 func (iw *inboxWatcher) onFrame(st *inboxStream, msg streamFrame, waker *selfWaker) bool {
+	_ = iw.nativeCurrent() // prune positive revocations; unknown still queues the original arrival
+	iw.mu.Lock()
+	current := !st.released && iw.streams[st.key] == st
+	iw.mu.Unlock()
+	if !current {
+		return false
+	}
 	// The acknowledgement is not mail. Only an actual resource update means
 	// something arrived for this agent, and only some of that is worth a
 	// notice.

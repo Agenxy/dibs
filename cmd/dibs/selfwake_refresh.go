@@ -21,6 +21,7 @@ type wakeDigestSource struct {
 	key, token, session, url, secret string
 	client                           *http.Client
 	worker                           context.Context
+	native                           *nativeMailboxProof
 }
 
 func (iw *inboxWatcher) markRefresh(key string) {
@@ -43,10 +44,7 @@ func (iw *inboxWatcher) markRefresh(key string) {
 func (iw *inboxWatcher) freshNotice(captured string) (string, error) {
 	iw.mu.Lock()
 	enabled := iw.refreshSupported
-	var sources []wakeDigestSource
-	for _, st := range iw.streams {
-		sources = append(sources, st.source)
-	}
+	sources := iw.wakeSourcesLocked()
 	iw.mu.Unlock()
 	if !enabled {
 		return captured, nil
@@ -87,10 +85,7 @@ func (iw *inboxWatcher) offerNoticeFor(captured string, retry bool) (string, fun
 	iw.mu.Lock()
 	offers := iw.offerSupported
 	batch := iw.batchSupported
-	var sources []wakeDigestSource
-	for _, st := range iw.streams {
-		sources = append(sources, st.source)
-	}
+	sources := iw.wakeSourcesLocked()
 	iw.mu.Unlock()
 	if !offers {
 		if retry {
@@ -100,6 +95,9 @@ func (iw *inboxWatcher) offerNoticeFor(captured string, retry bool) (string, fun
 		return text, nil, err
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].key < sources[j].key })
+	if err := iw.settleRetainedOffers(sources, retry); err != nil {
+		return "", nil, err
+	}
 	if batch && len(sources) > 0 {
 		return iw.batchSocketOffer(sources, retry)
 	}
@@ -114,7 +112,7 @@ func (iw *inboxWatcher) offerSources(sources []wakeDigestSource, retry bool) (st
 	var receipts []receipt
 	finish := func(written bool) {
 		for _, r := range receipts {
-			iw.rememberFailedOffer(r.source.key, r.id, written)
+			iw.rememberFailedOffer(r.source, r.id, written)
 			_, _, err := r.source.readOffer(map[string]any{
 				mcp.SocketOfferMetaKey:   true,
 				mcp.SocketOfferIDMetaKey: r.id, mcp.SocketWrittenMetaKey: written,
@@ -149,6 +147,10 @@ func (iw *inboxWatcher) offerSources(sources []wakeDigestSource, retry bool) (st
 }
 
 func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool) (string, func(bool), error) {
+	// Any qualified companion in the cohort needs a verified native request
+	// context. A genuine child's unqualified stream may sort first, but cannot
+	// become the transport anchor and strip that authority from its peers.
+	sources = nativeAnchoredSources(sources)
 	var tokens []string
 	for _, source := range sources {
 		if source.session == sources[0].session {
@@ -157,7 +159,7 @@ func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool)
 	}
 	meta := map[string]any{mcp.SocketOfferMetaKey: true, mcp.SocketTokensMetaKey: tokens}
 	if retry {
-		id := iw.takeFailedOffer(sources[0].key)
+		id := iw.takeBatchFailedOffer(sources)
 		if id == "" {
 			return "", nil, nil
 		}
@@ -168,7 +170,9 @@ func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool)
 		if id == "" {
 			return
 		}
-		iw.rememberFailedOffer(sources[0].key, id, written)
+		for _, source := range sources {
+			iw.rememberFailedOffer(source, id, written)
+		}
 		delete(meta, mcp.SocketRetryMetaKey)
 		meta[mcp.SocketOfferIDMetaKey], meta[mcp.SocketWrittenMetaKey] = id, written
 		if _, _, err := sources[0].readOffer(meta); err != nil {
@@ -178,7 +182,20 @@ func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool)
 	return text, finish, err
 }
 
+func nativeAnchoredSources(sources []wakeDigestSource) []wakeDigestSource {
+	for i, source := range sources {
+		if source.native != nil {
+			sources[0], sources[i] = sources[i], sources[0]
+			break
+		}
+	}
+	return sources
+}
+
 func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error) {
+	if standing := s.native.standing(s.client); standing != nativeCurrent {
+		return "", "", standing.withheld()
+	}
 	meta := map[string]any{"com.dibs/token": s.token, mcp.SessionMetaKey: s.session}
 	for k, v := range extra {
 		meta[k] = v
@@ -191,11 +208,11 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 	defer cancel()
 	resp, err := s.request(ctx, body)
 	if err != nil {
-		return "", "", err
+		return "", "", s.unavailableRefresh(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("wake digest read: HTTP %d", resp.StatusCode)
+		return "", "", s.refusedRefresh(resp.StatusCode)
 	}
 	var reply struct {
 		Result *struct {
@@ -213,7 +230,7 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 		} `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
-		return "", "", err
+		return "", "", s.unavailableRefresh(err)
 	}
 	if reply.Error != nil {
 		// A credential the board revoked no longer owns a notice. Do not
@@ -239,6 +256,52 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 	return reply.Result.Contents[0].Text, id, nil
 }
 
+func (s wakeDigestSource) refusedRefresh(status int) error {
+	err := fmt.Errorf("wake digest read: HTTP %d", status)
+	if status >= http.StatusInternalServerError {
+		return s.unavailableRefresh(err)
+	}
+	return err
+}
+
+func (s wakeDigestSource) unavailableRefresh(err error) error {
+	if s.native != nil {
+		// No socket write was attempted. A transient daemon/authority read
+		// failure must retain the arrival, not spend its failed-write retry.
+		return fmt.Errorf("%w: %w", errWakeDaemonUnavailable, err)
+	}
+	return err
+}
+
+// An identity read may become unknown after an offer was reserved but before
+// its negative settlement could authenticate. Once readable again, settle
+// that exact retained offer before asking for another; otherwise its in-flight
+// reservation can look like an empty digest and spend the surviving event.
+func (iw *inboxWatcher) settleRetainedOffers(sources []wakeDigestSource, retry bool) error {
+	for _, source := range sources {
+		iw.mu.Lock()
+		id := iw.failedOffers[source.key]
+		iw.mu.Unlock()
+		if id == "" {
+			continue
+		}
+		_, _, err := source.readOffer(map[string]any{
+			mcp.SocketOfferMetaKey: true, mcp.SocketOfferIDMetaKey: id, mcp.SocketWrittenMetaKey: false,
+		})
+		if err != nil {
+			return err
+		}
+		if !retry {
+			iw.mu.Lock()
+			if iw.failedOffers[source.key] == id {
+				delete(iw.failedOffers, source.key)
+			}
+			iw.mu.Unlock()
+		}
+	}
+	return nil
+}
+
 // Follow a board moved underneath a long-lived bridge, without caching a new
 // machine fact. The guarded transport refreshes credentials on each request.
 func (s wakeDigestSource) request(ctx context.Context, body []byte) (*http.Response, error) {
@@ -255,6 +318,9 @@ func (s wakeDigestSource) request(ctx context.Context, body []byte) (*http.Respo
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Dibs-Local", s.secret)
+		if s.native != nil {
+			req.Header.Set(mcp.NativeMailboxHeader, s.native.physical)
+		}
 		resp, err := client.Do(req)
 		if attempt > 0 || !dialFailed(err) {
 			return resp, err
@@ -266,17 +332,35 @@ func (s wakeDigestSource) request(ctx context.Context, body []byte) (*http.Respo
 	}
 }
 
-func (iw *inboxWatcher) rememberFailedOffer(key, id string, written bool) {
+func (iw *inboxWatcher) rememberFailedOffer(source wakeDigestSource, id string, written bool) {
 	iw.mu.Lock()
 	defer iw.mu.Unlock()
+	st := iw.streams[source.key]
 	if written {
-		delete(iw.failedOffers, key)
+		delete(iw.failedOffers, source.key)
+		return
+	}
+	if st == nil || st.released || st.token != source.token || st.session != source.session ||
+		st.source.native != source.native {
 		return
 	}
 	if iw.failedOffers == nil {
 		iw.failedOffers = map[string]string{}
 	}
-	iw.failedOffers[key] = id
+	iw.failedOffers[source.key] = id
+}
+
+// The batch receipt belongs to every authenticated participant, not just the
+// first sorted token. Removing that member must not discard a survivor's
+// original-cause fence or authorize a fresh, unrelated retry.
+func (iw *inboxWatcher) takeBatchFailedOffer(sources []wakeDigestSource) string {
+	var id string
+	for _, source := range sources {
+		if next := iw.takeFailedOffer(source.key); id == "" {
+			id = next
+		}
+	}
+	return id
 }
 
 func (iw *inboxWatcher) takeFailedOffer(key string) string {

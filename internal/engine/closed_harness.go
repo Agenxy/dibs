@@ -82,7 +82,7 @@ func (e *Engine) addClaudeSenderRelay(delivery core.Result, m *core.Message, ses
 	if sender.Retired() || surfaceOf(sender) != harnessenv.ClaudeDesktop ||
 		!e.sameContactHost(e.state.Agents[m.To], sender) ||
 		m.From == m.To || !harnessenv.IsClaudeAppSession(session) || !e.socketActionableMessage(m) ||
-		m.Consumed || e.notifyPresented(m.To, m) {
+		m.Consumed || e.messagePresented(m.To, m) {
 		return
 	}
 	delivery["relay"] = core.Result{

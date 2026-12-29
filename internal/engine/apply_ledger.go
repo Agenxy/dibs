@@ -121,6 +121,7 @@ func (e *Engine) applyAndLedgerWithReceipt(
 	}
 	// Include any backstop marker in the projected post-state. Replay never
 	// projects a reply, and an append failure must never expose one.
+	e.pruneSelfWakeBindings()
 	e.projectReplyBoard(op, res)
 	if capturesSendReceipt(op.Kind) {
 		captureSendReceipt(receipt, res)
@@ -137,8 +138,6 @@ func (e *Engine) applyAndLedgerWithReceipt(
 		e.noteHumanCleanup(evs)
 		e.resolveContactsAfter(evs, now)
 		e.resolveChangedDiagnosedBindings(bindings, now)
-		e.observeStalledWorkEvents(evs, now)
-		e.observeAcceptedDebtEvents(evs, now)
 		e.observeLinkEvents(evs)
 	}
 	if op.Kind == core.OpPutBlob {

@@ -46,6 +46,11 @@ func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_IDENTITY_RECOVERY_BRIDGE") != "1" {
 		return
 	}
+	if os.Getenv("DIBS_TEST_UNKNOWN_FAST") == "1" {
+		// The production timing policy is proved with synctest. This isolated
+		// subprocess keeps the real release/Stop/requalification proof fast.
+		selfWakeUnknownGrace, selfWakeUnknownRetryCap = 0, selfWakeBatchWindow
+	}
 	if os.Getenv("DIBS_TEST_NONCE_SAVE_LIMITS") == "1" {
 		lockNonceScopeForWrite = paths.LockNonceScope
 		nonceStoreWriteLimit = 4096
@@ -73,6 +78,7 @@ type recoveryStdio struct {
 	resumeReply        atomic.Value
 	stripBuild         atomic.Bool
 	restart            func()
+	restartBoard       func()
 	bridgeTestBinary   string
 	wakeSocket         string
 	refuse             atomic.Bool
@@ -83,8 +89,12 @@ type recoveryStdio struct {
 	thread             string
 	tokenProof         atomic.Pointer[func(http.ResponseWriter, *httptest.ResponseRecorder)]
 	beforeRegister     atomic.Pointer[func()]
+	beforeSocketOffer  atomic.Pointer[func()]
 	stopAndReadStderr  func() string
 	cacheStatusAPI     atomic.Pointer[http.Handler]
+	nativeMailboxAPI   atomic.Pointer[http.Handler]
+	afterInboxFrame    atomic.Pointer[func()]
+	afterNativeConfirm atomic.Pointer[func(*httptest.ResponseRecorder)]
 }
 
 type recoveryResumeReply struct {
@@ -115,6 +125,13 @@ func newRecoveryStdioMode(t *testing.T, pin, bridgeBuild string, managed bool) *
 
 func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed bool, prober engine.Prober) *recoveryStdio {
 	t.Helper()
+	return newRecoveryStdioWithLimits(t, pin, bridgeBuild, managed, prober, core.DefaultLimits())
+}
+
+func newRecoveryStdioWithLimits(
+	t *testing.T, pin, bridgeBuild string, managed bool, prober engine.Prober, limits core.Limits,
+) *recoveryStdio {
+	t.Helper()
 	dir := cliIPCProfile(t)
 	box, err := ledger.LoadOrCreateKey(filepath.Join(dir, "key"))
 	if err != nil {
@@ -124,13 +141,14 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng := engine.New(core.NewState("recovery-host", core.DefaultLimits()), led, prober)
+	eng := engine.New(core.NewState("recovery-host", limits), led, prober)
+	eng.SetRestartWakeFile(filepath.Join(dir, "wake-receipts.json"))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { eng.Run(ctx); close(done) }()
 	f := &recoveryStdio{dir: dir, eng: eng, thread: recoveryFixtureThread}
 	server := mcp.New(eng)
-	srv := newLocalTestServer(t, dir, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if handler := f.cacheStatusAPI.Load(); handler != nil && r.URL.Path == "/api/recovery-cache-status" {
 			(*handler).ServeHTTP(w, r)
 			return
@@ -141,6 +159,31 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
+		if methodOf(b) == "subscriptions/listen" {
+			w = &recoveryInboxFrameWriter{ResponseWriter: w, after: &f.afterInboxFrame}
+		}
+		if handler := f.nativeMailboxAPI.Load(); handler != nil && methodOf(b) == mcp.NativeMailboxMethod {
+			(*handler).ServeHTTP(w, r)
+			return
+		}
+		if methodOf(b) == mcp.NativeMailboxMethod {
+			if after := f.afterNativeConfirm.Swap(nil); after != nil {
+				reply := httptest.NewRecorder()
+				server.ServeHTTP(reply, r)
+				(*after)(reply)
+				for key, values := range reply.Header() {
+					w.Header()[key] = append([]string(nil), values...)
+				}
+				w.WriteHeader(reply.Code)
+				_, _ = w.Write(reply.Body.Bytes())
+				return
+			}
+		}
+		if bytes.Contains(b, []byte(`"com.dibs/socket_offer":true`)) {
+			if before := f.beforeSocketOffer.Swap(nil); before != nil {
+				(*before)()
+			}
+		}
 		if prove := f.tokenProof.Load(); prove != nil && methodOf(b) == mcp.CredentialConfirmationMethod {
 			receipt := httptest.NewRecorder()
 			server.ServeHTTP(receipt, r)
@@ -219,7 +262,8 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 			return
 		}
 		server.ServeHTTP(w, r)
-	}))
+	})
+	srv := newLocalTestServer(t, dir, handler)
 	f.srv = srv.Server
 	t.Cleanup(func() {
 		srv.Close()
@@ -240,7 +284,55 @@ func newRecoveryStdioWithProber(t *testing.T, pin, bridgeBuild string, managed b
 		closeBridge()
 		closeBridge = f.startBridge(t, pin, bridgeBuild, managed)
 	}
+	f.restartBoard = func() {
+		// Keep the real stdio process and its selected board authority. Only
+		// this private board's listeners, writer and derived views restart.
+		srv.Close()
+		cancel()
+		<-done
+		if err := led.Close(); err != nil {
+			t.Fatal(err)
+		}
+		led, err = ledger.Open(filepath.Join(dir, "ledger.jsonl"), "recovery-host", box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := core.NewState("recovery-host", limits)
+		if _, err := led.Replay(state); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel = context.WithCancel(context.Background())
+		done = make(chan struct{})
+		eng = engine.New(state, led, prober)
+		eng.SetRestartWakeFile(filepath.Join(dir, "wake-receipts.json"))
+		f.eng = eng
+		server = mcp.New(eng)
+		go func() { eng.Run(ctx); close(done) }()
+		srv = newLocalTestServer(t, dir, handler)
+		f.srv = srv.Server
+	}
 	return f
+}
+
+type recoveryInboxFrameWriter struct {
+	http.ResponseWriter
+	after   *atomic.Pointer[func()]
+	updated bool
+}
+
+func (w *recoveryInboxFrameWriter) Write(body []byte) (int, error) {
+	w.updated = w.updated || bytes.Contains(body, []byte(`"notifications/resources/updated"`))
+	return w.ResponseWriter.Write(body)
+}
+
+func (w *recoveryInboxFrameWriter) Flush() {
+	w.ResponseWriter.(http.Flusher).Flush()
+	if w.updated {
+		w.updated = false
+		if after := w.after.Swap(nil); after != nil {
+			(*after)()
+		}
+	}
 }
 
 func withoutResumeMergeProof(t *testing.T, body []byte) []byte {
@@ -296,6 +388,9 @@ func (f *recoveryStdio) startBridge(t *testing.T, pin, bridgeBuild string, manag
 	}
 	if os.Getenv("DIBS_TEST_NONCE_SAVE_LIMITS") == "1" {
 		cmd.Env = append(cmd.Env, "DIBS_TEST_NONCE_SAVE_LIMITS=1")
+	}
+	if os.Getenv("DIBS_TEST_UNKNOWN_FAST") == "1" {
+		cmd.Env = append(cmd.Env, "DIBS_TEST_UNKNOWN_FAST=1")
 	}
 	if pin != "" {
 		cmd.Env = append(cmd.Env, "DIBS_AGENT_NONCE="+pin)

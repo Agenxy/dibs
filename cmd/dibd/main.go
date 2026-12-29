@@ -418,9 +418,6 @@ func run() error {
 		return err
 	}
 	led.OnEvents = nil // replay is done; live events flow through the engine
-	// Start the display lookup without delaying engine startup. Until it lands,
-	// projections serve a marked fallback and retry failed reads asynchronously.
-	hostname.Current()
 	eng := engine.New(st, led, liveness.New(), history)
 	eng.SetNativeNotificationProfile(*dir)
 	if err := eng.SetHumanPostingStore(*dir); err != nil {
@@ -443,6 +440,10 @@ func run() error {
 	if err := finishRelocation(*dir, eng.HostID()); err != nil {
 		return err
 	}
+	// Warm the display name asynchronously once relocation has committed.
+	// On Darwin its scutil child can carry the board flock between fork and
+	// exec, so it must not overlap the relocation crash checkpoints.
+	hostname.Current()
 	folders := newFolderAccess()
 	eng.SetFolderAccess(folders)
 	eng.SetBlobs(bs)

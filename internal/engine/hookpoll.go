@@ -18,10 +18,8 @@ import (
 	"github.com/agenxy/dibs/internal/wakeexec"
 )
 
-// AnnounceRetry is how often an unacknowledged announcement is put back in
-// front of an agent (SPEC-CHANNELS.md §7). Long enough that it does not read as
-// a stuck loop, short enough that a member who ignored it hears again within a
-// few turns.
+// AnnounceRetry is the minimum spacing between offers of an ask without
+// evidence that it reached the model.
 const AnnounceRetry = 120 * time.Second
 
 // strict drops the keys that are Dibs' own diagnosis rather than hook output,
@@ -241,8 +239,6 @@ func (e *Engine) noteTurnState(l *core.Agent, sessionID, event string) bool {
 			e.wakers.queuedPrompt[l.ID] = e.seen[l.ID]
 			e.wakers.mu.Unlock()
 			e.noteSocketTurnStart(l, e.seen[l.ID])
-		} else {
-			e.confirmSocketOffer(l, e.seen[l.ID])
 		}
 	case "blocked":
 		// Waiting for a permission response is still the current turn.
@@ -364,14 +360,14 @@ func (e *Engine) HookPollFrom(
 		// The agent's own copy carries the mail; `mail` above is metadata only.
 		quoteBudget := mailQuoteBudget
 		agentMail, fyis := e.freshMailPresentation(l.ID, time.Now(), &quoteBudget)
-		announced, announceKeys := e.dueAnnouncements(l.ID, time.Now())
+		announced, announceKeys := e.dueAnnouncements(l.ID)
 		// Things done TO this agent that it cannot have inferred: admitted by a
 		// director, promoted from a queue, evicted. Silent until now: an agent
 		// told "awaiting_director" had no way to learn the wait had ended.
 		notices := e.pendingNotices(l.ID)
-		modelNotices, noticeKeys, outcomeThrough := e.dueNoticeLinesBudget(l.ID, time.Now(), &quoteBudget)
+		modelNotices, noticeKeys, outcomeThrough := e.dueNoticeLinesBudget(l.ID, &quoteBudget)
 		if len(mail) == 0 && len(announced) == 0 && len(notices) == 0 {
-			return e.quietHookOutput(l, event, stopActive, strict)
+			return e.quietHookOutput(l, event, strict)
 		}
 		if event == "" {
 			event = "Stop"
@@ -391,12 +387,11 @@ func (e *Engine) HookPollFrom(
 		// Counted separately and added to both terms, so it survives the switch
 		// and reaches an `urgent` operator too: an answer you are blocked on is
 		// the definition of urgent.
-		waiting := e.dueBlockingNotices(l.ID, time.Now())
+		waiting := e.dueBlockingNotices(l.ID)
 		// Computed, not consumed. The wake is only spent below, if this event
 		// is one that can actually carry it. See wakeKeys.
 		now := time.Now()
-		wake := e.wakeKeys(l.ID, now)
-		fresh, blocked := hookWakeTerms(len(wake), len(announced), noticesCount,
+		fresh, blocked := hookWakeTerms(len(fyis), len(announced), noticesCount,
 			waiting, e.somebodyIsWaiting(l.ID))
 		fresh, blocked = e.hookDeliveryCauses(l, event, now, fresh, blocked)
 		if e.deliverToModel(event, fresh, blocked, stopActive) {
@@ -422,28 +417,26 @@ func (e *Engine) HookPollFrom(
 			// the marking only on events that cannot deliver, which is what the
 			// probe for it used, so the probe passed while a spoofed Stop still
 			// worked.
-			digest := e.mailDigest(l.ID, agentMail, announced, modelNotices)
-			if err := e.recordHookFYIs(l, event, digest, fyis, now); err != nil {
+			view := hookPresentation{
+				text: e.mailDigest(l.ID, agentMail, announced, modelNotices), mail: fyis,
+				notices: noticeKeys, announcements: announceKeys, outcomes: outcomeThrough,
+			}
+			if err := e.presentHook(out, event, l, view, now); err != nil {
 				return core.Result{"error": err}
 			}
-			return e.deliverHookDigest(out, event, strict, l, digest,
-				wake, announceKeys, noticeKeys, outcomeThrough, now)
+			e.noteDeliveringHook(l, event, now)
+			return e.hookOutput(out, strict, event)
 		}
-		return e.deferredHookOutput(l, event, stopActive, strict)
+		return e.deferredHookOutput(l, event, strict)
 	})
 }
 
-func (e *Engine) deferredHookOutput(l *core.Agent, event string, stopActive, strict bool) core.Result {
-	out := core.Result{}
-	if cont := e.continuationReply(l, event, stopActive); cont != nil {
-		out["decision"], out["reason"] = cont["decision"], cont["reason"]
-	} else {
-		// Informational output is omitted from a strict response by hookOutput.
-		out["queued"] = "informational only: held for this agent's next activation " +
-			"rather than extending a finished turn"
-		out["agent"] = l.ID
-		e.socketIdleEvent(l, event)
+func (e *Engine) deferredHookOutput(l *core.Agent, event string, strict bool) core.Result {
+	out := core.Result{
+		"queued": "informational only: held for this agent's next activation rather than extending a finished turn",
+		"agent":  l.ID,
 	}
+	e.socketIdleEvent(l, event)
 	if event == "SessionStart" {
 		return e.passiveHookOutput(l, event, strict)
 	}
@@ -455,27 +448,6 @@ func (e *Engine) noteDeliveringHook(l *core.Agent, event string, now time.Time) 
 		delete(e.hookBoardTurns, l.ID)
 		e.noteSocketBusy(l, now) // this Stop blocked; the turn continues
 	}
-}
-
-func (e *Engine) deliverHookDigest(
-	out core.Result, event string, strict bool, l *core.Agent, digest string,
-	wake, announceKeys, noticeKeys []string,
-	through map[uint64]uint64, now time.Time,
-) core.Result {
-	e.markWoken(wake, now)
-	e.markAnnounced(announceKeys, now)
-	e.markNoticePresentation(noticeKeys, now)
-	addDelivery(out, event, digest)
-	if err := e.consumeOutcomes(l.ID, through, now); err != nil {
-		return core.Result{"error": err}
-	}
-	if err := e.consumePresentedContactNotices(l.ID, noticeKeys, now); err != nil {
-		return core.Result{"error": err}
-	}
-	e.markInformationalNoticesDelivered(event, l.ID, noticeKeys)
-	e.rememberRestartPresentation(l, wake, noticeKeys, announceKeys)
-	e.noteDeliveringHook(l, event, now)
-	return e.hookOutput(out, strict, event)
 }
 
 // AdoptSession attaches a harness session to an agent that has none.
@@ -585,16 +557,6 @@ func (e *Engine) mailLines(agent string, now time.Time, quote bool) []string {
 	return e.mailLinesFor(agent, now, quote, nil)
 }
 
-func (e *Engine) freshMailQuoted(agent string, now time.Time) []string {
-	budget := mailQuoteBudget
-	return e.freshMailQuotedBudget(agent, now, &budget)
-}
-
-func (e *Engine) freshMailQuotedBudget(agent string, now time.Time, budget *int) []string {
-	lines, _ := e.freshMailPresentation(agent, now, budget)
-	return lines
-}
-
 func (e *Engine) freshMailPresentation(agent string, now time.Time, budget *int) ([]string, []fyiPresentation) {
 	keys := e.wakeKeys(agent, now)
 	wanted := make(map[uint64]bool, len(keys))
@@ -620,7 +582,7 @@ func (e *Engine) mailLinesForBudget(agent string, now time.Time, wanted map[uint
 }
 
 func (e *Engine) mailPresentationForBudget(
-	agent string, now time.Time, wanted map[uint64]bool, budget *int,
+	agent string, _ time.Time, wanted map[uint64]bool, budget *int,
 ) ([]string, []fyiPresentation) {
 	var out []string
 	var shown []fyiPresentation
@@ -634,40 +596,35 @@ func (e *Engine) mailPresentationForBudget(
 		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
 			continue
 		}
-		line, complete := e.mailPresentationLine(m, now, budget)
+		line, complete := e.mailPresentationLine(m, budget)
 		out = append(out, line)
-		if m.Type == core.MsgNotify || m.Type == core.MsgHandoff {
-			shown = append(shown, fyiPresentation{serial: m.Serial, full: complete})
-		}
+		shown = append(shown, fyiPresentation{serial: m.Serial, full: complete})
 	}
 	return out, shown
 }
 
 // Questions and requests remain owed after presentation. A complete bounded
 // FYI presentation consumes it; shortened FYIs retain a read_mail pointer.
-func (e *Engine) mailPresentationLine(m *core.Message, now time.Time, budget *int) (string, bool) {
+func (e *Engine) mailPresentationLine(m *core.Message, budget *int) (string, bool) {
 	clears := fmt.Sprintf("ack(%d) closes it", m.Serial)
 	if m.Expecting() {
-		clears = fmt.Sprintf("respond(%d) closes it; the sender is waiting", m.Serial)
+		clears = fmt.Sprintf("respond(%d) records a reply", m.Serial)
 	} else if m.Type == core.MsgNotify {
 		clears = ""
 	}
-	waited := ""
-	if age := waitedFor(m.SentAt, now); age != "" {
-		waited = ", waiting " + age
-	}
+	relay := ""
 	if session := e.visibleClaudeRelaySession(m); session != "" {
 		// Presenting the whole notice consumes it, so the target goes with it.
-		waited += ", claude_relay_session " + session
+		relay = ", claude_relay_session " + session
 	}
 	// The quote budget is shared across the complete digest, not per message.
 	body, complete := e.quoteText(m.Serial, m.Body, budget)
 	if body != "" {
 		return fmt.Sprintf("#%d %s from %q%s: %s %s",
-			m.Serial, m.Type, e.agentName(m.From), waited, body, clears), complete
+			m.Serial, m.Type, e.agentName(m.From), relay, body, clears), complete
 	}
 	return fmt.Sprintf("#%d %s from %q%s: read it with read_mail(%d), %s",
-		m.Serial, m.Type, e.agentName(m.From), waited, m.Serial, clears), false
+		m.Serial, m.Type, e.agentName(m.From), relay, m.Serial, clears), false
 }
 
 // Inbox remains ledger/serial ordered. A wake is a separate, bounded
@@ -695,26 +652,12 @@ const mailQuoteBudget = 1600
 // digest and leave nine others pointing at themselves.
 const mailQuoteEach = 4000
 
-// dueAnnouncements lists unacknowledged announcements that are due for another
-// showing, WITHOUT recording that they were shown. markAnnounced does that.
-//
-// Throttled to AnnounceRetry. Without it the reminder rides EVERY hook the
-// harness fires, for a busy agent, every turn, and an announcement repeated
-// every turn is indistinguishable from a stuck loop. Repeating it is the point;
-// repeating it constantly destroys the signal that makes it worth reading.
-//
-// THE BUDGET THIS STOPPED SPENDING. It recorded the send here, and HookPoll
-// calls it long before deliverToModel decides whether this event may carry
-// anything. UserPromptSubmit never spends freshness; Stop with stop_hook_active never
-// delivers; WakeNone never delivers. Each of those still burned a retry, and
-// five spaced-out non-delivering polls exhaust the budget, after which the
-// sweep marks the announcement unacked and it drops out of the open-announcement
-// pull path having never once been shown to the agent. The same split the wake
-// path already needed, found in the same review, one function along.
-func (e *Engine) dueAnnouncements(agent string, now time.Time) (out []string, keys []string) {
+// An announcement is eligible until it has been presented. It remains
+// unacknowledged and readable until the agent acknowledges it.
+func (e *Engine) dueAnnouncements(agent string) (out []string, keys []string) {
 	for _, a := range e.state.Unacked(agent) {
 		key := agent + "\x00" + strconv.FormatUint(a.Serial, 10)
-		if last, ok := e.announceSent[key]; ok && now.Sub(last) < AnnounceRetry {
+		if e.hasPresentation(agent, "announcement:"+key) {
 			continue
 		}
 		// Same rule as pendingMail: an unauthenticated caller learns THAT
@@ -796,66 +739,41 @@ func hookDigestCounts(agent string, mail, announced, notices []string, updates i
 	return b.String()
 }
 
-// waiting summarises what this agent has not dealt with, in one line, or "".
-//
-// This is the delivery path of last resort, and on most harnesses it is the
-// only one. A lifecycle hook can push mail into a session, but only two
-// harnesses have hooks, only if the plugin is installed, only if it was loaded
-// before the session started, and only if the agent registered with the session
-// id the hook will quote. Every one of those is a real way to end up with an
-// agent that is told mail arrives by itself and never sees any: measured on
-// this machine, on an agent that had registered without a session id, whose
-// mail sat unread while `dibs doctor` reported hooks resolving perfectly.
-//
-// A tool RESULT is the one channel that always exists. The agent is already
-// paying for it, it needs no configuration, no plugin and no hook, and it
-// cannot be misrouted, because it goes back down the connection the caller
-// authenticated on. So every write an agent makes is a chance to say that
-// something is waiting, and it costs nothing on the overwhelmingly common path
-// where nothing is.
-//
-// Counts and corrective read calls, never content: the same rule pendingMail
-// follows. The reads are authenticated and return the real thing; a shortened
-// inbox update names its full parent read so the agent can actually clear it.
-func (e *Engine) waiting(agent string, now time.Time) string {
-	// ONE walk of the inbox, for both the count and the age.
-	//
-	// Inbox() scans every message on the board, allocates, and sorts. This
-	// function rides on every authenticated write, which is what makes it the
-	// most reliable delivery path here and also what makes a second scan
-	// expensive: splitting the age out into its own helper had it calling
-	// Inbox() again, doubling the cost of the hottest path in the daemon to
-	// re-derive something the first walk already had in hand.
-	mail, oldestMail := e.unreadAndOldest(agent)
-	// Deliberately NOT dueAnnouncements: that one RECORDS having shown the
-	// reminder, and throttles on that record. Calling it here would burn the
-	// hook path's retry budget on a line the agent may not be reading for
-	// announcements at all, and the two would then take turns going silent.
-	unacked := e.state.Unacked(agent)
-	announced, notices := len(unacked), e.outstandingUpdateCount(agent)
-	// Work the agent OWES is not news, so it is not in this line. It rode on
-	// every authenticated write, and in the 2026-10-18 fleet survey five
-	// agents named the same "35 owed requests ... oldest waiting 13 days" as
-	// the noise that buried their real mail: parked, approved lanes they could
-	// not close yet and had not forgotten. It is still everywhere it belongs:
-	// check_in and inbox list owed_work with each completion call, the board
-	// row carries owes, and an owed request counts as declared work, so a turn
-	// Dibs started is still continued over it at Stop.
-	if mail == 0 && announced == 0 && notices == 0 {
+// An unrelated authenticated write can mention unseen mailbox activity once.
+// Its count is a pointer, so it does not constitute presentation of an item.
+func (e *Engine) waiting(agent string) string {
+	row := e.state.Agents[agent]
+	var hints []string
+	mail, announcements := 0, 0
+	for _, m := range e.state.Inbox(agent) {
+		key := "mail:" + noticeKey(agent, m.Serial)
+		if m.State != core.MsgStatePending || e.messagePresented(agent, m) ||
+			e.hasPresentation(agent, "hint:"+key) {
+			continue
+		}
+		hints = append(hints, key)
+		mail++
+	}
+	for _, a := range e.state.Unacked(agent) {
+		key := "announcement:" + noticeKey(agent, a.Serial)
+		if !e.hasPresentation(agent, key) && !e.hasPresentation(agent, "hint:"+key) {
+			hints = append(hints, key)
+			announcements++
+		}
+	}
+	var notices []notice
+	for _, n := range e.takeNotices(agent) {
+		key := restartNoticeKey(agent, n)
+		if e.noticeDue(agent, n) && !e.hasPresentation(agent, "hint:"+key) {
+			hints = append(hints, key)
+			notices = append(notices, n)
+		}
+	}
+	if len(hints) == 0 || row == nil {
 		return ""
 	}
-	line := e.mailboxNewsText(agent)
-	if extra := waitingCounts(0, announced, notices); extra != "" {
-		if line != "" {
-			line += ", "
-		}
-		line += extra
-	}
-	line += ": " + waitingReadHint(mail, announced, e.takeNotices(agent))
-	if age := waitedFor(e.oldestWaiting(oldestMail, agent, unacked), now); age != "" {
-		line += " The oldest has been waiting " + age + "."
-	}
-	return line
+	e.markPresentation(row, "hint:", hints)
+	return waitingCounts(mail, announcements, len(notices)) + ": " + waitingReadHint(mail, announcements, notices)
 }
 
 // Point at the full envelope for outcomes and reviews: inbox may only quote a
@@ -918,32 +836,6 @@ var verdictWord = map[string]string{
 	"message.denied": "DENIED", "message.declined": "declined", "message.queued": "queued",
 }
 
-// verdictLines are the answers among an agent's outstanding updates, worded
-// as the Stop hook words them, with a finished request's deliverable: the
-// line the agent needs in order to act, where a count would read as noise.
-// Bounded, because this rides on every prompt.
-func (e *Engine) verdictLines(notices []notice) []string {
-	const most = 4
-	var lines []string
-	for _, n := range notices {
-		if verdictWord[n.Kind] == "" || n.Text == "" {
-			continue
-		}
-		line := n.Text
-		if n.ReadParent && n.Kind == "message.done" {
-			if m := e.state.Messages[n.Msg]; m != nil && m.Deliverable != "" {
-				line += ": delivered at " + boundedDeliverable(m.Deliverable)
-			}
-		}
-		if len(lines) == most {
-			lines = append(lines, "more answers are listed by read_mail on each request")
-			break
-		}
-		lines = append(lines, line)
-	}
-	return lines
-}
-
 // boundedDeliverable is the worker's own words, one line and at most 200
 // bytes of valid UTF-8.
 func boundedDeliverable(value string) string {
@@ -958,36 +850,11 @@ func boundedDeliverable(value string) string {
 	return value
 }
 
-// unreadAndOldest counts what is unread and when the earliest of it was sent,
-// in one pass, because the caller needs both and the walk is not cheap.
-func (e *Engine) unreadAndOldest(agent string) (int, time.Time) {
-	var n int
-	var oldest time.Time
-	for _, m := range e.state.Inbox(agent) {
-		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
-			continue
-		}
-		// An FYI a wake already ANNOUNCED has had its reminder (FYIs are read
-		// once, never nagged). Counting it here appended "43 announced FYIs
-		// awaiting presentation" to every send, declare and respond reply
-		// (agenxy-dev-0, gpt-agenxy-dev-1, 2026-10-21 survey). check_in and
-		// inbox still list them, first among seen mail.
-		if m.Type == core.MsgNotify && m.NotifyAnnouncedAt >= max(m.AdoptedAt, 1) {
-			continue
-		}
-		n++
-		if !m.SentAt.IsZero() && (oldest.IsZero() || m.SentAt.Before(oldest)) {
-			oldest = m.SentAt
-		}
-	}
-	return n, oldest
-}
-
 // waitingCounts is the "2 unread message(s), 1 update(s) to you" half.
 func waitingCounts(mail, announced, notices int) string {
 	var parts []string
 	if mail > 0 {
-		parts = append(parts, fmt.Sprintf("%d unread message(s)", mail))
+		parts = append(parts, fmt.Sprintf("%d new", mail))
 	}
 	if announced > 0 {
 		parts = append(parts, fmt.Sprintf("%d unacknowledged announcement(s)", announced))
@@ -998,66 +865,7 @@ func waitingCounts(mail, announced, notices int) string {
 	return strings.Join(parts, ", ")
 }
 
-// oldestWaiting is when the earliest thing this line reports actually arrived,
-// across ALL of the kinds it reports rather than just the mail.
-//
-// It used to be folded into waiting and read the inbox alone, so an
-// announcement-only or update-only nudge printed the same bytes on call one and
-// on call four hundred: exactly the habituation the age was added to cure, left
-// alive on two of the three sources. The line does not announce unread MAIL, it
-// announces what is waiting, so the age has to be the age of the oldest of
-// those, whichever kind it turns out to be.
-//
-// Found by a pre-release review that read the fix instead of the claim: the
-// changelog said both surfaces now carry the age of what is waiting, and the
-// code carried the age of one source in three.
-//
-// Takes the mail time and `unacked` rather than fetching either, because the
-// caller has already walked both and neither walk is cheap: Inbox scans every
-// message on the board and sorts, Unacked scans every announcement. Fetching
-// them here read better and made the line that rides on EVERY authenticated
-// write do all of that twice.
-func (e *Engine) oldestWaiting(
-	fromMail time.Time, agent string, unacked []*core.Announcement,
-) time.Time {
-	oldest := fromMail
-	older := func(t time.Time) {
-		if !t.IsZero() && (oldest.IsZero() || t.Before(oldest)) {
-			oldest = t
-		}
-	}
-	for _, a := range unacked {
-		older(a.MadeAt)
-	}
-	older(e.oldestNotice(agent))
-	return oldest
-}
-
-// waitedFor renders how long the oldest unread thing has sat, or "" if it has
-// not sat long enough to be worth saying.
-//
-// THIS IS THE ESCALATION, and it is the whole point of the line.
-//
-// The nudge above is delivered on every authenticated write, which makes it the
-// most reliable channel in the product: no hook, no plugin, no session id, and
-// it cannot be misrouted. It worked perfectly and an agent ignored it anyway,
-// forty times in one session, because it said exactly the same words on call 40
-// as on call 1. A sentence that never changes stops being read: the eye learns
-// its shape and skips it, which is habituation and not disobedience. The
-// project already knew this about the OTHER channel and wrote it down: "an
-// unread notify never escalates, the digest line is identical at one unread and
-// at twenty, so an agent in a loop habituates within a few turns".
-//
-// An age fixes it without shouting, and does it two ways at once. It is a FACT
-// the agent can weigh, which a repeated imperative is not: five minutes and two
-// hours call for different responses and the old line could not tell them
-// apart. And it is different text every time, so there is no fixed shape to
-// learn.
-//
-// Under the floor it says nothing. Mail that has been waiting ninety seconds is
-// not a problem, and an age on it would spend the novelty of a changing
-// sentence on the case that does not need one, which is how this line went
-// blind in the first place.
+// waitedFor formats elapsed time for views that include an age.
 func waitedFor(oldest, now time.Time) string {
 	if oldest.IsZero() {
 		return ""
@@ -1279,7 +1087,7 @@ func (e *Engine) somebodyIsWaiting(agent string) bool {
 		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
 			continue
 		}
-		if m.Expecting() || m.Type == core.MsgHandoff {
+		if !e.messagePresented(agent, m) && (m.Expecting() || m.Type == core.MsgHandoff) {
 			return true
 		}
 	}
@@ -1312,10 +1120,9 @@ type wakeState struct {
 // judgement the digest explicitly grants it, and re-waking it every turn would
 // be taking that back.
 //
-// Work somebody is BLOCKED on is the exception, and comes back on the same
-// retry an unacknowledged announcement uses. A question with nobody answering
-// is not a decision, it is a peer waiting, and the whole point of a deadline is
-// that somebody notices before it expires.
+// A question or request is no exception once the agent has seen it: Dibs is a
+// messenger, and following up is the agent's own business. Only one that was
+// offered without proof that it was seen is tried again. See messagePresented.
 func (e *Engine) freshForWake(agent string, now time.Time) bool {
 	keys := e.wakeKeys(agent, now)
 	e.markWoken(keys, now)
@@ -1346,15 +1153,15 @@ func (e *Engine) wakeKeys(agent string, now time.Time) []string {
 		}
 		key := agent + "\x00" + strconv.FormatUint(m.Serial, 10)
 		live[key] = true
-		if e.notifyPresented(agent, m) {
-			continue // raw delivered FYIs stay readable, without buying another turn
+		if e.messagePresented(agent, m) {
+			continue
 		}
 		last, seen := e.wokeFor[key]
 		switch {
 		case !seen:
 			// Never announced to this agent: this is the arrival.
 		case m.Expecting() && now.Sub(last) >= AnnounceRetry:
-			// Somebody is still blocked, and the deadline is still running.
+			// Offered, with no proof that the agent ever saw it.
 		default:
 			continue
 		}
@@ -1566,13 +1373,4 @@ func unresolvedSession(hint, event string) core.Result {
 	return core.Result{"hookSpecificOutput": map[string]any{
 		"hookEventName": hookEvent(event), "additionalContext": hint,
 	}}
-}
-
-// markAnnounced records that these announcements were shown, and spends one
-// retry each. Called only where a digest was really delivered.
-func (e *Engine) markAnnounced(keys []string, now time.Time) {
-	for _, k := range keys {
-		e.announceSent[k] = now
-		e.announceTries[k]++
-	}
 }

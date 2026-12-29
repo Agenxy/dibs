@@ -18,8 +18,8 @@ type socketBatchMember struct {
 }
 
 // All authenticated participants share one mail-first body budget and one
-// newest-request-first outcome selection. Only the exact quoted participant
-// prefix can be consumed by the existing session's new-turn receipt.
+// newest-request-first outcome selection. The returned keys describe the
+// transport write, without advancing any mailbox's read or presentation state.
 func (e *Engine) socketBatchPresentation(
 	agents []*core.Agent, now time.Time,
 ) ([]string, map[string]socketOffer) {
@@ -31,24 +31,23 @@ func (e *Engine) socketBatchPresentation(
 		if !e.socketCanPresent(a, now) {
 			continue
 		}
-		announced, announcementKeys := e.socketAnnouncements(a.ID, now)
+		announced, announcementKeys := e.socketAnnouncements(a.ID)
 		offer := socketOffer{
-			canConfirm: e.socketLifecycle(a, now) == "idle",
-			mail:       e.unwrittenSocketKeys("mail:", e.wakeKeys(a.ID, now)), announcements: announcementKeys,
-			notices: e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(a.ID, now)),
+			mail: e.unwrittenSocketKeys("mail:", e.wakeKeys(a.ID, now)), announcements: announcementKeys,
+			notices: e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(a.ID)),
 		}
 		for _, key := range offer.notices {
 			wanted[key] = true
 		}
 		mail, fyis := e.socketMailPresentation(a.ID, now, offer.mail, &budget)
-		offer.fyis = fyis
+		offer.mail = presentedMailKeys(a.ID, fyis)
 		members = append(members, socketBatchMember{
 			agent: a, mail: mail, announced: announced, offer: offer,
 		})
 		groups = append(groups, e.outcomeGroups(a.ID)...)
 	}
 	selectSocketNoticeKeys(groups, wanted)
-	updates, prefixes := e.presentGroupedOutcomes(groups, &budget, wanted)
+	updates, _ := e.presentGroupedOutcomes(groups, &budget, wanted)
 	var texts []string
 	presented := map[string]socketOffer{}
 	for _, member := range members {
@@ -61,15 +60,14 @@ func (e *Engine) socketBatchPresentation(
 		}
 		// Every authenticated participant owns the shared reservation, even
 		// the requester whose own mailbox currently has no presentation. Its
-		// write receipt must settle/release the batch; only quoted prefixes
-		// are readable through the separately recorded outcome map.
-		member.offer.outcomes = prefixes[a.ID]
+		// write receipt must settle/release the batch.
 		member.offer.notices = selectedSocketNoticeKeys(member.offer.notices, wanted)
 		presented[a.ID] = member.offer
 		if text == "" {
 			continue
 		}
-		texts = append(texts, text)
+		status := e.mailboxPendingStatus(a.ID, member.offer.mail, member.offer.announcements, member.offer.notices)
+		texts = append(texts, status.AppendTo(text))
 	}
 	return texts, presented
 }
@@ -91,8 +89,8 @@ func (e *Engine) socketMailPresentation(
 	return e.mailPresentationForBudget(agent, now, wanted, budget)
 }
 
-func (e *Engine) socketAnnouncements(agent string, now time.Time) ([]string, []string) {
-	lines, keys := e.dueAnnouncements(agent, now)
+func (e *Engine) socketAnnouncements(agent string) ([]string, []string) {
+	lines, keys := e.dueAnnouncements(agent)
 	var out, selected []string
 	for i, key := range keys {
 		if !e.socketWritten["announcement:"+key] {

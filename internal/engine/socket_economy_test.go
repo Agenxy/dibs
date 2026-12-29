@@ -350,8 +350,11 @@ func TestSocketEconomyDaemonFailureKeepsOneRetryAndNoFalseTurn(t *testing.T) {
 	if err != nil || r["offers"] != uint64(2) || r["failures"] != 2 {
 		t.Fatalf("original failed write must get exactly one failed retry: %v %v", r, err)
 	}
-	// Lifecycle labels cannot reset this original item's two-attempt cap.
-	f.hook(t, "UserPromptSubmit", false)
+	// Establish busy without presenting the pending message. The subsequent
+	// Stop must still take the fallback, with the socket retry cap unchanged.
+	if _, err := f.e.SpaceRead(f.ctx, f.token, "missing-space", 1); err == nil {
+		t.Fatal("setup: nonexistent space unexpectedly existed")
+	}
 	f.hook(t, "Stop", true)
 	<-time.After(1100 * time.Millisecond)
 	r, err = f.e.query(f.ctx, func() core.Result {

@@ -14,7 +14,7 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
-func TestInlineSocketReceiptAfterOutcomePurged(t *testing.T) {
+func TestSocketThenPromptKeepsSurvivingOutcomeUnread(t *testing.T) {
 	led := &retentionLedger{}
 	e := New(core.NewState("retention", core.DefaultLimits()), led, deadProber{})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -78,32 +78,26 @@ func TestInlineSocketReceiptAfterOutcomePurged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.HookPoll(ctx, "lead-session", "UserPromptSubmit", "", false, false); err != nil {
-		t.Fatal(err)
+	prompt, err := e.HookPoll(ctx, "lead-session", "UserPromptSubmit", "", false, false)
+	if err != nil || !strings.Contains(fmtResult(prompt), fmt.Sprintf("APPROVED your request (msg %d)", survivor)) ||
+		strings.Contains(fmtResult(prompt), "surviving approval") {
+		t.Fatalf("prompt did not reference the surviving outcome without its body: %v / %v", prompt, err)
 	}
 	if _, err := e.query(ctx, func() core.Result {
 		if e.state.Messages[parent] != nil || len(e.socketOffers) != 0 {
-			t.Error("late confirmation resurrected mail or retained a settled offer")
+			t.Error("prompt resurrected mail or retained the old transport reservation")
 		}
-		m := e.state.Messages[survivor]
-		if m.OutcomeReadAt != m.LatestOutcomeSerial() {
-			t.Error("surviving fully quoted outcome was not durably read")
+		if e.state.Messages[survivor].OutcomeReadAt != 0 {
+			t.Error("a prompt reference recorded the surviving body as read")
 		}
-		reads := 0
 		for _, record := range led.records[records:] {
 			var op core.Op
 			if err := json.Unmarshal(record.op, &op); err != nil {
 				return core.Result{"error": err}
 			}
 			if op.Kind == core.OpOutcomeRead {
-				reads++
-				if op.MsgSerial != survivor || op.OutcomeThroughSerial != m.OutcomeReadAt {
-					t.Error("late receipt recorded a phantom or unquoted read")
-				}
+				t.Error("prompt reference ledgered an outcome read")
 			}
-		}
-		if reads != 1 {
-			t.Errorf("late receipt recorded %d reads, want the one surviving quote", reads)
 		}
 		return nil
 	}); err != nil {

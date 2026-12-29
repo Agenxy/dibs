@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/procinfo"
 )
 
 // Regression enters at fixture(), then invokes the unchanged production
@@ -41,6 +43,7 @@ type fixtureMaintenanceProbe struct {
 	control string
 	trace   string
 	gitDirs []string
+	writers []procinfo.Process
 }
 
 func probeFixtureMaintenance(t *testing.T, strategy, target string, enabled bool) {
@@ -122,6 +125,7 @@ func probeFixtureMaintenance(t *testing.T, strategy, target string, enabled bool
 		return true
 	}, "real post-detach GC hook")
 	pid, process := realGitWriter(t, report.Parent)
+	p.writers = observeFixtureGitWriters(t, pid)
 	if err := syscall.Kill(pid, 0); err != nil {
 		t.Fatalf("reported real writer is not alive after command returned: %v", err)
 	}
@@ -240,6 +244,37 @@ func realGitWriter(t *testing.T, pid int) (int, string) {
 	return 0, ""
 }
 
+// The native hook is still holding the pack/prune process. Capture that
+// incarnation and its Git ancestors before releasing it. The hook's immediate
+// parent can be a shell that exits as soon as the hook returns.
+func observeFixtureGitWriters(t *testing.T, pid int) []procinfo.Process {
+	t.Helper()
+	var writers []procinfo.Process
+	for pid > 1 {
+		row, err := procinfo.Inspect(pid)
+		if err != nil {
+			t.Fatalf("cannot inspect the fixture Git writer chain: %v", err)
+		}
+		args, err := procinfo.Command(pid)
+		if err != nil {
+			t.Fatalf("cannot read the fixture Git writer command: %v", err)
+		}
+		if len(args) == 0 {
+			t.Fatal("fixture Git writer chain has an empty command")
+		}
+		name := filepath.Base(args[0])
+		if name != "git" && !strings.HasPrefix(name, "git-") {
+			break
+		}
+		writers = append(writers, row)
+		pid = row.PPID
+	}
+	if len(writers) == 0 {
+		t.Fatal("fixture has no observed Git writer to wait for")
+	}
+	return writers
+}
+
 func (p fixtureMaintenanceProbe) reports(t *testing.T) []fixtureGCReport {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(p.control, "hook-*.json"))
@@ -294,8 +329,19 @@ func (p fixtureMaintenanceProbe) finish(t *testing.T) {
 				return false
 			}
 		}
+		// Git can have removed its lockfiles and reaped the shell while
+		// pack-objects, repack and the detached maintenance parent still run.
+		for _, writer := range p.writers {
+			live, err := procinfo.SameProcess(writer)
+			if err != nil {
+				t.Fatalf("cannot observe Git writer %d exiting: %v", writer.PID, err)
+			}
+			if live {
+				return false
+			}
+		}
 		return true
-	}, "real Git to release locks and reap every gated hook's parent before TempDir cleanup")
+	}, "the observed Git writer processes to exit and release their locks before TempDir cleanup")
 }
 
 // The race measured on hosted Linux: complete events from the returned
