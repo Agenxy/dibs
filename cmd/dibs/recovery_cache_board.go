@@ -41,7 +41,8 @@ func readRecoveryBoardStatus(dir, name string) (recoveryBoardStatus, error) {
 			return status, err
 		}
 		return status, &recoveryBoardIdentityError{
-			cause: "the private board credential is unsafe; repair its permissions before retirement"}
+			cause: "the private board credential is unsafe; repair its permissions before retirement",
+		}
 	}
 	req.Header.Set("X-Dibs-Local", secret)
 	response, err := daemonClientIn(dir, 2*time.Second).Do(req)
@@ -51,7 +52,8 @@ func readRecoveryBoardStatus(dir, name string) (recoveryBoardStatus, error) {
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusUnauthorized {
 		return status, &recoveryBoardIdentityError{
-			cause: "the local board refused authenticated access; repair that refusal before retirement"}
+			cause: "the local board refused authenticated access; repair that refusal before retirement",
+		}
 	}
 	if response.StatusCode != http.StatusOK {
 		return status, fmt.Errorf("board status unavailable (HTTP%d); start or upgrade this local board", response.StatusCode)
@@ -65,11 +67,13 @@ func readRecoveryBoardStatus(dir, name string) (recoveryBoardStatus, error) {
 	node, err := localtransport.ReadPrivateSingleFile(filepath.Join(dir, "node_id"))
 	if err != nil {
 		return status, &recoveryBoardIdentityError{
-			cause: "the local profile has no safe board identity; select the intended local DIBS_DIR"}
+			cause: "the local profile has no safe board identity; select the intended local DIBS_DIR",
+		}
 	}
 	if status.Node == "" || status.Node != strings.TrimSpace(string(node)) {
 		return status, &recoveryBoardIdentityError{
-			cause: "the replying board does not match this local profile; nothing was retired"}
+			cause: "the replying board does not match this local profile; nothing was retired",
+		}
 	}
 	return status, nil
 }

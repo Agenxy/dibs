@@ -19,8 +19,8 @@ const recoveryOldBridgeWarning = "A bridge older than this version does not know
 	"and could register a second seat for this name."
 
 type recoveryCacheOptions struct {
-	retire, restore string
-	offline, json   bool
+	retire, restore, name string
+	offline, json         bool
 }
 
 type recoveryCacheReceipt struct {
@@ -39,6 +39,8 @@ type recoveryCacheReceipt struct {
 	OlderBridgeWarning string              `json:"older_bridge_warning"`
 	OlderBridges       *int                `json:"older_bridges"`
 	BoardUnavailable   bool                `json:"board_unavailable,omitempty"`
+	CopySHA256         string              `json:"copy_sha256,omitempty"`
+	CopyIdentity       string              `json:"copy_identity,omitempty"`
 }
 
 func recoveryCacheCmd(args []string) error {
@@ -46,14 +48,16 @@ func recoveryCacheCmd(args []string) error {
 	var o recoveryCacheOptions
 	fs.StringVar(&o.retire, "retire", "", "early-retire untracked scopes for this exact registered name")
 	fs.StringVar(&o.restore, "restore", "", "add missing original rows from this private recovery copy; refuse conflicts")
+	fs.StringVar(&o.name, "name", "", "exact retired registered name to restore; required with --restore")
 	fs.BoolVar(&o.offline, "allow-board-unavailable", false,
 		"explicitly allow retirement when the local board cannot answer; never override an open seat")
 	fs.BoolVar(&o.json, "json", false, jsonHelp)
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || o.retire != "" && o.restore != "" || o.offline && o.retire == "" {
-		return errors.New("usage: dibs recovery-cache [--retire NAME | --restore PRIVATE_COPY] " +
+	if fs.NArg() != 0 || o.retire != "" && o.restore != "" || o.offline && o.retire == "" ||
+		(o.restore != "") != (o.name != "") {
+		return errors.New("usage: dibs recovery-cache [--retire NAME | --restore PRIVATE_COPY --name NAME] " +
 			"[--allow-board-unavailable] [--json]")
 	}
 	return adminOnly("recovery-cache", func() error { return runRecoveryCache(o) })
@@ -77,7 +81,7 @@ func runRecoveryCache(o recoveryCacheOptions) error {
 	case o.retire != "":
 		receipt, err = retireRecoveryCache(dir, path, o)
 	case o.restore != "":
-		receipt, err = restoreRecoveryCache(dir, path, o.restore)
+		receipt, err = restoreRecoveryCache(dir, path, o.restore, o.name)
 	default:
 		receipt, err = reportRecoveryCache(dir, path)
 	}
@@ -105,6 +109,11 @@ func printRecoveryCache(r recoveryCacheReceipt) error {
 	if r.BoardUnavailable {
 		fmt.Println("The board could not answer; its absence was explicitly overridden.")
 	}
+	if r.CopyIdentity == "marker-verified" {
+		fmt.Println("Recovery-copy hash verified against this name's retirement marker.")
+	} else if r.CopyIdentity == "not-recorded" {
+		fmt.Println("This copy's hash is not recorded by this name's marker; private copy selected explicitly.")
+	}
 	if r.Backup != "" {
 		fmt.Printf("Private recovery copy (never deleted automatically): %s\nRestore by adding missing rows only: %s\n",
 			r.Backup, r.RestoreCommand)
@@ -114,7 +123,7 @@ func printRecoveryCache(r recoveryCacheReceipt) error {
 			"Implicit access changes for those scopes.\n", r.RemovedRows, r.RemovedScopes, r.RetainedValues)
 	}
 	if r.AddedRows > 0 {
-		fmt.Printf("Restored %d missing original rows; every intervening row and retirement marker stays.\n", r.AddedRows)
+		fmt.Printf("Restored %d missing retired-name rows; every unrelated/intervening row and marker stays.\n", r.AddedRows)
 	}
 	return nil
 }

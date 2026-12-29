@@ -147,7 +147,7 @@ setup:
 human/admin (interactive terminal; the god-view needs the admin password):
   dibs recovery-cache    inspect private recovery counts; explicitly retire one closed name's
                            untracked scopes, or add missing rows from its private recovery copy
-                           (--retire NAME, --restore PRIVATE_COPY; local human/admin only)
+                           (--retire NAME, --restore PRIVATE_COPY --name NAME; local human/admin only)
   dibs messages           ALL mail, decrypted: prompts admin password
   dibs web                open the board: one-time link, unlocked with Touch ID
                            where the machine has it (--password to type one instead)

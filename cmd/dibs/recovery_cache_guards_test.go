@@ -13,8 +13,10 @@ import (
 )
 
 func TestRecoveryCacheDocumentRejectsEveryNonStringAndDuplicate(t *testing.T) {
-	for _, raw := range []string{`null`, `[]`, `{"a":null}`, `{"a":4}`, `{"a":{}}`,
-		`{"a":"one","a":"two"}`, `{"a":"one"} {}`, `{"a":"one"`} {
+	for _, raw := range []string{
+		`null`, `[]`, `{"a":null}`, `{"a":4}`, `{"a":{}}`,
+		`{"a":"one","a":"two"}`, `{"a":"one"} {}`, `{"a":"one"`,
+	} {
 		t.Run(raw, func(t *testing.T) {
 			if err := walkRecoveryDocument(strings.NewReader(raw), func(string, string) {}); err == nil {
 				t.Error("damaged recovery document was accepted as replacement authority")
@@ -107,7 +109,7 @@ func TestRecoveryCacheCLIRestoreRefusesLinkedCopies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out, err := f.run(t, "--restore", link, "--json"); err == nil {
+		if out, err := f.run(t, "--restore", link, "--name", "fixture-old", "--json"); err == nil {
 			t.Fatalf("linked private copy accepted: %s", out)
 		}
 		after, err := os.ReadFile(path)
