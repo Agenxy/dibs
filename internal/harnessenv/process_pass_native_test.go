@@ -301,28 +301,19 @@ func nativeAppProcessTree(t *testing.T, name string, extra []string, nested bool
 	case <-ctx.Done():
 		t.Fatal("setup app child did not become ready")
 	}
-	rows, err := procinfo.Snapshot(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var bridgeRow, parentRow procinfo.Process
-	for _, row := range rows {
-		if row.PID == bridgePID {
-			bridgeRow = row
-		}
-		if row.PID == parent.Process.Pid {
-			parentRow = row
-		}
-	}
+	// Read only the processes the fixture started. The full process table is
+	// part of the product observation under test, not a prerequisite for
+	// knowing that these children actually started under this parent.
+	bridgeRow := inspectFixtureProcess(t, bridgePID)
+	parentRow := inspectFixtureProcess(t, parent.Process.Pid)
 	if nested {
-		for _, row := range rows {
-			if row.PID == bridgeRow.PPID && row.PPID == parentRow.PID {
-				parentRow = row
-				break
-			}
+		runtime := inspectFixtureProcess(t, bridgeRow.PPID)
+		if runtime.PPID != parentRow.PID {
+			t.Fatal("setup inner runtime is not a child of the outer executor")
 		}
+		parentRow = runtime
 	}
-	if bridgeRow.PID == 0 || parentRow.PID == 0 || bridgeRow.PPID != parentRow.PID {
+	if bridgeRow.PPID != parentRow.PID {
 		t.Fatal("setup actual parent/child relation missing")
 	}
 	t.Cleanup(func() {
@@ -333,6 +324,15 @@ func nativeAppProcessTree(t *testing.T, name string, extra []string, nested bool
 		}
 	})
 	return bridgeRow, parentRow
+}
+
+func inspectFixtureProcess(t *testing.T, pid int) procinfo.Process {
+	t.Helper()
+	row, err := procinfo.Inspect(pid)
+	if err != nil {
+		t.Fatalf("setup: inspect fixture process %d: %v", pid, err)
+	}
+	return row
 }
 
 func TestNativeAppProcessHelper(t *testing.T) {
