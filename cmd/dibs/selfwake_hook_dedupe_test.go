@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ import (
 
 // Real listen -> additive capability -> refresh -> session socket -> receipt.
 // A test that calls SocketOfferFor by hand cannot prove the bridge uses it.
-func TestSelfWakeAndStopSharePresentationAfterActualTurnActivity(t *testing.T) {
+func TestSelfWakeAndStopSharePresentationAfterStartingHook(t *testing.T) {
 	sock := sockPath(t)
 	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", sock)
 	fixtureSelfWakeIdentity(t, sock)
@@ -82,8 +83,8 @@ func TestSelfWakeAndStopSharePresentationAfterActualTurnActivity(t *testing.T) {
 	if len(wire) != 2 || !strings.Contains(strings.Join(wire, "\n"), "selfwake-dedupe-marker") {
 		t.Fatalf("setup: no actual socket delivery: %v", wire)
 	}
-	// A real authenticated read is turn evidence, but does not read mail or
-	// deliver a hook digest. Even if it races the receipt, both facts must win.
+	// A session that holds peer messages makes authenticated calls too, so this
+	// read must not credit the socket notice, even when it races the receipt.
 	if _, err := eng.SpaceRead(ctx, "tok-worker", "missing-space", 1); err == nil {
 		t.Fatal("setup: space unexpectedly exists")
 	}
@@ -95,11 +96,18 @@ func TestSelfWakeAndStopSharePresentationAfterActualTurnActivity(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	prompt, err := eng.HookPoll(ctx, streamSession(), "UserPromptSubmit", "", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref := fmt.Sprintf("#%d", mail["msg_serial"]); !strings.Contains(fmt.Sprint(prompt), ref) {
+		t.Fatalf("the starting hook did not name the question %s that may still be held: %v", ref, prompt)
+	}
 	got, err := eng.HookPoll(ctx, streamSession(), "Stop", "", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got["reason"] != nil {
-		t.Fatalf("the self-waker delivered this question and the model took a turn; Stop repeated it: %v", got)
+		t.Fatalf("the starting hook already showed this question; Stop repeated it: %v", got)
 	}
 }
