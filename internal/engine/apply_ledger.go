@@ -137,8 +137,6 @@ func (e *Engine) applyAndLedgerWithReceipt(
 		e.noteHumanCleanup(evs)
 		e.resolveContactsAfter(evs, now)
 		e.resolveChangedDiagnosedBindings(bindings, now)
-		e.observeStalledWorkEvents(evs, now)
-		e.observeAcceptedDebtEvents(evs, now)
 		e.observeLinkEvents(evs)
 	}
 	if op.Kind == core.OpPutBlob {

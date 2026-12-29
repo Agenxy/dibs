@@ -13,10 +13,6 @@ func (e *Engine) prepareMailboxPage(op *core.Op, actor *core.Agent, now time.Tim
 	if op.Kind != core.OpAckBoard || !op.MailboxPage || actor == nil {
 		return nil, nil
 	}
-	if op.MailboxCursor == "" {
-		e.observeStalledWork(now, actor.ID, "")
-		e.observeAcceptedDebtCheckpoint(actor, now)
-	}
 	p, err := e.mailboxPage(actor, op.MailboxCursor, op.MailboxLimit, true, now)
 	if err != nil {
 		return nil, err
