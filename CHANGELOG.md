@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Bridge-managed Claude sessions can open the Dibs board and act from its panel without exposing the saved credential in the tool result.
+
 ## [0.0.57] - 2026-12-29
 
 ### Changed
