@@ -59,10 +59,10 @@ func TestAnAnnouncementIsPresentedOnceAndStillNeedsAnAck(t *testing.T) {
 			fresh := publish("new announcement after restart")
 			reason := stopReason(t, e, "worker")
 			items, status, _ := strings.Cut(reason, "\nPending: ")
-			wantStatus := fmt.Sprintf("2 unacknowledged announcements (#%d, #%d).", old, fresh)
+			wantStatus := fmt.Sprintf("1 unacknowledged announcement (#%d).", old)
 			if !strings.Contains(items, fmt.Sprintf("#%d ", fresh)) ||
 				strings.Contains(items, fmt.Sprintf("#%d ", old)) || status != wantStatus {
-				t.Fatalf("only the new announcement should be shown, with both in status: %q", reason)
+				t.Fatalf("the new announcement should be shown with only the old one in status: %q", reason)
 			}
 		})
 	}

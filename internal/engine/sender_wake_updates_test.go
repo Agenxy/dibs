@@ -168,16 +168,9 @@ func (f *acceptedContactFixture) requireQueuedUpdates(t *testing.T, want int) {
 	}
 }
 
-// A WAKE IS PLANNED UNDER THE WAKERS LOCK, AND ITS DIGEST READS SENDER UPDATES.
-//
-// buildWakePlan holds e.wakers.mu and asks socketNotice for the digest, which
-// presents the sender's queued-wake updates. The mailbox-poll advice checks
-// the accepted-contact fence, and that check took e.wakers.mu itself: a
-// sync.Mutex is not reentrant, so the first wake planned for a sender with an
-// aged queued wake parked the writer loop forever. Every Dibs call then timed
-// out while the daemon sat at zero CPU. This enters where production does,
-// with the lock held, and fails by timeout instead of hanging the suite.
-func TestWakeDigestUnderTheWakersLockReadsMailboxPollAdvice(t *testing.T) {
+// Keep the former lock-regression exercise on the shared report projection.
+// A new wake omits this routine report, while an explicit pull still reads it.
+func TestWakeDigestOmitsMailboxPollAdviceKeptInExplicitPull(t *testing.T) {
 	f := newAcceptedContactFixture(t)
 	id, _ := f.send(t, core.MsgNotify, 1)
 	ask, _ := f.send(t, core.MsgRequest, 2)
@@ -205,33 +198,10 @@ func TestWakeDigestUnderTheWakersLockReadsMailboxPollAdvice(t *testing.T) {
 	if len(items) != 1 || items[0]["serial"] != ask {
 		t.Fatalf("setup: checkpoint must leave the notify unread: %v", items)
 	}
-	done := make(chan string, 1)
-	go func() {
-		_, _ = f.e.query(f.ctx, func() core.Result {
-			f.e.wakers.mu.Lock()
-			defer f.e.wakers.mu.Unlock()
-			done <- f.e.socketNotice(f.e.state.Agents["sender"], "worker", core.MsgNotify)
-			return nil
-		})
-	}()
-	select {
-	case digest := <-done:
-		if !strings.Contains(digest, "next inbox poll (last poll ") {
-			t.Fatalf("setup: the digest never reached the mailbox-poll advice: %q", digest)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("planning a wake under the wakers lock deadlocked the writer")
-	}
+	checkWakeAndExplicitSenderReport(t, f, "next inbox poll (last poll ")
 }
 
-// THE SAME LOCK, THROUGH THE OTHER BRANCH OF THE SAME LINE.
-//
-// Without a recent mailbox poll the queued-wake line carries the age of the
-// recipient's open tool call instead, and v0.0.49 read that through a helper
-// that takes e.wakers.mu. The first Claude agent woken while its message sat
-// behind a running ChatGPT turn stopped the board two minutes after the
-// install. The fixture has an open call, so the digest has to reach the note.
-func TestWakeDigestUnderTheWakersLockReadsToolWaitAdvice(t *testing.T) {
+func TestWakeDigestOmitsToolWaitAdviceKeptInExplicitPull(t *testing.T) {
 	now := time.Now().UTC()
 	started, called := now.Add(-2*time.Hour), now.Add(-40*time.Minute)
 	prior := wakeAppLifetimeProbe.Load()
@@ -248,21 +218,30 @@ func TestWakeDigestUnderTheWakersLockReadsToolWaitAdvice(t *testing.T) {
 	}
 	waitOpenToolRollout(t, f, turn)
 	f.requireQueuedUpdates(t, 1)
-	done := make(chan string, 1)
+	checkWakeAndExplicitSenderReport(t, f, "its current tool call has been open since "+wakeTime(called))
+}
+
+func checkWakeAndExplicitSenderReport(t *testing.T, f *acceptedContactFixture, advice string) {
+	t.Helper()
+	const incoming = "new inbound test message"
+	f.senderWakeOp(t, &core.Op{Kind: core.OpSendMessage, Token: f.worker, To: "sender", MsgType: core.MsgNotify, Body: incoming})
+	done := make(chan [2]string, 1)
 	go func() {
 		_, _ = f.e.query(f.ctx, func() core.Result {
 			f.e.wakers.mu.Lock()
 			defer f.e.wakers.mu.Unlock()
-			done <- f.e.socketNotice(f.e.state.Agents["sender"], "worker", core.MsgNotify)
+			digest := f.e.socketNotice(f.e.state.Agents["sender"], "worker", core.MsgNotify)
+			pull := strings.Join(f.e.pendingNotices("sender"), "\n")
+			done <- [2]string{digest, pull}
 			return nil
 		})
 	}()
 	select {
-	case digest := <-done:
-		if !strings.Contains(digest, "its current tool call has been open since "+wakeTime(called)) {
-			t.Fatalf("setup: the digest never reached the tool-wait advice: %q", digest)
+	case got := <-done:
+		if !strings.Contains(got[0], incoming) || strings.Contains(got[0], advice) || !strings.Contains(got[1], advice) {
+			t.Fatalf("wake should carry new mail only; explicit view should retain %q: %q / %q", advice, got[0], got[1])
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("planning a wake under the wakers lock deadlocked the writer")
+		t.Fatal("rendering the wake or reading its sender report under the wakers lock deadlocked the writer")
 	}
 }
