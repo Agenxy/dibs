@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -193,7 +194,24 @@ func (s wakeDigestSource) confirmNative() bool {
 	if json.NewDecoder(resp.Body).Decode(&reply) != nil {
 		return false
 	}
-	return reply.Result.OK || reply.Error != nil && reply.Error.Code == -32601
+	// An old daemon can still serve the ordinary primary route, which owns
+	// this exact session without companion authority. Missing support is NOT
+	// confirmation for a logically scoped extra or replacement mailbox.
+	return reply.Result.OK || reply.Error != nil && reply.Error.Code == -32601 && s.native.logical == s.session
+}
+
+func (st *inboxStream) confirmNativeRoute() bool {
+	if st.source.confirmNative() {
+		st.nativeRefused = false
+		return true
+	}
+	if !st.nativeRefused {
+		slog.Warn("native mailbox delivery is unconfirmed; no self-wake claim will be held",
+			"agent", st.key, "hint", "extra and replacement mailboxes need a daemon with native companion support; "+
+				"otherwise verify this bridge's native principal, selected board and saved credential")
+		st.nativeRefused = true
+	}
+	return false
 }
 
 func (iw *inboxWatcher) nativeCurrent() bool {

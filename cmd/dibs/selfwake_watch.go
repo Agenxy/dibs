@@ -106,15 +106,16 @@ type inboxStream struct {
 	// captured when it opened. The daemon withholds the inbox from a stream
 	// whose agent has moved elsewhere, so a stream outliving its session is
 	// an open connection that can never wake anybody. See startFor.
-	session    string
-	cancel     context.CancelFunc
-	claim      string // identifies this bridge route across reconnects
-	attempted  uint64 // original event already spent its first attempt
-	since      uint64 // the serial of the last notification seen: a reconnect resumes from it
-	refresh    bool   // daemon advertised non-consuming refresh; carried on upgrade
-	source     wakeDigestSource
-	connection string
-	released   bool // prevents enqueue after explicit release
+	session       string
+	cancel        context.CancelFunc
+	claim         string // identifies this bridge route across reconnects
+	attempted     uint64 // original event already spent its first attempt
+	since         uint64 // the serial of the last notification seen: a reconnect resumes from it
+	refresh       bool   // daemon advertised non-consuming refresh; carried on upgrade
+	source        wakeDigestSource
+	connection    string
+	released      bool // prevents enqueue after explicit release
+	nativeRefused bool // log a persistent native confirmation refusal once per stream
 }
 
 // sharedWaker is the one route to this session's socket, made on first
@@ -375,7 +376,7 @@ func (iw *inboxWatcher) run(
 func (iw *inboxWatcher) stream(
 	ctx context.Context, client *http.Client, url, secret string, st *inboxStream, waker *selfWaker,
 ) {
-	if !st.source.confirmNative() {
+	if !st.confirmNativeRoute() {
 		return
 	}
 	ctx = fenceBackgroundCredential(ctx, st.token)

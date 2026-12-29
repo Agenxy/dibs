@@ -71,6 +71,11 @@ delivery exists.
 The send receipt must not claim an available bridge route when its standing
 cannot deliver. Older bridges retain their old behavior, except that a new
 daemon refuses their mismatched claims and gives an honest receipt.
+Conversely, a new bridge requires an affirmative private confirmation for a
+companion: an older daemon's missing-method reply permits only the ordinary
+logical-equals-physical primary route. Refusal opens no suppression claim and
+logs an actionable diagnostic once per affected stream; reconnecting never
+retains a claim from the old connection.
 
 ## Focused proof boundaries
 
