@@ -21,7 +21,7 @@ func TestDoctorReportsScopedRecoveryCachePressure(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const warnAt = scopedNonceWriteBudget * 3 / 4
+	const warnAt = 40_000_000 // explicit early-retirement diagnostic threshold, decimal MB.
 	for _, tc := range []struct {
 		name string
 		size int64

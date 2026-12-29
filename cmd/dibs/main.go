@@ -145,6 +145,9 @@ setup:
                            signature checked, before doing the move)
 
 human/admin (interactive terminal; the god-view needs the admin password):
+  dibs recovery-cache    inspect private recovery counts; explicitly retire one closed name's
+                           untracked scopes, or add missing rows from its private recovery copy
+                           (--retire NAME, --restore PRIVATE_COPY; local human/admin only)
   dibs messages           ALL mail, decrypted: prompts admin password
   dibs web                open the board: one-time link, unlocked with Touch ID
                            where the machine has it (--password to type one instead)
@@ -235,6 +238,8 @@ func cliMain() {
 		err = fingerprintCmd(os.Args[2:])
 	case "backup":
 		err = backupCmd(os.Args[2:])
+	case "recovery-cache":
+		err = recoveryCacheCmd(os.Args[2:])
 	case "doctor":
 		err = doctor(os.Args[2:])
 	case "desktop-approvals":
@@ -402,7 +407,7 @@ func parseFlagsUsage(fs *flag.FlagSet, args []string, synopsis string) error {
 var commands = []string{
 	"register", "send",
 	"put", "get",
-	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor", "backup",
+	"await", "probe", "watch", "monitor", "board", "log", "verify", "doctor", "backup", "recovery-cache",
 	"codex-hooks", "codex-plugin", "calibrate", "version", "help", "man", "completion", "configure", "messages",
 	"web", "admin", "invite", "host", "service", "link",
 	"desktop-approvals", "antigravity-plugin",

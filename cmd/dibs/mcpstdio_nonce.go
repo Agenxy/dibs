@@ -202,6 +202,12 @@ func writeNonces(path string, all map[string]string) error {
 	if scoped && len(b) > nonceStoreWriteLimit {
 		return fmt.Errorf("%w (%d bytes)", errScopedNonceWriteBudget, nonceStoreWriteLimit)
 	}
+	return writeNonceDocument(path, b, scoped)
+}
+
+// Publish already prepared bytes without any row-policy change. Explicit
+// retirement/undo cannot run ordinary compaction over unrelated scopes.
+func writeNonceDocument(path string, b []byte, scoped bool) error {
 	// 0600: this is a credential. The directory is the daemon's own, already
 	// holding the local secret and the ledger key.
 	tmp, err := createNonceTemp(filepath.Dir(path), scoped)

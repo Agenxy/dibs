@@ -136,6 +136,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /help", s.help)
 	mux.HandleFunc("GET /events", s.sse)
 	mux.HandleFunc("GET /api/board", s.apiBoard)
+	mux.HandleFunc("GET /api/recovery-cache-status", s.apiRecoveryCacheStatus)
 	mux.HandleFunc("GET /api/agent-credentials", s.apiCredentialInventory)
 	mux.HandleFunc("GET /api/admin/agent-credentials", s.apiCredentialInventory)
 	mux.HandleFunc("GET /api/traffic", s.apiTraffic)
