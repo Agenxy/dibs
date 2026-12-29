@@ -101,6 +101,9 @@ func (iw *inboxWatcher) offerNoticeFor(captured string, retry bool) (string, fun
 		return text, nil, err
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].key < sources[j].key })
+	if err := iw.settleRetainedOffers(sources, retry); err != nil {
+		return "", nil, err
+	}
 	if batch && len(sources) > 0 {
 		return iw.batchSocketOffer(sources, retry)
 	}
@@ -150,6 +153,10 @@ func (iw *inboxWatcher) offerSources(sources []wakeDigestSource, retry bool) (st
 }
 
 func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool) (string, func(bool), error) {
+	// Any qualified companion in the cohort needs a verified native request
+	// context. A genuine child's unqualified stream may sort first, but cannot
+	// become the transport anchor and strip that authority from its peers.
+	sources = nativeAnchoredSources(sources)
 	var tokens []string
 	for _, source := range sources {
 		if source.session == sources[0].session {
@@ -181,9 +188,23 @@ func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool)
 	return text, finish, err
 }
 
+func nativeAnchoredSources(sources []wakeDigestSource) []wakeDigestSource {
+	for i, source := range sources {
+		if source.native != nil {
+			sources[0], sources[i] = sources[i], sources[0]
+			break
+		}
+	}
+	return sources
+}
+
 func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error) {
-	if s.native != nil && !s.native.current(s.client) {
+	switch s.native.standing(s.client) {
+	case nativeRevoked:
 		return "", "", nil
+	case nativeUnknown:
+		return "", "", errWakeIdentityUnknown
+	case nativeCurrent:
 	}
 	meta := map[string]any{"com.dibs/token": s.token, mcp.SessionMetaKey: s.session}
 	for k, v := range extra {
@@ -197,11 +218,15 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 	defer cancel()
 	resp, err := s.request(ctx, body)
 	if err != nil {
-		return "", "", err
+		return "", "", s.unavailableRefresh(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("wake digest read: HTTP %d", resp.StatusCode)
+		err := fmt.Errorf("wake digest read: HTTP %d", resp.StatusCode)
+		if resp.StatusCode >= http.StatusInternalServerError {
+			err = s.unavailableRefresh(err)
+		}
+		return "", "", err
 	}
 	var reply struct {
 		Result *struct {
@@ -219,7 +244,7 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 		} `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
-		return "", "", err
+		return "", "", s.unavailableRefresh(err)
 	}
 	if reply.Error != nil {
 		// A credential the board revoked no longer owns a notice. Do not
@@ -243,6 +268,44 @@ func (s wakeDigestSource) readOffer(extra map[string]any) (string, string, error
 	}
 	id, _ := reply.Result.Meta[mcp.SocketOfferIDMetaKey].(string)
 	return reply.Result.Contents[0].Text, id, nil
+}
+
+func (s wakeDigestSource) unavailableRefresh(err error) error {
+	if s.native != nil {
+		// No socket write was attempted. A transient daemon/authority read
+		// failure must retain the arrival, not spend its failed-write retry.
+		return fmt.Errorf("%w: %v", errWakeIdentityUnknown, err)
+	}
+	return err
+}
+
+// An identity read may become unknown after an offer was reserved but before
+// its negative settlement could authenticate. Once readable again, settle
+// that exact retained offer before asking for another; otherwise its in-flight
+// reservation can look like an empty digest and spend the surviving event.
+func (iw *inboxWatcher) settleRetainedOffers(sources []wakeDigestSource, retry bool) error {
+	for _, source := range sources {
+		iw.mu.Lock()
+		id := iw.failedOffers[source.key]
+		iw.mu.Unlock()
+		if id == "" {
+			continue
+		}
+		_, _, err := source.readOffer(map[string]any{
+			mcp.SocketOfferMetaKey: true, mcp.SocketOfferIDMetaKey: id, mcp.SocketWrittenMetaKey: false,
+		})
+		if err != nil {
+			return err
+		}
+		if !retry {
+			iw.mu.Lock()
+			if iw.failedOffers[source.key] == id {
+				delete(iw.failedOffers, source.key)
+			}
+			iw.mu.Unlock()
+		}
+	}
+	return nil
 }
 
 // Follow a board moved underneath a long-lived bridge, without caching a new

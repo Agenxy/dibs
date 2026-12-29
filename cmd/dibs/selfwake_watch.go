@@ -433,7 +433,11 @@ type streamFrame struct {
 // the DECISION in a function of its own also makes it testable without a
 // server, which the loop around it is not.
 func (iw *inboxWatcher) onFrame(st *inboxStream, msg streamFrame, waker *selfWaker) bool {
-	if !iw.nativeCurrent() {
+	_ = iw.nativeCurrent() // prune positive revocations; unknown still queues the original arrival
+	iw.mu.Lock()
+	current := !st.released && iw.streams[st.key] == st
+	iw.mu.Unlock()
+	if !current {
 		return false
 	}
 	// The acknowledgement is not mail. Only an actual resource update means

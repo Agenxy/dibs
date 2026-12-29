@@ -118,13 +118,15 @@ type selfWaker struct {
 	// receipt reports a write, not acceptance; later turn activity confirms it.
 	offerFn      func(notice string) (string, func(bool), error)
 	retryOfferFn func(notice string) (string, func(bool), error)
-	currentFn    func() bool
+	currentFn    func() error
 	fenceFn      func() func() bool
 }
 
 var errWakeEmpty = errors.New("the fresh wake digest is empty")
 
 var errWakeCohortChanged = errors.New("the owned mailbox cohort changed before the socket write")
+
+var errWakeIdentityUnknown = errors.New("the native identity cannot be confirmed right now")
 
 // send performs this waker's write: the session socket, or a test's stand-in.
 func (w *selfWaker) send(notice string) error {
@@ -177,7 +179,12 @@ func (w *selfWaker) checkCurrent(fence func() bool) error {
 	if w.session != "" && w.session != streamSession() {
 		return errWakeEmpty
 	}
-	if w.currentFn != nil && !w.currentFn() || fence != nil && !fence() {
+	if w.currentFn != nil {
+		if err := w.currentFn(); err != nil {
+			return err
+		}
+	}
+	if fence != nil && !fence() {
 		return errWakeCohortChanged
 	}
 	return nil
@@ -276,7 +283,7 @@ func (w *selfWaker) wake(notice string) error {
 	w.mu.Unlock()
 	recordWakePending(false, "")
 	err := w.send(notice)
-	if errors.Is(err, errWakeCohortChanged) {
+	if wakeNeedsRebuild(err) {
 		return err // no write attempted: the batch owner rebuilds its surviving arrivals
 	}
 	if errors.Is(err, errWakeEmpty) {
@@ -316,7 +323,7 @@ func (w *selfWaker) retryFailed(notice string, version uint64) {
 		offer = w.offerFn
 	}
 	err := w.sendUsing(notice, offer) // authenticated original-cause fence
-	if errors.Is(err, errWakeCohortChanged) {
+	if wakeNeedsRebuild(err) {
 		// A membership change is not a second failed write. Keep this same
 		// original-cause retry, using the existing timer, until its cohort is
 		// stable enough to attempt a write or the cause is no longer owed.
@@ -334,6 +341,10 @@ func (w *selfWaker) retryFailed(notice string, version uint64) {
 	w.mu.Lock()
 	w.last = time.Now()
 	w.mu.Unlock()
+}
+
+func wakeNeedsRebuild(err error) bool {
+	return errors.Is(err, errWakeCohortChanged) || errors.Is(err, errWakeIdentityUnknown)
 }
 
 func (w *selfWaker) rebuildFailedCohort(notice string, version uint64) {

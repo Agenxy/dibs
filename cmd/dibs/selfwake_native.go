@@ -16,11 +16,12 @@ import (
 )
 
 type nativeMailboxProof struct {
-	route             bridgeCredentialRoute
-	physical, logical string
-	agent, token      string
-	pid               int
-	started           string
+	route                            bridgeCredentialRoute
+	physical, logical                string
+	agent, token                     string
+	pid                              int
+	started                          string
+	retainedBoard, retainedAuthority string
 }
 
 type nativeMailboxHandoff struct {
@@ -37,8 +38,9 @@ func recordNativeWakeStream(key string, proof *nativeMailboxProof) {
 	liveWake.mu.Lock()
 	defer liveWake.mu.Unlock()
 	if st := liveWake.streams[key]; st != nil {
+		board, authority := proof.boardAuthority()
 		st.Native = &nativeMailboxHandoff{
-			Board: proof.route.board, Authority: proof.route.activation(),
+			Board: board, Authority: authority,
 			Physical: proof.physical, Logical: proof.logical, Agent: proof.agent, PID: proof.pid, Started: proof.started,
 		}
 	}
@@ -48,18 +50,17 @@ func (iw *inboxWatcher) restoreNativeMailbox(bootstraps []*bridgeBootstrap, clie
 	if len(bootstraps) == 0 || bootstraps[0] == nil || carried.Native == nil {
 		return
 	}
-	b := bootstraps[0]
 	h := carried.Native
-	where, err := credentialRouteFor(b.route)
-	if err != nil || h == nil || h.Board != where.board || h.Authority != where.activation() ||
-		h.Agent != carried.Key || h.PID != os.Getpid() || h.Started != bridgeStarted() {
+	if h.Board == "" || h.Authority == "" || h.Agent != carried.Key ||
+		h.PID != os.Getpid() || h.Started != bridgeStarted() {
 		return
 	}
 	proof := &nativeMailboxProof{
-		route: where, physical: h.Physical, logical: h.Logical,
+		physical: h.Physical, logical: h.Logical,
 		agent: h.Agent, token: carried.Token, pid: h.PID, started: h.Started,
+		retainedBoard: h.Board, retainedAuthority: h.Authority,
 	}
-	if !proof.current(client) {
+	if proof.standing(client) == nativeRevoked {
 		return
 	}
 	iw.mu.Lock()
@@ -71,26 +72,7 @@ func (iw *inboxWatcher) restoreNativeMailbox(bootstraps []*bridgeBootstrap, clie
 }
 
 func (p *nativeMailboxProof) current(client *http.Client) bool {
-	if p == nil {
-		return true
-	}
-	if p.pid != os.Getpid() || p.started != bridgeStarted() || nativeClaudeSession() != "claude:"+p.physical ||
-		!ownPrincipalLane(p.route.profile.dir, p.physical) {
-		return false
-	}
-	transport, ok := client.Transport.(*bridgeDirectoryTransport)
-	if !ok {
-		return false
-	}
-	where, err := credentialRouteFor(transport.route)
-	if err != nil || where != p.route {
-		return false
-	}
-	record, err := p.route.store("claude:" + p.physical).read()
-	if err != nil {
-		return false
-	}
-	return sameBridgeCredential(record.Token, p.token) || record.Explicit[fmtNonceDigest(p.token)] == p.agent
+	return p.standing(client) == nativeCurrent
 }
 
 // Qualify from the completed native lifecycle, never from caller metadata or
@@ -158,7 +140,7 @@ func (iw *inboxWatcher) retainedNativeReply(call *bridgeCredentialCall, reply []
 		renew = iw.streams[old.agent]
 	}
 	iw.mu.Unlock()
-	if old == nil || renew == nil || old.route != call.route || old.physical != call.session ||
+	if old == nil || renew == nil || !old.matchesRoute(call.route) || old.physical != call.session ||
 		!old.current(renew.source.client) {
 		return nativeMailboxObservation{}
 	}
@@ -214,25 +196,36 @@ func (st *inboxStream) confirmNativeRoute() bool {
 	return false
 }
 
-func (iw *inboxWatcher) nativeCurrent() bool {
+func (iw *inboxWatcher) nativeCurrent() error {
 	iw.mu.Lock()
 	var sources []wakeDigestSource
 	for _, st := range iw.streams {
 		sources = append(sources, st.source)
 	}
 	iw.mu.Unlock()
+	changed, unknown := false, false
 	for _, s := range sources {
-		if s.native != nil && !s.native.current(s.client) {
+		switch s.native.standing(s.client) {
+		case nativeUnknown:
+			unknown = true
+		case nativeRevoked:
 			iw.mu.Lock()
 			if st := iw.streams[s.key]; st != nil && st.source.native == s.native {
 				delete(iw.native, st.token)
 				iw.stopSource(st)
 			}
 			iw.mu.Unlock()
-			return false
+			changed = true
+		case nativeCurrent:
 		}
 	}
-	return true
+	if changed {
+		return errWakeCohortChanged
+	}
+	if unknown {
+		return errWakeIdentityUnknown
+	}
+	return nil
 }
 
 // A local release or credential replacement during the HTTP refresh must

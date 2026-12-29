@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"crypto/subtle"
 	"strconv"
 	"time"
 
@@ -135,7 +136,9 @@ func (e *Engine) admitSelfWakeBinding(
 		return nil, bridge, false
 	}
 	if logical == "" {
-		return row, bridge, row.SessionIsCurrent(session)
+		peer, _ := ctx.Value(selfWakePeerKey{}).(string)
+		owner := e.selfWakeOwners[e.HostID()+"\x00"+session]
+		return row, bridge, row.SessionIsCurrent(session) && (owner == "" || peer == owner)
 	}
 	hold, confirmed := e.nativeMailboxHolds[token]
 	if !confirmed || claim == "" || bridge.Session != session || bridge.Process == "" {
@@ -193,8 +196,11 @@ func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, 
 }
 
 func (e *Engine) selfWakeCredentialCurrent(b selfWakeBinding) bool {
-	row := e.credentialAgent(b.token)
-	if row == nil || row.Retired() || row.ID != b.agent || row.CreatedSerial != b.created ||
+	// This is a retained observation, not a caller presenting a credential.
+	// Counting it as contact lets unrelated board operations prevent recovery.
+	row := e.state.Agents[b.agent]
+	if row == nil || row.Retired() || b.token == "" ||
+		subtle.ConstantTimeCompare([]byte(row.Token), []byte(b.token)) != 1 || row.CreatedSerial != b.created ||
 		row.CredentialGeneration != b.generation || row.CurrentSession != b.current || row.SessionID != b.primary {
 		return false
 	}
@@ -205,7 +211,7 @@ func (e *Engine) selfWakeBindingCurrent(b selfWakeBinding) bool {
 	if !e.selfWakeCredentialCurrent(b) {
 		return false
 	}
-	row := e.credentialAgent(b.token)
+	row := e.state.Agents[b.agent]
 	if b.logical == "" {
 		if owner := e.selfWakeOwners[e.HostID()+"\x00"+b.physical]; owner != "" && b.peer != owner {
 			return false
@@ -220,6 +226,7 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 	if b, ok := e.selfWakeBindings[key]; ok {
 		delete(e.selfWakeBindings, key)
 		b.release()
+		e.dropUnusedNativeHold(b.token)
 		if b.logical != "" {
 			for _, other := range e.selfWakeBindings {
 				if other.logical != "" && other.physical == b.physical && other.bridge == b.bridge {
@@ -232,6 +239,15 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 			}
 		}
 	}
+}
+
+func (e *Engine) dropUnusedNativeHold(token string) {
+	for _, b := range e.selfWakeBindings {
+		if b.token == token {
+			return
+		}
+	}
+	delete(e.nativeMailboxHolds, token)
 }
 
 func (e *Engine) dropNamedSelfWakeBindings(agent, session, claim string) {
@@ -317,22 +333,32 @@ func (e *Engine) unqueuedCompanionCause(agents []*core.Agent, session string, no
 }
 
 // SelfWakeStanding is the subscription's own claim, not another bridge's route.
-func (e *Engine) SelfWakeStanding(ctx context.Context, token, session, claim, logical string) (live, held bool) {
+func (e *Engine) SelfWakeStanding(
+	ctx context.Context, token, session, claim, logical string, selfWakes bool,
+) (live, held bool) {
 	_, _ = e.query(ctx, func() core.Result {
 		e.pruneSelfWakeBindings()
-		live, held = e.state.StreamStanding(token, session)
-		if logical == "" || !live {
+		if !selfWakes {
+			live, held = e.state.StreamStanding(token, session)
 			return nil
 		}
-		held = false
-		row := e.credentialAgent(token)
 		bridge, _ := ctx.Value(nativeSocketBridgeKey{}).(NativeSocketBridge)
+		peer, _ := ctx.Value(selfWakePeerKey{}).(string)
 		for _, b := range e.selfWakeBindings {
-			if b.agent == row.ID && b.token == token && b.physical == session && b.claim == claim &&
-				b.logical == logical && b.bridge == bridge.Process && bridge.Session == session {
-				held = true
+			if b.token != token || b.physical != session || b.claim != claim || b.logical != logical {
+				continue
 			}
+			live = e.selfWakeCredentialCurrent(b)
+			if logical == "" {
+				held = live && b.peer == peer
+			} else {
+				held = live && b.bridge == bridge.Process && bridge.Session == session
+			}
+			return nil
 		}
+		// Losing socket standing does not release the separately authenticated
+		// inbox/recovery watch. Its own connection still has to close explicitly.
+		live, _ = e.state.StreamStanding(token, session)
 		return nil
 	})
 	return live, held

@@ -4,7 +4,6 @@
 package main
 
 import (
-	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -61,7 +60,7 @@ func (iw *inboxWatcher) flushWakeBatch(waker *selfWaker) {
 		}
 	}
 	if err := waker.wake(strings.Join(lines, "\n")); err != nil {
-		if errors.Is(err, errWakeCohortChanged) {
+		if wakeNeedsRebuild(err) {
 			iw.requeueWakeBatch(batch)
 		}
 		slog.Debug("could not put a batched notice into this session; keeping its cursor", "err", err)

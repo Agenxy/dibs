@@ -48,9 +48,23 @@ can retain qualification only for the same process incarnation and unchanged
 authority/custody; an older handoff cannot implicitly gain it. Source-watch
 release also removes buffered/carried eligibility; recovery's independent
 contact and full idle-window rules remain unchanged.
+Internal rechecks use the recorded agent ID, token, incarnation and generation
+without counting as new credential contact. Closing the last route drops its
+daemon-side native hold; unrelated board activity cannot renew the recovery
+clock of a released source. Ordinary authenticated requests still count.
+
+Retained identity evidence has three outcomes: current, revoked or unknown.
+An unreadable or incomplete sidecar, lane, board authority or credential store
+permits no write but preserves the stream, cursor and original arrival. The
+existing batch/reconnect timers retry after evidence becomes readable, without
+a new event or registration; only a positive ownership/authority contradiction
+revokes qualification. A retained negative offer is settled before another
+refresh, so an un-settled reservation cannot silently spend the arrival.
 
 Each stream, digest and offer authenticates its own mailbox. The one socket
 writer uses the verified physical host/session as the cohort reservation key.
+Its request anchor is a qualified native member even if an unqualified child
+sorts earlier; the anchor still grants no token another mailbox's text.
 Refresh, write-boundary fencing and offer settlement exclude revoked members;
 bounded notices name the mailboxes they actually contain. Neither one token nor
 one primary hook grants another mailbox's text. A local release during refresh
@@ -76,6 +90,10 @@ companion: an older daemon's missing-method reply permits only the ordinary
 logical-equals-physical primary route. Refusal opens no suppression claim and
 logs an actionable diagnostic once per affected stream; reconnecting never
 retains a claim from the old connection.
+An older primary subscription must also retain its own admitted physical-owner
+claim to receive delivery; a valid token and current core session alone cannot
+keep it writing beside a new native owner. Its separate inbox/recovery watch
+still requires explicit closure.
 
 ## Focused proof boundaries
 

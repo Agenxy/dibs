@@ -1865,6 +1865,12 @@ physical host/session batch. Moves, rotation, recreation, stream end, native
 takeover and source-watch release revoke stale associations. A still-live
 qualified bridge re-confirms after daemon restart without registering or
 starting a model turn. Old bridges do not gain this capability implicitly.
+Rechecks of retained bindings are passive and do not renew credential-contact
+recovery windows; closing the final stream drops the corresponding native hold.
+Unknown local evidence permits no write, but retains the stream, cursor and
+arrival for the existing batch/reconnect retry. Only positive contradictory
+evidence revokes qualification. A primary stream also needs its own admitted
+physical-writer claim: a current core token/session does not override takeover.
 
 Hooks remain primary-only. New unwritten actionable companion items are not
 covered by an earlier busy primary notice, and primary-turn evidence cannot
