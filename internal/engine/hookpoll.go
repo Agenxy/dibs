@@ -369,7 +369,7 @@ func (e *Engine) HookPollFrom(
 		// director, promoted from a queue, evicted. Silent until now: an agent
 		// told "awaiting_director" had no way to learn the wait had ended.
 		notices := e.pendingNotices(l.ID)
-		modelNotices, noticeKeys, outcomeThrough := e.dueNoticeLinesBudget(l.ID, time.Now(), &quoteBudget)
+		modelNotices, noticeKeys, outcomeThrough := e.dueNoticeLinesBudget(l.ID, &quoteBudget)
 		if len(mail) == 0 && len(announced) == 0 && len(notices) == 0 {
 			return e.quietHookOutput(l, event, strict)
 		}
@@ -391,7 +391,7 @@ func (e *Engine) HookPollFrom(
 		// Counted separately and added to both terms, so it survives the switch
 		// and reaches an `urgent` operator too: an answer you are blocked on is
 		// the definition of urgent.
-		waiting := e.dueBlockingNotices(l.ID, time.Now())
+		waiting := e.dueBlockingNotices(l.ID)
 		// Computed, not consumed. The wake is only spent below, if this event
 		// is one that can actually carry it. See wakeKeys.
 		now := time.Now()
@@ -423,6 +423,11 @@ func (e *Engine) HookPollFrom(
 			// probe for it used, so the probe passed while a spoofed Stop still
 			// worked.
 			digest := e.mailDigest(l.ID, agentMail, announced, modelNotices)
+			status := e.mailboxPendingStatus(l.ID, wake, announceKeys, noticeKeys)
+			if event == "SessionStart" {
+				status = e.mailboxPendingStatus(l.ID)
+			}
+			digest = status.AppendTo(digest)
 			if err := e.recordHookFYIs(l, event, digest, fyis, now); err != nil {
 				return core.Result{"error": err}
 			}

@@ -13,20 +13,29 @@ import (
 
 func (e *Engine) outstandingUpdateCount(agent string) int {
 	n := 0
+	e.eachOutstandingUpdate(agent, func(uint64) { n++ })
+	return n
+}
+
+func (e *Engine) eachOutstandingUpdate(agent string, visit func(uint64)) {
 	for _, g := range e.outcomeGroups(agent) {
-		n += len(g.units)
+		for _, u := range g.units {
+			visit(u.serial)
+		}
 	}
 	groups := map[senderWakeTurnGroup]bool{}
 	for _, notice := range e.takeNotices(agent) {
 		if group, grouped := notice.senderWakeTurnGroup(); grouped {
-			groups[group] = true
+			if !groups[group] {
+				visit(notice.Serial)
+				groups[group] = true
+			}
 			continue
 		}
 		if !notice.ReadParent {
-			n++
+			visit(notice.Serial)
 		}
 	}
-	return n + len(groups)
 }
 
 // Natural hooks show only items that have not already been presented.
@@ -98,7 +107,14 @@ func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message) []fy
 
 func (e *Engine) passiveHookOutput(l *core.Agent, event string, strict bool) core.Result {
 	out := core.Result{"agent": l.ID, "queued": "passive recovery at a natural activation; wake freshness is unchanged"}
-	if digest := e.passiveMailboxDigest(l, time.Now()); digest != "" {
+	var digest string
+	if event == "SessionStart" {
+		status := e.mailboxPendingStatus(l.ID)
+		digest = status.AppendTo(e.passiveMailboxDigest(l, time.Now()))
+	} else {
+		digest = e.passiveMailboxDigest(l, time.Now())
+	}
+	if digest != "" {
 		addDelivery(out, event, digest)
 	}
 	return e.hookOutput(out, strict, event)

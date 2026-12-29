@@ -35,7 +35,7 @@ func (e *Engine) socketBatchPresentation(
 		offer := socketOffer{
 			canConfirm: e.socketLifecycle(a, now) == "idle",
 			mail:       e.unwrittenSocketKeys("mail:", e.wakeKeys(a.ID, now)), announcements: announcementKeys,
-			notices: e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(a.ID, now)),
+			notices: e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(a.ID)),
 		}
 		for _, key := range offer.notices {
 			wanted[key] = true
@@ -69,7 +69,8 @@ func (e *Engine) socketBatchPresentation(
 		if text == "" {
 			continue
 		}
-		texts = append(texts, text)
+		status := e.mailboxPendingStatus(a.ID, member.offer.mail, member.offer.announcements, member.offer.notices)
+		texts = append(texts, status.AppendTo(text))
 	}
 	return texts, presented
 }

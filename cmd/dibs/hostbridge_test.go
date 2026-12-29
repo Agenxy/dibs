@@ -249,6 +249,13 @@ func TestTheBridgeRunsItsOwnCommandWithTheHubsSubstitutions(t *testing.T) {
 	if got := rec.runs[1]; got[2] != wakeexec.Compose("question") || strings.Contains(strings.Join(got, " "), "rm -rf") {
 		t.Errorf("the hub's sentence reached the command: %q", got)
 	}
+	req.Pending = &wakeexec.PendingStatus{Questions: wakeexec.PendingItems{Count: 2, Serials: [3]uint64{7, 9}}}
+	if ok, _ := b.execute(req); !ok {
+		t.Fatal("a wake with typed status did not run")
+	}
+	if got, want := rec.runs[2][2], wakeexec.Compose("question")+"\nPending: 2 unanswered questions (#7, #9)."; got != want {
+		t.Errorf("bridge command notice = %q, want %q", got, want)
+	}
 	// Refusals, each with its reason: another host, a harness this machine
 	// cannot start, no thread to resume.
 	for name, bad := range map[string]engine.WakeRequest{
@@ -260,7 +267,7 @@ func TestTheBridgeRunsItsOwnCommandWithTheHubsSubstitutions(t *testing.T) {
 			t.Errorf("%s: execute = %v %q, want a refusal with a reason", name, ok, detail)
 		}
 	}
-	if len(rec.runs) != 2 {
+	if len(rec.runs) != 3 {
 		t.Errorf("a refused request ran a command: %d runs", len(rec.runs))
 	}
 	rec.ok = false

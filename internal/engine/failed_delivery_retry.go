@@ -26,7 +26,7 @@ func (e *Engine) deliveryKeysAt(agent string, now time.Time) []string {
 	for _, key := range e.wakeKeys(agent, now) {
 		keys = append(keys, "mail:"+key)
 	}
-	for _, key := range e.dueNoticeKeys(agent, now) {
+	for _, key := range e.dueNoticeKeys(agent) {
 		keys = append(keys, "notice:"+key)
 	}
 	_, announcements := e.dueAnnouncements(agent)

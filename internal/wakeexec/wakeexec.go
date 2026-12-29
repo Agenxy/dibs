@@ -96,6 +96,7 @@ type Fields struct {
 	From    string
 	MsgType string
 	Message string
+	Pending *PendingStatus
 }
 
 // Apply substitutes the fields into a copy of argv.

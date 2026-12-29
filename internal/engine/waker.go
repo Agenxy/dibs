@@ -1064,31 +1064,11 @@ func (e *Engine) buildWakePlan(
 		Agent:   l.ID,
 		From:    from,
 		MsgType: kind,
-		// Deliberately NOT the body. A wake says that mail exists; the agent
-		// reads it over the authenticated channel with its own token. Putting
-		// the text in an argv would hand a message's contents to whatever the
-		// operator's command does with it, and mail is encrypted at rest for
-		// exactly the opposite reason.
-		// Phrased as an INSTRUCTION, never as a fact with a shelf life.
-		//
-		// "You have mail" can be false by the time it lands. A wake may be
-		// queued durably and delivered minutes later, and another activation
-		// may have read the mail in between; a resumed thread then wakes, finds
-		// an empty inbox, and reasonably reports the wake as spurious. That
-		// happened during this feature's own testing and cost a peer an
-		// activation working out whether Dibs was lying to it.
-		//
-		// "Check" is true whenever it arrives.
-		//
-		// AND IT IS NO LONGER AN IMPERATIVE AT ALL. It said "Dibs: check the
-		// board." The reasoning that produced that sentence was about what a
-		// wake must not do: not steer, not name tools in order, not promise
-		// mail that a durable wake might outlive. All of it holds and none of
-		// it required an order. A fact does the same job: what arrived, from
-		// whom, for which agent. The operator asked three times across two
-		// weeks what "check the board" was for, and the answer was nothing.
-		Message: wakeexec.Compose(kind),
+		// The command may carry the event and numeric status on argv.
+		// Bodies and sender text belong on authenticated transports only.
+		Pending: e.mailboxPendingStatus(l.ID, []string{noticeKey(l.ID, ev.Serial)}),
 	}
+	f.Message = f.Pending.AppendTo(wakeexec.Compose(kind))
 	var mailArrival uint64
 	if ev.Type == "message.sent" {
 		mailArrival = ev.Serial
@@ -1119,7 +1099,7 @@ func (e *Engine) buildWakePlan(
 			request: WakeRequest{
 				NoNavigation: binding != 0 || archivedApp(l), AntigravityBinding: binding,
 				Host: host, Agent: l.ID, Harness: wakeHarness(l), Thread: f.Thread,
-				CWD: cwdOf(l), From: f.From, MsgType: f.MsgType, Notice: f.Message,
+				CWD: cwdOf(l), From: f.From, MsgType: f.MsgType, Notice: wakeexec.Compose(kind), Pending: f.Pending,
 				Surface: surfaceOf(l),
 			},
 		}, true
@@ -1732,38 +1712,17 @@ func (e *Engine) socketNotice(l *core.Agent, from, kind string) string {
 // currentWakeDigest is a non-consuming snapshot. Empty means nothing is owed,
 // not an invitation to reconstruct the event that used to be waiting.
 func (e *Engine) currentWakeDigest(l *core.Agent) string {
-	return e.wakeDigest(l, true)
-}
-
-func (e *Engine) wakeDigest(l *core.Agent, fresh bool) string {
-	text, _, _ := e.wakePresentation(l, fresh)
-	return text
-}
-
-func (e *Engine) wakePresentation(l *core.Agent, fresh bool) (string, map[uint64]uint64, []string) {
 	now := time.Now()
-	// ALL THREE, which is the bug this replaced. It passed mail and nil'd
-	// announcements and notices, so a wake triggered by an agent update or an
-	// unacknowledged announcement found nothing to quote and fell back to the
-	// fixed sentence. That is how "Dibs: check the board." went on arriving
-	// after two releases that were supposed to have ended it, and the
-	// operator's screenshot showed it landing beside a notice that carried
-	// the whole message: same board, same second, one route saying nothing
-	// and the other saying everything. The hook path had passed all three
-	// since it was written; only this one did not.
 	budget := mailQuoteBudget
-	var mail []string
-	if fresh {
-		mail = e.freshMailQuotedBudget(l.ID, now, &budget)
-	} else {
-		mail = e.mailLinesForBudget(l.ID, now, nil, &budget)
+	mail, fyis := e.freshMailPresentation(l.ID, now, &budget)
+	announced, announcementKeys := e.dueAnnouncements(l.ID)
+	notices, noticeKeys, _ := e.dueNoticeLinesBudget(l.ID, &budget)
+	if len(mail)+len(announced)+len(notices) == 0 {
+		return ""
 	}
-	announced, _ := e.dueAnnouncements(l.ID)
-	notices, noticeKeys, through := e.dueNoticeLinesBudget(l.ID, now, &budget)
-	if len(mail) == 0 && len(announced) == 0 && len(notices) == 0 {
-		return "", nil, nil
-	}
-	return strings.TrimRight(e.mailDigest(l.ID, mail, announced, notices), "\n"), through, noticeKeys
+	digest := strings.TrimRight(e.mailDigest(l.ID, mail, announced, notices), "\n")
+	status := e.mailboxPendingStatus(l.ID, presentedMailKeys(l.ID, fyis), announcementKeys, noticeKeys)
+	return status.AppendTo(digest)
 }
 
 // commandSideReason is why the command route is not the one being used,

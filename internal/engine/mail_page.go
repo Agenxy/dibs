@@ -389,10 +389,7 @@ func (e *Engine) completeInboxPage(res core.Result, l *core.Agent, p mailPage, n
 
 func (e *Engine) mailCounts(agent string) core.Result {
 	fresh, seen, owed, other := 0, 0, 0, 0
-	for _, m := range e.state.Inbox(agent) {
-		if m.State != core.MsgStatePending && m.State != core.MsgStateDelivered {
-			continue
-		}
+	for m := range e.activeInbox(agent) {
 		switch {
 		case m.Type == core.MsgNotify && e.notifyPresented(agent, m):
 			seen++

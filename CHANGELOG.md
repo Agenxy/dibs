@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Mail and announcements stay available after presentation. Seen items and
   open declarations no longer trigger automatic follow-ups.
+- Wakes carrying new mail and session starts can show a short pending
+  mailbox summary, including counts and a few message numbers.
 
 ## [0.0.57] - 2026-12-29
 

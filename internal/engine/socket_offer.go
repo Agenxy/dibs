@@ -195,16 +195,10 @@ func (e *Engine) noteSocketTurnStart(l *core.Agent, now time.Time) {
 
 // Delivery timing is separate from the notices themselves. check_in and
 // read_mail still return every owed notice regardless of this throttle.
-func (e *Engine) dueNoticeLines(agent string, now time.Time) (lines, keys []string) {
-	budget := mailQuoteBudget
-	lines, keys, _ = e.dueNoticeLinesBudget(agent, now, &budget)
-	return lines, keys
-}
-
 func (e *Engine) dueNoticeLinesBudget(
-	agent string, now time.Time, budget *int,
+	agent string, budget *int,
 ) (lines, keys []string, through map[uint64]uint64) {
-	keys = e.dueNoticeKeys(agent, now)
+	keys = e.dueNoticeKeys(agent)
 	wanted := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		wanted[key] = true
@@ -214,7 +208,7 @@ func (e *Engine) dueNoticeLinesBudget(
 	return lines, selectedSocketNoticeKeys(keys, wanted), through
 }
 
-func (e *Engine) dueNoticeKeys(agent string, now time.Time) []string {
+func (e *Engine) dueNoticeKeys(agent string) []string {
 	var keys []string
 	for _, n := range e.unseenNotices(agent) {
 		keys = append(keys, noticeKey(agent, n.Serial))
@@ -266,7 +260,7 @@ func (e *Engine) forgetPresentation(agent string) {
 
 // Verdicts bypass the operator's situational-notice switch, but share the
 // presentation cadence. The authenticated raw queue remains complete.
-func (e *Engine) dueBlockingNotices(agent string, now time.Time) int {
+func (e *Engine) dueBlockingNotices(agent string) int {
 	n := 0
 	for _, x := range e.unseenNotices(agent) {
 		if x.Blocking {
