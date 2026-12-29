@@ -76,6 +76,7 @@ type inboxWatcher struct {
 	// one's subscription, so only the last registered mailbox kept its
 	// self-wake. Found by the pre-release review, round fifty-four.
 	streams          map[string]*inboxStream
+	connection       string            // advisory identity shared by this bridge's inbox watches
 	refreshSupported bool              // once advertised, never fall back to captured text
 	offerSupported   bool              // additive; old dormant bridges cannot assert receipt support
 	failedOffers     map[string]string // one failed offer per source, consumed by retry
@@ -104,13 +105,15 @@ type inboxStream struct {
 	// captured when it opened. The daemon withholds the inbox from a stream
 	// whose agent has moved elsewhere, so a stream outliving its session is
 	// an open connection that can never wake anybody. See startFor.
-	session   string
-	cancel    context.CancelFunc
-	claim     string // identifies this bridge route across reconnects
-	attempted uint64 // original event already spent its first attempt
-	since     uint64 // the serial of the last notification seen: a reconnect resumes from it
-	refresh   bool   // daemon advertised non-consuming refresh; carried on upgrade
-	source    wakeDigestSource
+	session    string
+	cancel     context.CancelFunc
+	claim      string // identifies this bridge route across reconnects
+	attempted  uint64 // original event already spent its first attempt
+	since      uint64 // the serial of the last notification seen: a reconnect resumes from it
+	refresh    bool   // daemon advertised non-consuming refresh; carried on upgrade
+	source     wakeDigestSource
+	connection string
+	released   bool // prevents enqueue after explicit release
 }
 
 // sharedWaker is the one route to this session's socket, made on first
@@ -208,6 +211,9 @@ func (iw *inboxWatcher) listenBody(st *inboxStream) []byte {
 	if iw.sharedWaker().serves(st.session) {
 		meta[mcp.SelfWakeMetaKey] = true
 		meta[mcp.SelfWakeClaimMetaKey] = st.claim
+		if st.connection != "" {
+			meta[mcp.InboxWatchConnectionMetaKey] = st.connection
+		}
 	}
 	iw.mu.Lock()
 	if st.since > 0 {
@@ -310,9 +316,13 @@ func (iw *inboxWatcher) startFor(
 		}
 		prev.cancel()
 	}
+	if iw.connection == "" {
+		iw.connection = rand.Text()
+	}
 	sub, cancel := context.WithCancel(ctx)
 	st := &inboxStream{
 		key: key, token: token, session: session, cancel: cancel, since: since, claim: rand.Text(),
+		connection: iw.connection,
 		source: wakeDigestSource{
 			key: key, token: token, session: session, client: client, url: url, secret: secret,
 			worker: ctx,

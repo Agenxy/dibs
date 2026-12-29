@@ -196,7 +196,7 @@ func runBridge(_ []string) error {
 	var watcher inboxWatcher
 	bootstrap := &bridgeBootstrap{
 		ctx: ctx, client: client, endpoint: url, secret: secret, out: out,
-		streams: &streams, managed: managed, route: route,
+		streams: &streams, managed: managed, route: route, watcher: &watcher,
 	}
 	workerContext := bootstrap.workerContext()
 	sockets := socketWakesOn()

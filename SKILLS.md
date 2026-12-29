@@ -919,6 +919,14 @@ row; adoption remains one-time. If registering a new recovering identity,
 `recover_from` returns this pending offer while preserving the actual returned
 nonce/token; it never reattaches you by public identity claims.
 
+If a coordinator's preview says the source still has an inbox subscription on
+your own connection, call
+`recover_agent(agent:"<exact source id>", release_source_watch:true)` with your
+replacement credential on that bridge. This closes the original watch and
+leaves your watch running. Ask the coordinator to preview again after a full
+idle window from closure. For a hold on another connection or an unknown
+connection, ask the operator of the client holding it to close that subscription.
+
 If your existing chat cannot see `recover_agent`, ask the coordinator to preview
 `merge_agents(agent:"<lost id>", into:"<your id>", dry_run:true)`. When ordinary
 coordinator merge is ineligible but bounded recovery is safe, the preview says

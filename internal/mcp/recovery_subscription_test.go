@@ -64,8 +64,9 @@ func TestQuietInboxSubscriptionBlocksSharedProcessRecovery(t *testing.T) {
 			t.Fatalf("setup listener ended instead of opening: %s", rec.Body.String())
 		}
 		<-time.After(recoverySubscriptionTTL + time.Second)
-		if err := preview(); !recoverySubscriptionHint(err, "subscription") {
-			t.Errorf("a quiet authenticated inbox stream must block recovery: %v", err)
+		if err := preview(); !recoverySubscriptionHint(err, "close the client") ||
+			!strings.Contains(err.Error(), "an unknown connection") {
+			t.Errorf("an older quiet authenticated inbox stream must block recovery with an actionable hint: %v", err)
 		}
 		cancel()
 		<-finished

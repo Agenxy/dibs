@@ -33,6 +33,7 @@ type bridgeBootstrap struct {
 	secret          string
 	out             *syncWriter
 	streams         *sync.WaitGroup
+	watcher         *inboxWatcher
 	managed         bool
 	route           *bridgeRoute
 	mu              sync.Mutex
@@ -148,7 +149,11 @@ func (b *bridgeBootstrap) prepareRequest(line []byte, stampMissing chan<- struct
 	if custody != nil && custody.route.profile.joined {
 		custody.joinedCache = &b.route.joined
 	}
-	return line, configureCredentialRequest(req, custody), nil
+	req = configureCredentialRequest(req, custody)
+	if b.releaseRecoveryWatch(line, req) {
+		return nil, nil, nil
+	}
+	return line, req, nil
 }
 
 func (b *bridgeBootstrap) forward(req *http.Request, line []byte, saw func([]byte, []byte)) {

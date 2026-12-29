@@ -213,7 +213,7 @@ func (e *Engine) subscribeInfo(
 			return refused
 		}
 		if seat != nil {
-			*seat = e.recoveryClock.openSubscription(l)
+			*seat = e.recoveryClock.openSubscription(l, seat.connection)
 		}
 		return core.Result{"agent_id": l.ID, "since": e.state.Serial}
 	})

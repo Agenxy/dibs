@@ -79,12 +79,26 @@ func TestStdioReleasesOnlyTheReplacedInboxWatch(t *testing.T) {
 			"token": lead["token"], "agent": oldID, "into": targetID, "dry_run": true,
 		})
 	}
-	if got := preview(); !strings.Contains(fmtResultField(got, "message"), "authenticated inbox subscription") {
-		t.Fatalf("setup: expected a live bridge subscription to block the preview, got %v", got)
+	if got := preview(); !strings.Contains(fmtResultField(got, "message"), "the replacement's own connection") ||
+		!strings.Contains(fmtResultField(got, "hint"), "release_source_watch:true") {
+		t.Fatalf("coordinator did not get the same-bridge refusal and release hint: %v", got)
+	}
+	if got := f.direct(t, "recover_agent", map[string]any{
+		"token": target["token"], "agent": oldID, "release_source_watch": true,
+	}); got["code"] != "E_INBOX_WATCH_RELEASE" {
+		t.Fatalf("direct daemon call should refuse the local release: %v", got)
+	}
+	if got := f.call("recover_agent", map[string]any{
+		"token": source["token"], "agent": oldID, "release_source_watch": true,
+	}); got["code"] != "E_INBOX_WATCH_RELEASE" {
+		t.Fatalf("the original credential should not act as the replacement: %v", got)
 	}
 	action := f.call("recover_agent", map[string]any{
 		"token": target["token"], "agent": oldID, "release_source_watch": true,
 	})
+	if action["watch_release_requested"] != true {
+		t.Fatalf("replacement did not get a release receipt: %v", action)
+	}
 	<-time.After(limits.IdleTTL + 150*time.Millisecond)
 	if got := preview(); got["mode"] != "recovery_request" {
 		t.Fatalf("coordinator still cannot preview after the replacement requested release and waited: %v (release %v)", got, action)

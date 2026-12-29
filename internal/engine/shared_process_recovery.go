@@ -64,12 +64,8 @@ func (o *recoveryObservation) prune(st *core.State) {
 func (o *recoveryObservation) window(
 	a, b *core.Agent, now time.Time, ttl time.Duration,
 ) (*core.SharedRecoveryWindow, error) {
-	if o.subscriptions[subscriptionSeat{id: a.ID, created: a.CreatedSerial}] > 0 {
-		return nil, &core.Error{
-			Code: "E_AGENT_LIVE", Msg: "the source still holds an authenticated inbox subscription",
-			Hint: "close the source's inbox subscriptions, then allow a full idle window before " +
-				"previewing merge_agents(dry_run:true)",
-		}
+	if refusal := o.subscriptionRefusal(a, b); refusal != nil {
+		return nil, refusal
 	}
 	since := o.started
 	if since.IsZero() {

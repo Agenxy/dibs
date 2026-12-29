@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A replacement seat can explicitly release the original seat's inbox watch
+  when both watches belong to its own stdio bridge. Recovery previews explain
+  which connection holds the watch and require a full idle window after it
+  closes.
+
 ## [0.0.56] - 2026-12-28
 
 ### Fixed

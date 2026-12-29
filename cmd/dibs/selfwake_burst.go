@@ -20,6 +20,9 @@ type bridgeWakeArrival struct {
 func (iw *inboxWatcher) queueWake(st *inboxStream, meta map[string]any, line string, waker *selfWaker) {
 	iw.mu.Lock()
 	defer iw.mu.Unlock()
+	if st.released {
+		return
+	}
 	iw.arrivals = append(iw.arrivals, bridgeWakeArrival{st, meta, line})
 	if iw.burst != nil || iw.sending {
 		return

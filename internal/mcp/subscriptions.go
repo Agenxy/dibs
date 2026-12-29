@@ -133,7 +133,8 @@ func (s *Server) serveResourceSubscription(
 			return
 		}
 	}
-	agentID, since, releaseCredential, err := s.eng.BeginInboxSubscription(r.Context(), token)
+	connection := inboxWatchConnection(p.Meta)
+	agentID, since, releaseCredential, err := s.eng.BeginInboxSubscription(r.Context(), token, connection)
 	if err != nil {
 		writeRPC(w, http.StatusOK, req.ID, nil, rpcErrFrom(err))
 		return

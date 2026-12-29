@@ -811,9 +811,10 @@ type toolArgs struct {
 	PublicMembers        *[]string `json:"public_members"`
 	NotifyThroughSerial  uint64    `json:"notify_through_serial"`
 
-	Merge  *core.MergeRequest `json:"merge"`
-	DryRun bool               `json:"dry_run"`
-	Fence  string             `json:"fence"`
+	Merge              *core.MergeRequest `json:"merge"`
+	DryRun             bool               `json:"dry_run"`
+	Fence              string             `json:"fence"`
+	ReleaseSourceWatch bool               `json:"release_source_watch"`
 
 	FileSize       *int64            `json:"size"`
 	SHA256         string            `json:"sha256"`
@@ -1449,7 +1450,7 @@ func (s *Server) run(
 	case "merge_spaces":
 		op.Kind, op.Space, op.To, op.Note = core.OpSpaceMerge, a.SpaceID, a.To, a.Note
 	case "recover_agent":
-		return s.eng.RecoverAgent(ctx, a.Token, a.AgentRef, engine.MergeOptions{DryRun: a.DryRun, Fence: a.Fence})
+		return s.recoverAgent(ctx, a)
 	case "merge_agents":
 		return s.eng.MergeAgents(ctx, a.Token, a.AgentRef, a.Into, engine.MergeOptions{DryRun: a.DryRun, Fence: a.Fence})
 	case "settings":
