@@ -84,7 +84,7 @@ func (e *Engine) nativeSocketOfferCurrent(row *core.Agent, offer socketOffer, se
 func (e *Engine) nativeSocketSelectionCurrent(row *core.Agent, offer socketOffer) bool {
 	for _, item := range offer.promptMail {
 		m := e.state.Messages[item.serial]
-		if m == nil || m.To != row.ID || m.AdoptedAt != item.adopted {
+		if m == nil || m.To != row.ID || m.AdoptedAt != item.adopted || m.Consumed || m.Terminal() {
 			return false
 		}
 	}

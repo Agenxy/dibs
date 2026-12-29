@@ -167,7 +167,7 @@ func newRecoveryStdioWithLimits(
 			(*handler).ServeHTTP(w, r)
 			return
 		}
-		if handler := f.nativeHookAPI.Load(); handler != nil && methodOf(b) == mcp.NativeHookPollMethod {
+		if handler := f.nativeHookAPI.Load(); handler != nil && (methodOf(b) == mcp.NativeHookPollMethod || methodOf(b) == mcp.NativeHookOfferMethod) {
 			(*handler).ServeHTTP(w, r)
 			return
 		}

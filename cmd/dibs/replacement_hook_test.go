@@ -304,7 +304,7 @@ func TestClaudeNativeHookNeverForwardsPrompt(t *testing.T) {
 		t.Fatal("setup: no saved custody")
 	}
 	const prompt = "synthetic private prompt that must never leave this process"
-	observed := make(chan []byte, 1)
+	observed := make(chan []byte, 2)
 	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		observed <- body
@@ -327,12 +327,16 @@ func TestClaudeNativeHookNeverForwardsPrompt(t *testing.T) {
 	if output, err := cmd.CombinedOutput(); err != nil || len(output) != 0 {
 		t.Fatal("quiet prompt hook did not exit0 silently")
 	}
-	select {
-	case body := <-observed:
-		if strings.Contains(string(body), prompt) || strings.Contains(string(body), "prompt") || methodOf(body) != mcp.NativeHookPollMethod {
-			t.Fatal("private prompt escaped through the hook transport")
+	for _, method := range []string{mcp.NativeHookOfferMethod, mcp.NativeHookPollMethod} {
+		select {
+		case body := <-observed:
+			var sent struct{ Params map[string]any }
+			if err := json.Unmarshal(body, &sent); err != nil || methodOf(body) != method ||
+				len(sent.Params) != 2 || sent.Params["session_id"] != recoveryFixtureThread || sent.Params["event"] != "UserPromptSubmit" {
+				t.Fatal("native hook transport sent fields beyond the session and event")
+			}
+		default:
+			t.Fatalf("setup: verified hook did not reach %s", method)
 		}
-	default:
-		t.Fatal("setup: verified hook did not reach the private daemon method")
 	}
 }
