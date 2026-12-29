@@ -36,8 +36,10 @@ func readRecoveryDocument(path string) ([]byte, map[string]string, error) {
 func recoveryDocumentHash(raw []byte) string { return fmt.Sprintf("%x", sha256.Sum256(raw)) }
 
 func recoveryReceipt(raw []byte, all map[string]string) recoveryCacheReceipt {
-	return recoveryCacheReceipt{Bytes: int64(len(raw)), Limit: scopedNonceWriteBudget, Names: recoveryNameCounts(all),
-		OriginalSHA256: recoveryDocumentHash(raw), OlderBridgeWarning: recoveryOldBridgeWarning}
+	return recoveryCacheReceipt{
+		Bytes: int64(len(raw)), Limit: scopedNonceWriteBudget, Names: recoveryNameCounts(all),
+		OriginalSHA256: recoveryDocumentHash(raw), OlderBridgeWarning: recoveryOldBridgeWarning,
+	}
 }
 
 func reportRecoveryCache(dir, path string) (recoveryCacheReceipt, error) {
@@ -101,7 +103,8 @@ func retireRecoveryCache(dir, path string, o recoveryCacheOptions) (recoveryCach
 		return r, errScopedNonceWriteBudget
 	}
 	if err := writeNonceDocument(path, replacement, true); err != nil {
-		return r, fmt.Errorf("cache replacement did not finish: %w; private copy remains at %s; %s", err, backup, r.RestoreCommand)
+		return r, fmt.Errorf("cache replacement did not finish: %w; private copy remains at %s; %s",
+			err, backup, r.RestoreCommand)
 	}
 	r.Bytes = int64(len(replacement))
 	r.RemovedRows = len(remove)
@@ -179,8 +182,10 @@ func verifyRecoveryCopy(path string, raw []byte) error {
 
 func restoreRecoveryCache(dir, path, backup string) (recoveryCacheReceipt, error) {
 	backup = filepath.Clean(backup)
-	if !filepath.IsAbs(backup) || filepath.Dir(backup) != dir || !strings.HasPrefix(filepath.Base(backup), recoveryCacheBackupPrefix) {
-		return recoveryCacheReceipt{}, errors.New("restore requires a private recovery-cache-before-retirement copy beside this cache")
+	if !filepath.IsAbs(backup) || filepath.Dir(backup) != dir ||
+		!strings.HasPrefix(filepath.Base(backup), recoveryCacheBackupPrefix) {
+		return recoveryCacheReceipt{}, errors.New("restore requires a private " +
+			"recovery-cache-before-retirement copy beside this cache")
 	}
 	unlock, err := lockScopedNonceStore(filepath.Join(dir, nonceStore))
 	if err != nil {
@@ -203,7 +208,8 @@ func restoreRecoveryCache(dir, path, backup string) (recoveryCacheReceipt, error
 	for key, value := range original {
 		if now, exists := next[key]; exists {
 			if now != value {
-				return r, errors.New("restore refused: an original row now has a different value; current access and the private copy are unchanged")
+				return r, errors.New("restore refused: an original row now has a different value; " +
+					"current access and the private copy are unchanged")
 			}
 			continue
 		}

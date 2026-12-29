@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/agenxy/dibs/internal/localtransport"
 )
 
 type recoveryBoardStatus struct {
@@ -38,7 +40,8 @@ func readRecoveryBoardStatus(dir, name string) (recoveryBoardStatus, error) {
 		if os.IsNotExist(err) {
 			return status, err
 		}
-		return status, &recoveryBoardIdentityError{cause: "the private board credential is unsafe; repair its permissions before retirement"}
+		return status, &recoveryBoardIdentityError{
+			cause: "the private board credential is unsafe; repair its permissions before retirement"}
 	}
 	req.Header.Set("X-Dibs-Local", secret)
 	response, err := daemonClientIn(dir, 2*time.Second).Do(req)
@@ -47,7 +50,8 @@ func readRecoveryBoardStatus(dir, name string) (recoveryBoardStatus, error) {
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusUnauthorized {
-		return status, &recoveryBoardIdentityError{cause: "the local board refused authenticated access; repair that refusal before retirement"}
+		return status, &recoveryBoardIdentityError{
+			cause: "the local board refused authenticated access; repair that refusal before retirement"}
 	}
 	if response.StatusCode != http.StatusOK {
 		return status, fmt.Errorf("board status unavailable (HTTP%d); start or upgrade this local board", response.StatusCode)
@@ -58,12 +62,14 @@ func readRecoveryBoardStatus(dir, name string) (recoveryBoardStatus, error) {
 	if err := validateRecoveryBoardStatus(status, name); err != nil {
 		return status, err
 	}
-	node, err := os.ReadFile(filepath.Join(dir, "node_id"))
+	node, err := localtransport.ReadPrivateSingleFile(filepath.Join(dir, "node_id"))
 	if err != nil {
-		return status, &recoveryBoardIdentityError{cause: "the local profile has no board identity; select the intended local DIBS_DIR"}
+		return status, &recoveryBoardIdentityError{
+			cause: "the local profile has no safe board identity; select the intended local DIBS_DIR"}
 	}
 	if status.Node == "" || status.Node != strings.TrimSpace(string(node)) {
-		return status, &recoveryBoardIdentityError{cause: "the replying board does not match this local profile; nothing was retired"}
+		return status, &recoveryBoardIdentityError{
+			cause: "the replying board does not match this local profile; nothing was retired"}
 	}
 	return status, nil
 }
@@ -83,7 +89,9 @@ func authorizeRecoveryRetirement(dir string, o recoveryCacheOptions, r *recovery
 	if err != nil {
 		var identity *recoveryBoardIdentityError
 		if !o.offline || errors.As(err, &identity) {
-			return fmt.Errorf("cannot ask this local board about open seats: %w; --allow-board-unavailable overrides only unavailability, never a known open seat or an identity refusal", err)
+			return fmt.Errorf("cannot ask this local board about open seats: %w; "+
+				"--allow-board-unavailable overrides only unavailability, "+
+				"never a known open seat or an identity refusal", err)
 		}
 		r.BoardUnavailable = true
 		return nil

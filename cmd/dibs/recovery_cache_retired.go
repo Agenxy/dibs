@@ -21,11 +21,13 @@ type retiredRecoveryName struct {
 type retiredRecoveryError struct{ marker retiredRecoveryName }
 
 func (e *retiredRecoveryError) Error() string {
-	return "saved recovery access for this registered name was retired; provide your existing nonce explicitly or ask the administrator to restore the private recovery copy"
+	return "saved recovery access for this registered name was retired; provide your existing nonce explicitly " +
+		"or ask the administrator to restore the private recovery copy"
 }
 
 func (e *retiredRecoveryError) hint() string {
-	return "This registration was not sent and no second seat was created. Supply your existing nonce or configured DIBS_AGENT_NONCE. " +
+	return "This registration was not sent and no second seat was created. " +
+		"Supply your existing nonce or configured DIBS_AGENT_NONCE. " +
 		"The administrator can add missing original rows with dibs recovery-cache --restore " + shellArg(e.marker.Backup) +
 		" (use the full private-copy path beside the cache). A retained value is not a credential offered to another scope."
 }
@@ -37,8 +39,10 @@ func readRetiredRecoveryName(all map[string]string, name string) (retiredRecover
 	}
 	var marker retiredRecoveryName
 	if json.Unmarshal([]byte(raw), &marker) != nil || marker.Name != name ||
-		filepath.Base(marker.Backup) != marker.Backup || !strings.HasPrefix(marker.Backup, recoveryCacheBackupPrefix) || len(marker.SHA256) != 64 {
-		return marker, true, errors.New("the retirement marker is unknown or damaged; keep it and ask the administrator to review the recovery copy")
+		filepath.Base(marker.Backup) != marker.Backup ||
+		!strings.HasPrefix(marker.Backup, recoveryCacheBackupPrefix) || len(marker.SHA256) != 64 {
+		return marker, true, errors.New("the retirement marker is unknown or damaged; " +
+			"keep it and ask the administrator to review the recovery copy")
 	}
 	if _, err := hex.DecodeString(marker.SHA256); err != nil {
 		return marker, true, errors.New("the retirement marker has an invalid recovery-copy identity")

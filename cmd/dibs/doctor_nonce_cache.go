@@ -26,7 +26,9 @@ func (d *diagnosis) checkRecoveryCache() {
 		float64(info.Size())/mib, scopedNonceWriteBudget/mib)
 	fix := "If a write would exceed the limit, Dibs refuses new automatic registrations that need to save " +
 		"a recovery credential. Keep the cache so existing agents can recover their mail."
-	fix += " Run dibs recovery-cache to inspect counts; an administrator can explicitly retire one closed name's untracked scopes with dibs recovery-cache --retire NAME. This changes implicit recovery and creates a private undo copy."
+	fix += " Run dibs recovery-cache to inspect counts; an administrator can explicitly retire one closed name's " +
+		"untracked scopes with dibs recovery-cache --retire NAME. " +
+		"This changes implicit recovery and creates a private undo copy."
 	f, err := os.Open(path) // #nosec G304 -- fixed private recovery-cache filename
 	if err == nil {
 		defer func() { _ = f.Close() }()
@@ -35,7 +37,8 @@ func (d *diagnosis) checkRecoveryCache() {
 				date.UTC().Format("2 Jan 2006") + " UTC onward."
 		}
 		if _, err := f.Seek(0, io.SeekStart); err == nil {
-			if counts, err := scanRecoveryNameCounts(io.LimitReader(f, scopedNonceWriteBudget)); err == nil && info.Size() <= scopedNonceWriteBudget {
+			counts, err := scanRecoveryNameCounts(io.LimitReader(f, scopedNonceWriteBudget))
+			if err == nil && info.Size() <= scopedNonceWriteBudget {
 				fix += largestUntrackedRecoveryName(counts)
 			}
 		}
@@ -53,7 +56,8 @@ func largestUntrackedRecoveryName(counts []recoveryNameCount) string {
 	if largest.UntrackedScopes == 0 {
 		return " No recognized scopes without a use record were found."
 	}
-	return fmt.Sprintf(" Most untracked scopes: %q (%d scopes without a use record).", largest.Name, largest.UntrackedScopes)
+	return fmt.Sprintf(" Most untracked scopes: %q (%d scopes without a use record).",
+		largest.Name, largest.UntrackedScopes)
 }
 
 // Stream the sweep marker from the string map without loading every private
