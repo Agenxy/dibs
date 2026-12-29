@@ -48,7 +48,7 @@ func (e *Engine) escalateMailboxFull(recipient string, now time.Time) {
 		return
 	}
 	op := &core.Op{
-		Kind: core.OpMailboxFullEpisode, MsgSerial: source.Serial, To: e.stalledWorkCoordinator(recipient, ""),
+		Kind: core.OpMailboxFullEpisode, MsgSerial: source.Serial, To: e.noticeCoordinator(recipient, ""),
 	}
 	if err := e.state.Admit(op); err != nil {
 		slog.Error("could not admit mailbox contact alert", "err", err)
@@ -69,7 +69,7 @@ func (e *Engine) rebuildMailboxFullNotices() {
 		if c.Reason != core.ContactMailboxEpisode || !c.ResolvedAt.IsZero() || e.state.Agents[c.Recipient].Retired() {
 			continue
 		}
-		for _, recipient := range []string{c.Recipient, e.stalledWorkCoordinator(c.Recipient, "")} {
+		for _, recipient := range []string{c.Recipient, e.noticeCoordinator(c.Recipient, "")} {
 			l := e.state.Agents[recipient]
 			if l.Retired() || c.Serial <= max(l.CreatedSerial, l.ContactNoticeReadAt) {
 				continue

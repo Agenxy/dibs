@@ -733,8 +733,8 @@ func (s *State) UnackedFor(agent string) []Result {
 		out = append(out, Result{
 			"serial": a.Serial, "agent": a.Space, "from": a.From, "body": a.Body,
 			"made_at": a.MadeAt, "retries": a.Retries,
-			"action": "you must call ack_announcement with msg_serial " +
-				strconv.FormatUint(a.Serial, 10) + " once you have read and accounted for this",
+			"action": "ack_announcement records acknowledgement for msg_serial " +
+				strconv.FormatUint(a.Serial, 10),
 		})
 	}
 	return out
@@ -785,7 +785,7 @@ func (s *State) SpaceHistory(ch *Space, agent string, limit int) []Result {
 		case a.Acked[agent]:
 			r["your_ack"] = "done"
 		default:
-			r["your_ack"] = "OWED: call ack_announcement with msg_serial " +
+			r["your_ack"] = "unacknowledged: msg_serial " +
 				strconv.FormatUint(a.Serial, 10)
 		}
 		out = append(out, r)

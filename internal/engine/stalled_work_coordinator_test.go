@@ -13,7 +13,7 @@ import (
 	"github.com/agenxy/dibs/internal/testcodexipc"
 )
 
-func TestCheckInSurfacesAStalledCodexDeclarationToTheCoordinator(t *testing.T) {
+func TestCoordinatorCheckInDoesNotSendStalledWorkMail(t *testing.T) {
 	f := newStalledWorkFixture(t, "idle", "")
 	coordinator := f.coordinator(t)
 	advanceStalledWorkFixture(t, f, true)
@@ -35,37 +35,13 @@ func TestCheckInSurfacesAStalledCodexDeclarationToTheCoordinator(t *testing.T) {
 	if err != nil || r["error"] != nil {
 		t.Fatalf("coordinator check_in: %v / %v", r, err)
 	}
-	if !hasStalledWorkMail(r) {
-		t.Fatalf("coordinator did not receive the stalled declaration from check_in: %v", r)
+	if hasStalledWorkMail(r) {
+		t.Fatal("coordinator check-in created mail about somebody's unfinished work")
 	}
-	f.requireStalledWorkHint(t, coordinator)
 	f.requireFinishingHook(t, coordinator, "not_observed")
 	r = f.checkIn(t, coordinator)
 	if hasStalledWorkMail(r) {
 		t.Fatalf("the same stalled declaration was announced twice: %v", r)
-	}
-}
-
-func TestStalledWorkRemainsPendingUntilACoordinatorArrives(t *testing.T) {
-	f := newStalledWorkFixture(t, "idle", "")
-	advanceStalledWorkFixture(t, f, true)
-	f.checkIn(t, f.sender)
-	r, err := f.e.query(f.ctx, func() core.Result {
-		worker := f.e.state.Agents["worker"]
-		prior := worker.StalledWorkNotice
-		// Restart drops this app observation. The held episode must have its
-		// own evidence to survive the transition.
-		f.e.wakers.mu.Lock()
-		delete(f.e.wakers.dibsTurn, worker.ID)
-		f.e.wakers.mu.Unlock()
-		return core.Result{"pending": prior != nil && prior.NoticeSerial == 0}
-	})
-	if err != nil || r["pending"] != true {
-		t.Fatalf("no coordinator: expected a held observation: %v / %v", r, err)
-	}
-	got := f.checkIn(t, f.coordinator(t))
-	if !hasStalledWorkMail(got) {
-		t.Fatalf("arrival did not deliver held work: %v", got)
 	}
 }
 
@@ -153,34 +129,6 @@ func newStalledWorkFixture(t *testing.T, mode, waiting string) stalledWorkFixtur
 	awaitNative(t, app, 1)
 	waitWakeDone(t, e, "worker")
 	return stalledWorkFixture{e: e, ctx: ctx, worker: worker, sender: sender}
-}
-
-func (f stalledWorkFixture) requireStalledWorkHint(t *testing.T, token string) {
-	t.Helper()
-	receipt, err := f.e.query(f.ctx, func() core.Result {
-		notice := f.e.state.Agents["worker"].StalledWorkNotice
-		if notice == nil {
-			return nil
-		}
-		return core.Result{"serial": notice.NoticeSerial}
-	})
-	id, _ := receipt["serial"].(uint64)
-	if err != nil || id == 0 {
-		t.Fatalf("stalled work notice receipt: %v / %v", receipt, err)
-	}
-	result, err := f.e.ReadMail(f.ctx, token, id, true)
-	mail, _ := result["message"].(*core.Message)
-	if err != nil || mail == nil {
-		t.Fatalf("read stalled work notice: %v / %v", result, err)
-	}
-	if !strings.Contains(mail.Body, `Call diagnose_wake(agent:"worker")`) ||
-		!strings.Contains(mail.Body, "If the hooks are untrusted on disk, run `DIBS_ADMIN=1 dibs codex-hooks --trust` there") ||
-		!strings.Contains(mail.Body, "If disk trust is fine and finishing_hook is not_observed") ||
-		!strings.Contains(mail.Body, "until the app reloads them") ||
-		!strings.Contains(mail.Body, "by reporting progress or completion, or by parking it") ||
-		strings.Contains(mail.Body, "ask your person") {
-		t.Fatalf("the coordinator must get conditional hook guidance: %q", mail.Body)
-	}
 }
 
 func (f stalledWorkFixture) requireFinishingHook(t *testing.T, token, want string) {

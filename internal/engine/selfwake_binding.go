@@ -337,7 +337,7 @@ func (e *Engine) unqueuedCompanionCause(agents []*core.Agent, session string, no
 		}
 		_, announcements := e.socketAnnouncements(row.ID, now)
 		if len(e.unwrittenSocketKeys("mail:", e.wakeKeys(row.ID, now))) > 0 || len(announcements) > 0 ||
-			len(e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(row.ID, now))) > 0 {
+			len(e.unwrittenSocketKeys("notice:", e.dueNoticeKeys(row.ID))) > 0 {
 			return true
 		}
 	}

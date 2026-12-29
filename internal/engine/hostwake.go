@@ -59,16 +59,17 @@ type WakeRequest struct {
 	TrackQueueOpen bool `json:"track_queue_open,omitempty"`
 	// NoNavigation permits native app input only. The hub hands this to a
 	// bridge only after it explicitly advertises that it understands it.
-	NoNavigation bool   `json:"no_navigation,omitempty"`
-	ID           uint64 `json:"id"`
-	Host         string `json:"host"`
-	Agent        string `json:"agent"`
-	Harness      string `json:"harness"`
-	Thread       string `json:"thread"`
-	CWD          string `json:"cwd"`
-	From         string `json:"from"`
-	MsgType      string `json:"msg_type"`
-	Notice       string `json:"notice"`
+	NoNavigation bool                    `json:"no_navigation,omitempty"`
+	ID           uint64                  `json:"id"`
+	Host         string                  `json:"host"`
+	Agent        string                  `json:"agent"`
+	Harness      string                  `json:"harness"`
+	Thread       string                  `json:"thread"`
+	CWD          string                  `json:"cwd"`
+	From         string                  `json:"from"`
+	MsgType      string                  `json:"msg_type"`
+	Notice       string                  `json:"notice"`
+	Pending      *wakeexec.PendingStatus `json:"pending,omitempty"`
 	// Surface is the app the agent runs in, derived on its own machine
 	// (harnessenv). ADDITIVE: a bridge too old to know it ignores it, which
 	// leaves that bridge exactly as it was, queueing and never opening an app.

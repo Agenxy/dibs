@@ -26,7 +26,7 @@ func (e *Engine) hasUnwrittenSocketCause(l *core.Agent, now time.Time) bool {
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if !e.socketWritten["notice:"+noticeKey(l.ID, n.Serial)] && !n.Delivered &&
+		if !e.socketWritten["notice:"+noticeKey(l.ID, n.Serial)] && e.noticeDue(l.ID, n) &&
 			e.socketActionableNotice(n) {
 			return true
 		}
@@ -36,7 +36,8 @@ func (e *Engine) hasUnwrittenSocketCause(l *core.Agent, now time.Time) bool {
 
 func (e *Engine) hasUnwrittenSocketAnnouncement(agent string) bool {
 	for _, a := range e.state.Unacked(agent) {
-		if !e.socketWritten["announcement:"+noticeKey(agent, a.Serial)] {
+		key := "announcement:" + noticeKey(agent, a.Serial)
+		if !e.socketWritten[key] && !e.hasPresentation(agent, key) {
 			return true
 		}
 	}
@@ -80,7 +81,7 @@ func (e *Engine) pruneSocketWritten() {
 	// was run on every tick and rebuilt every retained item of every row to
 	// do it, which was most of an idle daemon's CPU.
 	now := time.Now()
-	if len(e.socketWritten)+len(e.commandWritten)+len(e.nativeUnknown)+len(e.restartWakes.items) == 0 ||
+	if len(e.socketWritten)+len(e.commandWritten)+len(e.nativeUnknown)+len(e.restartWakes.items)+len(e.restartWakes.presented) == 0 ||
 		now.Sub(e.writtenPrunedAt) < writtenPruneEvery {
 		e.pruneCommandEpochs()
 		return
@@ -111,13 +112,14 @@ func (e *Engine) pruneSocketWritten() {
 func (e *Engine) keepLiveNoticeReceipts(agent string, live map[string]bool) {
 	for _, n := range e.takeNotices(agent) {
 		live["notice:"+noticeKey(agent, n.Serial)] = true
-		if len(e.restartWakes.items) > 0 {
+		if len(e.restartWakes.items)+len(e.restartWakes.presented) > 0 {
 			live[restartNoticeKey(agent, n)] = true
 		}
 	}
 	for _, group := range e.outcomeGroups(agent) {
 		for _, unit := range group.units {
 			live["notice:"+noticeKey(agent, unit.serial)] = true
+			live[restartNoticeKey(agent, noticeFromOutcome(group, unit))] = true
 		}
 	}
 }

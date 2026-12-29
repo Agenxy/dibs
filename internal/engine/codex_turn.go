@@ -69,7 +69,7 @@ func (e *Engine) recordCodexTurn(l *core.Agent, watch *senderWakeWatch, now time
 func (e *Engine) applyCodexTurnReport(l *core.Agent, prior, report *core.CodexTurnReport, now time.Time) bool {
 	op := &core.Op{Kind: core.OpCodexTurnObserved, AgentID: l.ID, CodexTurnReport: report}
 	if report.Stuck() && !prior.Stuck() {
-		op.To = e.stalledWorkCoordinator(l.ID, "")
+		op.To = e.noticeCoordinator(l.ID, "")
 	}
 	if err := e.state.Admit(op); err != nil {
 		slog.Error("could not admit Codex terminal observation", "agent", l.ID, "err", err)

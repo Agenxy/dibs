@@ -210,7 +210,7 @@ func situationalNotice(ev core.Event) (who, text string, blocking bool) {
 		return who, text, blocking
 	}
 	switch ev.Type {
-	case senderWakeDelayed, senderWakeFailed, acceptedDebtWarning:
+	case senderWakeDelayed, senderWakeFailed:
 		who, blocking = ev.To, true
 	case "message.withdrawn":
 		who, text, blocking = ev.To, withdrawalNotice(ev), true
@@ -467,19 +467,34 @@ func (e *Engine) pushNoticeEntry(who string, n notice) {
 // spend the notice itself through this raw read. Authenticated reads clear
 // generic news; complete outcome and contact presentations are consumed
 // separately by the renderer after a delivering hook has carried them.
+func noticeFromOutcome(group outcomeGroup, u outcomeUnit) notice {
+	return notice{
+		Kind: u.kind, Serial: u.serial, Msg: group.message.Serial,
+		Text: u.text, At: u.at, Blocking: u.blocking, ReadParent: true,
+	}
+}
+
 func (e *Engine) takeNotices(agent string) []notice {
-	all := e.notices[agent]
+	return e.selectNotices(agent, func(notice) bool { return true })
+}
+
+func (e *Engine) unseenNotices(agent string) []notice {
+	return e.selectNotices(agent, func(n notice) bool { return e.noticeDue(agent, n) })
+}
+
+func (e *Engine) selectNotices(agent string, include func(notice) bool) []notice {
 	var out []notice
-	for _, n := range all {
-		// Sent-request updates come from the retained envelope and its read
-		// watermark, not this bounded/ephemeral pointer cache.
+	for _, n := range e.notices[agent] {
+		// Sent-request updates are projected from the retained envelope.
 		if e.state != nil {
 			m := e.state.Messages[n.Msg]
 			if e.noticeObsolete(agent, n) || cachedNoticeHasEnvelope(m, agent, n) {
 				continue
 			}
 		}
-		out = append(out, n)
+		if include(n) {
+			out = append(out, n)
+		}
 	}
 	count := 0
 	for _, group := range e.outcomeGroups(agent) {
@@ -487,11 +502,11 @@ func (e *Engine) takeNotices(agent string) []notice {
 			if count == maxInlineOutcomes {
 				break
 			}
-			out = append(out, notice{
-				Kind: u.kind, Serial: u.serial, Msg: group.message.Serial,
-				Text: u.text, At: u.at, Blocking: u.blocking, ReadParent: true,
-			})
-			count++
+			n := noticeFromOutcome(group, u)
+			if include(n) {
+				out = append(out, n)
+				count++
+			}
 		}
 		if count == maxInlineOutcomes {
 			break
@@ -553,18 +568,6 @@ func (e *Engine) pendingNotices(agent string) []string {
 // timestamp makes fresh mail or a fresh update look hours old. Conversely an
 // outstanding outcome reconstructed from the envelope may have no cache entry.
 // Notices with no time are skipped: unknown age must not become ancient mail.
-func (e *Engine) oldestNotice(agent string) time.Time {
-	var oldest time.Time
-	for _, n := range e.takeNotices(agent) {
-		if n.At.IsZero() {
-			continue
-		}
-		if oldest.IsZero() || n.At.Before(oldest) {
-			oldest = n.At
-		}
-	}
-	return oldest
-}
 
 // clearNoticesFor drops the notices that pointed at one message, leaving the
 // rest outstanding.

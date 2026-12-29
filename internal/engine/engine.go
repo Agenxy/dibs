@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,7 +95,6 @@ type Engine struct {
 	processContact       map[string]processActivation
 	queuedOpenContacts   map[string]queuedOpenContact      // retained queue recovery; writer-owned
 	nativeTurnWatches    map[string]nativeTurnWatch        // recent app turn receipts; writer-owned
-	acceptedDebtEpisodes map[string]acceptedDebtEpisode    // derived stalled-work warnings, writer-owned
 	senderWakeWatches    map[string]*senderWakeWatch       // app inputs and message outcomes; writer-owned
 	codexTurnCauses      map[string]codexTurnCause         // derived account failure causes; writer-owned
 	codexUsageWakes      map[string]*codexUsageWake        // bound event-driven usage probes and sender receipts
@@ -138,24 +135,12 @@ type Engine struct {
 	writtenPrunedAt         time.Time       // last full prune of the delivery receipt maps above
 	wakeBursts              map[string]*wakeBurst
 	wakeContext             context.Context
-	noticePresented         map[string]time.Time
-	passivePresented        map[string]passivePresentation // derived, one current session per agent
 	nextSocketOffer         uint64
 	// reachedByHook: agents at least one lifecycle hook has resolved to, so a
 	// later miss in their directory is somebody else's session rather than
 	// theirs. Telemetry for hookhealth.go, same tier as `seen`.
 	reachedByHook map[string]bool
 
-	// announceSent throttles announcement redelivery, keyed "agent\x00serial".
-	//
-	// EPHEMERAL, deliberately. An announcement is replayable coordination state;
-	// when it was last shown to somebody is presentation timing, and writing that
-	// into the ledger from a read path would be an unledgered mutation: the
-	// exact class of bug that put a hole in a real board's serial sequence.
-	// Losing this on restart is harmless: the worst case is one extra reminder
-	// about something the agent genuinely has not acknowledged. Same category as
-	// `seen`.
-	announceSent map[string]time.Time
 	// wokeFor throttles the WAKE itself, keyed "agent\x00serial".
 	//
 	// Actionable mail may wake an agent independently of a person's prompt.
@@ -168,13 +153,6 @@ type Engine struct {
 	// digest explicitly grants it. So each message wakes once. Only a question
 	// or request that nothing proves the agent saw is offered again.
 	wokeFor map[string]time.Time
-	// stopShown holds the messages a Stop digest carried into the agent's
-	// context, keyed the same way. See markShownAtStop.
-	stopShown map[string]bool
-	// announceTries counts how many times each reminder has been shown, keyed
-	// the same way. Ephemeral for the same reason: it is delivery bookkeeping,
-	// and the decision it feeds is recorded in the sweep op.
-	announceTries map[string]int
 	// hinted records the sessions that have already been offered a reattach
 	// pointer, so each is offered it exactly once. Keyed by the harness's
 	// session id, which is the only identifier an unresolved session has: it
@@ -369,10 +347,9 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 		ringCap:                65536, buckets: map[string]*bucket{},
 		resumeAt: map[string]time.Time{},
 		streams:  map[chan core.Event]*atomic.Bool{}, seen: map[string]time.Time{},
-		hookAlive:    map[string]time.Time{},
-		turnEnded:    map[string]time.Time{},
-		announceSent: map[string]time.Time{}, announceTries: map[string]int{},
-		wokeFor: map[string]time.Time{}, stopShown: map[string]bool{}, hinted: map[string]time.Time{},
+		hookAlive: map[string]time.Time{},
+		turnEnded: map[string]time.Time{},
+		wokeFor:   map[string]time.Time{}, hinted: map[string]time.Time{},
 		reminded:   map[string]time.Time{},
 		humanRoles: map[string]bool{},
 		human:      humanState{legacyNonce: humanNonce()},
@@ -1204,7 +1181,6 @@ func (e *Engine) sweep(now time.Time) {
 	e.flushAdvisories()
 	op := &core.Op{
 		Kind: core.OpSweep, PurgeMail: true,
-		GiveUpAnnounce:    e.exhaustedAnnouncements(),
 		V7Semantics:       true,                 // see boot: this op never passes exec
 		KeepArchivedNonce: true, KeepOwed: true, // likewise
 		BlobMaxAge: e.state.Limits.BlobMaxAge,
@@ -1442,46 +1418,6 @@ func newSecret() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
-}
-
-// AnnounceMaxRetries is how many times an unacknowledged announcement is put
-// back in front of an agent before Dibs stops asking (SPEC-CHANNELS.md §7).
-//
-// Finite on purpose. An unbounded reminder is one an agent learns to skip, and
-// then the mechanism is worth nothing precisely when it matters. Giving up is
-// not the same as resolving: the announcement is marked `unacked` and stays on
-// the board naming who never answered.
-const AnnounceMaxRetries = 5
-
-// exhaustedAnnouncements lists announcements whose redelivery budget is spent.
-//
-// Runs ON the loop, from sweep. The counting is impure bookkeeping, so the
-// RESULT travels in the sweep op and replay reproduces the same decision
-// without counting anything (SPEC §2, §7).
-func (e *Engine) exhaustedAnnouncements() []uint64 {
-	seen := map[uint64]bool{}
-	var out []uint64
-	for key, n := range e.announceTries {
-		if n < AnnounceMaxRetries {
-			continue
-		}
-		i := strings.LastIndexByte(key, 0)
-		if i < 0 {
-			continue
-		}
-		serial, err := strconv.ParseUint(key[i+1:], 10, 64)
-		if err != nil || seen[serial] {
-			continue
-		}
-		a := e.state.Announcements[serial]
-		if a == nil || a.State != core.AnnounceOpen {
-			continue
-		}
-		seen[serial] = true
-		out = append(out, serial)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
 }
 
 // ownsHost reports whether this daemon can observe the agent's process itself.

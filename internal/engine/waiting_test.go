@@ -87,6 +87,19 @@ func TestAnOrdinaryCallTellsAnAgentItHasMail(t *testing.T) {
 		t.Errorf("waiting = %q: it quotes the message body", w)
 	}
 
+	for range 50 {
+		if _, err := e.query(ctx, func() core.Result {
+			delete(e.buckets, "beta") // make all 50 fixture writes independently admissible
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		repeat, err := e.Do(ctx, &core.Op{Kind: core.OpHeartbeat, Token: beta})
+		if err != nil || repeat["waiting"] != nil {
+			t.Fatalf("ordinary tools repeated the same mail hint: %v / %v", repeat["waiting"], err)
+		}
+	}
+
 	// check_in is exempt, because it has just returned the inbox itself.
 	ci, err := e.Do(ctx, &core.Op{Kind: core.OpAckBoard, Token: beta})
 	if err != nil {

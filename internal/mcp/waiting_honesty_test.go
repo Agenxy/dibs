@@ -203,7 +203,7 @@ func TestWaitingCountMatchesTheMCPInboxAfterDisposition(t *testing.T) {
 	}
 }
 
-func TestWaitingHintClearsTrimmedProgressThroughMCP(t *testing.T) {
+func TestSeenTrimmedProgressStaysAvailableWithoutToolHints(t *testing.T) {
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		for _, mixedMail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/mixed-mail=%t", version, mixedMail), func(t *testing.T) {
@@ -237,52 +237,29 @@ func TestWaitingHintClearsTrimmedProgressThroughMCP(t *testing.T) {
 						t.Fatalf("setup: %s did not show a trimmed update: %v", read, visible)
 					}
 				}
-				written := call("update", map[string]any{"token": lead, "description": "follow the waiting hint"})
-				waiting, _ := written["waiting"].(string)
-				if !strings.Contains(waiting, "update(s) to you") {
-					t.Fatalf("setup: shortened updates were already cleared: %v", written)
+				written := call("update", map[string]any{"token": lead, "description": "after seeing the update"})
+				if written["waiting"] != nil {
+					t.Fatalf("a normal tool reply mentioned mailbox items already shown: %v", written["waiting"])
 				}
-				// Each parent once, by serial, with the cheap clear (ack) named
-				// beside the full read: the hint lists "#N" once per parent.
-				if !strings.Contains(waiting, "ack(N) to clear without bodies") {
-					t.Errorf("waiting did not name the cheap clear: %q", waiting)
-				}
-				for _, parent := range parents {
-					read := fmt.Sprintf("#%.0f", parent)
-					if strings.Count(waiting, read) != 1 {
-						t.Errorf("waiting must name each parent read once, including updates on the same parent: %q; want %s", waiting, read)
-					}
-				}
-				if !strings.Contains(waiting, "read and clear") {
-					t.Errorf("waiting did not explain the full read that clears shortened updates: %q", waiting)
-				}
-				if strings.Contains(waiting, "inbox") != mixedMail {
-					t.Errorf("inbox hint does not match ordinary mail alongside envelope updates: %q", waiting)
-				}
-				if strings.Contains(waiting, "private") {
-					t.Errorf("waiting hint exposed a message body: %q", waiting)
-				}
-				// Obey the named calls through the same door. Reading one parent
-				// must not consume the other; the final full read clears both.
 				for i, parent := range parents {
 					read := call("read_mail", map[string]any{"token": lead, "msg_serial": parent})
 					progress, ok := read["updates"].([]any)
 					if !ok || len(progress) != 2 || progress[0].(map[string]any)["body"] != long || progress[1].(map[string]any)["body"] != long {
 						t.Fatalf("full parent read did not actually return the complete update: %v", read)
 					}
-					written = call("update", map[string]any{"token": lead, "description": "full update read"})
-					waiting, _ = written["waiting"].(string)
-					if i == 0 {
-						if !strings.Contains(waiting, "update(s) to you") {
-							t.Errorf("reading one parent consumed the other parent's update: %v", written)
-						}
-					} else if strings.Contains(waiting, "update(s) to you") {
-						t.Errorf("obeying the full read hint did not clear the updates: %v", written)
+					explicit := call("inbox", map[string]any{"token": lead})
+					updates, _ := explicit["agent_updates"].([]any)
+					if i == 0 && len(updates) == 0 {
+						t.Fatal("reading one parent consumed the other parent's update")
+					}
+					if i != 0 && len(updates) != 0 {
+						t.Fatal("fully read progress remains in the update list")
 					}
 				}
 				if mixedMail {
-					if !strings.Contains(waiting, "1 seen messages awaiting action") {
-						t.Errorf("reading updates consumed unrelated ordinary mail: %v", written)
+					explicit := call("inbox", map[string]any{"token": lead})
+					if !strings.Contains(fmt.Sprint(explicit["inbox"]), "private incoming marker") {
+						t.Fatal("reading progress consumed unrelated ordinary mail")
 					}
 					call("ack", map[string]any{"token": lead, "msg_serial": incoming})
 				}
@@ -295,7 +272,7 @@ func TestWaitingHintClearsTrimmedProgressThroughMCP(t *testing.T) {
 	}
 }
 
-func TestWaitingHintClearsTrimmedReviewThroughMCP(t *testing.T) {
+func TestSeenTrimmedReviewStaysAvailableWithoutToolHints(t *testing.T) {
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		t.Run(version, func(t *testing.T) {
 			srv, _ := newServer(t)
@@ -315,9 +292,8 @@ func TestWaitingHintClearsTrimmedReviewThroughMCP(t *testing.T) {
 				t.Fatalf("setup: actual review was not shortened: %v", visible)
 			}
 			written := call("update", map[string]any{"token": worker, "description": "read the whole review"})
-			waiting, _ := written["waiting"].(string)
-			if !strings.Contains(waiting, fmt.Sprintf("#%.0f", parent)) || !strings.Contains(waiting, "read_mail(N) to read and clear") {
-				t.Errorf("review reminder did not name the full parent read: %q", waiting)
+			if written["waiting"] != nil {
+				t.Errorf("an ordinary reply mentioned the review a second time: %v", written["waiting"])
 			}
 			read := call("read_mail", map[string]any{"token": worker, "msg_serial": parent})
 			progress := read["message"].(map[string]any)["progress"].([]any)

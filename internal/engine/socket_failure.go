@@ -55,14 +55,14 @@ func (e *Engine) socketMailVersion(l *core.Agent, now time.Time) uint64 {
 	}
 	for _, n := range e.takeNotices(l.ID) {
 		key := noticeKey(l.ID, n.Serial)
-		at, shown := e.noticePresented[key]
-		if !e.socketWritten["notice:"+key] && !n.Delivered && (!shown || now.Sub(at) >= AnnounceRetry) &&
+		if !e.socketWritten["notice:"+key] && e.noticeDue(l.ID, n) &&
 			e.socketActionableNotice(n) {
 			version = max(version, n.Serial)
 		}
 	}
 	for _, a := range e.state.Unacked(l.ID) {
-		if !e.socketWritten["announcement:"+noticeKey(l.ID, a.Serial)] {
+		key := "announcement:" + noticeKey(l.ID, a.Serial)
+		if !e.socketWritten[key] && !e.hasPresentation(l.ID, key) {
 			version = max(version, a.Serial)
 		}
 	}

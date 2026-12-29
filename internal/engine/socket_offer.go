@@ -169,15 +169,15 @@ func (e *Engine) confirmSocketOffer(l *core.Agent, now time.Time) {
 			continue // a primary turn does not prove this companion's notice was seen
 		}
 		e.markWoken(o.mail, o.at)
-		e.markAnnounced(o.announcements, o.at)
-		e.markNoticePresentation(o.notices, o.at)
-		if err := e.recordFYIPresentation(row, o.fyis, false, now); err != nil {
+		e.markNoticePresentation(row, o.notices)
+		if err := e.recordFYIPresentation(row, o.fyis, now); err != nil {
 			panic(err)
 		}
 		if err := e.consumeOutcomes(who, o.outcomes, now); err != nil {
 			panic(err)
 		}
-		e.rememberRestartPresentation(row, o.mail, o.notices, o.announcements)
+		e.markPresentation(row, "mail:", o.mail)
+		e.markPresentation(row, "announcement:", o.announcements)
 		delete(e.socketOffers, who)
 	}
 }
@@ -198,42 +198,23 @@ func (e *Engine) noteSocketTurnStart(l *core.Agent, now time.Time) {
 
 // Delivery timing is separate from the notices themselves. check_in and
 // read_mail still return every owed notice regardless of this throttle.
-func (e *Engine) dueNoticeLines(agent string, now time.Time) (lines, keys []string) {
-	budget := mailQuoteBudget
-	lines, keys, _ = e.dueNoticeLinesBudget(agent, now, &budget)
-	return lines, keys
-}
-
 func (e *Engine) dueNoticeLinesBudget(
-	agent string, now time.Time, budget *int,
+	agent string, budget *int,
 ) (lines, keys []string, through map[uint64]uint64) {
-	keys = e.dueNoticeKeys(agent, now)
+	keys = e.dueNoticeKeys(agent)
 	wanted := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		wanted[key] = true
 	}
+	selectSocketNoticeKeys(e.outcomeGroups(agent), wanted)
 	lines, through = e.presentUpdates(agent, budget, wanted)
-	return lines, keys, through
+	return lines, selectedSocketNoticeKeys(keys, wanted), through
 }
 
-func (e *Engine) dueNoticeKeys(agent string, now time.Time) []string {
+func (e *Engine) dueNoticeKeys(agent string) []string {
 	var keys []string
-	live := map[string]bool{}
-	for _, n := range e.takeNotices(agent) {
-		key := agent + "\x00" + strconv.FormatUint(n.Serial, 10)
-		live[key] = true
-		if n.Delivered {
-			continue
-		}
-		if at, ok := e.noticePresented[key]; ok && now.Sub(at) < AnnounceRetry {
-			continue
-		}
-		keys = append(keys, key)
-	}
-	for key := range e.noticePresented {
-		if len(key) > len(agent) && key[:len(agent)+1] == agent+"\x00" && !live[key] {
-			delete(e.noticePresented, key)
-		}
+	for _, n := range e.unseenNotices(agent) {
+		keys = append(keys, noticeKey(agent, n.Serial))
 	}
 	return keys
 }
@@ -256,33 +237,36 @@ func (e *Engine) markInformationalNoticesDelivered(event, agent string, keys []s
 	}
 }
 
-func (e *Engine) markNoticePresentation(keys []string, now time.Time) {
-	if e.noticePresented == nil {
-		e.noticePresented = map[string]time.Time{}
-	}
+// Only unseen notices are eligible to wake an agent. Keep the notice itself
+// for explicit reads, including reachability and delivery updates.
+func (e *Engine) noticeDue(agent string, n notice) bool {
+	return !n.Delivered && !e.hasPresentation(agent, restartNoticeKey(agent, n))
+}
+
+func (e *Engine) markNoticePresentation(row *core.Agent, keys []string) {
+	var identities []string
+	wanted := make(map[string]bool, len(keys))
 	for _, key := range keys {
-		e.noticePresented[key] = now
+		wanted[key] = true
 	}
+	selected := e.selectNotices(row.ID, func(n notice) bool { return wanted[noticeKey(row.ID, n.Serial)] })
+	for _, n := range selected {
+		identities = append(identities, restartNoticeKey(row.ID, n))
+	}
+	e.markPresentation(row, "", identities)
 }
 
 func (e *Engine) forgetPresentation(agent string) {
 	delete(e.socketOffers, agent)
 	delete(e.socketFailedOffers, agent)
-	for key := range e.noticePresented {
-		if strings.HasPrefix(key, agent+"\x00") {
-			delete(e.noticePresented, key)
-		}
-	}
 }
 
 // Verdicts bypass the operator's situational-notice switch, but share the
 // presentation cadence. The authenticated raw queue remains complete.
-func (e *Engine) dueBlockingNotices(agent string, now time.Time) int {
+func (e *Engine) dueBlockingNotices(agent string) int {
 	n := 0
-	for _, x := range e.takeNotices(agent) {
-		key := agent + "\x00" + strconv.FormatUint(x.Serial, 10)
-		at, shown := e.noticePresented[key]
-		if x.Blocking && (!shown || now.Sub(at) >= AnnounceRetry) {
+	for _, x := range e.unseenNotices(agent) {
+		if x.Blocking {
 			n++
 		}
 	}

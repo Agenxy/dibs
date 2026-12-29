@@ -29,6 +29,7 @@ func (f restartWakeFence) inCodexEpoch(epoch string) bool {
 type restartWakeReceipts struct {
 	Node             string                      `json:"node"`
 	Items            map[string]restartWakeFence `json:"items"`
+	Presented        map[string]uint64           `json:"presented,omitempty"`
 	AntigravityEpoch string                      `json:"antigravity_epoch,omitempty"`
 	ChatGPTEpoch     string                      `json:"chatgpt_epoch,omitempty"`
 	JoinedCodexEpoch map[string]string           `json:"joined_codex_epoch,omitempty"`
@@ -39,7 +40,8 @@ type restartWakeReceipts struct {
 // new-turn evidence cannot retire a lost wake or its existing Stop fallback.
 type restartWakeMemory struct {
 	path             string
-	items            map[string]restartWakeFence // writer-owned
+	items            map[string]restartWakeFence // accepted transport offers, writer-owned
+	presented        map[string]uint64           // presentation by agent incarnation, writer-owned
 	antigravityEpoch string                      // writer-owned
 	chatGPTEpoch     string                      // writer-owned
 	joinedCodexEpoch map[string]string
@@ -71,6 +73,7 @@ func (e *Engine) SetRestartWakeFile(path string) {
 		return
 	}
 	e.restartWakes.items = saved.Items
+	e.restartWakes.presented = saved.Presented
 	e.restartWakes.antigravityEpoch = saved.AntigravityEpoch
 	e.restartWakes.chatGPTEpoch = saved.ChatGPTEpoch
 	e.restartWakes.joinedCodexEpoch = saved.JoinedCodexEpoch
@@ -114,7 +117,7 @@ func (e *Engine) saveRestartWakes() {
 	default:
 	}
 	m.saves <- restartWakeReceipts{
-		Node: e.state.NodeID, Items: maps.Clone(m.items),
+		Node: e.state.NodeID, Items: maps.Clone(m.items), Presented: maps.Clone(m.presented),
 		AntigravityEpoch: m.antigravityEpoch, ChatGPTEpoch: m.chatGPTEpoch, JoinedCodexEpoch: maps.Clone(m.joinedCodexEpoch),
 	}
 }
@@ -163,23 +166,11 @@ func restartNoticeKey(agent string, n notice) string {
 	return fmt.Sprintf("notice:%s\x00%d\x00%s\x00%d\x00%d", agent, n.Serial, n.Kind, n.Msg, n.At.UnixNano())
 }
 
-func (e *Engine) rememberRestartPresentation(l *core.Agent, mail, notices, announcements []string) {
-	if e.restartWakes.saves == nil {
-		return
-	}
-	var keys []string
-	for kind, items := range map[string][]string{"mail:": mail, "notice:": notices, "announcement:": announcements} {
-		for _, item := range items {
-			keys = append(keys, kind+item)
-		}
-	}
-	e.rememberRestartWake(l, keys, "")
-}
-
 func (e *Engine) pruneRestartWakes(live map[string]bool) {
-	old := len(e.restartWakes.items)
+	old := len(e.restartWakes.items) + len(e.restartWakes.presented)
 	maps.DeleteFunc(e.restartWakes.items, func(key string, _ restartWakeFence) bool { return !live[key] })
-	if len(e.restartWakes.items) != old {
+	maps.DeleteFunc(e.restartWakes.presented, func(key string, _ uint64) bool { return !live[strings.TrimPrefix(key, "hint:")] })
+	if len(e.restartWakes.items)+len(e.restartWakes.presented) != old {
 		e.saveRestartWakes()
 	}
 }
@@ -210,11 +201,11 @@ func (e *Engine) restartWakeOwed(l *core.Agent, now time.Time) bool {
 		}
 	}
 	for _, n := range e.takeNotices(l.ID) {
-		if !n.Delivered && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
+		if e.noticeDue(l.ID, n) && e.socketActionableNotice(n) && unsent(restartNoticeKey(l.ID, n)) {
 			return true
 		}
 	}
-	_, keys := e.dueAnnouncements(l.ID, now)
+	_, keys := e.dueAnnouncements(l.ID)
 	for _, key := range keys {
 		if unsent("announcement:" + key) {
 			return true

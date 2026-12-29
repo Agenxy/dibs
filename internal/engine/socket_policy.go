@@ -88,12 +88,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 	if l.Retired() || e.WakePolicy() == WakeNone {
 		return false
 	}
-	// A required acknowledgment is an outstanding obligation. Use the same
-	// due-announcement cadence as the delivering hook, without spending it.
-	if !fresh && len(e.state.Unacked(l.ID)) > 0 {
-		return true
-	}
-	due, _ := e.dueAnnouncements(l.ID, now)
+	due, _ := e.dueAnnouncements(l.ID)
 	if wakeCauseAllowed(e.WakePolicy(), core.ClassifyWake("announcement.pending", nil, len(due) > 0)) {
 		return true
 	}
@@ -108,7 +103,7 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 			continue
 		}
 		key := l.ID + "\x00" + strconv.FormatUint(m.Serial, 10)
-		if e.notifyPresented(l.ID, m) {
+		if e.messagePresented(l.ID, m) || e.notifyPresented(l.ID, m) {
 			continue // once, even on reconnect's fresh=false path
 		}
 		if fresh && !wanted[key] {
@@ -118,13 +113,12 @@ func (e *Engine) actionableSocketMail(l *core.Agent, now time.Time, fresh bool) 
 			return true
 		}
 	}
-	return e.socketActionableNotices(l, now, fresh)
+	return e.socketActionableNotices(l)
 }
 
-func (e *Engine) socketActionableNotices(l *core.Agent, now time.Time, fresh bool) bool {
+func (e *Engine) socketActionableNotices(l *core.Agent) bool {
 	for _, n := range e.takeNotices(l.ID) {
-		key := l.ID + "\x00" + strconv.FormatUint(n.Serial, 10)
-		if at, shown := e.noticePresented[key]; fresh && (n.Delivered || (shown && now.Sub(at) < AnnounceRetry)) {
+		if !e.noticeDue(l.ID, n) {
 			continue
 		}
 		if e.socketActionableNotice(n) {
@@ -152,7 +146,7 @@ func (e *Engine) notifyPresented(agent string, m *core.Message) bool {
 }
 
 func (e *Engine) messagePresented(agent string, m *core.Message) bool {
-	_, shown := e.wokeFor[agent+"\x00"+strconv.FormatUint(m.Serial, 10)]
+	shown := e.hasPresentation(agent, "mail:"+noticeKey(agent, m.Serial))
 	// A later adoption must not inherit the prior recipient's presentation.
 	deliveredHere := m.State == core.MsgStateDelivered && m.DeliveredAt >= m.AdoptedAt
 	return deliveredHere || shown
@@ -233,7 +227,6 @@ func (e *Engine) signalSocketReady(l *core.Agent) {
 }
 
 func (e *Engine) pruneSocketState() {
-	e.prunePassivePresentations()
 	e.pruneClosedSelfWakers()
 	e.pruneSocketWritten()
 	live := map[string]bool{}
@@ -294,10 +287,15 @@ func (e *Engine) wakeAnnouncementEvent(ev core.Event) {
 	if ev.Type != "agent.announce" {
 		return
 	}
+	announcement := e.state.Announcements[ev.Serial]
+	if announcement == nil {
+		return
+	}
 	for _, id := range sortedAgentIDs(e.state) {
 		l := e.state.Agents[id]
-		if !l.Retired() && len(e.state.Unacked(id)) > 0 {
-			e.coalesceEventWake(core.Event{Type: "announcement.pending", To: id})
+		if !l.Retired() && announcement.Required[id] && !announcement.Acked[id] &&
+			!e.hasPresentation(id, "announcement:"+noticeKey(id, ev.Serial)) {
+			e.coalesceEventWake(core.Event{Type: "announcement.pending", To: id, Serial: ev.Serial})
 		}
 	}
 }

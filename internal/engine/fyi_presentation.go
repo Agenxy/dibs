@@ -46,20 +46,20 @@ func (e *Engine) consumeFYI(l *core.Agent, id uint64, reason string, now time.Ti
 	return err
 }
 
-func (e *Engine) recordFYIPresentation(l *core.Agent, shown []fyiPresentation, reminder bool, now time.Time) error {
+func (e *Engine) recordFYIPresentation(l *core.Agent, shown []fyiPresentation, now time.Time) error {
 	for _, item := range shown {
 		m := e.state.Messages[item.serial]
 		if m == nil || !e.mailBelongsTo(m, l) || m.Consumed {
 			continue
 		}
-		if err := e.recordMailPresentation(l, m, item.full, reminder, now); err != nil {
+		if err := e.recordMailPresentation(l, m, item.full, now); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (e *Engine) recordMailPresentation(l *core.Agent, m *core.Message, full, reminder bool, now time.Time) error {
+func (e *Engine) recordMailPresentation(l *core.Agent, m *core.Message, full bool, now time.Time) error {
 	switch m.Type {
 	case core.MsgHandoff:
 		// Handoffs still need an explicit ack. Complete presentation records
@@ -73,9 +73,6 @@ func (e *Engine) recordMailPresentation(l *core.Agent, m *core.Message, full, re
 	case core.MsgNotify:
 		if full {
 			return e.consumeFYI(l, m.Serial, "presented", now)
-		}
-		if reminder && e.notifyPresented(l.ID, m) {
-			return e.consumeFYI(l, m.Serial, "reminded", now)
 		}
 		return e.announceFYI(l, m.Serial, now)
 	}
@@ -95,7 +92,7 @@ func (e *Engine) recordHookFYIs(
 	if !resultFitsFYIPresentation(preview) {
 		return nil
 	}
-	return e.recordFYIPresentation(l, shown, false, now)
+	return e.recordFYIPresentation(l, shown, now)
 }
 
 func (e *Engine) presentMailboxFYIs(res core.Result, l *core.Agent, p mailPage, now time.Time) error {
@@ -107,5 +104,5 @@ func (e *Engine) presentMailboxFYIs(res core.Result, l *core.Agent, p mailPage, 
 		item := e.compactMailEnvelope(m, now, !p.previewFYI[m.Serial])
 		shown = append(shown, fyiPresentation{serial: m.Serial, full: item["body_truncated"] != true})
 	}
-	return e.recordFYIPresentation(l, shown, false, now)
+	return e.recordFYIPresentation(l, shown, now)
 }

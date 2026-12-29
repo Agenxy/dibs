@@ -58,7 +58,7 @@ func TestUnreadMailboxBudgetFreesSpaceForDeliveryAndAcceptedWork(t *testing.T) {
 	}
 }
 
-func TestAcceptedDebtWarningReachesWorkerAndCoordinatorWithoutBlockingMail(t *testing.T) {
+func TestAcceptedCapacityDoesNotSendReminders(t *testing.T) {
 	e, ctx, _ := capacityFixture(t, 2)
 	coordinator := registerAgent(t, e, "coordinator")
 	if _, err := e.GrantRole(ctx, "coordinator", core.RoleCoordinator); err != nil {
@@ -104,8 +104,8 @@ func TestAcceptedDebtWarningReachesWorkerAndCoordinatorWithoutBlockingMail(t *te
 		}
 	}
 	for _, receiver := range []string{"reader", "coordinator"} {
-		if got := pending(receiver); strings.Count(got, "Accepted capacity") != 1 || !strings.Contains(got, "4 of 5") {
-			t.Fatalf("%s did not receive the single 80-percent warning: %s", receiver, got)
+		if got := pending(receiver); strings.Contains(got, "Accepted capacity") {
+			t.Fatalf("%s received an automatic open-work warning: %s", receiver, got)
 		}
 	}
 	if got := pending("sender"); strings.Contains(got, "Accepted capacity") {
