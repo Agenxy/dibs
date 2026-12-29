@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agenxy/dibs/internal/core"
 )
@@ -37,8 +36,10 @@ func TestStopHoldsProgressForNaturalDeliveryWithoutRequiringReview(t *testing.T)
 				t.Fatal(err)
 			}
 			do(&core.Op{Kind: core.OpRespond, Token: worker, MsgSerial: parent, Disposition: "progress", Milestone: 1, Body: "ready"})
-			if got, err := e.HookPoll(ctx, "lead-stop-session", "UserPromptSubmit", "", false, false); err != nil || got["decision"] == "block" || strings.Contains(fmt.Sprint(got), "ready") {
-				t.Fatalf("non-delivering prompt event spent progress: %v %v", got, err)
+			if got, err := e.HookPoll(ctx, "lead-stop-session", "UserPromptSubmit", "", false, false); err != nil ||
+				got["decision"] == "block" || strings.Contains(fmt.Sprint(got), "ready") ||
+				!strings.Contains(fmt.Sprint(got), "reports progress") {
+				t.Fatalf("prompt did not present the progress reference without its body: %v %v", got, err)
 			}
 			stop := func() core.Result {
 				t.Helper()
@@ -61,32 +62,15 @@ func TestStopHoldsProgressForNaturalDeliveryWithoutRequiringReview(t *testing.T)
 				t.Fatal(err)
 			}
 			natural, err := e.HookPoll(ctx, "lead-stop-session", "SessionStart", "", false, false)
-			if err != nil || !strings.Contains(fmtResult(natural), "reports progress") {
-				t.Fatalf("natural delivery lost held progress: %v %v", natural, err)
-			}
-			// Expire the presentation cadence, without acting on or reviewing mail.
-			// Otherwise an immediate second Stop tests only the existing two-minute throttle.
-			if _, err := e.query(ctx, func() core.Result {
-				for k := range e.noticePresented {
-					e.noticePresented[k] = time.Now().Add(-2 * AnnounceRetry)
-				}
-				return nil
-			}); err != nil {
-				t.Fatal(err)
+			if err != nil || strings.Contains(fmtResult(natural), "reports progress") {
+				t.Fatalf("SessionStart repeated already presented progress: %v %v", natural, err)
 			}
 			if second := stop(); second["decision"] == "block" {
-				t.Fatalf("already delivered progress blocked again: %v", second)
+				t.Fatalf("already presented progress blocked Stop: %v", second)
 			}
-			if _, err := e.query(ctx, func() core.Result {
-				if len(e.state.Messages[parent].Progress) != 1 {
-					t.Error("delivery invented a review")
-				}
-				if len(e.pendingNotices("lead")) != 0 || e.state.Messages[parent].OutcomeReadAt == 0 {
-					t.Error("fully quoted natural delivery was not durably read")
-				}
-				return nil
-			}); err != nil {
-				t.Fatal(err)
+			read, err := e.ReadMail(ctx, lead, parent, true)
+			if err != nil || !strings.Contains(fmtResult(read), "ready") {
+				t.Fatalf("the full progress was unavailable on read: %v / %v", read, err)
 			}
 		})
 	}

@@ -215,19 +215,8 @@ func (e *Engine) dueNoticeLinesBudget(
 
 func (e *Engine) dueNoticeKeys(agent string, now time.Time) []string {
 	var keys []string
-	live := map[string]bool{}
-	for _, n := range e.takeNotices(agent) {
-		key := agent + "\x00" + strconv.FormatUint(n.Serial, 10)
-		live[key] = true
-		if !e.noticeDue(agent, n, now) {
-			continue
-		}
-		keys = append(keys, key)
-	}
-	for key := range e.noticePresented {
-		if len(key) > len(agent) && key[:len(agent)+1] == agent+"\x00" && !live[key] {
-			delete(e.noticePresented, key)
-		}
+	for _, n := range e.unseenNotices(agent, now) {
+		keys = append(keys, noticeKey(agent, n.Serial))
 	}
 	return keys
 }
@@ -273,11 +262,9 @@ func (e *Engine) markNoticePresentation(row *core.Agent, keys []string, now time
 	for _, key := range keys {
 		wanted[key] = true
 	}
-	for _, n := range e.takeNotices(row.ID) {
+	selected := e.selectNotices(row.ID, func(n notice) bool { return wanted[noticeKey(row.ID, n.Serial)] })
+	for _, n := range selected {
 		key := noticeKey(row.ID, n.Serial)
-		if !wanted[key] {
-			continue
-		}
 		if contactWakeNotice(n) {
 			if e.noticePresented == nil {
 				e.noticePresented = map[string]time.Time{}
@@ -304,8 +291,8 @@ func (e *Engine) forgetPresentation(agent string) {
 // presentation cadence. The authenticated raw queue remains complete.
 func (e *Engine) dueBlockingNotices(agent string, now time.Time) int {
 	n := 0
-	for _, x := range e.takeNotices(agent) {
-		if x.Blocking && e.noticeDue(agent, x, now) {
+	for _, x := range e.unseenNotices(agent, now) {
+		if x.Blocking {
 			n++
 		}
 	}

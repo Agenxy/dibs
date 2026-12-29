@@ -19,7 +19,7 @@ import (
 // clear without bodies", which reads as bookkeeping. The owner was waiting on
 // that deliverable. The Stop hook already names it ("X reports your request
 // DONE"); the per-prompt digest and the per-write line must not hide it.
-func TestAFinishedRequestIsNamedInThePromptDigestAndWriteLine(t *testing.T) {
+func TestAFinishedRequestIsNamedOnceInThePromptDigest(t *testing.T) {
 	e := New(core.NewState("verdict-digest", core.DefaultLimits()), &memLedger{}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -65,14 +65,11 @@ func TestAFinishedRequestIsNamedInThePromptDigestAndWriteLine(t *testing.T) {
 	digest, _ := res["digest"].(string)
 	write, _ := res["write"].(string)
 	t.Logf("prompt digest:\n%s\nwrite line: %s", digest, write)
-	if !strings.Contains(digest, fmt.Sprintf("#%d", req)) || !strings.Contains(write, fmt.Sprintf("#%d", req)) {
-		t.Fatalf("setup: the finished request is not outstanding, so this proves nothing:\n%s\n%s", digest, write)
-	}
 	want := fmt.Sprintf("maker reports your request DONE (msg %d): delivered at design/poster-v3.pdf", req)
 	if !strings.Contains(digest, want) {
 		t.Fatalf("the prompt digest does not name the finished request and its deliverable:\n%s", digest)
 	}
-	if !strings.Contains(write, fmt.Sprintf("#%d (DONE)", req)) {
-		t.Fatalf("the per-write line does not say the request is DONE:\n%s", write)
+	if write != "" {
+		t.Fatalf("an ordinary reply repeated the outcome already shown in the prompt: %q", write)
 	}
 }

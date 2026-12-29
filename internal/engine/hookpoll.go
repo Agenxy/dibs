@@ -871,32 +871,6 @@ var verdictWord = map[string]string{
 	"message.denied": "DENIED", "message.declined": "declined", "message.queued": "queued",
 }
 
-// verdictLines are the answers among an agent's outstanding updates, worded
-// as the Stop hook words them, with a finished request's deliverable: the
-// line the agent needs in order to act, where a count would read as noise.
-// Bounded, because this rides on every prompt.
-func (e *Engine) verdictLines(notices []notice) []string {
-	const most = 4
-	var lines []string
-	for _, n := range notices {
-		if verdictWord[n.Kind] == "" || n.Text == "" {
-			continue
-		}
-		line := n.Text
-		if n.ReadParent && n.Kind == "message.done" {
-			if m := e.state.Messages[n.Msg]; m != nil && m.Deliverable != "" {
-				line += ": delivered at " + boundedDeliverable(m.Deliverable)
-			}
-		}
-		if len(lines) == most {
-			lines = append(lines, "more answers are listed by read_mail on each request")
-			break
-		}
-		lines = append(lines, line)
-	}
-	return lines
-}
-
 // boundedDeliverable is the worker's own words, one line and at most 200
 // bytes of valid UTF-8.
 func boundedDeliverable(value string) string {

@@ -119,6 +119,7 @@ func (e *Engine) keepLiveNoticeReceipts(agent string, live map[string]bool) {
 	for _, group := range e.outcomeGroups(agent) {
 		for _, unit := range group.units {
 			live["notice:"+noticeKey(agent, unit.serial)] = true
+			live[restartNoticeKey(agent, noticeFromOutcome(group, unit))] = true
 		}
 	}
 }

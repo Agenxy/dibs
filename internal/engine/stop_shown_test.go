@@ -144,3 +144,35 @@ func TestPresentedQuestionStaysQuietAfterRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestUserPromptOnlyShowsNewMailboxItems(t *testing.T) {
+	e, id := boardWithAgent(t)
+	sender := registerAgent(t, e, "sender")
+	askThroughEngine(t, e, sender, id, "seen before user prompt")
+	if !strings.Contains(stopReason(t, e, id), "seen before user prompt") {
+		t.Fatal("setup: Stop did not show the first question")
+	}
+	prompt := func() core.Result {
+		t.Helper()
+		res, err := e.HookPoll(t.Context(), "sess-"+id, "UserPromptSubmit", "", false, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for range 50 {
+		if got := prompt(); deliveredSomething(got) {
+			t.Fatalf("UserPromptSubmit repeated a seen item: %v", got)
+		}
+	}
+	fresh := contactReplayDo(t, e, t.Context(), &core.Op{
+		Kind: core.OpSendMessage, Token: sender, To: id, MsgType: core.MsgQuestion, Body: "new at user prompt",
+	})["msg_serial"].(uint64)
+	if got := fmtResult(prompt()); !strings.Contains(got, fmt.Sprintf("#%d", fresh)) ||
+		strings.Contains(got, "seen before user prompt") {
+		t.Fatalf("UserPromptSubmit did not show just the new item: %s", got)
+	}
+	if got := prompt(); deliveredSomething(got) {
+		t.Fatalf("UserPromptSubmit showed its own presentation twice: %v", got)
+	}
+}
