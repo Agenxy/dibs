@@ -4,14 +4,19 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,8 +31,12 @@ func TestReplacementHookProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_REPLACEMENT_HOOK") != "1" {
 		return
 	}
+	started := time.Now()
 	if err := hookPoll([]string{"--claude-plugin"}); err != nil {
 		t.Fatal(err)
+	}
+	if os.Getenv("DIBS_TEST_HOOK_TIMING") == "1" {
+		fmt.Fprintf(os.Stderr, "hook-duration-ns:%d\n", time.Since(started).Nanoseconds())
 	}
 	os.Exit(0)
 }
@@ -36,13 +45,24 @@ func TestReplacementHookProcess(t *testing.T) {
 // parent as the managed stdio bridge. No test sets a native binding or a hook
 // token. Stop must enter through the same production door, not a setter that
 // the installed hook never calls.
-func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event string, prompt ...string) map[string]any {
-	t.Helper()
-	return replacementFixtureHookCommand(t, f, session, event, "", "", prompt...)
+type replacementHookOptions struct {
+	prompt  string
+	elapsed *time.Duration
 }
 
-func replacementFixtureHookCommand(t *testing.T, f *recoveryStdio, session, event, command, binDir string, prompt ...string) map[string]any {
+func replacementFixtureHook(t *testing.T, f *recoveryStdio, session, event string, options ...replacementHookOptions) map[string]any {
 	t.Helper()
+	return replacementFixtureHookCommand(t, f, session, event, "", "", options...)
+}
+
+func replacementFixtureHookCommand(
+	t *testing.T, f *recoveryStdio, session, event, command, binDir string, options ...replacementHookOptions,
+) map[string]any {
+	t.Helper()
+	var opts replacementHookOptions
+	if len(options) != 0 {
+		opts = options[0]
+	}
 	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestReplacementHookProcess$")
 	if command != "" {
 		// Execute the shipped hook definition itself, including the existing
@@ -56,20 +76,33 @@ func replacementFixtureHookCommand(t *testing.T, f *recoveryStdio, session, even
 		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(),
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
+	if opts.elapsed != nil {
+		cmd.Env = append(cmd.Env, "DIBS_TEST_HOOK_TIMING=1")
+	}
 	input := map[string]any{
 		"session_id": session, "hook_event_name": event, "stop_hook_active": true,
 	}
-	if len(prompt) != 0 {
-		input["prompt"] = prompt[0]
+	if opts.prompt != "" {
+		input["prompt"] = opts.prompt
 	}
 	body, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd.Stdin = strings.NewReader(string(body))
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("setup: real native lifecycle hook failed: %v", err)
+	}
+	if opts.elapsed != nil {
+		value := strings.TrimSpace(strings.TrimPrefix(diagnostic.String(), "hook-duration-ns:"))
+		nanoseconds, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || nanoseconds < 0 {
+			t.Fatal("setup: hook helper did not record its duration before race-runtime teardown")
+		}
+		*opts.elapsed = time.Duration(nanoseconds)
 	}
 	var result map[string]any
 	if len(out) == 0 {
@@ -154,7 +187,7 @@ func TestReplacementMailboxHookAfterSocketSurrender(t *testing.T) {
 	}
 	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop"} {
 		t.Run(event, func(t *testing.T) {
-			f, _ := nativeMailboxFixture(t, true)
+			f, listener := replacementHookSocketFixture(t)
 			refuseFixtureMailbox(t, f)
 			primary := custodyFixtureCall(t, f, "register", map[string]any{
 				"name": "former-primary", "nonce": "synthetic-former-primary", "kind": "persistent",
@@ -174,13 +207,17 @@ func TestReplacementMailboxHookAfterSocketSurrender(t *testing.T) {
 			}
 			waitRecoverySelfWake(t, f, primaryID)
 			waitRecoverySelfWake(t, f, heirID)
-			// Unlink only this fixture's socket, leaving an ordinary file at
-			// the same path. The real bridge hits ENOTSOCK and surrenders.
-			if err := os.Remove(f.wakeSocket); err != nil {
+			// Keep the socket inode, but close its listener. Unlike an ordinary
+			// file (ENOTSOCK on Mac, ECONNREFUSED on Linux), this is an immediate
+			// gone-socket failure on both platforms, not the ambiguous retry.
+			if err := listener.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(f.wakeSocket, []byte("not a socket"), 0o600); err != nil {
-				t.Fatal(err)
+			if connection, err := net.DialTimeout("unix", f.wakeSocket, time.Second); !errors.Is(err, syscall.ECONNREFUSED) {
+				if connection != nil {
+					_ = connection.Close()
+				}
+				t.Fatal("setup: closed fixture socket did not produce ECONNREFUSED")
 			}
 			sender := f.direct(t, "register", map[string]any{"name": "hook-sender", "nonce": "synthetic-hook-sender"})
 			if sender["token"] == nil {
@@ -236,6 +273,29 @@ func TestReplacementMailboxHookAfterSocketSurrender(t *testing.T) {
 			}
 		})
 	}
+}
+
+func replacementHookSocketFixture(t *testing.T) (*recoveryStdio, *net.UnixListener) {
+	t.Helper()
+	f, _ := nativeMailboxFixture(t, false)
+	f.wakeSocket = sockPath(t)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: f.wakeSocket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	t.Cleanup(func() { _ = listener.Close(); _ = os.Remove(f.wakeSocket) })
+	path := filepath.Join(f.dir, "dibs.toml")
+	raw, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(raw, []byte("sockets = false")) {
+		t.Fatal("setup: fixture has no explicit disabled socket policy")
+	}
+	if err := os.WriteFile(path, bytes.Replace(raw, []byte("sockets = false"), []byte("sockets = true"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	initializeRefusedResumeBridge(t, f)
+	return f, listener
 }
 
 func TestReplacementHookUnverifiedCallerDoesNotReadCustody(t *testing.T) {
@@ -301,11 +361,15 @@ func TestClaudeNativeHookFailureIsSilentAndLeavesMailUnseen(t *testing.T) {
 				writeNamedRecoveryCache(t, f.dir, scopedNonceStore, entries)
 			}
 			start := time.Now()
-			if got := replacementFixtureHook(t, f, recoveryFixtureThread, "Stop"); len(got) != 0 {
+			var hookElapsed time.Duration
+			if got := replacementFixtureHook(t, f, recoveryFixtureThread, "Stop", replacementHookOptions{elapsed: &hookElapsed}); len(got) != 0 {
 				t.Fatalf("%s was not silent0: %v", failure, got)
 			}
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
-				t.Fatalf("aggregate hook deadline was not bounded: %s", elapsed)
+			if hookElapsed > 3*time.Second {
+				t.Fatalf("aggregate hook deadline was not bounded: %s", hookElapsed)
+			}
+			if elapsed := time.Since(start); elapsed > 6*time.Second {
+				t.Fatalf("hook helper did not terminate after its bounded call and race teardown: %s", elapsed)
 			}
 			f.nativeHookAPI.Store(nil)
 			if err := os.WriteFile(path, original, 0o600); err != nil {
@@ -333,7 +397,7 @@ func TestClaudeNativeHookNeverForwardsPrompt(t *testing.T) {
 		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
 	})
 	f.nativeHookAPI.Store(&handler)
-	if output := replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", prompt); len(output) != 0 {
+	if output := replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", replacementHookOptions{prompt: prompt}); len(output) != 0 {
 		t.Fatal("quiet prompt hook did not exit0 silently")
 	}
 	for _, method := range []string{mcp.NativeHookOfferMethod, mcp.NativeHookPollMethod} {

@@ -49,10 +49,11 @@ func TestVerifiedClaudePromptCreditsOnlyTheExactSocketText(t *testing.T) {
 			if !exact {
 				prompt = "I quote this older notice:\n" + prompt
 			}
-			if out := replacementFixtureHook(t, f, "01a10520-0000-7000-8000-000000000099", "UserPromptSubmit", prompt); len(out) != 0 {
+			opts := replacementHookOptions{prompt: prompt}
+			if out := replacementFixtureHook(t, f, "01a10520-0000-7000-8000-000000000099", "UserPromptSubmit", opts); len(out) != 0 {
 				t.Fatalf("a hook from another session could read the current offer: %v", out)
 			}
-			out := replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", prompt)
+			out := replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", opts)
 			if exact && len(out) != 0 {
 				t.Errorf("matching prompt added the same mail again: %v", out)
 			}
@@ -99,7 +100,7 @@ func TestVerifiedClaudePromptKeepsFallbackAfterOfferTimeout(t *testing.T) {
 		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
 	})
 	f.nativeHookAPI.Store(&handler)
-	replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", "synthetic timed-out lookup")
+	replacementFixtureHook(t, f, recoveryFixtureThread, "UserPromptSubmit", replacementHookOptions{prompt: "synthetic timed-out lookup"})
 	select {
 	case body := <-polls:
 		if methodOf(body) != mcp.NativeHookPollMethod || strings.Contains(string(body), "offer_identity") {
