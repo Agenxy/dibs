@@ -115,11 +115,12 @@ type bridgeState struct {
 
 // wakeHandoff is one watched agent in the handoff.
 type wakeHandoff struct {
-	Key     string `json:"key"`
-	Token   string `json:"token,omitempty"`
-	Custody string `json:"custody,omitempty"`
-	Since   uint64 `json:"since,omitempty"`
-	Refresh bool   `json:"refresh,omitempty"`
+	Key     string                `json:"key"`
+	Token   string                `json:"token,omitempty"`
+	Custody string                `json:"custody,omitempty"`
+	Since   uint64                `json:"since,omitempty"`
+	Refresh bool                  `json:"refresh,omitempty"`
+	Native  *nativeMailboxHandoff `json:"native_mailbox,omitempty"`
 }
 
 // liveWake is the token the self-wake watcher currently holds, for the
@@ -362,6 +363,9 @@ func restoreCarried(ctx context.Context, client *http.Client, url, secret string
 		for _, st := range watched {
 			if st.Token == "" {
 				continue
+			}
+			if st.Native != nil && bootstrap != nil {
+				w.restoreNativeMailbox(bootstrap, client, st)
 			}
 			w.startFor(ctx, client, url, secret, st.Key, st.Token, st.Since)
 			if st.Refresh {

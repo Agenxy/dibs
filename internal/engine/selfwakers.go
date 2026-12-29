@@ -159,11 +159,16 @@ func (e *Engine) ReleaseSelfWakerFor(ctx context.Context, token, session, claim 
 		if l == nil {
 			return core.Result{"error": core.ErrBadToken}
 		}
-		if !l.SessionIsCurrent(session) || claim == "" {
+		if !e.socketSessionCurrent(ctx, l, session) || claim == "" {
 			return nil
 		}
 		if !e.selfWakers.releaseNamed(l.ID, session, claim) {
 			return nil
+		}
+		for key, b := range e.selfWakeBindings {
+			if b.agent == l.ID && b.claim == claim && b.physical == session {
+				e.dropSelfWakeBinding(key)
+			}
 		}
 		return core.Result{"agent": l.ID}
 	})

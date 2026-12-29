@@ -208,6 +208,7 @@ func (s *Server) serveResourceSubscription(
 	// about to go out. See core.StreamStanding.
 	session, _ := p.Meta[SessionMetaKey].(string)
 	claim, _ := p.Meta[SelfWakeClaimMetaKey].(string)
+	logical, _ := p.Meta[NativeMailboxMetaKey].(string)
 	standing := func() (bool, bool) {
 		if token == "" {
 			// A stream following the board alone answers to no credential.
@@ -216,7 +217,7 @@ func (s *Server) serveResourceSubscription(
 			// by the pre-release review, round sixty.
 			return true, true
 		}
-		return s.eng.SelfWakeStanding(r.Context(), token, session, claim)
+		return s.eng.SelfWakeStanding(r.Context(), token, session, claim, logical)
 	}
 	// The gap too: a left-behind bridge that reconnected after a daemon
 	// restart was handed the mail it had missed, and woke on it. The standing

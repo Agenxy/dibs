@@ -342,6 +342,9 @@ func (iw *inboxWatcher) startFor(
 	}
 	iw.streams[key] = st
 	recordWakeStream(key, token, since) // for the in-place upgrade's handoff
+	if st.source.native != nil {
+		recordNativeWakeStream(key, st.source.native)
+	}
 	go iw.run(sub, client, url, secret, st, waker)
 }
 

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package main
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSecondaryMailboxCoalescesOnePhysicalBatch(t *testing.T) {
+	f, first, second, sender, lines := secondaryMailboxFixture(t, true)
+	waitRecoverySelfWake(t, f, first)
+	waitRecoverySelfWake(t, f, second.id)
+	gate := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+	before := func() { <-gate }
+	f.beforeSocketOffer.Store(&before)
+	secondaryMailboxSend(t, f, sender, first, "batch-first-marker")
+	secondaryMailboxSend(t, f, sender, second.id, "batch-second-marker")
+	close(gate)
+	wire := collect(lines, 3, 1800*time.Millisecond)
+	if len(wire) != 2 || !strings.Contains(wire[0], `"type":"auth"`) {
+		t.Fatalf("wanted exactly one authenticated cohort notice; got %d frames", len(wire))
+	}
+	for _, marker := range []string{"first-mailbox", "second-mailbox", "batch-first-marker", "batch-second-marker"} {
+		if strings.Count(wire[1], marker) != 1 {
+			t.Fatalf("one cohort notice must name each mailbox/item once: missing or repeated %q", marker)
+		}
+	}
+}
+
+func TestSecondaryMailboxRejectsGenuineChildPrincipal(t *testing.T) {
+	f, first, _, sender, lines := secondaryMailboxFixture(t, true)
+	args := map[string]any{"name": "genuine-child", "nonce": "synthetic-child-identity", "kind": "ephemeral"}
+	folder := principalDirectory(f.dir)
+	lane, ok := readPrincipalLane(filepath.Join(folder, "lane-"+recoveryFixtureThread), recoveryFixtureThread)
+	if !ok {
+		t.Fatal("setup: no current native lane")
+	}
+	wire := stampPrincipalInput(folder, recoveryFixtureThread, lane, "register", "actual-child-principal", args, time.Now())
+	var hook struct {
+		Specific struct {
+			Input map[string]any `json:"updatedInput"`
+		} `json:"hookSpecificOutput"`
+	}
+	if json.Unmarshal(wire, &hook) != nil || hook.Specific.Input[principalArgument] == nil {
+		t.Fatal("setup: no genuine ChildID receipt")
+	}
+	child := f.call("register", hook.Specific.Input)
+	id, ok := child["agent_id"].(string)
+	if !ok || child["token"] == nil {
+		t.Fatal("setup: child registration failed")
+	}
+	waitRecoverySelfWake(t, f, first)
+	secondaryMailboxSend(t, f, sender, id, "child-must-not-join")
+	if got := collect(lines, 1, 500*time.Millisecond); len(got) != 0 {
+		t.Fatal("genuine child joined the native caller's socket cohort")
+	}
+	if live, _ := f.eng.SelfWaking(id); live {
+		t.Fatal("unqualified child suppressed daemon delivery")
+	}
+	secondaryMailboxSend(t, f, sender, first, "parent-survives-child-refusal")
+	expectOneRecoveryWake(t, lines, "parent-survives-child-refusal")
+}
+
+func TestSecondaryMailboxMoveAndRotationRevokeOldRoute(t *testing.T) {
+	for _, action := range []string{"move", "rotate", "stream-end", "release"} {
+		t.Run(action, func(t *testing.T) {
+			f, first, second, sender, lines := secondaryMailboxFixture(t, true)
+			waitRecoverySelfWake(t, f, first)
+			waitRecoverySelfWake(t, f, second.id)
+			switch action {
+			case "move":
+				assertCustodyCall(t, f.direct(t, "bind_session", map[string]any{"token": second.token,
+					"session_id": "01a10520-0000-7000-8000-000000000099"}), true)
+			case "rotate":
+				res := f.direct(t, "resume", map[string]any{"nonce": "synthetic-second-mailbox-recovery"})
+				if res["agent_id"] != second.id || res["token"] == nil || res["token"] == second.token {
+					t.Fatal("setup: did not rotate the secondary credential")
+				}
+			case "stream-end":
+				f.stopAndReadStderr()
+			case "release":
+				res := custodyFixtureCall(t, f, "recover_agent", map[string]any{"agent": second.id, "release_source_watch": true})
+				if res["watch_release_requested"] != true {
+					t.Fatalf("setup: native source release failed: %v", res)
+				}
+			}
+			waitSecondaryRouteClosed(t, f, second.id)
+			res := secondaryMailboxSend(t, f, sender, second.id, "revoked-companion-marker")
+			if strings.Contains(fmtResultField(res, "note"), "bridge owns") {
+				t.Fatal("receipt still claims a revoked companion route")
+			}
+			if got := collect(lines, 1, 500*time.Millisecond); len(got) != 0 {
+				t.Fatal("revoked companion wrote into the former physical session")
+			}
+			if action != "stream-end" {
+				secondaryMailboxSend(t, f, sender, first, "surviving-mailbox-marker")
+				expectOneRecoveryWake(t, lines, "surviving-mailbox-marker")
+			}
+		})
+	}
+}
+
+func waitSecondaryRouteClosed(t *testing.T, f *recoveryStdio, id string) {
+	t.Helper()
+	deadline := time.After(4 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if live, _ := f.eng.SelfWaking(id); !live {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-deadline:
+			t.Fatal("revoked secondary claim remained live")
+		}
+	}
+}

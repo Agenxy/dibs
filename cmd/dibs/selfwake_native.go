@@ -22,6 +22,45 @@ type nativeMailboxProof struct {
 	started           string
 }
 
+type nativeMailboxHandoff struct {
+	Board     string `json:"board"`
+	Authority string `json:"authority"`
+	Physical  string `json:"physical"`
+	Logical   string `json:"logical"`
+	Agent     string `json:"agent"`
+	PID       int    `json:"pid"`
+	Started   string `json:"started"`
+}
+
+func recordNativeWakeStream(key string, proof *nativeMailboxProof) {
+	liveWake.mu.Lock()
+	defer liveWake.mu.Unlock()
+	if st := liveWake.streams[key]; st != nil {
+		st.Native = &nativeMailboxHandoff{Board: proof.route.board, Authority: proof.route.activation(),
+			Physical: proof.physical, Logical: proof.logical, Agent: proof.agent, PID: proof.pid, Started: proof.started}
+	}
+}
+
+func (iw *inboxWatcher) restoreNativeMailbox(b *bridgeBootstrap, client *http.Client, carried wakeHandoff) {
+	h := carried.Native
+	where, err := credentialRouteFor(b.route)
+	if err != nil || h == nil || h.Board != where.board || h.Authority != where.activation() ||
+		h.Agent != carried.Key || h.PID != os.Getpid() || h.Started != bridgeStarted() {
+		return
+	}
+	proof := &nativeMailboxProof{route: where, physical: h.Physical, logical: h.Logical,
+		agent: h.Agent, token: carried.Token, pid: h.PID, started: h.Started}
+	if !proof.current(client) {
+		return
+	}
+	iw.mu.Lock()
+	defer iw.mu.Unlock()
+	if iw.native == nil {
+		iw.native = map[string]*nativeMailboxProof{}
+	}
+	iw.native[carried.Token] = proof
+}
+
 func (p *nativeMailboxProof) current(client *http.Client) bool {
 	if p == nil {
 		return true

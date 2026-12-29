@@ -83,6 +83,7 @@ type recoveryStdio struct {
 	thread             string
 	tokenProof         atomic.Pointer[func(http.ResponseWriter, *httptest.ResponseRecorder)]
 	beforeRegister     atomic.Pointer[func()]
+	beforeSocketOffer  atomic.Pointer[func()]
 	stopAndReadStderr  func() string
 	cacheStatusAPI     atomic.Pointer[http.Handler]
 }
@@ -148,6 +149,11 @@ func newRecoveryStdioWithLimits(
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
+		if bytes.Contains(b, []byte(`"com.dibs/socket_offer":true`)) {
+			if before := f.beforeSocketOffer.Swap(nil); before != nil {
+				(*before)()
+			}
+		}
 		if prove := f.tokenProof.Load(); prove != nil && methodOf(b) == mcp.CredentialConfirmationMethod {
 			receipt := httptest.NewRecorder()
 			server.ServeHTTP(receipt, r)

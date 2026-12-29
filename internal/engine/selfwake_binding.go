@@ -105,6 +105,12 @@ func (e *Engine) ConfirmNativeMailbox(ctx context.Context, token, logical string
 func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, logical string) (func(), bool) {
 	var key string
 	accepted := false
+	release := func() {
+		_, _ = e.query(context.Background(), func() core.Result {
+			e.dropSelfWakeBinding(key)
+			return nil
+		})
+	}
 	_, err := e.query(ctx, func() core.Result {
 		e.pruneSelfWakeBindings()
 		row := e.credentialAgent(token)
@@ -143,22 +149,26 @@ func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, 
 		return nil
 	})
 	if err != nil || !accepted {
+		release()
 		return func() {}, false
 	}
-	return func() {
-		_, _ = e.query(context.Background(), func() core.Result {
-			e.dropSelfWakeBinding(key)
-			return nil
-		})
-	}, true
+	return release, true
 }
 
-func (e *Engine) selfWakeBindingCurrent(b selfWakeBinding) bool {
+func (e *Engine) selfWakeCredentialCurrent(b selfWakeBinding) bool {
 	row := e.credentialAgent(b.token)
 	if row == nil || row.Retired() || row.ID != b.agent || row.CreatedSerial != b.created ||
 		row.CredentialGeneration != b.generation || row.CurrentSession != b.current || row.SessionID != b.primary {
 		return false
 	}
+	return true
+}
+
+func (e *Engine) selfWakeBindingCurrent(b selfWakeBinding) bool {
+	if !e.selfWakeCredentialCurrent(b) {
+		return false
+	}
+	row := e.credentialAgent(b.token)
 	if b.logical == "" {
 		return row.SessionIsCurrent(b.physical)
 	}
@@ -174,6 +184,11 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 }
 
 func (e *Engine) pruneSelfWakeBindings() {
+	for token, hold := range e.nativeMailboxHolds {
+		if !e.selfWakeCredentialCurrent(hold) {
+			delete(e.nativeMailboxHolds, token)
+		}
+	}
 	for key, b := range e.selfWakeBindings {
 		if !e.selfWakeBindingCurrent(b) {
 			e.dropSelfWakeBinding(key)
@@ -217,17 +232,19 @@ func (e *Engine) socketSessionHeld(row *core.Agent, session string) bool {
 }
 
 // SelfWakeStanding is the subscription's own claim, not another bridge's route.
-func (e *Engine) SelfWakeStanding(ctx context.Context, token, session, claim string) (live, held bool) {
+func (e *Engine) SelfWakeStanding(ctx context.Context, token, session, claim, logical string) (live, held bool) {
 	_, _ = e.query(ctx, func() core.Result {
 		e.pruneSelfWakeBindings()
 		live, held = e.state.StreamStanding(token, session)
-		if held || !live {
+		if logical == "" || !live {
 			return nil
 		}
+		held = false
 		row := e.credentialAgent(token)
+		bridge, _ := ctx.Value(nativeSocketBridgeKey{}).(NativeSocketBridge)
 		for _, b := range e.selfWakeBindings {
 			if b.agent == row.ID && b.token == token && b.physical == session && b.claim == claim &&
-				e.socketSessionCurrent(ctx, row, session) {
+				b.logical == logical && b.bridge == bridge.Process && bridge.Session == session {
 				held = true
 			}
 		}

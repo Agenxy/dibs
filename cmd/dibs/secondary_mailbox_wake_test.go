@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/localtransport"
 )
 
@@ -50,10 +51,23 @@ func TestSecondaryMailboxWakeThroughManagedStdio(t *testing.T) {
 		if strings.Contains(body, "secondary-hook-marker") {
 			t.Fatalf("primary hook unexpectedly broadened its mailbox projection: %s", body)
 		}
-		retained := f.direct(t, "read_mail", map[string]any{"token": second.token, "msg_serial": mail["msg_serial"]})
-		message, ok := retained["message"].(map[string]any)
-		if !ok || message["state"] != "pending" || message["delivered_at"] != nil {
-			t.Fatalf("primary hook silently consumed secondary mail: %v", retained)
+		// read_mail itself marks delivery, so observe the private fixture's
+		// non-mutating admin projection instead of invalidating the probe.
+		retained, err := f.eng.AllMessages(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, message := range retained["messages"].([]*core.Message) {
+			if message.Serial == uint64(mail["msg_serial"].(float64)) {
+				found = true
+				if message.State != core.MsgStatePending || message.DeliveredAt != 0 {
+					t.Fatal("primary hook silently consumed secondary mail")
+				}
+			}
+		}
+		if !found {
+			t.Fatal("fixture lost the secondary message")
 		}
 	})
 }
@@ -64,6 +78,26 @@ type secondaryMailboxSeat struct {
 }
 
 func secondaryMailboxFixture(t *testing.T, socket bool) (*recoveryStdio, string, secondaryMailboxSeat, any, <-chan string) {
+	t.Helper()
+	f, lines := nativeMailboxFixture(t, socket)
+	first := custodyFixtureCall(t, f, "register", map[string]any{"name": "first-mailbox"})
+	second := custodyFixtureCall(t, f, "register", map[string]any{
+		"name": "second-mailbox", "nonce": "synthetic-second-mailbox-recovery", "kind": "persistent",
+	})
+	firstID, ok := first["agent_id"].(string)
+	secondID, other := second["agent_id"].(string)
+	if !ok || !other || firstID == secondID || first["credential_mode"] != "bridge" || second["token"] == nil {
+		t.Fatal("setup: real bridge did not establish two independent mailboxes")
+	}
+	sender := f.direct(t, "register", map[string]any{"name": "fixture-sender", "nonce": "synthetic-fixture-sender"})
+	if sender["token"] == nil {
+		t.Fatal("setup: sender was not registered")
+	}
+	t.Logf("primary=%s secondary=%s", firstID, secondID)
+	return f, firstID, secondaryMailboxSeat{secondID, second["token"]}, sender["token"], lines
+}
+
+func nativeMailboxFixture(t *testing.T, socket bool) (*recoveryStdio, <-chan string) {
 	t.Helper()
 	f := newRecoveryStdioMode(t, "", "", true)
 	t.Setenv("HOME", f.dir)
@@ -85,21 +119,7 @@ func secondaryMailboxFixture(t *testing.T, socket bool) (*recoveryStdio, string,
 		"protocolVersion": "2025-11-25",
 		"clientInfo":      map[string]any{"name": "claude-code", "version": "2.1.353"},
 	}), true)
-	first := custodyFixtureCall(t, f, "register", map[string]any{"name": "first-mailbox"})
-	second := custodyFixtureCall(t, f, "register", map[string]any{
-		"name": "second-mailbox", "nonce": "synthetic-second-mailbox-recovery", "kind": "persistent",
-	})
-	firstID, ok := first["agent_id"].(string)
-	secondID, other := second["agent_id"].(string)
-	if !ok || !other || firstID == secondID || first["credential_mode"] != "bridge" || second["token"] == nil {
-		t.Fatal("setup: real bridge did not establish two independent mailboxes")
-	}
-	sender := f.direct(t, "register", map[string]any{"name": "fixture-sender", "nonce": "synthetic-fixture-sender"})
-	if sender["token"] == nil {
-		t.Fatal("setup: sender was not registered")
-	}
-	t.Logf("primary=%s secondary=%s", firstID, secondID)
-	return f, firstID, secondaryMailboxSeat{secondID, second["token"]}, sender["token"], lines
+	return f, lines
 }
 
 func secondaryMailboxSend(t *testing.T, f *recoveryStdio, sender any, to, body string) map[string]any {
