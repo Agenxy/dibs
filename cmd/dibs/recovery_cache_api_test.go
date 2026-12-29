@@ -6,8 +6,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -58,8 +61,19 @@ func TestRecoveryCacheStatusCountsArchivedAsOpenThroughLocalAPI(t *testing.T) {
 	}
 	defer func() { _ = response.Body.Close() }()
 	var status recoveryBoardStatus
-	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&status) != nil {
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK || json.Unmarshal(body, &status) != nil {
 		t.Fatal("actual local status API did not provide a count reply")
+	}
+	// An observer route may show only this count projection. A new field needs
+	// a new authority decision, not a silent addition.
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"closed_seats", "name", "node", "older_bridges", "open_seats"}
+	if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
+		t.Errorf("status reply fields = %v, want only %v", got, want)
 	}
 	if status.OpenSeats == nil || *status.OpenSeats != 2 || status.ClosedSeats == nil || *status.ClosedSeats != 1 {
 		t.Error("archived resumable seat was mistaken for a closed seat through the production API")

@@ -568,6 +568,7 @@ claim that future semantic entry points can be discovered statically.
 | `route:GET /api/board` | OBSERVE | Board snapshot and coordination metadata. |
 | `route:GET /api/messages` | B2-WIRED | Browser human-write admission before private message and announcement projection. |
 | `route:GET /api/traffic` | OBSERVE | Aggregate mail counts and coverage. |
+| `route:GET /api/recovery-cache-status` | OBSERVE | Private local IPC only: the board's node id, the queried name and counts of its open and closed seats and of older bridges. No mail, credential, session or agent id; it grants no permission to change the recovery cache. |
 | `route:GET /api/matching` | OBSERVE | Matcher status and repository diagnostics. |
 | `route:GET /events` | B2-WIRED | Private read, row 09: event-bearing SSE is not observer-safe. Refuse before old cookie/password access; already-open streams recheck row 09 before sending a frame. |
 | `route:GET /api/me` | OBSERVE | Board identity only. Legacy human touch is separately admitted. |
