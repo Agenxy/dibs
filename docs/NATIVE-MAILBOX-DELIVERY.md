@@ -50,7 +50,10 @@ release also removes buffered/carried eligibility; recovery's independent
 contact and full idle-window rules remain unchanged.
 Internal rechecks use the recorded agent ID, token, incarnation and generation
 without counting as new credential contact. Closing the last route drops its
-daemon-side native hold; unrelated board activity cannot renew the recovery
+daemon-side native hold unless a newer authenticated confirmation is already
+waiting for its replacement subscription. Cleanup is fenced by that derived
+confirmation generation, so an old close cannot erase a pending renewal;
+unrelated board activity cannot renew the recovery
 clock of a released source. Ordinary authenticated requests still count.
 
 Retained identity evidence has three outcomes: current, revoked or unknown.

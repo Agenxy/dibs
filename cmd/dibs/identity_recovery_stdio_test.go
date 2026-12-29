@@ -89,6 +89,7 @@ type recoveryStdio struct {
 	cacheStatusAPI     atomic.Pointer[http.Handler]
 	nativeMailboxAPI   atomic.Pointer[http.Handler]
 	afterInboxFrame    atomic.Pointer[func()]
+	afterNativeConfirm atomic.Pointer[func(*httptest.ResponseRecorder)]
 }
 
 type recoveryResumeReply struct {
@@ -158,6 +159,19 @@ func newRecoveryStdioWithLimits(
 		if handler := f.nativeMailboxAPI.Load(); handler != nil && methodOf(b) == mcp.NativeMailboxMethod {
 			(*handler).ServeHTTP(w, r)
 			return
+		}
+		if methodOf(b) == mcp.NativeMailboxMethod {
+			if after := f.afterNativeConfirm.Swap(nil); after != nil {
+				reply := httptest.NewRecorder()
+				server.ServeHTTP(reply, r)
+				(*after)(reply)
+				for key, values := range reply.Header() {
+					w.Header()[key] = append([]string(nil), values...)
+				}
+				w.WriteHeader(reply.Code)
+				_, _ = w.Write(reply.Body.Bytes())
+				return
+			}
 		}
 		if bytes.Contains(b, []byte(`"com.dibs/socket_offer":true`)) {
 			if before := f.beforeSocketOffer.Swap(nil); before != nil {

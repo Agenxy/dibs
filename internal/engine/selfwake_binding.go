@@ -38,6 +38,7 @@ func WithNativeSocketBridge(ctx context.Context, bridge NativeSocketBridge) cont
 type selfWakeBinding struct {
 	agent, token, logical, physical, current, primary, bridge string
 	created, generation                                       uint64
+	confirmation                                              uint64
 	claim                                                     string
 	peer                                                      string
 	release                                                   func()
@@ -95,9 +96,17 @@ func (e *Engine) ConfirmNativeMailbox(ctx context.Context, token, logical string
 				current: row.CurrentSession, primary: row.SessionID, bridge: bridge.Process,
 				created: row.CreatedSerial, generation: row.CredentialGeneration,
 			}
-			e.nativeMailboxHolds[token] = hold
 		}
-		return core.Result{"ok": e.nativeHoldMatches(hold, row, bridge, logical)}
+		if !e.nativeHoldMatches(hold, row, bridge, logical) {
+			return core.Result{"ok": false}
+		}
+		// A closing old subscription must not erase a newly confirmed renewal
+		// while its replacement is still attaching. This is derived transport
+		// state, not a credential or durable mailbox association.
+		e.nextSelfWakeBinding++
+		hold.confirmation = e.nextSelfWakeBinding
+		e.nativeMailboxHolds[token] = hold
+		return core.Result{"ok": true}
 	})
 }
 
@@ -182,8 +191,9 @@ func (e *Engine) AttachSelfWakerFor(ctx context.Context, token, session, claim, 
 			agent: row.ID, token: token, logical: logical, physical: session,
 			current: row.CurrentSession, primary: row.SessionID, bridge: bridge.Process,
 			created: row.CreatedSerial, generation: row.CredentialGeneration, claim: claim,
-			peer:    peer,
-			release: e.AttachSelfWakerClaim(row.ID, session, claim),
+			confirmation: e.nativeMailboxHolds[token].confirmation,
+			peer:         peer,
+			release:      e.AttachSelfWakerClaim(row.ID, session, claim),
 		}
 		accepted = true
 		return nil
@@ -226,7 +236,7 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 	if b, ok := e.selfWakeBindings[key]; ok {
 		delete(e.selfWakeBindings, key)
 		b.release()
-		e.dropUnusedNativeHold(b.token)
+		e.dropUnusedNativeHold(b)
 		if b.logical != "" {
 			for _, other := range e.selfWakeBindings {
 				if other.logical != "" && other.physical == b.physical && other.bridge == b.bridge {
@@ -241,13 +251,15 @@ func (e *Engine) dropSelfWakeBinding(key string) {
 	}
 }
 
-func (e *Engine) dropUnusedNativeHold(token string) {
+func (e *Engine) dropUnusedNativeHold(closing selfWakeBinding) {
 	for _, b := range e.selfWakeBindings {
-		if b.token == token {
+		if b.token == closing.token {
 			return
 		}
 	}
-	delete(e.nativeMailboxHolds, token)
+	if hold, ok := e.nativeMailboxHolds[closing.token]; ok && hold.confirmation == closing.confirmation {
+		delete(e.nativeMailboxHolds, closing.token)
+	}
 }
 
 func (e *Engine) dropNamedSelfWakeBindings(agent, session, claim string) {
