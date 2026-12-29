@@ -34,6 +34,11 @@ type claudeHookInput struct {
 
 const claudeHookDeadline = 2 * time.Second
 
+func (in claudeHookInput) validNativeBoundary() bool {
+	return in.AgentID == "" && core.LooksLikeThreadID(in.SessionID) &&
+		(in.Event == "Stop" || in.Event == "SessionStart" || in.Event == "UserPromptSubmit")
+}
+
 // Every stage, including bounded stdin and native observation, shares one
 // deadline. Failure is silent0 for this Claude-only command; Gemini's existing
 // error contract and the daemon's legacy mcp_tool hook are unchanged.
@@ -58,9 +63,7 @@ func claudeHookPoll(input io.Reader) error {
 func claudeHookResult(ctx context.Context, input io.Reader) core.Result {
 	raw, err := io.ReadAll(io.LimitReader(input, hookInputLimit+1))
 	var in claudeHookInput
-	if err != nil || len(raw) > hookInputLimit || json.Unmarshal(raw, &in) != nil ||
-		in.AgentID != "" || !core.LooksLikeThreadID(in.SessionID) ||
-		(in.Event != "Stop" && in.Event != "SessionStart" && in.Event != "UserPromptSubmit") {
+	if err != nil || len(raw) > hookInputLimit || json.Unmarshal(raw, &in) != nil || !in.validNativeBoundary() {
 		return nil
 	}
 	started, err := procinfo.Inspect(os.Getpid())
@@ -117,7 +120,10 @@ func callClaudeHook(ctx context.Context, where bridgeCredentialRoute, in claudeH
 		Result core.Result     `json:"result"`
 		Error  json.RawMessage `json:"error"`
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 16*1024+1024)).Decode(&reply) != nil || len(reply.Error) != 0 {
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024+1024)).Decode(&reply); err != nil || len(reply.Error) != 0 {
 		return nil
 	}
 	if reply.Result["error"] != nil {
@@ -132,7 +138,9 @@ func callClaudeHook(ctx context.Context, where bridgeCredentialRoute, in claudeH
 			if hook, ok := candidate["hookSpecificOutput"].(map[string]any); ok {
 				candidate["hookSpecificOutput"] = maps.Clone(hook)
 			}
-			addVersionHookContext(candidate, clientVersionNotice{DaemonBuild: resp.Header.Get(mcp.DaemonBuildHeader), Clients: []behindClient{info}})
+			addVersionHookContext(candidate, clientVersionNotice{
+				DaemonBuild: resp.Header.Get(mcp.DaemonBuildHeader), Clients: []behindClient{info},
+			})
 			if raw, err := json.Marshal(candidate); err == nil && len(raw) < 16*1024 {
 				reply.Result = candidate
 			}

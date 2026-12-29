@@ -80,15 +80,20 @@ func (e *Engine) nativeHookRows(session, host string, saved NativeHookCustody) [
 		return rows
 	}
 	row := e.credentialAgent(saved.Token)
-	if row == nil || row.ID != saved.Agent || row.Retired() || row.CredentialGeneration != saved.Generation ||
-		row.Agent == nil || row.Agent.HostID != host || host != e.HostID() ||
-		(!row.SessionIsCurrent(session) && !row.SessionIsCurrent(hookcustody.ReplacementSession(session, saved.Nonce))) {
+	if !e.savedHookRowMatches(row, session, host, saved) {
 		return nil // no fallback to a different mailbox on uncertain custody
 	}
 	if primary == nil || primary.ID != row.ID {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+func (e *Engine) savedHookRowMatches(row *core.Agent, session, host string, saved NativeHookCustody) bool {
+	return row != nil && row.ID == saved.Agent && !row.Retired() &&
+		row.CredentialGeneration == saved.Generation && row.Agent != nil &&
+		row.Agent.HostID == host && host == e.HostID() &&
+		(row.SessionIsCurrent(session) || row.SessionIsCurrent(hookcustody.ReplacementSession(session, saved.Nonce)))
 }
 
 func (e *Engine) nativeHookView(row *core.Agent, event string, now time.Time) hookPresentation {

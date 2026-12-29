@@ -56,7 +56,8 @@ func lockNativeHookCache(dir string) (func(), error) {
 	}
 	path := filepath.Join(dir, "harness-nonces.json.scope.lock")
 	// Same lock all managed cache writers hold, but NEVER wait for one.
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- exact lock inside the verified private board.
+	// #nosec G304 -- exact lock inside the verified private board.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +72,10 @@ func (s *Server) pollNativeHook(ctx context.Context, raw json.RawMessage, token 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var in nativeHookInput
-	if json.Unmarshal(raw, &in) != nil || (in.Event != "Stop" && in.Event != "SessionStart" && in.Event != "UserPromptSubmit") {
+	if json.Unmarshal(raw, &in) != nil {
+		return nil, nativeHookRefusal()
+	}
+	if in.Event != "Stop" && in.Event != "SessionStart" && in.Event != "UserPromptSubmit" {
 		return nil, nativeHookRefusal()
 	}
 	parent, dir, ok := nativeHookPeer(ctx, in.Session)
