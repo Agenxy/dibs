@@ -29,8 +29,11 @@ func TestSecondaryMailboxWakeThroughManagedStdio(t *testing.T) {
 		t.Logf("secondary receipt: %v", secondary["note"])
 		// Read-only standing names the actual subscription's session. It
 		// neither repairs the binding nor consumes the waiting message.
-		seat := f.direct(t, "seat_status", map[string]any{"token": second.token})
+		seat := f.direct(t, "seat_status", map[string]any{"token": second.token, "agent": second.id})
+		assertCustodyCall(t, seat, true)
 		t.Logf("secondary seat status: %v", seat)
+		live, held := f.eng.StreamStanding(t.Context(), second.token.(string), recoveryFixtureThread)
+		t.Logf("secondary live=%t holds real session=%t", live, held)
 		expectOneRecoveryWake(t, lines, "secondary-socket-marker")
 	})
 	t.Run("hook", func(t *testing.T) {
@@ -90,7 +93,7 @@ func secondaryMailboxFixture(t *testing.T, socket bool) (*recoveryStdio, string,
 	if sender["token"] == nil {
 		t.Fatal("setup: sender was not registered")
 	}
-	t.Logf("primary=%s secondary=%s secondary registration session=%v", firstID, secondID, f.registerScope.Load())
+	t.Logf("primary=%s secondary=%s", firstID, secondID)
 	return f, firstID, secondaryMailboxSeat{secondID, second["token"]}, sender["token"], lines
 }
 
