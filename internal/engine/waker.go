@@ -1065,7 +1065,7 @@ func (e *Engine) buildWakePlan(
 		MsgType: kind,
 		// The command may carry the event and numeric status on argv.
 		// Bodies and sender text belong on authenticated transports only.
-		Pending: e.mailboxPendingStatus(l.ID, []string{noticeKey(l.ID, ev.Serial)}),
+		Pending: e.pendingStatusForWake(l.ID, ev.Serial, now),
 	}
 	f.Message = f.Pending.AppendTo(wakeexec.Compose(kind))
 	var mailArrival uint64
