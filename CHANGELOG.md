@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.57] - 2026-12-29
+
 ### Fixed
 
 - A replacement seat can explicitly release the original seat's inbox watch
