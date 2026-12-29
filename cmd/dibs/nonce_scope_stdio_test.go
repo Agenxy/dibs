@@ -123,7 +123,9 @@ func TestRemoteTunnelCannotInjectThisMachinesCachedCredential(t *testing.T) {
 	if err := parseBridgeArgs([]string{remoteSessionFlag}); err != nil {
 		t.Fatal(err)
 	}
-	rememberNonce("/project", "worker", "private-local-credential")
+	if err := recordNonce("/project", "worker", "private-local-credential", ""); err != nil {
+		t.Fatal(err)
+	}
 	request := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"register","arguments":{"name":"worker","cwd":"/project"},"_meta":{"threadId":"a-remote-thread"}}}`)
 	var call struct {
 		Params struct {

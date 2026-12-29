@@ -297,10 +297,10 @@ func enrichRegisterWithCustody(line []byte, statedNonce *bool, managed, secondar
 	// this only fills a blank. A supplied nonce is remembered too, so an agent
 	// that manages its own credential once does not have to manage it twice.
 	nonceBefore, _ := args["nonce"].(string)
-	if statedNonce != nil {
-		*statedNonce = nonceBefore != ""
-	}
 	hadRecovery := args["recovery_nonces"] != nil
+	if statedNonce != nil {
+		*statedNonce = nonceBefore != "" || hadRecovery
+	}
 	pinned := pinnedNonce()
 	if sharedAntigravity || secondary {
 		pinned = "" // a process-wide credential cannot identify a conversation

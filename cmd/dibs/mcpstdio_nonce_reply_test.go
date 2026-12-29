@@ -19,12 +19,19 @@ func TestStdioRegistrationReportsUnsavedRecovery(t *testing.T) {
 		{"supplied", "busy lock"},
 		{"pinned", "oversize"},
 		{"supplied", "damaged"},
+		{"supplied", "write refused"},
 		{"automatic", "busy lock"},
 		{"automatic", "damaged"},
+		{"remembered", "damaged"},
+		{"candidate list", "damaged"},
 		{"supplied", ""},
 		{"automatic", ""},
 	} {
-		t.Run(tc.source+"/"+tc.fault, func(t *testing.T) {
+		label := tc.source + "/" + tc.fault
+		if tc.fault == "" {
+			label += "saved"
+		}
+		t.Run(label, func(t *testing.T) {
 			testStdioRegistrationSave(t, tc.source, tc.fault)
 		})
 	}
@@ -45,6 +52,17 @@ func testStdioRegistrationSave(t *testing.T, source, fault string) {
 	}
 	f := newRecoveryStdioWithPin(t, pin)
 	store := filepath.Join(f.dir, scopedNonceStore)
+	if source == "remembered" {
+		name := nonceCacheName("save-worker", "codex-thread:"+f.thread)
+		writeNamedRecoveryCache(t, f.dir, scopedNonceStore, map[string]string{
+			canonicalNonceKey(project, name): recovery,
+		})
+	}
+	if source == "candidate list" {
+		recoveryStdioOK(t, f.call("register", map[string]any{"name": "save-worker", "nonce": recovery, "cwd": project}))
+		args["recovery_nonces"] = []string{"synthetic-unselected-candidate", recovery}
+	}
+	forwarded := f.forwardedRegisters.Load()
 	var injected atomic.Bool
 	if fault != "" {
 		// Fault after preflight and before the real daemon replies, so a
@@ -53,7 +71,7 @@ func testStdioRegistrationSave(t *testing.T, source, fault string) {
 		f.beforeRegister.Store(&before)
 	}
 	got := recoveryStdioOK(t, f.call("register", args))
-	if got["agent_id"] == nil || f.forwardedRegisters.Load() != 1 {
+	if got["agent_id"] == nil || got["token"] == nil || f.forwardedRegisters.Load() != forwarded+1 {
 		t.Fatal("setup: register did not return the real board's seat and token")
 	}
 	note, _ := got["recovery_cache_note"].(string)
@@ -62,7 +80,7 @@ func testStdioRegistrationSave(t *testing.T, source, fault string) {
 			t.Fatal("normal registration added recovery advice or exposed the nonce")
 		}
 		cache, err := readNonceStore(store)
-		if err != nil || len(nonceCandidatesIn(cache, project, nonceCacheName("save-worker", "codex-thread:"+f.thread))) != 1 {
+		if err != nil || rememberedRecoveryCandidate(cache, project, f.thread) == "" {
 			t.Fatalf("normal registration did not save its scoped recovery entry: %v", err)
 		}
 		return
@@ -70,17 +88,36 @@ func testStdioRegistrationSave(t *testing.T, source, fault string) {
 	if !injected.Load() {
 		t.Fatal("setup: save fault was not installed")
 	}
-	if !strings.Contains(note, "could not save") || !strings.Contains(note, "nonce") || strings.Contains(note, recovery) {
+	if !strings.Contains(note, "could not save") || !strings.Contains(note, "nonce") ||
+		strings.Contains(note, recovery) || strings.Contains(note, f.dir) {
 		t.Error("successful registration did not explain the failed recovery save")
 	}
 	nonce := recovery
-	if source == "automatic" {
+	if source == "automatic" || source == "remembered" {
 		nonce, _ = got["nonce"].(string)
-		if nonce == "" || strings.Contains(note, nonce) {
+		if nonce == "" || strings.Contains(note, nonce) || source == "remembered" && nonce != recovery {
 			t.Error("legacy bridge did not return the selected credential privately beside its note")
 		}
 	} else if got["nonce"] != nil {
 		t.Error("the reply repeated a supplied or pinned recovery secret")
+	}
+	if source == "candidate list" &&
+		(got["recovery_nonce_index"] != float64(1) || !strings.Contains(note, "recovery_nonce_index")) {
+		t.Error("the reply lost the board's selected candidate or failed to explain how to reuse it")
+	}
+	if fault == "write refused" {
+		blocked := filepath.Join(f.dir, scopedNoncePending)
+		if err := os.Remove(blocked); err != nil {
+			t.Fatal("remove fixture obstruction:", err)
+		}
+		retried := recoveryStdioOK(t, f.call("register", args))
+		if retried["agent_id"] != got["agent_id"] || retried["recovery_cache_note"] != nil {
+			t.Error("same nonce did not recover the seat cleanly after fixing the cache")
+		}
+		cache, err := readNonceStore(store)
+		if err != nil || rememberedRecoveryCandidate(cache, project, f.thread) != recovery {
+			t.Errorf("corrective retry did not save the recovery entry: %v", err)
+		}
 	}
 	if nonce != "" && strings.Contains(f.stopAndReadStderr(), nonce) {
 		t.Error("the bridge logged a recovery credential")
@@ -92,6 +129,36 @@ func testStdioRegistrationSave(t *testing.T, source, fault string) {
 		if recovered["agent_id"] != got["agent_id"] {
 			t.Error("the recovery value did not return to the registered seat")
 		}
+	}
+}
+
+func rememberedRecoveryCandidate(cache map[string]string, project, thread string) string {
+	values := nonceCandidatesIn(cache, project, nonceCacheName("save-worker", "codex-thread:"+thread))
+	if len(values) != 1 {
+		return ""
+	}
+	return values[0]
+}
+
+func TestStdioExplicitCustodyReportsUnsavedToken(t *testing.T) {
+	f, parent := newCustodyFixture(t, "2.1.353")
+	var injected atomic.Bool
+	before := func() {
+		injected.Store(failRegistrationSave(t, f.dir, filepath.Join(f.dir, scopedNonceStore), "write refused"))
+	}
+	f.beforeRegister.Store(&before)
+	got := recoveryStdioOK(t, custodyFixtureCall(t, f, "register", map[string]any{
+		"name": "separate-recovery", "nonce": "fixture-separate-nonce", "cwd": t.TempDir(),
+	}))
+	if !injected.Load() || got["agent_id"] == parent || got["agent_id"] == nil {
+		t.Fatal("setup: the daemon did not register the separate mailbox")
+	}
+	note, _ := got["recovery_cache_note"].(string)
+	if !strings.Contains(note, "could not remember this separate mailbox's token") {
+		t.Error("the successful explicit reply hid the failed token save")
+	}
+	if got["nonce"] != nil || strings.Contains(note, "fixture-separate-nonce") || strings.Contains(note, f.dir) {
+		t.Error("the explicit save failure echoed a secret or private path")
 	}
 }
 
@@ -120,6 +187,12 @@ func failRegistrationSave(t *testing.T, dir, store, fault string) bool {
 		return writeRegistrationSaveFault(t, store, body)
 	case "damaged":
 		return writeRegistrationSaveFault(t, store, []byte("{"))
+	case "write refused":
+		if err := os.Mkdir(filepath.Join(dir, scopedNoncePending), 0o700); err != nil {
+			t.Error("setup: block recovery write:", err)
+			return false
+		}
+		return true
 	default:
 		t.Error("setup: unknown recovery save fault")
 		return false

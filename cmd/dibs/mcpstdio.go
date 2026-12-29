@@ -372,9 +372,11 @@ func writeBridgeReply(
 		written, observe = custody.finish(line, body)
 	}
 	var maintain func()
-	if custody == nil || custody.secondary {
+	if observe && (custody == nil || custody.secondary) {
 		stated, _ := req.Context().Value(statedRegisterNonce{}).(bool)
-		maintain = rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
+		var advice recoveryCacheAdvice
+		advice, maintain = rememberRegistrationNonce(line, body, req.Header.Get("X-Dibs-Agent-Nonce"), stated)
+		written = withRecoveryCacheAdvice(written, advice)
 	}
 	if view, _ := req.Context().Value(managedCatalogContext{}).(bool); view {
 		body = managedOpeningReply(methodOf(line), body)
