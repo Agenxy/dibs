@@ -124,6 +124,8 @@ type selfWaker struct {
 
 var errWakeEmpty = errors.New("the fresh wake digest is empty")
 
+var errWakeCohortChanged = errors.New("the owned mailbox cohort changed before the socket write")
+
 // send performs this waker's write: the session socket, or a test's stand-in.
 func (w *selfWaker) send(notice string) error {
 	return w.sendUsing(notice, w.offerFn)
@@ -132,8 +134,8 @@ func (w *selfWaker) send(notice string) error {
 func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bool), error)) error {
 	// A queued batch, failed-write retry or upgrade must not deliver after
 	// this bridge starts serving a different session.
-	if !w.routeCurrent() {
-		return errWakeEmpty
+	if err := w.checkCurrent(nil); err != nil {
+		return err
 	}
 	stillCurrent := w.captureFence()
 	written := false
@@ -146,22 +148,19 @@ func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bo
 			return err
 		}
 		notice = fresh
-		if notice == "" {
-			return errWakeEmpty
-		}
 	} else if w.refreshFn != nil {
 		var err error
 		notice, err = w.refreshFn(notice)
 		if err != nil {
 			return err
 		}
-		if notice == "" {
-			return errWakeEmpty
-		}
 	}
 	// Refresh may wait on HTTP while another incoming MCP call changes the
 	// served thread. Re-read identity at the write boundary as well.
-	if !w.routeCurrent() || !stillCurrent() {
+	if err := w.checkCurrent(stillCurrent); err != nil {
+		return err
+	}
+	if notice == "" {
 		return errWakeEmpty
 	}
 	if w.deliverFn != nil {
@@ -174,8 +173,14 @@ func (w *selfWaker) sendUsing(notice string, offer func(string) (string, func(bo
 	return err
 }
 
-func (w *selfWaker) routeCurrent() bool {
-	return (w.session == "" || w.session == streamSession()) && (w.currentFn == nil || w.currentFn())
+func (w *selfWaker) checkCurrent(fence func() bool) error {
+	if w.session != "" && w.session != streamSession() {
+		return errWakeEmpty
+	}
+	if w.currentFn != nil && !w.currentFn() || fence != nil && !fence() {
+		return errWakeCohortChanged
+	}
+	return nil
 }
 
 func (w *selfWaker) captureFence() func() bool {
@@ -271,6 +276,9 @@ func (w *selfWaker) wake(notice string) error {
 	w.mu.Unlock()
 	recordWakePending(false, "")
 	err := w.send(notice)
+	if errors.Is(err, errWakeCohortChanged) {
+		return err // no write attempted: the batch owner rebuilds its surviving arrivals
+	}
 	if errors.Is(err, errWakeEmpty) {
 		return nil
 	}
@@ -308,6 +316,13 @@ func (w *selfWaker) retryFailed(notice string, version uint64) {
 		offer = w.offerFn
 	}
 	err := w.sendUsing(notice, offer) // authenticated original-cause fence
+	if errors.Is(err, errWakeCohortChanged) {
+		// A membership change is not a second failed write. Keep this same
+		// original-cause retry, using the existing timer, until its cohort is
+		// stable enough to attempt a write or the cause is no longer owed.
+		w.rebuildFailedCohort(notice, version)
+		return
+	}
 	if errors.Is(err, errWakeEmpty) {
 		return
 	}
@@ -319,6 +334,17 @@ func (w *selfWaker) retryFailed(notice string, version uint64) {
 	w.mu.Lock()
 	w.last = time.Now()
 	w.mu.Unlock()
+}
+
+func (w *selfWaker) rebuildFailedCohort(notice string, version uint64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.version != version {
+		return
+	}
+	w.pending, w.retry = true, true
+	recordWakePending(true, notice)
+	w.timer = time.AfterFunc(selfWakeBatchWindow, func() { w.retryFailed(notice, version) })
 }
 
 // deliver writes the auth line and one notice to the session socket.

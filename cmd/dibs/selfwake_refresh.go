@@ -115,7 +115,7 @@ func (iw *inboxWatcher) offerSources(sources []wakeDigestSource, retry bool) (st
 	var receipts []receipt
 	finish := func(written bool) {
 		for _, r := range receipts {
-			iw.rememberFailedOffer(r.source.key, r.id, written)
+			iw.rememberFailedOffer(r.source, r.id, written)
 			_, _, err := r.source.readOffer(map[string]any{
 				mcp.SocketOfferMetaKey:   true,
 				mcp.SocketOfferIDMetaKey: r.id, mcp.SocketWrittenMetaKey: written,
@@ -158,7 +158,7 @@ func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool)
 	}
 	meta := map[string]any{mcp.SocketOfferMetaKey: true, mcp.SocketTokensMetaKey: tokens}
 	if retry {
-		id := iw.takeFailedOffer(sources[0].key)
+		id := iw.takeBatchFailedOffer(sources)
 		if id == "" {
 			return "", nil, nil
 		}
@@ -169,7 +169,9 @@ func (iw *inboxWatcher) batchSocketOffer(sources []wakeDigestSource, retry bool)
 		if id == "" {
 			return
 		}
-		iw.rememberFailedOffer(sources[0].key, id, written)
+		for _, source := range sources {
+			iw.rememberFailedOffer(source, id, written)
+		}
 		delete(meta, mcp.SocketRetryMetaKey)
 		meta[mcp.SocketOfferIDMetaKey], meta[mcp.SocketWrittenMetaKey] = id, written
 		if _, _, err := sources[0].readOffer(meta); err != nil {
@@ -273,17 +275,35 @@ func (s wakeDigestSource) request(ctx context.Context, body []byte) (*http.Respo
 	}
 }
 
-func (iw *inboxWatcher) rememberFailedOffer(key, id string, written bool) {
+func (iw *inboxWatcher) rememberFailedOffer(source wakeDigestSource, id string, written bool) {
 	iw.mu.Lock()
 	defer iw.mu.Unlock()
+	st := iw.streams[source.key]
 	if written {
-		delete(iw.failedOffers, key)
+		delete(iw.failedOffers, source.key)
+		return
+	}
+	if st == nil || st.released || st.token != source.token || st.session != source.session ||
+		st.source.native != source.native {
 		return
 	}
 	if iw.failedOffers == nil {
 		iw.failedOffers = map[string]string{}
 	}
-	iw.failedOffers[key] = id
+	iw.failedOffers[source.key] = id
+}
+
+// The batch receipt belongs to every authenticated participant, not just the
+// first sorted token. Removing that member must not discard a survivor's
+// original-cause fence or authorize a fresh, unrelated retry.
+func (iw *inboxWatcher) takeBatchFailedOffer(sources []wakeDigestSource) string {
+	var id string
+	for _, source := range sources {
+		if next := iw.takeFailedOffer(source.key); id == "" {
+			id = next
+		}
+	}
+	return id
 }
 
 func (iw *inboxWatcher) takeFailedOffer(key string) string {
