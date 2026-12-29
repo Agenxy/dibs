@@ -110,8 +110,8 @@ func TestContactAlertReadQuietsCoordinatorWithoutResolvingContact(t *testing.T) 
 							}
 						}
 						first := call(read, map[string]any{"token": lead})
-						if got, want := strings.Contains(fmt.Sprint(first["agent_updates"]), marker), activation == "cold"; got != want {
-							t.Fatalf("authenticated read after %s activation has contact=%v, want%v: %v", activation, got, want, first)
+						if !strings.Contains(fmt.Sprint(first["agent_updates"]), marker) {
+							t.Fatalf("the first authenticated read lost the contact after %s activation: %v", activation, first)
 						}
 						second := call(read, map[string]any{"token": lead})
 						if strings.Contains(fmt.Sprint(second["agent_updates"]), marker) {

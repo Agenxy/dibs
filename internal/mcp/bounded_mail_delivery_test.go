@@ -190,7 +190,7 @@ func TestFYIFullPresentationClearsWithoutAckAndKeepsOwedWork(t *testing.T) {
 	}
 }
 
-func TestAnnouncedFYIHasOneFurtherReminderThenStops(t *testing.T) {
+func TestPresentedFYIStaysQuietAndReadable(t *testing.T) {
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		for _, route := range []string{"Stop", "oversized read_mail"} {
 			t.Run(version+"/"+route, func(t *testing.T) {
@@ -215,15 +215,18 @@ func TestAnnouncedFYIHasOneFurtherReminderThenStops(t *testing.T) {
 				if mailboxReceipt(t, eng, id).Consumed {
 					t.Fatalf("shortened hook or oversized read falsely consumed FYI: %s", route)
 				}
-				reminder := waitingCall(t, srv, version, "hook_poll", map[string]any{"session_id": "reader-session", "event": "UserPromptSubmit"})
-				if !strings.Contains(fmt.Sprint(reminder), fmt.Sprintf("#%d", id)) || reminder["decision"] == "block" || !mailboxReceipt(t, eng, id).Consumed {
-					t.Fatalf("one passive reminder not recorded/consumed: %v", reminder)
-				}
 				for _, event := range []string{"UserPromptSubmit", "Stop", "SessionStart"} {
 					got := waitingCall(t, srv, version, "hook_poll", map[string]any{"session_id": "reader-session", "event": event})
-					if strings.Contains(fmt.Sprint(got), fmt.Sprintf("#%d", id)) || got["decision"] == "block" {
-						t.Fatalf("FYI repeated after its reminder: %v", got)
+					if got["decision"] == "block" || strings.Contains(fmt.Sprint(got), "oversized FYI") {
+						t.Fatalf("the previously presented FYI bought another turn or repeated its body: %v", got)
 					}
+					if event != "SessionStart" && strings.Contains(fmt.Sprint(got), fmt.Sprintf("#%d", id)) {
+						t.Fatalf("the previously presented FYI was raised at %s: %v", event, got)
+					}
+				}
+				full := waitingCall(t, srv, version, "read_mail", map[string]any{"token": reader["token"], "msg_serial": id})
+				if !strings.Contains(fmt.Sprint(full), strings.Repeat("oversized FYI ", 2000)) {
+					t.Fatal("the shown FYI's full body was unavailable on explicit read")
 				}
 				waitingCall(t, srv, version, "ack", map[string]any{"token": reader["token"], "msg_serial": id})
 			})
@@ -231,35 +234,38 @@ func TestAnnouncedFYIHasOneFurtherReminderThenStops(t *testing.T) {
 	}
 }
 
-func TestNaturalHookRecoversBacklogWithoutHumanNoticeOrRepeatedStop(t *testing.T) {
+func TestNaturalHookKeepsSeenBacklogQuietAndRecoversNewMail(t *testing.T) {
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		t.Run(version, func(t *testing.T) {
 			srv, _, _ := boundedMailServer(t)
-			for _, event := range []string{"Stop", "UserPromptSubmit", "SessionStart"} {
+			hook := func(event string) string {
+				t.Helper()
 				got := waitingCall(t, srv, version, "hook_poll", map[string]any{"session_id": "reader-session", "event": event})
-				if _, human := got["systemMessage"]; human {
-					t.Fatalf("agent mail handed to human at%s: %v", event, got)
+				if got["systemMessage"] != nil || got["decision"] == "block" {
+					t.Fatalf("%s notified the person or extended a turn: %v", event, got)
 				}
-				if event == "Stop" {
-					if got["decision"] == "block" {
-						t.Fatalf("spent FYIs bought another turn: %v", got)
-					}
-					continue
+				h, _ := got["hookSpecificOutput"].(map[string]any)
+				text, _ := h["additionalContext"].(string)
+				return text
+			}
+			for _, event := range []string{"Stop", "UserPromptSubmit"} {
+				if text := hook(event); text != "" {
+					t.Fatalf("%s repeated the seen backlog: %q", event, text)
 				}
-				h, ok := got["hookSpecificOutput"].(map[string]any)
-				if !ok {
-					t.Fatalf("%s missed passive recovery: %v", event, got)
-				}
-				digest, _ := h["additionalContext"].(string)
-				if !strings.Contains(digest, "announced FYIs awaiting presentation") || strings.Contains(digest, "140 unread") {
-					t.Fatalf("dishonest passive counts: %q", digest)
-				}
-				if len(digest) > 8192 {
-					t.Fatalf("passive digest unbounded: %d", len(digest))
-				}
-				if got["decision"] == "block" {
-					t.Fatal("natural activation bought another turn")
-				}
+			}
+			if text := hook("SessionStart"); !strings.HasPrefix(text, "Pending: 140 unacknowledged messages ") ||
+				!strings.Contains(text, "and 137 more") || strings.Contains(text, "substantial retained message") {
+				t.Fatalf("session start did not summarize the seen backlog: %q", text)
+			}
+			sent := waitingCall(t, srv, version, "send", map[string]any{
+				"token": "sender-token", "to": "reader", "type": "question", "body": "one new question",
+			})
+			if id, ok := sent["msg_serial"].(float64); !ok ||
+				!strings.Contains(hook("UserPromptSubmit"), fmt.Sprintf("read_mail(%d)", uint64(id))) {
+				t.Fatal("a natural prompt did not carry the new question reference")
+			}
+			if text := hook("UserPromptSubmit"); text != "" {
+				t.Fatalf("the next prompt repeated the question reference: %q", text)
 			}
 		})
 	}

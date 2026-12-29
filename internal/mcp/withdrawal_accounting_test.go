@@ -95,10 +95,14 @@ func TestWithdrawalAckKeepsOtherUnreadReceipts(t *testing.T) {
 					t.Fatalf("sender ack suppressed recipient receipts: %v", before)
 				}
 				questionWithdrawalOK(t, srv, version, "ack", map[string]any{"token": worker, "msg_serial": ids[0]})
-				after := questionWithdrawalOK(t, srv, version, "hook_poll", map[string]any{"session_id": "withdraw-worker", "event": "Stop"})
-				text := fmt.Sprint(after)
-				if after["decision"] != "block" || !strings.Contains(text, "1 outstanding update units") || !strings.Contains(text, "independent-receipt-1") || strings.Contains(text, "independent-receipt-0") {
-					t.Fatalf("ack of one withdrawal lost another or retained the cleared one: %v", after)
+				stopped := questionWithdrawalOK(t, srv, version, "hook_poll", map[string]any{"session_id": "withdraw-worker", "event": "Stop"})
+				if stopped["decision"] == "block" || stopped["reason"] != nil {
+					t.Fatalf("Stop repeated a withdrawal already shown at UserPromptSubmit: %v", stopped)
+				}
+				after := questionWithdrawalOK(t, srv, version, "inbox", map[string]any{"token": worker})
+				text := fmt.Sprint(after["agent_updates"])
+				if !strings.Contains(text, "independent-receipt-1") || strings.Contains(text, "independent-receipt-0") {
+					t.Fatalf("the explicit inbox lost the other receipt or kept the acknowledged one: %v", after)
 				}
 				kept := questionWithdrawalOK(t, srv, version, "read_mail", map[string]any{"token": lead, "msg_serial": ids[0]})["message"].(map[string]any)
 				if kept["body"] != "withdrawal original body" || kept["withdrawal_reason"] != "independent-receipt-0" {

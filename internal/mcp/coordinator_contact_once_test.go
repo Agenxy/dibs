@@ -80,20 +80,22 @@ func TestCoordinatorContactPresentationIsOneShot(t *testing.T) {
 						if strings.Contains(fmt.Sprint(presented), "PRIVATE-UNREAD-CONTACT-SOURCE") {
 							t.Fatal("coordinator alert exposed the recipient's source body")
 						}
-						// Rebuild before any second pull: a timer or cache deletion is
-						// insufficient. The encrypted ledger must retain presentation.
+						// Replay before a second pull. The presentation receipt
+						// must quiet Stop while the notice remains available to read.
 						if replay {
 							stop()
 							srv, eng, _ = aliasReplayServer(t, dir)
 						}
-						for _, read := range []string{"inbox", "check_in"} {
-							if got := call(read, map[string]any{"token": lead}); strings.Contains(fmt.Sprint(got), marker) {
-								t.Fatalf("%s repeated an already presented contact after replay: %v", read, got)
-							}
-						}
 						got := call("hook_poll", map[string]any{"session_id": "contact-once-lead", "event": "Stop", "strict_output": true})
 						if got["decision"] == "block" || strings.Contains(fmt.Sprint(got), marker) {
-							t.Fatalf("Stop re-raised an already presented contact after replay: %v", got)
+							t.Fatalf("Stop re-raised an already presented contact: %v", got)
+						}
+						for _, read := range []string{"inbox", "check_in"} {
+							want := read == "inbox" && first != "inbox" && first != "check_in"
+							view := call(read, map[string]any{"token": lead})
+							if shown := strings.Contains(fmt.Sprint(view["agent_updates"]), marker); shown != want {
+								t.Fatalf("%s contact visibility = %v, want %v: %v", read, shown, want, view)
+							}
 						}
 						board, err := eng.Board(t.Context())
 						if err != nil {
