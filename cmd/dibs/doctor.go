@@ -64,7 +64,7 @@ func doctor(args []string) error {
 		return err
 	}
 	d := &diagnosis{
-		json: *asJSON, ipcPreflight: *ipcPreflight,
+		json: *asJSON, verbose: *verbose, ipcPreflight: *ipcPreflight,
 		requestFolders: *requestFolders || (!*asJSON && interactive()),
 		privatePaths:   privatePaths,
 	}
@@ -128,6 +128,7 @@ type diagnosis struct {
 	dataDir                string
 	requestFolders         bool
 	json                   bool
+	verbose                bool
 	ipcPreflight           bool
 	restrictedInventory    bool
 	privateAuditIncomplete bool

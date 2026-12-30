@@ -88,7 +88,8 @@ func (d *diagnosis) auditPrivateDataWithBudget(dir string, budget privateAuditBu
 	a.findings.report(d)
 	a.reportCoverage()
 	if a.programs > 0 {
-		d.note(fmt.Sprintf("retained program copies: %d owned real top-level directories protected by private parents; "+
+		d.detailNote(fmt.Sprintf("retained program copies: %d owned real top-level directories "+
+			"protected by private parents; "+
 			"contents are software, not private-state audit entries", a.programs))
 	}
 	if a.incomplete {
