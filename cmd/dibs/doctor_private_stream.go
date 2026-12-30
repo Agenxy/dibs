@@ -207,6 +207,9 @@ func (a *privateAudit) inspectBatch(
 		childInfo, statErr := os.Lstat(child)
 		if programsOnly {
 			a.inspectProgram(scope.root, child, childInfo, statErr)
+			if statErr != nil {
+				complete = false
+			}
 		} else if !a.inspect(scope, parent, child, childInfo, statErr) {
 			complete = false
 		}
