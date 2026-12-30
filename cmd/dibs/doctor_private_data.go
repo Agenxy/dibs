@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
-	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/privatelog"
@@ -39,16 +38,14 @@ type privateAuditRoot struct {
 }
 
 func privateDataRoots(dir string, explicit []string) []privateAuditRoot {
-	roots := []privateAuditRoot{}
+	// The active board cannot be starved by retained copies in another profile.
+	// An explicit root keeps its stricter (non-profile) contract even here.
+	roots := []privateAuditRoot{{dir, !containsPrivatePath(explicit, dir)}}
 	for _, path := range explicit {
 		roots = append(roots, privateAuditRoot{path: path})
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		roots = append(roots, privateAuditRoot{filepath.Join(home, ".dibs"), true})
-		joined, _ := filepath.Glob(filepath.Join(home, ".dibs-*"))
-		for _, path := range joined {
-			roots = append(roots, privateAuditRoot{path, true})
-		}
 		for _, name := range []string{"org.agenxy.dibs.plist", "org.agenxy.dibs-bridge-" + bridgeUnitSlug(dir) + ".plist"} {
 			unit := filepath.Join(home, "Library", "LaunchAgents", name)
 			roots = append(roots, privateAuditRoot{path: unit}, privateAuditRoot{path: unit + ".replaced"})
@@ -66,95 +63,42 @@ func privateDataRoots(dir string, explicit []string) []privateAuditRoot {
 			}
 		}
 	}
-	if cfg, err := boardconfig.Load(dir); err == nil && cfg.TLSKey != "" {
-		roots = append(roots, privateAuditRoot{path: cfg.TLSKey})
-	}
-	return append(roots, privateAuditRoot{dir, true})
+	return roots
 }
 
-const privateAuditLimit = 4096
-
 func (d *diagnosis) auditPrivateData(dir string) {
+	d.auditPrivateDataWithBudget(dir, defaultPrivateAuditBudget())
+}
+
+func (d *diagnosis) auditPrivateDataWithBudget(dir string, budget privateAuditBudget) {
 	if !localtransport.Supported() {
 		return
 	}
 	d.auditServiceLogSizes(dir)
-	seen := map[string]bool{}
-	count := 0
-	incomplete := false
 	before := d.probs
-	findings := privateFindings{}
-	programs := 0
-	for _, root := range privateDataRoots(dir, d.privatePaths) {
-		if seen[root.path] {
-			continue
-		}
-		if _, err := os.Lstat(root.path); errors.Is(err, os.ErrNotExist) {
-			if containsPrivatePath(d.privatePaths, root.path) {
-				findings.add("problem", filepath.Dir(root.path), "missing private path", root.path)
-			}
-			continue
-		}
-		if count >= privateAuditLimit {
-			incomplete = true
-			break
-		}
-		incomplete = d.walkPrivateRoot(root, seen, &count, &programs, findings) || incomplete
+	a := newPrivateAudit(d, budget)
+	key, err := privateAuditTLSKey(dir)
+	if err != nil {
+		d.bad("private Dibs audit configuration unavailable: "+filepath.Join(dir, "dibs.toml"),
+			err.Error()+"; external TLS key NOT checked. Inspect this configuration's metadata and syntax, "+
+				"then rerun doctor; the remaining metadata audit continues. No private data contents were read.")
+		a.incomplete = true
 	}
-	findings.report(d)
-	if programs > 0 {
+	a.run(dir, key)
+	a.findings.report(d)
+	a.reportCoverage()
+	if a.programs > 0 {
 		d.note(fmt.Sprintf("retained program copies: %d owned real top-level directories protected by private parents; "+
-			"contents are software, not private-state audit entries", programs))
+			"contents are software, not private-state audit entries", a.programs))
 	}
-	if incomplete {
-		d.bad("private Dibs data audit INCOMPLETE", "4096-entry budget exhausted; "+
-			"use --private-path for focused backup/credential checks and audit the rest separately")
+	if a.incomplete {
+		d.privateAuditIncomplete = true
+		d.bad("private Dibs data audit INCOMPLETE", a.incompleteHint())
 	} else if d.probs == before {
 		d.ok(fmt.Sprintf("private Dibs data: %d metadata entries checked; no private-state exposure found; "+
 			"program copies/operator artifacts summarized separately; "+
-			"custom backup/monitor paths require --private-path", count))
+			"custom backup/monitor paths require --private-path", a.checked))
 	}
-}
-
-func (d *diagnosis) walkPrivateRoot(
-	root privateAuditRoot, seen map[string]bool, count, programs *int, findings privateFindings,
-) bool {
-	incomplete := false
-	// WalkDir never follows symlinks. All checks inspect metadata/ACLs only;
-	// no credential, backup or log contents are read and no mode is changed.
-	_ = filepath.WalkDir(root.path, func(path string, entry fs.DirEntry, walkErr error) error {
-		if seen[path] {
-			if entry != nil && entry.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		seen[path] = true
-		if root.profile && filepath.Dir(path) == root.path && entry != nil &&
-			boardbackup.IsSoftwareRollback(entry.Name()) {
-			// Check the boundary, not every executable's intentionally public
-			// mode. Never follow a link or apply this exception to external backups.
-			info, err := entry.Info()
-			if walkErr != nil || err != nil || !localtransport.OwnedDirectory(info) ||
-				localtransport.CheckDirectoryBoundary(root.path) != nil {
-				findings.add("problem", root.path, "unsafe retained-program boundary", path)
-			} else {
-				*programs++
-			}
-			if entry.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if *count >= privateAuditLimit {
-			incomplete = true
-			return fs.SkipAll
-		}
-		*count++
-		d.auditPrivateEntry(root, path, entry, walkErr, findings)
-		return nil
-	})
-	return incomplete
 }
 
 func containsPrivatePath(all []string, path string) bool {
@@ -167,7 +111,7 @@ func containsPrivatePath(all []string, path string) bool {
 }
 
 func (d *diagnosis) auditPrivateEntry(
-	root privateAuditRoot, path string, entry fs.DirEntry, walkErr error, findings privateFindings,
+	root privateAuditRoot, path string, entry fs.DirEntry, walkErr error, findings *privateFindings,
 ) {
 	folder := privateFindingFolder(root.path, path, entry)
 	if walkErr != nil {
@@ -193,7 +137,7 @@ func (d *diagnosis) auditPrivateEntry(
 		}
 		findings.add("problem", folder, privateFindingCause(entry, err), path)
 	} else if strings.Contains(entry.Name(), ".fallback-") && isPrivateServiceLog(entry.Name()) {
-		d.note("private service fallback log: " + path)
+		findings.add("note", folder, "private service fallback log", path)
 	}
 }
 
@@ -246,14 +190,35 @@ type privateFinding struct {
 
 const privateFindingSampleLimit = 8
 
-type privateFindings map[privateFindingKey]*privateFinding
+type privateFindings struct {
+	groups          map[privateFindingKey]*privateFinding
+	omittedProblems int
+	omittedWarnings int
+	omittedNotes    int
+}
 
-func (all privateFindings) add(level, folder, cause, path string) {
+const privateFindingGroupLimit = 128
+
+func (all *privateFindings) add(level, folder, cause, path string) {
+	if all.groups == nil {
+		all.groups = make(map[privateFindingKey]*privateFinding)
+	}
 	key := privateFindingKey{level, folder, cause}
-	f := all[key]
+	f := all.groups[key]
 	if f == nil {
+		if len(all.groups) >= privateFindingGroupLimit {
+			switch level {
+			case "warning":
+				all.omittedWarnings++
+			case "note":
+				all.omittedNotes++
+			default:
+				all.omittedProblems++
+			}
+			return
+		}
 		f = &privateFinding{}
-		all[key] = f
+		all.groups[key] = f
 	}
 	f.count++
 	if len(f.examples) < privateFindingSampleLimit {
@@ -261,9 +226,9 @@ func (all privateFindings) add(level, folder, cause, path string) {
 	}
 }
 
-func (all privateFindings) report(d *diagnosis) {
-	keys := make([]privateFindingKey, 0, len(all))
-	for key := range all {
+func (all *privateFindings) report(d *diagnosis) {
+	keys := make([]privateFindingKey, 0, len(all.groups))
+	for key := range all.groups {
 		keys = append(keys, key)
 	}
 	sort.Slice(keys, func(i, j int) bool {
@@ -271,7 +236,7 @@ func (all privateFindings) report(d *diagnosis) {
 		return a.folder < b.folder || a.folder == b.folder && a.cause < b.cause
 	})
 	for _, key := range keys {
-		f := all[key]
+		f := all.groups[key]
 		what := fmt.Sprintf("private Dibs data: %s in %s (%d objects); examples: %s",
 			key.cause, key.folder, f.count, strings.Join(f.examples, ", "))
 		if remaining := f.count - len(f.examples); remaining > 0 {
@@ -279,12 +244,24 @@ func (all privateFindings) report(d *diagnosis) {
 		}
 		fix := "Inspect ownership, links and ACLs; private directories require 0700, regular files 0600, " +
 			"and service logs one link. This read-only audit changes nothing; never repair through a link or strip ACLs blindly."
-		if key.level == "warning" {
+		switch key.level {
+		case "note":
+			d.note(what)
+		case "warning":
 			d.warn(what, "Operator-retained configuration, not active Dibs state. "+
 				"Review whether to keep it; no automatic repair.")
-		} else {
+		default:
 			d.bad(what, fix)
 		}
+	}
+	if all.omittedProblems > 0 {
+		d.bad(fmt.Sprintf("private Dibs data: %d additional unsafe objects outside the %d displayed finding groups",
+			all.omittedProblems, privateFindingGroupLimit), "The scan still checked their metadata; "+
+			"use --private-path on individual folders for their detailed findings. No files were changed.")
+	}
+	if all.omittedWarnings > 0 || all.omittedNotes > 0 {
+		d.warn(fmt.Sprintf("private Dibs data: %d additional operator-artifact warnings and %d fallback-log notes",
+			all.omittedWarnings, all.omittedNotes), "Detail is bounded; inspect individual folders with --private-path.")
 	}
 }
 

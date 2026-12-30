@@ -9,6 +9,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - An upgraded Claude bridge restores wakes for its saved managed mailbox,
   including a replacement mailbox with waiting mail, without another register or resume.
+- `dibs doctor` streams private-data metadata checks beyond the old 4096-entry
+  cap, checking the selected board before other profiles and retained software
+  boundaries. Directory batches, open depth and diagnostic detail are bounded;
+  a real work/time limit or disappearing folder reports partial coverage and
+  the unchecked scope, never a healthy privacy verdict. No rollback copies are
+  removed, and the audit does not read private file contents or repair modes.
 
 ## [0.0.58] - 2026-12-29
 

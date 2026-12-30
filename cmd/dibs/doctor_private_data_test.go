@@ -70,14 +70,23 @@ func TestDoctorBoundedPrivateAuditCannotReportHealthyOnPartialScan(t *testing.T)
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("DIBS_DIR", dir)
-	for i := range privateAuditLimit {
+	for i := range 32 {
 		if err := os.WriteFile(filepath.Join(large, fmt.Sprintf("part-%04d", i)), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	out, err := captureStdout(t, func() error { return doctor([]string{"--json", "--ipc-preflight", "--private-path", large}) })
-	if err == nil || !strings.Contains(out, "INCOMPLETE") || !strings.Contains(out, `"healthy":false`) {
-		t.Fatalf("partial audit looked healthy: %v %s", err, out)
+	d := &diagnosis{dataDir: dir, privatePaths: []string{large}}
+	budget := defaultPrivateAuditBudget()
+	budget.entries = 10
+	d.auditPrivateDataWithBudget(dir, budget)
+	var out strings.Builder
+	for _, check := range d.checks {
+		fmt.Fprintln(&out, check.What, check.Fix)
+	}
+	if d.probs == 0 || !d.privateAuditIncomplete || !strings.Contains(out.String(), "INCOMPLETE") ||
+		!strings.Contains(out.String(), "10 metadata/discovery work-entry limit") ||
+		!strings.Contains(out.String(), large) || !strings.Contains(out.String(), "remaining count is unknown") {
+		t.Fatalf("partial audit looked healthy or concealed its coverage: %s", out.String())
 	}
 }
 
