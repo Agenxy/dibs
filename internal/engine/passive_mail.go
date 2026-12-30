@@ -5,6 +5,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,18 +14,23 @@ import (
 
 func (e *Engine) outstandingUpdateCount(agent string) int {
 	n := 0
-	e.eachOutstandingUpdate(agent, func(uint64) { n++ })
+	e.eachOutstandingUpdate(agent, nil, func(uint64) { n++ })
 	return n
 }
 
-func (e *Engine) eachOutstandingUpdate(agent string, visit func(uint64)) {
+func (e *Engine) eachOutstandingUpdate(agent string, skip func(uint64) bool, visit func(uint64)) {
 	for _, g := range e.outcomeGroups(agent) {
 		for _, u := range g.units {
-			visit(u.serial)
+			if skip == nil || !skip(u.serial) {
+				visit(u.serial)
+			}
 		}
 	}
 	groups := map[senderWakeTurnGroup]bool{}
 	for _, notice := range e.takeNotices(agent) {
+		if !e.pendingUpdate(agent, notice) || (skip != nil && skip(notice.Serial)) {
+			continue
+		}
 		if group, grouped := notice.senderWakeTurnGroup(); grouped {
 			if !groups[group] {
 				visit(notice.Serial)
@@ -38,24 +44,38 @@ func (e *Engine) eachOutstandingUpdate(agent string, visit func(uint64)) {
 	}
 }
 
+func (e *Engine) pendingUpdate(agent string, n notice) bool {
+	if routineSenderWakeReport(n) {
+		return false
+	}
+	switch n.Kind {
+	case senderWakeDelayed, senderWakeFailed:
+		// A delivery warning is news once, even when the sender has yet to
+		// pull or acknowledge the diagnostic record.
+		return e.noticeDue(agent, n)
+	default:
+		return true
+	}
+}
+
 // Natural hooks show only items that have not already been presented.
 // Mail and update pointers remain separate from acknowledgements and reads.
 func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) hookPresentation {
-	var mail []*core.Message
-	for _, m := range e.wakeOrderedMail(l.ID) {
-		if len(mail) == core.MaxMailboxPage {
-			break
-		}
-		if m.Consumed || m.Terminal() || e.messagePresented(l.ID, m) {
-			continue
-		}
-		mail = append(mail, m)
-	}
+	return e.passiveMailboxExceptSocketPrompt(l, now, socketOffer{})
+}
+
+func (e *Engine) passiveMailboxExceptSocketPrompt(l *core.Agent, now time.Time, offered socketOffer) hookPresentation {
+	mail := e.passiveMailSelection(l.ID, offered.mail)
 	announcements, announceKeys := e.dueAnnouncements(l.ID)
+	announcements, announceKeys = omitSocketPromptAnnouncements(announcements, announceKeys, offered.announcements)
 	// The prompt hook provides references to the selected updates. It does
 	// not quote outcome bodies or advance their explicit read watermark.
 	var updates, noticeKeys []string
 	for _, notice := range e.unseenNotices(l.ID) {
+		key := noticeKey(l.ID, notice.Serial)
+		if len(offered.promptNotices) > 0 && socketPromptNamesNotice(l.ID, notice, offered.promptNotices) {
+			continue
+		}
 		line := notice.Text
 		if notice.ReadParent && notice.Kind == "message.done" {
 			if m := e.state.Messages[notice.Msg]; m != nil && m.Deliverable != "" {
@@ -63,7 +83,7 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) hookPresenta
 			}
 		}
 		updates = append(updates, line)
-		noticeKeys = append(noticeKeys, noticeKey(l.ID, notice.Serial))
+		noticeKeys = append(noticeKeys, key)
 	}
 	if len(mail)+len(announcements)+len(updates) == 0 {
 		return hookPresentation{}
@@ -78,6 +98,39 @@ func (e *Engine) passiveMailboxDigest(l *core.Agent, now time.Time) hookPresenta
 	return hookPresentation{
 		text: strings.TrimSpace(b.String()), mail: shown, notices: noticeKeys, announcements: announceKeys,
 	}
+}
+
+func (e *Engine) passiveMailSelection(agent string, offered []string) []*core.Message {
+	var mail []*core.Message
+	for _, m := range e.wakeOrderedMail(agent) {
+		if len(mail) == core.MaxMailboxPage {
+			break
+		}
+		if m.Consumed || m.Terminal() || e.messagePresented(agent, m) ||
+			slices.Contains(offered, noticeKey(agent, m.Serial)) {
+			continue
+		}
+		mail = append(mail, m)
+	}
+	return mail
+}
+
+func socketPromptNamesNotice(agent string, n notice, shown []socketPromptNotice) bool {
+	key := restartNoticeKey(agent, n)
+	return slices.ContainsFunc(shown, func(item socketPromptNotice) bool { return item.key == key })
+}
+
+func omitSocketPromptAnnouncements(lines, keys, offered []string) (remaining, remainingKeys []string) {
+	if len(offered) == 0 {
+		return lines, keys
+	}
+	for i, key := range keys {
+		if !slices.Contains(offered, key) {
+			remaining = append(remaining, lines[i])
+			remainingKeys = append(remainingKeys, key)
+		}
+	}
+	return remaining, remainingKeys
 }
 
 func (e *Engine) passiveMailLines(b *strings.Builder, mail []*core.Message, now time.Time) []fyiPresentation {

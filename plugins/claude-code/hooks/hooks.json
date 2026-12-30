@@ -26,14 +26,8 @@
       {
         "hooks": [
           {
-            "type": "mcp_tool",
-            "server": "plugin:dibs:dibs",
-            "tool": "hook_poll",
-            "input": {
-              "session_id": "${session_id}",
-              "event": "${hook_event_name}",
-              "cwd": "${cwd}"
-            },
+            "type": "command",
+            "command": "out=$(dibs hook-poll --claude-plugin 2>/dev/null) && case \"$out\" in \"{\"*) printf %s \"$out\";; esac; exit 0",
             "timeout": 5,
             "statusMessage": "Checking Dibs"
           }
@@ -44,15 +38,8 @@
       {
         "hooks": [
           {
-            "type": "mcp_tool",
-            "server": "plugin:dibs:dibs",
-            "tool": "hook_poll",
-            "input": {
-              "session_id": "${session_id}",
-              "event": "${hook_event_name}",
-              "cwd": "${cwd}",
-              "stop_hook_active": "${stop_hook_active}"
-            },
+            "type": "command",
+            "command": "out=$(dibs hook-poll --claude-plugin 2>/dev/null) && case \"$out\" in \"{\"*) printf %s \"$out\";; esac; exit 0",
             "timeout": 10,
             "statusMessage": "Checking Dibs"
           }

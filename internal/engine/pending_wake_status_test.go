@@ -27,7 +27,7 @@ func TestNewWakeCarriesPendingStatusWithoutRepeatingOldBodies(t *testing.T) {
 	}
 	latest := ask("fresh body")
 	got := stopReason(t, e, id)
-	want := fmt.Sprintf("Pending: 2 unanswered questions (#%d, #%d).", old, latest)
+	want := fmt.Sprintf("Pending: 1 unanswered question (#%d).", old)
 	if !strings.Contains(got, "fresh body") || strings.Contains(got, "original body") || !strings.Contains(got, want) {
 		t.Fatalf("expected only the new body and %q, got %q", want, got)
 	}
@@ -35,6 +35,7 @@ func TestNewWakeCarriesPendingStatusWithoutRepeatingOldBodies(t *testing.T) {
 		t.Fatalf("pending status alone bought another turn: %q", got)
 	}
 	natural, err := e.HookPoll(t.Context(), "sess-"+id, "SessionStart", "", false, false)
+	want = fmt.Sprintf("Pending: 2 unanswered questions (#%d, #%d).", old, latest)
 	if err != nil || !strings.Contains(fmtResult(natural), want) || strings.Contains(fmtResult(natural), "fresh body") {
 		t.Fatalf("SessionStart did not show pending status alone: %v / %v", natural, err)
 	}
@@ -54,11 +55,49 @@ func TestSocketWakeCarriesPendingStatus(t *testing.T) {
 	}
 	f.hook(t, "UserPromptSubmit", false)
 	f.hook(t, "Stop", true)
-	latest := ask("new socket body")
-	want := fmt.Sprintf("Pending: 2 unanswered questions (#%d, #%d).", old, latest)
+	ask("new socket body")
+	want := fmt.Sprintf("Pending: 1 unanswered question (#%d).", old)
 	if got := f.receive(t, time.Second); !strings.Contains(got, want) ||
 		!strings.Contains(got, "new socket body") || strings.Contains(got, "old socket body") {
 		t.Fatalf("socket wake want %q and only the new body: %q", want, got)
+	}
+}
+
+func TestPendingStatusOmitsEveryItemInTheDigest(t *testing.T) {
+	for _, route := range []string{"Stop", "SessionStart", "socket"} {
+		t.Run(route, func(t *testing.T) {
+			e, id := boardWithAgent(t)
+			ctx := t.Context()
+			row, err := e.query(ctx, func() core.Result { return core.Result{"token": e.state.Agents[id].Token} })
+			if err != nil {
+				t.Fatal(err)
+			}
+			recipient := row["token"].(string)
+			sender := registerAgent(t, e, "sender")
+			do := func(op *core.Op) core.Result { return contactReplayDo(t, e, ctx, op) }
+			if _, err := e.HookPoll(ctx, "sess-"+id, "Stop", "", true, false); err != nil {
+				t.Fatal(err)
+			}
+			do(&core.Op{Kind: core.OpSpaceOpen, Token: sender, Space: "digest-fixture", Text: "fixture"})
+			do(&core.Op{Kind: core.OpSpaceJoin, Token: recipient, Space: "digest-fixture"})
+			do(&core.Op{Kind: core.OpSpaceAnnounce, Token: sender, Space: "digest-fixture", Body: "announcement"})
+			do(&core.Op{Kind: core.OpSendMessage, Token: sender, To: id, MsgType: core.MsgNotify, Body: "fresh FYI"})
+			question := do(&core.Op{Kind: core.OpSendMessage, Token: recipient, To: "sender", MsgType: core.MsgQuestion, Body: "fixture question"})["msg_serial"].(uint64)
+			do(&core.Op{Kind: core.OpRespond, Token: sender, MsgSerial: question, Disposition: "answer", Body: "fresh answer"})
+			var output core.Result
+			if route == "socket" {
+				output, err = e.SocketOfferFor(ctx, recipient, "sess-"+id, "", false)
+			} else {
+				output, err = e.HookPoll(ctx, "sess-"+id, route, "", false, false)
+			}
+			got := fmtResult(output)
+			if err != nil || !strings.Contains(got, "fresh FYI") || !strings.Contains(got, "digest-fixture") || !strings.Contains(got, "fresh answer") {
+				t.Fatalf("setup: expected the complete mixed digest: %v / %v", output, err)
+			}
+			if strings.Contains(got, "Pending:") {
+				t.Fatalf("digest repeated items in its own Pending line: %q", got)
+			}
+		})
 	}
 }
 
@@ -138,9 +177,9 @@ func TestMixedPresentedMailboxStaysQuietAcrossRestart(t *testing.T) {
 			t.Fatalf("ordinary tool repeated mixed mailbox: %v", tool)
 		}
 	}
-	fresh := send(sender, "worker", core.MsgQuestion, "only new body")
+	send(sender, "worker", core.MsgQuestion, "only new body")
 	got := stopReason(t, e, "worker")
-	status := fmt.Sprintf("Pending: 2 unanswered questions (#%d, #%d), 1 approval (#%d), 1 unacknowledged announcement (#%d), 1 update", q, fresh, r, a)
+	status := fmt.Sprintf("Pending: 1 unanswered question (#%d), 1 approval (#%d), 1 unacknowledged announcement (#%d), 1 update", q, r, a)
 	if !strings.Contains(got, "only new body") || !strings.Contains(got, status) ||
 		strings.Contains(got, "old incoming") || strings.Contains(got, "old verdict text") {
 		t.Fatalf("new item should carry its own body and %q: %q", status, got)

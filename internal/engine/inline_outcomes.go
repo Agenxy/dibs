@@ -328,12 +328,12 @@ func approvedGrantBriefing(grant string) string {
 func (e *Engine) presentOutcomes(
 	agent string, budget *int, wanted map[string]bool,
 ) (lines []string, through map[uint64]uint64) {
-	byAgent, prefixes := e.presentGroupedOutcomes(e.outcomeGroups(agent), budget, wanted)
+	byAgent, prefixes := e.presentGroupedOutcomes(e.outcomeGroups(agent), budget, wanted, nil)
 	return byAgent[agent], prefixes[agent]
 }
 
 func (e *Engine) presentGroupedOutcomes(
-	groups []outcomeGroup, budget *int, wanted map[string]bool,
+	groups []outcomeGroup, budget *int, wanted, shown map[string]bool,
 ) (map[string][]string, map[string]map[uint64]uint64) {
 	lines := map[string][]string{}
 	through := map[string]map[uint64]uint64{}
@@ -343,7 +343,7 @@ func (e *Engine) presentGroupedOutcomes(
 		if count >= maxInlineOutcomes {
 			break
 		}
-		quoted, prefix, selected := e.presentOutcomeGroup(group, budget, wanted, maxInlineOutcomes-count)
+		quoted, prefix, selected := e.presentOutcomeGroup(group, budget, wanted, shown, maxInlineOutcomes-count)
 		lines[group.agent] = append(lines[group.agent], quoted...)
 		count += selected // summaries do not enlarge the global unit allowance
 		if prefix != 0 {
@@ -357,7 +357,7 @@ func (e *Engine) presentGroupedOutcomes(
 }
 
 func (e *Engine) presentOutcomeGroup(
-	group outcomeGroup, budget *int, wanted map[string]bool, limit int,
+	group outcomeGroup, budget *int, wanted, shown map[string]bool, limit int,
 ) (lines []string, through uint64, selected int) {
 	blocked := false
 	omitted := 0
@@ -377,6 +377,9 @@ func (e *Engine) presentOutcomeGroup(
 			continue
 		}
 		lines = append(lines, u.text+": "+quote)
+		if shown != nil {
+			shown[noticeKey(group.agent, u.serial)] = full
+		}
 		if full {
 			through = u.serial
 		} else {

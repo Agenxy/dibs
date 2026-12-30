@@ -23,6 +23,11 @@ type socketOffer struct {
 	pastTurnBoundary    bool
 	mail, announcements []string
 	notices             []string
+	prompt              *socketPromptEvidence
+	promptMail          []socketPromptMail
+	promptNotices       []socketPromptNotice
+	created, generation uint64
+	current, primary    string
 }
 
 func (e *Engine) beginSocketOffer(l *core.Agent, session string) core.Result {
@@ -64,9 +69,15 @@ func (e *Engine) beginSocketOffers(agents []*core.Agent, session string) core.Re
 		e.socketEpochs = map[string]socketEpoch{}
 	}
 	e.socketEpochs[key] = socketEpoch{id: id, at: now}
-	res := core.Result{"digest": strings.Join(texts, "\n"), "offer": id}
+	digest := strings.Join(texts, "\n")
+	proof := newSocketPromptEvidence(digest, len(presented))
+	res := core.Result{"digest": digest, "offer": id}
 	for agent, offer := range presented {
+		row := e.state.Agents[agent]
 		offer.id, offer.session, offer.at = id, session, now
+		offer.prompt = proof
+		offer.created, offer.generation = row.CreatedSerial, row.CredentialGeneration
+		offer.current, offer.primary = row.CurrentSession, row.SessionID
 		e.socketOffers[agent] = offer
 	}
 	e.logSocketOffer(l, now, id)
@@ -209,7 +220,7 @@ func (e *Engine) markInformationalNoticesDelivered(event, agent string, keys []s
 // Only unseen notices are eligible to wake an agent. Keep the notice itself
 // for explicit reads, including reachability and delivery updates.
 func (e *Engine) noticeDue(agent string, n notice) bool {
-	return !n.Delivered && !e.hasPresentation(agent, restartNoticeKey(agent, n))
+	return !routineSenderWakeReport(n) && !n.Delivered && !e.hasPresentation(agent, restartNoticeKey(agent, n))
 }
 
 func (e *Engine) markNoticePresentation(row *core.Agent, keys []string) {

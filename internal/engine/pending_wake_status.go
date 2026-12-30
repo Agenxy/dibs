@@ -5,7 +5,6 @@ package engine
 
 import (
 	"iter"
-	"slices"
 	"strings"
 	"time"
 
@@ -25,58 +24,61 @@ func (e *Engine) activeInbox(agent string) iter.Seq[*core.Message] {
 	}
 }
 
-func (e *Engine) mailboxPendingStatus(agent string, primary ...[]string) *wakeexec.PendingStatus {
-	var status wakeexec.PendingStatus
-	var soleSerial uint64
-	add := func(group *wakeexec.PendingItems, serial uint64) {
-		group.Add(serial)
-		soleSerial = serial
+// A digest has already named the supplied items. Exclude them before
+// counting or sampling the serials for its Pending line.
+func (e *Engine) mailboxPendingStatus(agent string, shown ...[]string) *wakeexec.PendingStatus {
+	shownKeys := map[string]bool{}
+	for _, group := range shown {
+		for _, key := range group {
+			shownKeys[key] = true
+		}
 	}
+	skip := func(serial uint64) bool { return len(shownKeys) > 0 && shownKeys[noticeKey(agent, serial)] }
+	var status wakeexec.PendingStatus
 	for m := range e.activeInbox(agent) {
 		switch {
-		case m.Consumed:
+		case m.Consumed || skip(m.Serial):
 		case m.Type == core.MsgQuestion:
-			add(&status.Questions, m.Serial)
+			status.Questions.Add(m.Serial)
 		case m.Type == core.MsgRequest:
-			add(&status.Approvals, m.Serial)
+			status.Approvals.Add(m.Serial)
 		case e.messagePresented(agent, m):
-			add(&status.Unacknowledged, m.Serial)
+			status.Unacknowledged.Add(m.Serial)
 		default:
-			add(&status.Unread, m.Serial)
+			status.Unread.Add(m.Serial)
 		}
 	}
 	for _, a := range e.state.Unacked(agent) {
-		add(&status.Announcements, a.Serial)
-	}
-	e.eachOutstandingUpdate(agent, func(serial uint64) { add(&status.Updates, serial) })
-	switch status.Count() {
-	case 0:
-		return nil
-	case 1:
-		key := noticeKey(agent, soleSerial)
-		if slices.ContainsFunc(primary, func(keys []string) bool { return slices.Contains(keys, key) }) {
-			return nil
+		if !skip(a.Serial) {
+			status.Announcements.Add(a.Serial)
 		}
+	}
+	e.eachOutstandingUpdate(agent, skip, status.Updates.Add)
+	if status.Count() == 0 {
+		return nil
 	}
 	return &status
 }
 
 func (e *Engine) hookPendingStatus(event, agent string, primary ...[]string) *wakeexec.PendingStatus {
 	switch event {
-	case "SessionStart":
-		return e.mailboxPendingStatus(agent)
-	case "Stop", "SubagentStop":
+	case "SessionStart", "Stop", "SubagentStop":
 		return e.mailboxPendingStatus(agent, primary...)
 	default:
 		return nil
 	}
 }
 
-// A retry is planned from outstanding mail rather than a stored arrival event.
-// Its single current item is still the wake's subject, not extra status.
+// Command and app headlines carry a kind, without listing mailbox items.
+// Include the serials in a mixed mailbox, and keep a one-item wake's headline
+// sufficient when its only item is the subject (including on a retry).
 func (e *Engine) pendingStatusForWake(agent string, serial uint64, now time.Time) *wakeexec.PendingStatus {
 	if e.state == nil {
 		return nil
+	}
+	status := e.mailboxPendingStatus(agent)
+	if status == nil || status.Count() > 1 {
+		return status
 	}
 	if serial != 0 {
 		return e.mailboxPendingStatus(agent, []string{noticeKey(agent, serial)})
