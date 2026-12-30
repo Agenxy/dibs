@@ -177,6 +177,42 @@ func TestDoctorPrivateAuditReportsBoundedSiblingInventory(t *testing.T) {
 	}
 }
 
+func TestDoctorPrivateAuditVanishedProgramBoundaryIsPartial(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	path := filepath.Join(dir, "rollback-disappearing")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := openPrivateAuditDirectory(nil, dir, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	// A genuine batch from the production enumerator, then a disappearance
+	// before its metadata lookup. No timing assumption or invented entry.
+	names, err := f.Readdirnames(privateAuditBatch)
+	if err != nil || len(names) != 1 || names[0] != filepath.Base(path) {
+		t.Fatal("setup batch", names, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	d := &diagnosis{dataDir: dir, json: true}
+	a := newPrivateAudit(d, defaultPrivateAuditBudget())
+	scope := &privateAuditScope{root: privateAuditRoot{dir, true}, info: info}
+	if a.inspectBatch(scope, f, dir, names, true) || !a.incomplete {
+		t.Fatal("vanished program metadata was reported as a complete boundary pass")
+	}
+	a.findings.report(d)
+	if !strings.Contains(privateAuditText(d), "unsafe retained-program boundary") {
+		t.Fatal("vanished program boundary disappeared from findings")
+	}
+}
+
 func TestDoctorPrivateAuditFindsExposureBeyondOldEntryLimit(t *testing.T) {
 	dir := usedDoctorProfile(t)
 	for i := range 4200 {
