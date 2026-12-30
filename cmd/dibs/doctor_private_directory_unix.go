@@ -37,3 +37,17 @@ func openPrivateAuditDirectory(parent *os.File, path string, expected os.FileInf
 	}
 	return f, nil
 }
+
+func openPrivateAuditConfig(path string, expected os.FileInfo) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(expected, actual) || !actual.Mode().IsRegular() || actual.Size() > privateAuditConfigLimit {
+		_ = f.Close()
+		return nil, errors.New("configuration changed during its bounded metadata check")
+	}
+	return f, nil
+}

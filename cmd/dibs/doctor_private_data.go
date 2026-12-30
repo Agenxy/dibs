@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
-	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/paths"
 	"github.com/agenxy/dibs/internal/privatelog"
@@ -64,9 +63,6 @@ func privateDataRoots(dir string, explicit []string) []privateAuditRoot {
 			}
 		}
 	}
-	if cfg, err := boardconfig.Load(dir); err == nil && cfg.TLSKey != "" {
-		roots = append(roots, privateAuditRoot{path: cfg.TLSKey})
-	}
 	return roots
 }
 
@@ -81,7 +77,14 @@ func (d *diagnosis) auditPrivateDataWithBudget(dir string, budget privateAuditBu
 	d.auditServiceLogSizes(dir)
 	before := d.probs
 	a := newPrivateAudit(d, budget)
-	a.run(dir)
+	key, err := privateAuditTLSKey(dir)
+	if err != nil {
+		d.bad("private Dibs audit configuration unavailable: "+filepath.Join(dir, "dibs.toml"),
+			err.Error()+"; external TLS key NOT checked. Inspect this configuration's metadata and syntax, "+
+				"then rerun doctor; the remaining metadata audit continues. No private data contents were read.")
+		a.incomplete = true
+	}
+	a.run(dir, key)
 	a.findings.report(d)
 	a.reportCoverage()
 	if a.programs > 0 {
@@ -89,6 +92,7 @@ func (d *diagnosis) auditPrivateDataWithBudget(dir string, budget privateAuditBu
 			"contents are software, not private-state audit entries", a.programs))
 	}
 	if a.incomplete {
+		d.privateAuditIncomplete = true
 		d.bad("private Dibs data audit INCOMPLETE", a.incompleteHint())
 	} else if d.probs == before {
 		d.ok(fmt.Sprintf("private Dibs data: %d metadata entries checked; no private-state exposure found; "+

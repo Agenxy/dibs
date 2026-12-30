@@ -62,8 +62,12 @@ func newPrivateAudit(d *diagnosis, budget privateAuditBudget) *privateAudit {
 	return &privateAudit{d: d, budget: budget, deadline: budget.now().Add(budget.duration), findings: &privateFindings{}}
 }
 
-func (a *privateAudit) run(dir string) {
-	for _, root := range privateDataRoots(dir, a.d.privatePaths) {
+func (a *privateAudit) run(dir, key string) {
+	roots := privateDataRoots(dir, a.d.privatePaths)
+	if key != "" {
+		roots = append(roots, privateAuditRoot{path: key})
+	}
+	for _, root := range roots {
 		if !a.addRoot(root) {
 			break
 		}

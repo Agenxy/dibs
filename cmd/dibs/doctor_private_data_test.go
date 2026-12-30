@@ -83,7 +83,7 @@ func TestDoctorBoundedPrivateAuditCannotReportHealthyOnPartialScan(t *testing.T)
 	for _, check := range d.checks {
 		fmt.Fprintln(&out, check.What, check.Fix)
 	}
-	if d.probs == 0 || !strings.Contains(out.String(), "INCOMPLETE") ||
+	if d.probs == 0 || !d.privateAuditIncomplete || !strings.Contains(out.String(), "INCOMPLETE") ||
 		!strings.Contains(out.String(), "10 metadata/discovery work-entry limit") ||
 		!strings.Contains(out.String(), large) || !strings.Contains(out.String(), "remaining count is unknown") {
 		t.Fatalf("partial audit looked healthy or concealed its coverage: %s", out.String())
