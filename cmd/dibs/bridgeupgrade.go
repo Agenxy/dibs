@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/mcp"
 )
 
@@ -341,7 +342,7 @@ func restoreCarried(ctx context.Context, client *http.Client, url, secret string
 	lastClientInfo, lastWantsUI = s.ClientInfo, s.WantsUI
 	restoreCatalog(s.ServedToolsHash, s.ServedToolsRevision)
 	announceToolsChanged(out, s.ToolsHash)
-	s.restoreManagedHandoffs(bootstrap)
+	saved := s.restoreManagedHandoffs(bootstrap)
 	restoreShipments(ctx, client, url, secret, s.Shipments, timing)
 	if s.Thread != "" {
 		noteThread(s.Thread)
@@ -353,23 +354,12 @@ func restoreCarried(ctx context.Context, client *http.Client, url, secret string
 		}
 		s.WakeToken, s.WakeStreams, s.WakePending, s.WakeNotice = "", nil, false, ""
 	}
-	// Every stream the old image held, or the one its single field carried
-	// when it predates WakeStreams.
-	watched := s.WakeStreams
-	if len(watched) == 0 && s.WakeToken != "" {
-		watched = []wakeHandoff{{Token: s.WakeToken, Since: s.WakeSince}}
-	}
 	if w != nil {
-		for _, st := range watched {
-			if st.Token == "" {
-				continue
-			}
-			w.restoreNativeMailbox(bootstrap, client, st)
-			w.startFor(ctx, client, url, secret, st.Key, st.Token, st.Since)
-			if st.Refresh {
-				w.markRefresh(st.Key)
-			}
-		}
+		s.restoreWakeStreams(ctx, client, url, secret, w, saved, bootstrap)
+	}
+	if sockets && len(bootstrap) != 0 && bootstrap[0] != nil {
+		bootstrap[0].recoverSavedWake = true
+		bootstrap[0].recoverSavedNativeWake(nil)
 	}
 	if s.WakePending {
 		deliverOwedNotice(w, s.WakeNotice)
@@ -382,6 +372,30 @@ func restoreCarried(ctx context.Context, client *http.Client, url, secret string
 			defer streams.Done()
 			followStream(ctx, client, url, secret, line, out)
 		}()
+	}
+}
+
+func (s bridgeState) restoreWakeStreams(ctx context.Context, client *http.Client, url, secret string,
+	w *inboxWatcher, saved bridgeCredential, bootstrap []*bridgeBootstrap,
+) {
+	watched := s.WakeStreams
+	if len(watched) == 0 && s.WakeToken != "" {
+		watched = []wakeHandoff{{Token: s.WakeToken, Since: s.WakeSince}}
+	}
+	for _, st := range watched {
+		if st.Token == "" {
+			continue
+		}
+		if st.Native == nil && st.Key == saved.Agent && sameBridgeCredential(st.Token, saved.Token) {
+			continue // saved custody needs a freshly confirmed native route
+		}
+		if !w.restoreNativeMailbox(bootstrap, client, st) && st.Native != nil && st.Native.Saved {
+			continue
+		}
+		w.startFor(ctx, client, url, secret, st.Key, st.Token, st.Since)
+		if st.Refresh {
+			w.markRefresh(st.Key)
+		}
 	}
 }
 
@@ -437,11 +451,15 @@ func (s *bridgeState) restoreManagedTokens(ref, token string) {
 	}
 }
 
-func (s *bridgeState) restoreManagedHandoffs(bootstrap []*bridgeBootstrap) {
-	if len(bootstrap) == 0 {
-		return
+func (s *bridgeState) restoreManagedHandoffs(bootstrap []*bridgeBootstrap) bridgeCredential {
+	if len(bootstrap) == 0 || bootstrap[0] == nil {
+		return bridgeCredential{}
 	}
-	ref, record, route := bootstrap[0].savedManagedCredential()
+	ref, record, route := bootstrap[0].savedManagedCredential(nativeClaudeCredentialScope())
 	s.restoreManagedTokens(ref, record.Token)
 	bootstrap[0].rememberManagedHandoff(ref, record.Token, route)
+	if route.profile.joined || route.profile.kind != localtransport.Local {
+		return bridgeCredential{}
+	}
+	return record
 }

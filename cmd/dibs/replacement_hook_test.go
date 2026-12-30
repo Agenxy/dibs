@@ -312,6 +312,10 @@ func TestReplacementHookUnverifiedCallerDoesNotReadCustody(t *testing.T) {
 		t.Fatal("setup: missing fixture seats")
 	}
 	secondaryMailboxSend(t, f, sender["token"], first["agent_id"].(string), "native-custody-secret-marker")
+	wrong := replacementFixtureHook(t, f, "01a10520-0000-7000-8000-000000000099", "SessionStart")
+	if strings.Contains(string(marshalFixtureResult(t, wrong)), "native-custody-secret-marker") {
+		t.Fatal("a different native session unlocked the saved replacement mailbox")
+	}
 	// The hook input alone is not a native principal. Remove only our
 	// synthetic parent sidecar, not any real harness state.
 	path := writeCustodySession(t, f.dir, recoveryFixtureThread)

@@ -64,7 +64,7 @@ func doctor(args []string) error {
 		return err
 	}
 	d := &diagnosis{
-		json: *asJSON, ipcPreflight: *ipcPreflight,
+		json: *asJSON, verbose: *verbose, ipcPreflight: *ipcPreflight,
 		requestFolders: *requestFolders || (!*asJSON && interactive()),
 		privatePaths:   privatePaths,
 	}
@@ -91,7 +91,7 @@ func doctor(args []string) error {
 			Problems:   d.probs,
 			Warnings:   d.warns,
 			Healthy:    d.probs == 0 && !d.restrictedInventory,
-			Incomplete: d.restrictedInventory,
+			Incomplete: d.restrictedInventory || d.privateAuditIncomplete,
 		}); perr != nil {
 			return perr
 		}
@@ -124,14 +124,16 @@ type doctorCheck struct {
 // document cannot carry a different diagnosis from the prose: formatting
 // twice is how they drift.
 type diagnosis struct {
-	privatePaths        []string
-	dataDir             string
-	requestFolders      bool
-	json                bool
-	ipcPreflight        bool
-	restrictedInventory bool
-	checks              []doctorCheck
-	probs, warns        int
+	privatePaths           []string
+	dataDir                string
+	requestFolders         bool
+	json                   bool
+	verbose                bool
+	ipcPreflight           bool
+	restrictedInventory    bool
+	privateAuditIncomplete bool
+	checks                 []doctorCheck
+	probs, warns           int
 }
 
 func (d *diagnosis) ok(what string) {

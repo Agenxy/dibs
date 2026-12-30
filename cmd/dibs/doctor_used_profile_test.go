@@ -113,7 +113,7 @@ func TestDoctorProgramCopiesDoNotExhaustPrivateStateBudget(t *testing.T) {
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for i := range privateAuditLimit + 32 {
+	for i := range 4128 {
 		usedDoctorFile(t, filepath.Join(folder, fmt.Sprintf("old-program-%04d", i)), 0o755)
 	}
 	report, out, err := usedDoctorReport(t)

@@ -202,6 +202,7 @@ func runBridge(_ []string) error {
 	sockets := socketWakesOn()
 	onRegistered := func([]byte, []byte) {} // [wake] sockets = false: no self-wake
 	if sockets {
+		bootstrap.wakeClient = streamClient
 		onRegistered = watchOnRegister(workerContext, &watcher, streamClient, url, secret)
 	}
 	// And, for a tree the daemon cannot read, the index it would have mined.

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agenxy/dibs/internal/mcp"
@@ -43,6 +44,11 @@ type bridgeBootstrap struct {
 	managedHandoffs map[string]string
 	managedRoutes   sync.Map // digest to the verified route that issued the token
 	managedCatalog  bool
+
+	wakeClient        *http.Client
+	recoverSavedWake  bool
+	savedWakeChecking atomic.Bool
+	savedWakeMu       sync.Mutex // let a verified call retry after an in-flight startup probe
 }
 
 type bootstrapFallback struct{ error }
@@ -89,11 +95,10 @@ func (b *bridgeBootstrap) publishPrincipalLane(route *bridgeRoute) {
 
 type managedCatalogContext struct{}
 
-func (b *bridgeBootstrap) savedManagedCredential() (string, bridgeCredential, bridgeCredentialRoute) {
+func (b *bridgeBootstrap) savedManagedCredential(scope string) (string, bridgeCredential, bridgeCredentialRoute) {
 	if !b.managed || b.route == nil {
 		return "", bridgeCredential{}, bridgeCredentialRoute{}
 	}
-	scope := nativeClaudeCredentialScope()
 	if scope == "" {
 		return "", bridgeCredential{}, bridgeCredentialRoute{}
 	}
