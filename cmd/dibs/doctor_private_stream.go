@@ -322,28 +322,45 @@ func (a *privateAudit) discoverBatch(home string, names []string) bool {
 }
 
 func (a *privateAudit) reportCoverage() {
+	folders := 0
 	for _, scope := range a.roots {
+		complete := scope.privateDone && scope.programsDone
 		state := "not started"
 		switch {
 		case scope.absent:
 			state = "absent at check"
-		case scope.privateDone && scope.programsDone:
+		case complete:
 			state = "metadata enumeration complete (links not followed)"
 		case scope.privateDone:
 			state = "private metadata complete; retained-program boundaries NOT complete"
 		case scope.started:
 			state = "PARTIAL; unenumerated children or failed metadata remain"
 		}
-		a.d.note(fmt.Sprintf("private audit scope %s: %s; "+
+		what := fmt.Sprintf("private audit scope %s: %s; "+
 			"%d private metadata checks, %d retained-program boundaries accepted",
-			scope.root.path, state, scope.checked, scope.programs))
+			scope.root.path, state, scope.checked, scope.programs)
+		if scope.absent || complete {
+			a.d.detailNote(what)
+		} else {
+			a.d.note(what)
+		}
+		if complete && !scope.absent && scope.info != nil && scope.info.IsDir() {
+			folders++
+		}
 	}
+	a.d.note(fmt.Sprintf("private audit summary: %d scope folders fully checked; "+
+		"%d metadata checks; %d retained program copies", folders, a.checked, a.programs))
 	state := "complete"
 	if !a.discoveryDone {
 		state = "NOT complete; other HOME/.dibs-* roots may not have been inventoried"
 	}
-	a.d.note(fmt.Sprintf("private audit sibling-profile inventory: %s; %d HOME names examined (no contents)",
-		state, a.discoveryEntries))
+	what := fmt.Sprintf("private audit sibling-profile inventory: %s; %d HOME names examined (no contents)",
+		state, a.discoveryEntries)
+	if a.discoveryDone {
+		a.d.detailNote(what)
+	} else {
+		a.d.note(what)
+	}
 }
 
 func (a *privateAudit) incompleteHint() string {

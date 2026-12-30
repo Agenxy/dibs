@@ -24,9 +24,12 @@ filesystem operation that itself blocks cannot be preempted by this check. There
 is no helper process or abandoned scanning goroutine. Directory order is the
 filesystem's order, not a sorted list. The audit is not a filesystem snapshot.
 
-Every root reports whether its private scan and retained-program boundary pass
-finished, along with checked counts. An absent optional root is distinguished from
-a failed lookup or an explicit missing path. A budget, vanished folder or failed
+JSON and the existing `--verbose`/`-v` text mode retain every root's private scan
+and retained-program boundary status, along with checked counts. Default text
+summarizes completed folders, metadata checks and retained program copies in one
+line; only partial, unstarted or failed scopes are listed separately. Absent
+optional roots are silent in default text, but still distinguished from failed
+lookups or explicit missing paths in the full record. A budget, vanished folder or failed
 enumeration sets `incomplete` in JSON, adds a problem, and prevents a healthy
 verdict. The report names the unfinished directory chain/next entry when stopped
 by a guard; unenumerated sibling profiles and their unknown remaining count are

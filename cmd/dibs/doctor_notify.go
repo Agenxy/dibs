@@ -13,8 +13,20 @@ import (
 )
 
 func (d *diagnosis) note(what string) {
+	d.noteWhen(what, true)
+}
+
+// detailNote retains the full structured record without burying findings in
+// default text. The existing --verbose/-v flag opts into the same detail.
+func (d *diagnosis) detailNote(what string) {
+	d.noteWhen(what, d.verbose)
+}
+
+func (d *diagnosis) noteWhen(what string, show bool) {
 	d.checks = append(d.checks, doctorCheck{Level: "note", What: what})
-	d.prose(ui.Dim(what))
+	if show {
+		d.prose(ui.Dim(what))
+	}
 }
 
 func checkNotificationRoute(ok, note reportFn, warn fixFn) {
