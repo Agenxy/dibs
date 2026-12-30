@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- An upgraded Claude bridge restores wakes for its saved managed mailbox,
+  including a replacement mailbox with waiting mail, without another register or resume.
+
 ## [0.0.58] - 2026-12-29
 
 ### Fixed

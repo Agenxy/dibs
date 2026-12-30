@@ -226,7 +226,10 @@ func (iw *inboxWatcher) listenBody(st *inboxStream) []byte {
 		}
 	}
 	iw.mu.Lock()
-	if st.since > 0 {
+	// A recovered route may never have watched mail for this seat. An
+	// explicit zero asks for the retained inbox even after the event ring
+	// rolls over. Exact socket receipts still fence items already shown.
+	if st.since > 0 || st.source.native != nil && st.source.native.saved != nil {
 		meta[mcp.SinceMetaKey] = st.since
 	}
 	iw.mu.Unlock()
@@ -296,6 +299,15 @@ func (iw *inboxWatcher) startFor(
 	}
 	iw.mu.Lock()
 	defer iw.mu.Unlock()
+	source := wakeDigestSource{
+		key: key, token: token, session: session, client: client, url: url, secret: secret,
+		worker: ctx, native: iw.native[token],
+	}
+	iw.startForLocked(source, seed, waker)
+}
+
+func (iw *inboxWatcher) startForLocked(source wakeDigestSource, seed uint64, waker *selfWaker) {
+	key, token, session := source.key, source.token, source.session
 	if iw.streams == nil {
 		iw.streams = map[string]*inboxStream{}
 	}
@@ -308,44 +320,43 @@ func (iw *inboxWatcher) startFor(
 	// I serve" is the thing that changed, so it is the thing to compare.
 	// Found by the pre-release review, round sixty-eight.
 	prev := iw.streams[key]
-	if prev != nil && prev.token == token && prev.session == session && prev.source.native == iw.native[token] {
+	if prev != nil && prev.token == token && prev.session == session && prev.source.native == source.native {
 		return
-	}
-	since := seed
-	if prev != nil {
-		// A SEED, NOT AN ADVANCE: an established cursor names the last
-		// notification seen, and a re-registration is no evidence the events
-		// between were seen. Found by the pre-release review, round twenty-one.
-		if prev.since > 0 {
-			since = prev.since
-		}
-		prev.cancel()
 	}
 	if iw.connection == "" {
 		iw.connection = rand.Text()
 	}
-	sub, cancel := context.WithCancel(ctx)
+	sub, cancel := context.WithCancel(source.worker)
 	st := &inboxStream{
-		key: key, token: token, session: session, cancel: cancel, since: since, claim: rand.Text(),
+		key: key, token: token, session: session, cancel: cancel, since: seed, claim: rand.Text(),
 		connection: iw.connection,
-		source: wakeDigestSource{
-			key: key, token: token, session: session, client: client, url: url, secret: secret,
-			worker: ctx,
-			native: iw.native[token],
-		},
+		source:     source,
 	}
 	if prev != nil {
-		st.refresh = prev.refresh
-		if prev.session == session {
-			st.attempted = prev.attempted
-		}
+		prev.cancel()
+		st.inheritWakeCursor(prev)
 	}
 	iw.streams[key] = st
-	recordWakeStream(key, token, since) // for the in-place upgrade's handoff
+	recordWakeStream(key, token, st.since) // for the in-place upgrade's handoff
 	if st.source.native != nil {
 		recordNativeWakeStream(key, st.source.native)
 	}
-	go iw.run(sub, client, url, secret, st, waker)
+	go iw.run(sub, source.client, source.url, source.secret, st, waker)
+}
+
+func (st *inboxStream) inheritWakeCursor(prev *inboxStream) {
+	st.refresh = prev.refresh
+	if st.source.native != nil && st.source.native.saved != nil && prev.source.native == nil {
+		return // the old route could not see this mailbox's mail
+	}
+	// Registration seeds a stream, but says nothing about notifications
+	// the stream already had a chance to present.
+	if prev.since > 0 {
+		st.since = prev.since
+	}
+	if prev.session == st.session {
+		st.attempted = prev.attempted
+	}
 }
 
 // dropUnserved ends the stream of a session this bridge can't prove it serves.
