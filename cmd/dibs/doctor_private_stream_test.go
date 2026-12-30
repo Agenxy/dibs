@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDoctorPrivateAuditPassesBeyondOldEntryLimit(t *testing.T) {
@@ -19,6 +20,140 @@ func TestDoctorPrivateAuditPassesBeyondOldEntryLimit(t *testing.T) {
 	report, out, err := usedDoctorReport(t)
 	if err != nil || !report.Healthy || strings.Contains(out, "INCOMPLETE") {
 		t.Fatalf("complete private tree still truncated at the old entry limit: err=%v report=%s", err, out)
+	}
+}
+
+func privateAuditText(d *diagnosis) string {
+	var out strings.Builder
+	for _, check := range d.checks {
+		fmt.Fprintln(&out, check.What, check.Fix)
+	}
+	return out.String()
+}
+
+func TestDoctorPrivateAuditCurrentBoardPrecedesOtherProfiles(t *testing.T) {
+	homeBoard := usedDoctorProfile(t)
+	selected := filepath.Join(filepath.Dir(homeBoard), "active-board")
+	if err := os.Mkdir(selected, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 32 {
+		usedDoctorFile(t, filepath.Join(homeBoard, fmt.Sprintf("old-%03d", i)), 0o600)
+	}
+	bad := filepath.Join(selected, "active-credential")
+	usedDoctorFile(t, bad, 0o644)
+	d := &diagnosis{dataDir: selected}
+	budget := defaultPrivateAuditBudget()
+	budget.entries = 8
+	d.auditPrivateDataWithBudget(selected, budget)
+	out := privateAuditText(d)
+	if !strings.Contains(out, bad) || !strings.Contains(out, "INCOMPLETE") ||
+		strings.Index(out, "private audit scope "+selected) > strings.Index(out, "private audit scope "+homeBoard) {
+		t.Fatalf("current board was starved by another profile: %s", out)
+	}
+}
+
+func TestDoctorPrivateAuditDoesNotFollowSymlink(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	outside := t.TempDir()
+	marker := filepath.Join(outside, "must-never-be-enumerated")
+	usedDoctorFile(t, marker, 0o644)
+	link := filepath.Join(dir, "linked-private-tree")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Healthy || !strings.Contains(out, "unsafe link") ||
+		!strings.Contains(out, link) || strings.Contains(out, marker) {
+		t.Fatalf("private audit followed or missed the link: %v %s", err, out)
+	}
+	if info, statErr := os.Lstat(link); statErr != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("audit replaced link", statErr)
+	}
+}
+
+func TestDoctorPrivateAuditDirectoryVanishesOrBecomesALink(t *testing.T) {
+	for _, replacement := range []bool{false, true} {
+		t.Run(fmt.Sprint(replacement), func(t *testing.T) {
+			dir := usedDoctorProfile(t)
+			vanishing := filepath.Join(dir, "vanishing")
+			if err := os.Mkdir(vanishing, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			outside := t.TempDir()
+			marker := filepath.Join(outside, "must-never-be-enumerated")
+			usedDoctorFile(t, marker, 0o644)
+			mutated := false
+			budget := defaultPrivateAuditBudget()
+			budget.beforeOpen = func(path string) {
+				if path != vanishing || mutated {
+					return
+				}
+				if err := os.Remove(vanishing); err != nil {
+					t.Fatal(err)
+				}
+				if replacement {
+					if err := os.Symlink(outside, vanishing); err != nil {
+						t.Fatal(err)
+					}
+				}
+				mutated = true
+			}
+			d := &diagnosis{dataDir: dir}
+			d.auditPrivateDataWithBudget(dir, budget)
+			out := privateAuditText(d)
+			if !mutated || d.probs == 0 || !strings.Contains(out, "INCOMPLETE") ||
+				!strings.Contains(out, "cannot enumerate private directory") || strings.Contains(out, marker) {
+				t.Fatalf("vanishing/replaced folder concealed or traversed: %s", out)
+			}
+		})
+	}
+}
+
+func TestDoctorPrivateAuditReportsTimeAndDepthBudgets(t *testing.T) {
+	for _, limit := range []string{"time", "depth"} {
+		t.Run(limit, func(t *testing.T) {
+			dir := usedDoctorProfile(t)
+			budget := defaultPrivateAuditBudget()
+			want := "64-directory depth limit"
+			if limit == "time" {
+				clock := time.Unix(100, 0)
+				budget.now = func() time.Time { return clock }
+				budget.beforeOpen = func(string) { clock = clock.Add(time.Minute) }
+				want = "30s cooperative metadata time budget"
+			} else {
+				path := dir
+				for range privateAuditDepth {
+					path = filepath.Join(path, "d")
+					if err := os.Mkdir(path, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			d := &diagnosis{dataDir: dir}
+			d.auditPrivateDataWithBudget(dir, budget)
+			out := privateAuditText(d)
+			if d.probs == 0 || !strings.Contains(out, "INCOMPLETE") ||
+				!strings.Contains(out, want) || !strings.Contains(out, "unfinished directory chain") {
+				t.Fatalf("actual budget omitted or reported healthy: %s", out)
+			}
+		})
+	}
+}
+
+func TestDoctorPrivateAuditBoundsFindingGroupsWithoutHidingFailures(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	for i := range privateFindingGroupLimit + 5 {
+		folder := filepath.Join(dir, fmt.Sprintf("folder-%03d", i))
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		usedDoctorFile(t, filepath.Join(folder, "bad-token"), 0o644)
+	}
+	report, out, err := usedDoctorReport(t)
+	if err == nil || report.Healthy || !strings.Contains(out, "5 additional unsafe objects") ||
+		report.Problems != privateFindingGroupLimit+1 || strings.Contains(out, "INCOMPLETE") {
+		t.Fatalf("bounded finding detail lost unsafe objects or ended scan: %v %s", err, out)
 	}
 }
 
