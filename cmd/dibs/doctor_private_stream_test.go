@@ -157,6 +157,26 @@ func TestDoctorPrivateAuditBoundsFindingGroupsWithoutHidingFailures(t *testing.T
 	}
 }
 
+func TestDoctorPrivateAuditReportsBoundedSiblingInventory(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	bad := filepath.Join(dir, "current-credential")
+	usedDoctorFile(t, bad, 0o644)
+	for i := range privateAuditRoots + 1 {
+		if err := os.Mkdir(filepath.Join(filepath.Dir(dir), fmt.Sprintf(".dibs-profile-%03d", i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := &diagnosis{dataDir: dir, json: true}
+	d.auditPrivateData(dir)
+	out := privateAuditText(d)
+	if !d.privateAuditIncomplete || !strings.Contains(out, bad) ||
+		!strings.Contains(out, "256-root inventory limit") ||
+		!strings.Contains(out, "other HOME/.dibs-* roots may not have been inventoried") ||
+		strings.Count(out, "private audit scope ") != privateAuditRoots {
+		t.Fatalf("sibling inventory grew without bound, hid its remainder or starved current state: %s", out)
+	}
+}
+
 func TestDoctorPrivateAuditFindsExposureBeyondOldEntryLimit(t *testing.T) {
 	dir := usedDoctorProfile(t)
 	for i := range 4200 {

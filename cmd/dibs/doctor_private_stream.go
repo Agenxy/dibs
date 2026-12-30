@@ -128,7 +128,9 @@ func (a *privateAudit) scanScope(scope *privateAuditScope) {
 	}
 }
 
-func (a *privateAudit) inspect(scope *privateAuditScope, parent *os.File, path string, info os.FileInfo, err error) bool {
+func (a *privateAudit) inspect(
+	scope *privateAuditScope, parent *os.File, path string, info os.FileInfo, err error,
+) bool {
 	a.checked++
 	var entry fs.DirEntry
 	if info != nil {
@@ -171,24 +173,11 @@ func (a *privateAudit) walkDirectory(
 			return false
 		}
 		names, readErr := f.Readdirnames(privateAuditBatch)
-		for _, name := range names {
-			child := filepath.Join(path, name)
-			if !a.take(child) {
-				return false
-			}
-			program := scope.root.profile && path == scope.root.path && boardbackup.IsSoftwareRollback(name)
-			if program != programsOnly {
-				continue
-			}
-			childInfo, statErr := os.Lstat(child)
-			if programsOnly {
-				a.inspectProgram(scope.root, child, childInfo, statErr)
-			} else if !a.inspect(scope, f, child, childInfo, statErr) {
-				complete = false
-			}
-			if a.stop != "" {
-				return false
-			}
+		if !a.inspectBatch(scope, f, path, names, programsOnly) {
+			complete = false
+		}
+		if a.stop != "" {
+			return false
 		}
 		if errors.Is(readErr, io.EOF) {
 			return complete
@@ -200,6 +189,32 @@ func (a *privateAudit) walkDirectory(
 		}
 	}
 	return false
+}
+
+func (a *privateAudit) inspectBatch(
+	scope *privateAuditScope, parent *os.File, path string, names []string, programsOnly bool,
+) bool {
+	complete := true
+	for _, name := range names {
+		child := filepath.Join(path, name)
+		if !a.take(child) {
+			return false
+		}
+		program := scope.root.profile && path == scope.root.path && boardbackup.IsSoftwareRollback(name)
+		if program != programsOnly {
+			continue
+		}
+		childInfo, statErr := os.Lstat(child)
+		if programsOnly {
+			a.inspectProgram(scope.root, child, childInfo, statErr)
+		} else if !a.inspect(scope, parent, child, childInfo, statErr) {
+			complete = false
+		}
+		if a.stop != "" {
+			return false
+		}
+	}
+	return complete
 }
 
 func (a *privateAudit) inspectProgram(root privateAuditRoot, path string, info os.FileInfo, err error) {
@@ -266,23 +281,8 @@ func (a *privateAudit) discoverProfiles() {
 			return
 		}
 		names, readErr := f.Readdirnames(privateAuditBatch)
-		for _, name := range names {
-			if !a.take(filepath.Join(home, name)) {
-				return
-			}
-			a.discoveryEntries++
-			if strings.HasPrefix(name, ".dibs-") {
-				before := len(a.roots)
-				if !a.addRoot(privateAuditRoot{filepath.Join(home, name), true}) {
-					return
-				}
-				if len(a.roots) != before {
-					a.scanScope(a.roots[len(a.roots)-1])
-				}
-				if a.stop != "" {
-					return
-				}
-			}
+		if !a.discoverBatch(home, names) {
+			return
 		}
 		if errors.Is(readErr, io.EOF) {
 			a.discoveryDone = true
@@ -293,6 +293,29 @@ func (a *privateAudit) discoverProfiles() {
 			return
 		}
 	}
+}
+
+func (a *privateAudit) discoverBatch(home string, names []string) bool {
+	for _, name := range names {
+		if !a.take(filepath.Join(home, name)) {
+			return false
+		}
+		a.discoveryEntries++
+		if !strings.HasPrefix(name, ".dibs-") {
+			continue
+		}
+		before := len(a.roots)
+		if !a.addRoot(privateAuditRoot{filepath.Join(home, name), true}) {
+			return false
+		}
+		if len(a.roots) != before {
+			a.scanScope(a.roots[len(a.roots)-1])
+		}
+		if a.stop != "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *privateAudit) reportCoverage() {
@@ -308,7 +331,8 @@ func (a *privateAudit) reportCoverage() {
 		case scope.started:
 			state = "PARTIAL; unenumerated children or failed metadata remain"
 		}
-		a.d.note(fmt.Sprintf("private audit scope %s: %s; %d private metadata checks, %d retained-program boundaries accepted",
+		a.d.note(fmt.Sprintf("private audit scope %s: %s; "+
+			"%d private metadata checks, %d retained-program boundaries accepted",
 			scope.root.path, state, scope.checked, scope.programs))
 	}
 	state := "complete"

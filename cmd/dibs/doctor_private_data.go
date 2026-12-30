@@ -244,12 +244,13 @@ func (all *privateFindings) report(d *diagnosis) {
 		}
 		fix := "Inspect ownership, links and ACLs; private directories require 0700, regular files 0600, " +
 			"and service logs one link. This read-only audit changes nothing; never repair through a link or strip ACLs blindly."
-		if key.level == "note" {
+		switch key.level {
+		case "note":
 			d.note(what)
-		} else if key.level == "warning" {
+		case "warning":
 			d.warn(what, "Operator-retained configuration, not active Dibs state. "+
 				"Review whether to keep it; no automatic repair.")
-		} else {
+		default:
 			d.bad(what, fix)
 		}
 	}

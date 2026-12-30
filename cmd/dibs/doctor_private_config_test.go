@@ -73,3 +73,25 @@ func TestDoctorPrivateAuditRefusesUnsafeConfigAndContinues(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorPrivateAuditConfigReplacementIsNotRead(t *testing.T) {
+	dir := usedDoctorProfile(t)
+	path := filepath.Join(dir, "dibs.toml")
+	usedDoctorFile(t, path, 0o600)
+	expected, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "not-configuration")
+	usedDoctorFile(t, target, 0o600)
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := openPrivateAuditConfig(path, expected); err == nil {
+		_ = f.Close()
+		t.Fatal("configuration swapped to a link was opened")
+	}
+}

@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/agenxy/dibs/internal/localtransport"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -45,7 +47,8 @@ func openPrivateAuditConfig(path string, expected os.FileInfo) (*os.File, error)
 	}
 	f := os.NewFile(uintptr(fd), path)
 	actual, err := f.Stat()
-	if err != nil || !os.SameFile(expected, actual) || !actual.Mode().IsRegular() || actual.Size() > privateAuditConfigLimit {
+	if err != nil || !os.SameFile(expected, actual) || !localtransport.OwnedRegularFile(actual) ||
+		actual.Size() > privateAuditConfigLimit {
 		_ = f.Close()
 		return nil, errors.New("configuration changed during its bounded metadata check")
 	}
