@@ -148,12 +148,13 @@ func TestClaudeRelayDoesNotRepeatUnreadSourceAfterTurn(t *testing.T) {
 	onLoop(t, ctx, e, func(st *core.State) {
 		target := st.Agents["target"]
 		if !st.Messages[source].RelayableClaudeAsk() || st.ActiveClaudeRelay(target) != nil {
-			t.Fatal("setup: expected a closed relay episode and a still unread source")
+			t.Error("setup: expected a closed relay episode and a still unread source")
+			return
 		}
 		before := target.ClaudeRelay.NoticeSerial
 		e.relayPendingClaudeAsks(target, relayFixtureApp)
 		if target.ClaudeRelay.NoticeSerial != before {
-			t.Fatalf("the same source %d produced a second relay notice", source)
+			t.Errorf("the same source %d produced a second relay notice", source)
 		}
 	})
 }

@@ -39,7 +39,7 @@ func (s *State) HasContactAlertData() bool {
 		}
 	}
 	for _, message := range s.Messages {
-		if message.ClaudeRelayOffered {
+		if message != nil && message.ClaudeRelayOffered {
 			return true
 		}
 	}

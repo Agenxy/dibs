@@ -136,14 +136,10 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 	byAgent := make(map[string]core.ClaudeColdSeat)
 	if group := e.state.ColdClaudeContact; group != nil {
 		for _, seat := range group.Seats {
-			a := e.state.Agents[seat.Agent]
 			// Disappearance of work or an unavailable probe says nothing
 			// about the session's reachability.
-			if !a.Retired() && surfaceOf(a) == harnessenv.ClaudeDesktop &&
-				(e.ownsHost(a) == (seat.HostID == "")) {
-				if prior, ok := group.Seat(a, threadIDOf(a)); ok && !e.coldClaudeReached(a) {
-					byAgent[a.ID] = prior
-				}
+			if a := e.state.Agents[seat.Agent]; e.coldClaudeSeatCurrent(a, seat) && !e.coldClaudeReached(a) {
+				byAgent[a.ID] = seat
 			}
 		}
 	}
@@ -179,6 +175,13 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 
 func (e *Engine) recordColdClaudeRoster(seats []core.ClaudeColdSeat, since, now time.Time) bool {
 	slices.SortFunc(seats, func(a, b core.ClaudeColdSeat) int { return strings.Compare(a.Agent, b.Agent) })
+	var prior []core.ClaudeColdSeat
+	if c := e.state.ColdClaudeContact; c != nil {
+		prior = c.Seats
+	}
+	if slices.Equal(prior, seats) {
+		return true
+	}
 	op := &core.Op{Kind: core.OpClaudeColdObserved, ColdClaudeSince: since.UTC(), ColdClaudeSeats: seats, ContactOnce: true}
 	var res core.Result
 	err := e.state.Admit(op)
@@ -193,6 +196,12 @@ func (e *Engine) recordColdClaudeRoster(seats []core.ClaudeColdSeat, since, now 
 		slog.Info("Claude Desktop cold contact updated", "seats", len(seats), "observed_at", now)
 	}
 	return true
+}
+
+func (e *Engine) coldClaudeSeatCurrent(a *core.Agent, seat core.ClaudeColdSeat) bool {
+	return !a.Retired() && a.CreatedSerial == seat.CreatedSerial && surfaceOf(a) == harnessenv.ClaudeDesktop &&
+		threadIDOf(a) == seat.Session && a.SessionIsCurrent(seat.Session) &&
+		(e.ownsHost(a) && seat.HostID == "" || seat.HostID != "" && e.remoteHostOf(a) == seat.HostID)
 }
 
 func (e *Engine) coldClaudeReached(a *core.Agent) bool {
@@ -212,7 +221,9 @@ func (e *Engine) coldClaudeReached(a *core.Agent) bool {
 func (e *Engine) closeColdClaudeSeat(a *core.Agent, now time.Time) {
 	group := e.state.ColdClaudeContact
 	if seat, ok := group.Seat(a, threadIDOf(a)); ok {
-		seats := slices.DeleteFunc(slices.Clone(group.Seats), func(other core.ClaudeColdSeat) bool { return other == seat })
+		seats := slices.DeleteFunc(slices.Clone(group.Seats), func(other core.ClaudeColdSeat) bool {
+			return other == seat || !e.coldClaudeSeatCurrent(e.state.Agents[other.Agent], other)
+		})
 		e.recordColdClaudeRoster(seats, group.Since, now)
 	}
 }

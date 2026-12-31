@@ -82,11 +82,16 @@ func (s *State) applyAntigravityApprovalContact(op *Op, now time.Time) (Result, 
 		}
 		if previous != nil && previous.BindingSerial == l.AntigravityBindingSerial && previous.Step == op.AntigravityStep {
 			c = s.Contacts[previous.ContactSerial]
-			if c == nil || m.ContactEscalatedAt == c.Serial || !c.ResolvedAt.IsZero() && c.NotifiedAt.IsZero() {
-				return Result{"ok": true, "contact_serial": previous.ContactSerial, "deduplicated": true}, nil, nil
+			if c != nil && m.ContactEscalatedAt != c.Serial && (c.ResolvedAt.IsZero() || !c.NotifiedAt.IsZero()) {
+				l.AntigravityApprovalAlert = previous
+				return s.joinAntigravityApproval(c, m, now)
 			}
-			l.AntigravityApprovalAlert = previous
-			return s.joinAntigravityApproval(c, m, now)
+			var events []Event
+			if l.AntigravityApprovalAlert == nil {
+				l.AntigravityApprovalAlert = previous
+				s.finish(&events, now)
+			}
+			return Result{"ok": true, "contact_serial": previous.ContactSerial, "deduplicated": true}, events, nil
 		}
 		l.AntigravityApprovalAlert = &AntigravityApprovalAlert{l.AntigravityBindingSerial, op.AntigravityStep, s.Serial + 1}
 	} else if sameApprovalWindow(c, op.AntigravityStep, now) {

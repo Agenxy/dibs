@@ -338,7 +338,8 @@ func assertColdContactRearmsAfterReach(t *testing.T, e *Engine, ctx context.Cont
 			Kind: core.OpSendMessage, Token: "sender", To: "worker", MsgType: core.MsgRequest,
 			Body: "new work after confirmed recovery",
 		}, time.Now()); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return
 		}
 		now := time.Now()
 		e.applyColdClaude([]claudeColdCandidate{{ClaudeColdSeat: worker, checkedAt: now}}, now)

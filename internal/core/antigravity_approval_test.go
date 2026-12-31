@@ -67,6 +67,38 @@ func TestAntigravityApprovalContactReadAndClearingAffectDifferentState(t *testin
 	}
 }
 
+func TestAntigravityApprovalHistoryOutlivesPruningAndAllowsANewBinding(t *testing.T) {
+	s := antigravityApprovalBoard(t)
+	contact := func(mail uint64, at time.Time) Result {
+		t.Helper()
+		op := approvalContactOp(mail, 747)
+		op.ContactOnce = true
+		return applyApprovalOp(t, s, op, at)
+	}
+	first := sendApprovalMail(t, s)
+	initial := contact(first, t0)["contact_serial"].(uint64)
+	posted := t0.Add(time.Minute)
+	applyApprovalOp(t, s, Op{Kind: OpContactNotified, ContactSerial: initial}, posted)
+	afterRetention := posted.Add(8 * 24 * time.Hour)
+	mustApply(t, s, &Op{Kind: OpSweep}, afterRetention)
+	if s.Contacts[initial] != nil {
+		t.Fatal("setup: old contact still exists")
+	}
+	next := sendApprovalMail(t, s)
+	before := s.Serial
+	if r := contact(next, afterRetention); r["deduplicated"] != true || s.Serial != before ||
+		!s.Messages[next].UnconsumedEnvelope() {
+		t.Fatalf("the pruned step alerted again or consumed the new mail: %v", r)
+	}
+	applyApprovalOp(t, s, Op{Kind: OpAntigravityBinding, Token: "worker-token"}, afterRetention)
+	applyApprovalOp(t, s, Op{
+		Kind: OpAntigravityBinding, Token: "worker-token", SessionID: approvalCoreSession,
+	}, afterRetention)
+	if r := contact(next, afterRetention); r["deduplicated"] == true || r["contact_serial"] == initial {
+		t.Fatalf("the new binding inherited the old approval alert: %v", r)
+	}
+}
+
 func TestAntigravityApprovalContactRefusesAnUnboundSource(t *testing.T) {
 	s := antigravityApprovalBoard(t)
 	op := approvalContactOp(sendApprovalMail(t, s), 747)
