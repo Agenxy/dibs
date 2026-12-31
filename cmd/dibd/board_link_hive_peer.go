@@ -38,8 +38,9 @@ func (s linkService) admitHivePeer(ctx context.Context, offer core.HiveLinkOffer
 	if err == nil && receipt["receipt_serial"] != uint64(0) {
 		return receipt, nil
 	}
-	now, expiry := time.Now(), time.Unix(offer.ExpiresAt, 0)
-	if !now.Before(expiry) || expiry.After(now.Add(core.HiveLinkOfferLife)) {
+	now, known := s.eng.AccessTime()
+	expiry := time.Unix(offer.ExpiresAt, 0)
+	if !known || !now.Before(expiry) || expiry.After(now.Add(core.HiveLinkOfferLife)) {
 		return nil, core.BoardLinkError()
 	}
 	roster, err := s.hive.read(ctx)

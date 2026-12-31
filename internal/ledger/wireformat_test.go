@@ -95,9 +95,10 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		Score: 0.8, Threshold: 0.3, ScorerID: "s", ScorerVersion: "1",
 		Evidence: []string{"a.go"}, Auto: true,
 	}, t0.Add(8*time.Second))
+	expiryCutoff := t0.Add(8 * time.Second)
 	apply(t, st, led, &core.Op{
 		Kind: core.OpSweep, StaleAgents: []string{"beta"},
-		AlivePIDs: []int{42},
+		AlivePIDs: []int{42}, ExpiryCutoff: &expiryCutoff,
 	}, t0.Add(9*time.Second))
 	const codexThread = "01a10520-0000-7000-8000-000000000025"
 	apply(t, st, led, &core.Op{
@@ -246,7 +247,8 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		// it. Absent on every sweep written before v0.0.7, and that absence is
 		// load-bearing: it is what makes those ops replay with the semantics
 		// they were written under instead of today's.
-		"purge_mail": true,
+		"purge_mail":    true,
+		"expiry_cutoff": true,
 		// restore_nonce: whether THIS register may put a recovered agent's
 		// nonce back. Same shape as purge_mail and load-bearing in the same
 		// way. Absent on every register written before v0.0.7, and that
@@ -484,7 +486,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 
 	// The other direction: a tag that VANISHES is just as bad, and a test that
 	// only checks for unexpected keys would not notice.
-	for _, k := range []string{"kind", "agent", "name", "token", "space", "score", "predicted", "host_credential"} {
+	for _, k := range []string{"kind", "agent", "name", "token", "space", "score", "predicted", "host_credential", "expiry_cutoff"} {
 		if !seenOp[k] {
 			t.Errorf("op field %q is no longer written: an existing ledger's %q "+
 				"would be silently ignored on replay", k, k)
@@ -516,7 +518,12 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preHumanBindingOp := map[string]bool{}
 	preSeatHoldOp := map[string]bool{}
 	preSharedRecoveryOp := map[string]bool{}
+	preExpiryCutoffOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "expiry_cutoff" {
+			continue
+		}
+		preExpiryCutoffOp[key] = true
 		if key == "shared_recovery_window" {
 			continue
 		}
@@ -555,6 +562,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		default:
 			legacyOp[key] = true
 		}
+	}
+	if got := fingerprint(preExpiryCutoffOp); got != "sha256:391268b92c0f2b4f" {
+		t.Fatalf("existing op tags changed with the sweep expiry cutoff: %s", got)
 	}
 	if got := fingerprint(preSharedRecoveryOp); got != "sha256:4fc1747de1b9c860" {
 		t.Fatalf("existing op tags changed with shared process recovery: %s", got)
@@ -636,7 +646,7 @@ const (
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
 	// Fold inputs add one more; the complete #908 vocabulary stays independent.
-	frozenOpFingerprint                = "sha256:391268b92c0f2b4f"
+	frozenOpFingerprint                = "sha256:34e26b719182fb05"
 	frozenPreHumanBindingOpFingerprint = "sha256:9485ed0a6816ec3c"
 	frozenEnvelopeFingerprint          = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the

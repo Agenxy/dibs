@@ -43,6 +43,7 @@ func (e *Engine) prepareAppend(op *core.Op, now time.Time) error {
 func (e *Engine) applyAndLedgerWithReceipt(
 	op *core.Op, now time.Time, receipt chan core.Result, attempt *SendAttempt,
 ) (core.Result, error) {
+	now = e.clock.at(now)
 	if err := e.prepareAppend(op, now); err != nil {
 		return nil, err
 	}
@@ -110,6 +111,7 @@ func (e *Engine) applyAndLedgerWithReceipt(
 		if lerr := e.led.Append(e.state.Serial, now, op); lerr != nil {
 			panic(fmt.Sprintf("dibs: ledger persistence failure (fail-stop, SPEC §4): %v", lerr))
 		}
+		e.clock.noteAppend(now)
 		e.requestStage.mark("writer")
 		fsyncStage()
 		appended()

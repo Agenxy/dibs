@@ -24,6 +24,9 @@ const JoinTLSName = "dibs-join.invalid"
 // JoinCertFile is the managed join leaf and its board CA, in serving order.
 const JoinCertFile = "tls-join-cert.pem"
 
+// JoinKeyFile holds the private key for the managed join leaf.
+const JoinKeyFile = "tls-join-key.pem"
+
 // JoinAddrError identifies an unsafe or invalid configured join address.
 type JoinAddrError struct{ Addr string }
 

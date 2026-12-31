@@ -109,9 +109,9 @@ func TestBackupTransferUsesPinnedSSHAndPersistsSignedReceipt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
-	served := make(chan error, 3)
+	served := make(chan error, 4)
 	go func() {
-		for range 3 {
+		for range 4 {
 			conn, err := listener.Accept()
 			if err == nil {
 				err = serveBackupSSHFixture(ctx, conn, config, dir, storage, now)
@@ -119,24 +119,28 @@ func TestBackupTransferUsesPinnedSSHAndPersistsSignedReceipt(t *testing.T) {
 			served <- err
 		}
 	}()
-	first, err := runBackupAt(ctx, hubDir, true, now)
+	first, err := runBackupAt(ctx, hubDir, true, now, true)
 	if err != nil || first.Stored == nil || calls.Load() != 1 {
 		t.Fatalf("first scheduled backup did not capture and store one copy: %+v %v", first, err)
 	}
-	skipped, err := runBackupAt(ctx, hubDir, true, now)
+	skipped, err := runBackupAt(ctx, hubDir, true, now, true)
 	if err != nil || skipped.SkipReason == "" || calls.Load() != 1 {
 		t.Fatalf("second scheduled run did not report a skip: %+v %v", skipped, err)
 	}
-	fresh, err := runBackupAt(ctx, hubDir, false, now)
+	fresh, err := runBackupAt(ctx, hubDir, false, now, true)
 	if err != nil || fresh.Stored == nil || fresh.Stored.Name == first.Stored.Name || calls.Load() != 2 {
 		t.Fatalf("explicit run did not capture a second backup: %+v %v", fresh, err)
 	}
+	offline, err := runBackupAt(ctx, hubDir, true, now, false)
+	if err != nil || offline.Stored == nil || offline.SkipReason != "" || calls.Load() != 3 {
+		t.Fatalf("an unsynchronized scheduled backup was skipped: %+v, %v", offline, err)
+	}
 	list, err := transfer.ListRemote(ctx)
-	if err != nil || len(list) != 2 || list[0] != *first.Stored || list[1] != *fresh.Stored {
+	if err != nil || len(list) != 3 || list[0] != *first.Stored || list[1] != *fresh.Stored || list[2] != *offline.Stored {
 		t.Fatalf("archive list differs from the uploads: %v, %v", list, err)
 	}
 
-	for range 3 {
+	for range 4 {
 		if err := <-served; err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +184,7 @@ func serveBackupSSHFixture(
 		if !valid {
 			continue
 		}
-		err := receive(ctx, dir, DefaultKeep, storage, now, channel, channel)
+		err := receiveAt(ctx, dir, DefaultKeep, storage, now, true, channel, channel)
 		var status uint32
 		if err != nil {
 			status = 1

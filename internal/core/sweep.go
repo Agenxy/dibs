@@ -29,6 +29,10 @@ const neverShownAliveDetail = "recipient alive and its claims still stand, but i
 func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 	var evs []Event
 	limits := op.sweepRetention(s)
+	cutoff := now
+	if op.ExpiryCutoff != nil {
+		cutoff = *op.ExpiryCutoff
+	}
 	// Probed, not assumed.
 	//
 	// AlivePIDs is a positive-only set, so `alive[pid]` returns false for a
@@ -128,11 +132,11 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 				})
 			}
 		case StatusStale:
-			if now.Sub(l.StaleSince) > limits.StaleGrace {
+			if cutoff.Sub(l.StaleSince) > limits.StaleGrace {
 				evs = append(evs, s.archive(l, op, now)...)
 			}
 		case StatusDormant:
-			if now.Sub(l.DormantSince) > limits.DormancyMax {
+			if cutoff.Sub(l.DormantSince) > limits.DormancyMax {
 				evs = append(evs, s.archive(l, op, now)...)
 			}
 		}
@@ -143,7 +147,7 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 	// Claim lease expiry: renewable lease + hard max life.
 	var kept []*Claim
 	for _, c := range s.Claims {
-		if now.Sub(c.Renewed) > limits.ClaimLease || now.Sub(c.Acquired) > limits.ClaimMaxLife {
+		if cutoff.Sub(c.Renewed) > limits.ClaimLease || cutoff.Sub(c.Acquired) > limits.ClaimMaxLife {
 			evs = append(evs, Event{
 				Type: "claim.expired", Agent: c.Agent,
 				Data: map[string]any{"path": c.Path, "cause": "lease"},
@@ -172,8 +176,8 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 		if m.Terminal() || !m.Expecting() {
 			continue
 		}
-		neverDelivered := m.Deadline.IsZero() && !m.NeverDeliveredAt.IsZero() && !now.Before(m.NeverDeliveredAt)
-		if !neverDelivered && (m.Deadline.IsZero() || now.Before(m.Deadline)) {
+		neverDelivered := m.Deadline.IsZero() && !m.NeverDeliveredAt.IsZero() && !cutoff.Before(m.NeverDeliveredAt)
+		if !neverDelivered && (m.Deadline.IsZero() || cutoff.Before(m.Deadline)) {
 			continue
 		}
 		to := s.Agents[m.To]
@@ -264,12 +268,12 @@ func (s *State) applySweep(op *Op, now time.Time) (Result, []Event, error) {
 		}})
 	}
 
-	gcEvents, pruned := s.gcWithLimits(now, op.PurgeMail, op.V7Semantics, op.KeepOwed, limits)
+	gcEvents, pruned := s.gcWithLimits(cutoff, op.PurgeMail, op.V7Semantics, op.KeepOwed, limits)
 	evs = append(evs, gcEvents...)
 	if s.gcRestartNotices() {
 		pruned = true
 	}
-	evs = append(evs, s.gcBlobsWithLimits(now, 0, op.BlobMaxAge, limits)...) // TTL/age/cap blob eviction (A5)
+	evs = append(evs, s.gcBlobsWithLimits(cutoff, 0, op.BlobMaxAge, limits)...) // TTL/age/cap blob eviction (A5)
 
 	// Ledger the sweep if it MUTATED anything, not only if it announced
 	// something.

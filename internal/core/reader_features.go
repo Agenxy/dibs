@@ -46,6 +46,7 @@ const (
 	FeatureClaudeHostContact     = "claude-desktop-host-contact/v1"
 	FeatureBlobAdmissionInputs   = "recorded-blob-inputs/v1"
 	FeatureRetentionInputs       = "recorded-retention-inputs/v1"
+	FeatureSweepExpiryCutoff     = "sweep-expiry-cutoff/v1"
 	FeatureFoldInputs            = "recorded-fold-inputs/v1"
 )
 
@@ -87,6 +88,7 @@ var readerRequirements = map[string][]string{
 		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
 		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
 		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections, FeatureSeatHold, FeatureSharedProcessRecovery,
+		FeatureSweepExpiryCutoff,
 	},
 }
 

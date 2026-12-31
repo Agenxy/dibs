@@ -29,6 +29,7 @@ import (
 
 // Engine owns all state. Public methods are safe for concurrent use.
 type Engine struct {
+	clock               boardClock
 	selfWakeBindings    map[string]selfWakeBinding // writer-owned, subscription lifetime only
 	selfWakeOwners      map[string]string
 	nextSelfWakeBinding uint64
@@ -377,6 +378,8 @@ func New(st *core.State, led Ledger, prober Prober, history ...[]core.Event) *En
 // boot preserves active agents whose registered local process is still running.
 // For other agents, SPEC §7 bounds restart grace by the durable checkpoint.
 func (e *Engine) boot(now time.Time) {
+	e.startBoardClock(now)
+	now = e.clock.at(now)
 	e.recoveryClock = recoveryObservation{started: now, serial: e.state.Serial}
 	e.initializeReaderFeatures(now)
 	e.initializeReviewRead(now)
@@ -1174,6 +1177,23 @@ func (e *Engine) touchDurable(l *core.Agent, now time.Time) {
 }
 
 func (e *Engine) sweep(now time.Time) {
+	if e.clock.trusted != nil {
+		e.clock.sample(now, e.clock.trusted())
+		now = e.clock.at(now)
+	}
+	e.sweepExpiring(now)
+	e.dropNoticesWithoutMail()
+	e.deliverProjectNotices("", now)
+	e.reconsiderNativeTurns(now)
+	e.reconsiderAcceptedContacts(now)
+	e.trimSenderWakeWatches()
+	e.trimUsageWakeReceipts()
+	e.reconsiderAntigravityContacts(now)
+	e.reconsiderQueuedOpenContacts(now)
+}
+
+func (e *Engine) sweepExpiring(now time.Time) {
+	cutoff := e.clock.expiryAt(now)
 	e.trimContactEvidence(now)
 	// Anything found before the board had anybody on it. See flushFaults.
 	e.flushFaults()
@@ -1183,6 +1203,9 @@ func (e *Engine) sweep(now time.Time) {
 		V7Semantics:       true,                 // see boot: this op never passes exec
 		KeepArchivedNonce: true, KeepOwed: true, // likewise
 		BlobMaxAge: e.state.Limits.BlobMaxAge,
+	}
+	if cutoff.Before(now) {
+		op.ExpiryCutoff = &cutoff
 	}
 	for id, l := range e.state.Agents {
 		if l.Status != core.StatusActive {
@@ -1251,19 +1274,11 @@ func (e *Engine) sweep(now time.Time) {
 			// there is, and a short lease is the only thing that will ever notice.
 			ttl = e.state.Limits.AgentTTL
 		}
-		if now.Sub(eff) > ttl {
+		if cutoff.Sub(eff) > ttl {
 			op.StaleAgents = append(op.StaleAgents, id)
 		}
 	}
 	_, _ = e.applyAndLedger(op, now)
-	e.dropNoticesWithoutMail()
-	e.deliverProjectNotices("", now)
-	e.reconsiderNativeTurns(now)
-	e.reconsiderAcceptedContacts(now)
-	e.trimSenderWakeWatches()
-	e.trimUsageWakeReceipts()
-	e.reconsiderAntigravityContacts(now)
-	e.reconsiderQueuedOpenContacts(now)
 }
 
 func (e *Engine) publish(evs []core.Event) {

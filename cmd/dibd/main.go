@@ -36,6 +36,7 @@ import (
 	"github.com/agenxy/dibs/internal/appfirewall"
 	"github.com/agenxy/dibs/internal/blobstore"
 	"github.com/agenxy/dibs/internal/build"
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/hostidentity"
@@ -213,6 +214,67 @@ func prepareServingFiles(dir string, appService bool) error {
 	return nil
 }
 
+func replayStartupLedger(led *ledger.Ledger, st *core.State, cfg Config) (int, error) {
+	history := cfg.LedgerHistory()
+	switch {
+	case history <= 0:
+	case configuredClockTrust(cfg.Clock):
+		led.KeepHistory(history)
+	default:
+		if err := prepareConservativeHistory(led, st, history); err != nil {
+			return 0, err
+		}
+	}
+	return led.Replay(st)
+}
+
+func prepareConservativeHistory(led *ledger.Ledger, st *core.State, history time.Duration) error {
+	// Read an authenticated ledger before using its date to drop a prefix.
+	// The temporary fold emits no startup history and is never served.
+	start, timed := clocktrust.Uptime()
+	onEvents, onGap := led.OnEvents, led.OnSerialGap
+	led.OnEvents, led.OnSerialGap = nil, nil
+	_, err := led.Replay(core.NewState(st.NodeID, st.Limits))
+	led.OnEvents, led.OnSerialGap = onEvents, onGap
+	if err != nil {
+		return err
+	}
+	if latest := led.LatestOperationTime(); !latest.IsZero() {
+		if up, ok := clocktrust.Uptime(); ok && timed && up >= start {
+			latest = latest.Add(up - start)
+		}
+		led.KeepHistoryAt(history, latest)
+	}
+	return nil
+}
+
+func logStartupReplay(led *ledger.Ledger, st *core.State, n int, start time.Time, history time.Duration) {
+	head := led.HeadHash()
+	if len(head) > 12 {
+		head = head[:12] + "…"
+	} else if head == "" {
+		head = "(genesis)"
+	}
+	slog.Info(
+		"ledger replayed", "ops", n, "serial", st.Serial, "took", time.Since(start).Round(time.Millisecond), "head",
+		head,
+	)
+	if snap, ok := led.Anchor(); ok {
+		slog.Info("ledger continues from a snapshot; older history is folded into it",
+			"snapshot_serial", snap.Serial, "kept", history)
+	}
+}
+
+func configuredClockTrust(cfg boardconfig.ClockConfig) bool {
+	return cfg.TrustsSystem() || clocktrust.Trusted()
+}
+
+func setPlatformClockTrust(eng *engine.Engine, cfg boardconfig.ClockConfig) {
+	if runtime.GOOS == "linux" {
+		eng.SetClockTrust(func() bool { return configuredClockTrust(cfg) })
+	}
+}
+
 func run() error {
 	startedAt := time.Now()
 	// `-man` before anything else: it must work with no data directory, no
@@ -373,11 +435,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// History older than [ledger] history is folded into the snapshot during
-	// this replay and dropped from the file, so the next start replays only
-	// what is kept.
-	led.KeepHistory(cfg.LedgerHistory())
-	n, err := led.Replay(st)
+	n, err := replayStartupLedger(led, st, cfg)
 	if err != nil {
 		// A record the fold refuses is the one failure this daemon cannot shrug
 		// off: state IS the ledger, so a line that will not apply means every
@@ -398,20 +456,7 @@ func run() error {
 	if err := boardbackup.CheckRestoreCut(*dir, nodeID, st.Serial, led.HeadHash()); err != nil {
 		return err
 	}
-	head := led.HeadHash()
-	if len(head) > 12 {
-		head = head[:12] + "…"
-	} else if head == "" {
-		head = "(genesis)"
-	}
-	slog.Info(
-		"ledger replayed", "ops", n, "serial", st.Serial, "took", time.Since(start).Round(time.Millisecond), "head",
-		head,
-	)
-	if snap, ok := led.Anchor(); ok {
-		slog.Info("ledger continues from a snapshot; older history is folded into it",
-			"snapshot_serial", snap.Serial, "kept", cfg.LedgerHistory())
-	}
+	logStartupReplay(led, st, n, start, cfg.LedgerHistory())
 
 	bs, err := blobstore.New(*dir, box)
 	if err != nil {
@@ -419,6 +464,7 @@ func run() error {
 	}
 	led.OnEvents = nil // replay is done; live events flow through the engine
 	eng := engine.New(st, led, liveness.New(), history)
+	setPlatformClockTrust(eng, cfg.Clock)
 	eng.SetNativeNotificationProfile(*dir)
 	if err := eng.SetHumanPostingStore(*dir); err != nil {
 		slog.Warn("human notification recovery unavailable; outstanding asks remain on the board", "err", err)
@@ -617,10 +663,16 @@ func run() error {
 	}
 	mcpSrv := mcp.New(eng)
 	files := transfer.New(ctx, eng, bs, *dir)
+	inviteStore := invites.NewDaemonStore(*dir, eng.AccessTime)
+	files.SetInviteStore(inviteStore)
 	mcpSrv.SetTransfers(files, "")
 	mcpSrv.SetTaskKey(secret) // task ids survive a restart; see mcp/tasks.go
 	inviteService := &invites.Service{
-		Engine: eng, Store: invites.Store{Dir: *dir}, Policy: cfg.Invites, URL: publicCfg.URL, Mode: publicCfg.Mode,
+		Engine:        eng,
+		Store:         invites.Store{Dir: *dir, Clock: eng.AccessTime},
+		Policy:        cfg.Invites,
+		URL:           publicCfg.URL,
+		Mode:          publicCfg.Mode,
 		Endpoint:      publicCfg.Endpoint,
 		RecoveryNonce: box.GuestRecoveryNonce,
 	}
@@ -728,7 +780,7 @@ func run() error {
 		}
 		tlsPair = []tls.Certificate{cert}
 	}
-	publicFailure, closePublic, err := startPublic(ctx, publicCfg, *dir, eng, secret, stop, files)
+	publicFailure, closePublic, err := startPublic(ctx, publicCfg, *dir, eng, secret, stop, files, inviteStore)
 	if err != nil {
 		_ = ln.Close()
 		return err
@@ -774,7 +826,7 @@ func run() error {
 	}
 	up = append(up, "hint", "run `dibs web` for a board link, `dibs mcp-config` for the agent config")
 	slog.Info("dibd up", up...)
-	pruneStartupUpgradeCuts(*dir, nodeID, startupCut)
+	pruneStartupUpgradeCuts(*dir, nodeID, startupCut, cfg.Clock)
 	warnIfTheFirewallWillSwallowThis(listenAddr)
 	clientDriftBanners = clientDriftBannerAllowed(runtime.GOOS, *opts.appService)
 	go monitorClientDrift(ctx, eng, *dir)

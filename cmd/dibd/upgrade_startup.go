@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardbackup"
+	"github.com/agenxy/dibs/internal/boardconfig"
 	"github.com/agenxy/dibs/internal/build"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/ledger"
@@ -97,8 +98,8 @@ func protectStartupCut(dir, previous string, check boardbackup.UpgradeCheck) (st
 	return saved, err
 }
 
-func pruneStartupUpgradeCuts(dir, node, latest string) {
-	if latest == "" {
+func pruneStartupUpgradeCuts(dir, node, latest string, cfg boardconfig.ClockConfig) {
+	if latest == "" || !configuredClockTrust(cfg) {
 		return
 	}
 	if err := boardbackup.PruneUpgradeCuts(boardbackup.UpgradeStore(dir), node, latest); err != nil {

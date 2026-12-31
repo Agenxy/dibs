@@ -380,6 +380,10 @@ type Op struct {
 	// decision in the Op so replay makes the decision that was actually made.
 	PurgeMail bool `json:"purge_mail,omitempty"`
 
+	// ExpiryCutoff separates the time used to age data from the operation
+	// timestamp when UTC has advanced after an untrusted server clock.
+	ExpiryCutoff *time.Time `json:"expiry_cutoff,omitempty"`
+
 	// RestoreNonce says this register may put a recovered agent's nonce back.
 	//
 	// THE SAME HAZARD AS PurgeMail, in the same file, three weeks later. The

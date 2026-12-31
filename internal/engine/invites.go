@@ -14,6 +14,8 @@ import (
 // Invitation is transport-established authority. It never travels in an op:
 // ingress checks restrict NEW calls, not the fold of accepted history.
 type Invitation struct {
+	Expires              time.Time
+	CheckProcessLease    func() error
 	Name, AgentID, Token string
 	IssuedBy             string
 	IssuerCreated        uint64
@@ -74,6 +76,9 @@ func (e *Engine) admitInvitation(i *Invitation, op *core.Op) error {
 	if i == nil {
 		return nil
 	}
+	if !e.invitationAgeAllows(i) {
+		return inviteRefusal("the invitation expired or its age is unconfirmed")
+	}
 	if !e.inviteIssuerCurrent(i.IssuedBy, i.IssuerCreated, i.IssuerClosed) {
 		return inviteRefusal("the invitation's issuer closed or was removed; its children are revoked")
 	}
@@ -96,6 +101,17 @@ func (e *Engine) admitInvitation(i *Invitation, op *core.Op) error {
 		return inviteRefusal("an invited agent cannot rename its reserved identity")
 	}
 	return nil
+}
+
+func (e *Engine) invitationAgeAllows(i *Invitation) bool {
+	if i.CheckProcessLease != nil {
+		return i.CheckProcessLease() == nil
+	}
+	if i.Expires.IsZero() {
+		return true
+	}
+	now, known := e.AccessTime()
+	return known && now.Before(i.Expires)
 }
 
 // InviteIssuer is the authenticated issuer's current, ledger-derived identity.

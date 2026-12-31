@@ -271,18 +271,25 @@ func ensureSelfSignedCert(dir, addr string) (string, string, error) {
 }
 
 func ensureBoardLeaf(dir, certName, keyName string, names []string) (string, string, error) {
+	return ensureBoardLeafAt(dir, certName, keyName, names, time.Now())
+}
+
+func ensureBoardLeafAt(dir, certName, keyName string, names []string, now time.Time) (string, string, error) {
 	caCert := filepath.Join(dir, "tls-ca.pem")
 	caKey := filepath.Join(dir, "tls-ca-key.pem")
 	certFile := filepath.Join(dir, certName)
 	keyFile := filepath.Join(dir, keyName)
 
-	ca, caSigner, err := ensureCA(caCert, caKey)
+	ca, caSigner, err := ensureCAAt(caCert, caKey, now)
 	if err != nil {
 		return "", "", err
 	}
+	if now.Before(ca.NotBefore) {
+		return "", "", fmt.Errorf("the board's signing identity at %s starts in the future; check the server's UTC", caCert)
+	}
 	// The leaf is checked against the CA it must chain to, so a leaf left over
 	// from a previous CA is replaced rather than served unverifiably.
-	if usableLeaf(certFile, keyFile, names, ca) {
+	if usableLeafAt(certFile, keyFile, names, ca, now) {
 		return certFile, keyFile, nil
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -296,8 +303,8 @@ func ensureBoardLeaf(dir, certName, keyName string, names []string) (string, str
 	tmpl := x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: "dibs"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(leafLifetime),
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(leafLifetime),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -355,7 +362,7 @@ func ensureBoardLeaf(dir, certName, keyName string, names []string) (string, str
 // complexity the linter allows in one function. The reasons are the value here:
 // a caller that sees only "invalid" cannot tell a wrong clock from a restored
 // server certificate, and those need opposite responses.
-func validSigningIdentity(cert *x509.Certificate, perr error, keyOK bool, caCert, caKey string) error {
+func validSigningIdentity(cert *x509.Certificate, perr error, keyOK bool, caCert, caKey string, now time.Time) error {
 	switch {
 	case perr != nil || !keyOK:
 		return fmt.Errorf("the board's signing identity at %s cannot be "+
@@ -363,7 +370,7 @@ func validSigningIdentity(cert *x509.Certificate, perr error, keyOK bool, caCert
 			"pinned to it, so this daemon will not quietly issue a new one: "+
 			"restore the file, or delete %s and %s and re-trust each of those "+
 			"machines once", caCert, perr, caCert, caKey)
-	case !time.Now().Before(cert.NotAfter):
+	case !now.Before(cert.NotAfter):
 		return fmt.Errorf("the board's signing identity at %s expired on "+
 			"%s. Delete it and %s, restart, and run `dibs trust` again on every "+
 			"machine that joined this board: a new identity is not something this "+
@@ -409,11 +416,15 @@ func validSigningIdentity(cert *x509.Certificate, perr error, keyOK bool, caCert
 // not depend on any address: a board that changes networks, renews, or gains an
 // interface keeps the same CA and every machine that trusted it stays working.
 func ensureCA(caCert, caKey string) (*x509.Certificate, *ecdsa.PrivateKey, error) {
+	return ensureCAAt(caCert, caKey, time.Now())
+}
+
+func ensureCAAt(caCert, caKey string, now time.Time) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	pair, loadErr := loadPrivateTLSKeyPair(caCert, caKey)
 	if loadErr == nil {
 		cert, perr := x509.ParseCertificate(pair.Certificate[0])
 		signer, ok := pair.PrivateKey.(*ecdsa.PrivateKey)
-		if err := validSigningIdentity(cert, perr, ok, caCert, caKey); err != nil {
+		if err := validSigningIdentity(cert, perr, ok, caCert, caKey, now); err != nil {
 			return nil, nil, err
 		}
 		return cert, signer, nil
@@ -470,8 +481,8 @@ func ensureCA(caCert, caKey string) (*x509.Certificate, *ecdsa.PrivateKey, error
 	tmpl := x509.Certificate{
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: "dibs board CA"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(caLifetime),
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(caLifetime),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
@@ -591,7 +602,7 @@ const caLifetime = 10 * 365 * 24 * time.Hour
 //
 // So the question is whether this certificate covers what a fresh one would.
 // If not it is regenerated, which is the same answer expiry already gets.
-func usableLeaf(certFile, keyFile string, names []string, ca *x509.Certificate) bool {
+func usableLeafAt(certFile, keyFile string, names []string, ca *x509.Certificate, now time.Time) bool {
 	// THE PAIR, not the two files. Replacement writes the certificate and the
 	// key separately, certificate first, so a crash between them leaves a new
 	// certificate beside an old key. Checking only that the key EXISTS declared
@@ -615,7 +626,7 @@ func usableLeaf(certFile, keyFile string, names []string, ca *x509.Certificate) 
 	if err != nil {
 		return false
 	}
-	if !time.Now().Before(cert.NotAfter.Add(-certRenewBefore)) {
+	if !now.Before(cert.NotAfter.Add(-certRenewBefore)) {
 		return false
 	}
 	// AND IT MUST CHAIN TO THE CA WE HOLD. A leaf left behind by a previous CA
@@ -625,8 +636,9 @@ func usableLeaf(certFile, keyFile string, names []string, ca *x509.Certificate) 
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
 	if _, err := cert.Verify(x509.VerifyOptions{
-		Roots:     roots,
-		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		Roots:       roots,
+		CurrentTime: now,
+		KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}); err != nil {
 		slog.Info("the stored certificate does not chain to this board's CA; "+
 			"generating a new one", "err", err)

@@ -51,6 +51,7 @@ type Config struct {
 	Invites           InvitesConfig     `toml:"invites"`            // autonomous child invitations
 	Public            PublicConfig      `toml:"public"`             // optional invitation-only listener
 	Link              LinkConfig        `toml:"link"`               // optional board-link listener
+	Clock             ClockConfig       `toml:"clock"`              // Linux UTC trust policy
 	Join              JoinConfig        `toml:"join"`               // optional joined-host TLS listener
 
 	// set reports whether a key was written in the file, as opposed to holding
@@ -657,12 +658,30 @@ func (c Config) Validate() error {
 		c.validateAddr, c.validateClientTransport, c.ValidateName, c.validateTLS, c.validateLimits, c.validateMatch,
 		c.validateSupervise, c.validateWake, c.validateRoles, c.validateIdentity,
 		c.validateRelocate, c.validateInvites, c.validateLedger, c.validatePublic, c.Join.Validate, c.Link.Validate,
+		c.Clock.validate,
 	} {
 		if err := check(); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ClockConfig records a local operator's Linux UTC trust policy.
+type ClockConfig struct {
+	Trust string `toml:"trust"`
+}
+
+// TrustsSystem reports whether the operator explicitly vouches for host UTC.
+func (c ClockConfig) TrustsSystem() bool { return c.Trust == "system" }
+
+func (c ClockConfig) validate() error {
+	switch c.Trust {
+	case "", "kernel", "system":
+		return nil
+	default:
+		return errors.New(`[clock] trust must be "kernel" (the default) or "system" for an independently managed clock`)
+	}
 }
 
 // LedgerConfig is how much ledger history a start keeps.

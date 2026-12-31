@@ -29,7 +29,7 @@ func (e *Engine) nativeHumanViewLocked(node string, serial uint64, now time.Time
 	if m == nil || m.To != e.humanIdentityLocked() {
 		return NativeHumanView{}, ErrNotTheHumans
 	}
-	pending, state := nativeHumanPending(m, now)
+	pending, state := nativeHumanPending(m, e.clock.deadlineTime(now))
 	return NativeHumanView{Notice: e.noticeOf(m), State: state, Pending: pending, Media: e.mediaOfLocked(m)}, nil
 }
 
@@ -65,7 +65,7 @@ func (e *Engine) NativeHumanQueue(ctx context.Context, node string, serial uint6
 		if node != e.state.NodeID {
 			return nil
 		}
-		now, human := time.Now(), e.humanIdentityLocked()
+		now, human := e.clock.deadlineTime(time.Now()), e.humanIdentityLocked()
 		var open []uint64
 		for _, m := range e.state.Messages {
 			if m.To != human || (m.Type != core.MsgQuestion && m.Type != core.MsgRequest) {

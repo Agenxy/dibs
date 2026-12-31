@@ -15,9 +15,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
@@ -53,11 +55,11 @@ type receiverReply struct {
 // Receive serves one invocation of the SSH forced command. Keep and dir are
 // receiver policy, never parameters controlled by the uploading hub.
 func Receive(ctx context.Context, dir string, keep int, src io.Reader, dst io.Writer) error {
-	return receive(ctx, dir, keep, machineid.Fingerprint(), time.Now(), src, dst)
+	return receiveAt(ctx, dir, keep, machineid.Fingerprint(), time.Now(), clocktrust.Trusted(), src, dst)
 }
 
-func receive(
-	ctx context.Context, dir string, keep int, storage string, now time.Time, src io.Reader, dst io.Writer,
+func receiveAt(
+	ctx context.Context, dir string, keep int, storage string, now time.Time, trusted bool, src io.Reader, dst io.Writer,
 ) error {
 	if keep < 1 {
 		return errors.New("backup receiver retention must be positive")
@@ -86,12 +88,17 @@ func receive(
 	if request.Action == "list" {
 		return enc.Encode(receiverReply{Archives: archives})
 	}
+	if !trusted {
+		now = time.Time{}
+	}
 	stored, err := storeArchive(ctx, dir, r, now.UTC(), request)
 	if err != nil {
 		return err
 	}
-	if err := trimArchives(dir, keep); err != nil {
-		return err
+	if trusted && stored.Day != "" && !archivePublicationTime(now, archives).IsZero() {
+		if err := trimArchives(dir, keep); err != nil {
+			return err
+		}
 	}
 	return enc.Encode(receiverReply{Stored: &stored})
 }
@@ -153,6 +160,9 @@ func parseArchiveName(name string) (time.Time, string, bool) {
 		return time.Time{}, "", false
 	}
 	stamp, digest := base[:len(base)-65], base[len(base)-64:]
+	if stamp == "undated" {
+		return time.Time{}, digest, validDigest(digest)
+	}
 	layout := archiveTimeLayout
 	if len(stamp) == len(time.DateOnly) {
 		layout = time.DateOnly // Prior daily names are ordered at UTC midnight.
@@ -178,17 +188,27 @@ func listArchives(dir string) ([]StoredArchive, error) {
 			return nil, fmt.Errorf("unsafe archive entry %s", name)
 		}
 		archives = append(archives, StoredArchive{
-			Day: at.Format(time.DateOnly), Name: name, SHA256: digest, Bytes: info.Size(),
+			Day: archiveDay(at), Name: name, SHA256: digest, Bytes: info.Size(),
 		})
 	}
-	return archives, nil // ReadDir order is oldest day first.
+	// Untimed copies are available explicitly and never rank as the latest
+	// dated copy. Among dated copies ReadDir already orders names by time.
+	sort.SliceStable(archives, func(i, j int) bool { return archives[i].Day < archives[j].Day })
+	return archives, nil
+}
+
+func archiveDay(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return at.Format(time.DateOnly)
 }
 
 func storeArchive(
 	ctx context.Context, dir string, src *bufio.Reader, now time.Time, request receiverRequest,
 ) (StoredArchive, error) {
 	receipt := *request.Receipt
-	archive := StoredArchive{Day: now.Format(time.DateOnly), SHA256: receipt.SHA256, Bytes: receipt.Bytes}
+	archive := StoredArchive{Day: archiveDay(now), SHA256: receipt.SHA256, Bytes: receipt.Bytes}
 	if err := pruneIncoming(dir); err != nil {
 		return StoredArchive{}, err
 	}
@@ -262,23 +282,18 @@ func publishDailyArchive(
 	if err != nil {
 		return StoredArchive{}, err
 	}
-	if len(archives) > 0 {
-		latest := archives[len(archives)-1]
-		if latest.Day > archive.Day {
-			return StoredArchive{}, errors.New("receiver clock is behind an existing archive date")
-		}
-		last, _, _ := parseArchiveName(latest.Name)
-		if !now.After(last) {
-			now = last.Add(time.Nanosecond)
-		}
-	}
 	for _, existing := range archives {
 		if existing.SHA256 == archive.SHA256 {
 			return existing, confirmExistingArchive(ctx, dir, existing, receipt)
 		}
 	}
-	archive.Name = now.Format(archiveTimeLayout) + "-" + receipt.SHA256 + ".age"
-	archive.Day = now.Format(time.DateOnly)
+	now = archivePublicationTime(now, archives)
+	stamp := "undated"
+	if !now.IsZero() {
+		stamp = now.Format(archiveTimeLayout)
+	}
+	archive.Name = stamp + "-" + receipt.SHA256 + ".age"
+	archive.Day = archiveDay(now)
 	if err := writeAtomicJSON(dir, archive.Name+".receipt.json", receipt); err != nil {
 		return StoredArchive{}, err
 	}
@@ -286,6 +301,21 @@ func publishDailyArchive(
 		return StoredArchive{}, err
 	}
 	return archive, SyncDir(dir)
+}
+
+func archivePublicationTime(now time.Time, archives []StoredArchive) time.Time {
+	if now.IsZero() || len(archives) == 0 {
+		return now
+	}
+	latest := archives[len(archives)-1]
+	if latest.Day > archiveDay(now) {
+		return time.Time{} // the receiver calendar conflicts with published dates
+	}
+	last, _, ok := parseArchiveName(latest.Name)
+	if ok && !now.After(last) {
+		return last.Add(time.Nanosecond)
+	}
+	return now
 }
 
 func confirmExistingArchive(ctx context.Context, dir string, archive StoredArchive, receipt Receipt) error {
@@ -331,6 +361,9 @@ func expiredArchives(archives []StoredArchive, keep int) []StoredArchive {
 	var days, copies int
 	for i := len(archives) - 1; i >= 0; i-- {
 		archive := archives[i]
+		if archive.Day == "" {
+			continue // no proved date with which to enforce calendar retention
+		}
 		if archive.Day != day {
 			day, copies = archive.Day, 0
 			days++

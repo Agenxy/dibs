@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/agenxy/dibs/internal/boardlink"
 	"github.com/agenxy/dibs/internal/core"
@@ -42,9 +41,13 @@ func (s linkService) proposeHiveLink(ctx context.Context, in linkAdminInput) (co
 	}
 	var nonce [16]byte
 	_, _ = rand.Read(nonce[:])
+	now, known := s.eng.AccessTime()
+	if !known {
+		return nil, core.BoardLinkError()
+	}
 	offer := core.HiveLinkOffer{
 		SourceNode: roster.local.NodeID, TargetNode: in.Node, SourcePin: s.identity.Pin, TargetPin: advert.KeyPin,
-		Nonce: hex.EncodeToString(nonce[:]), ExpiresAt: time.Now().Add(core.HiveLinkOfferLife).Unix(),
+		Nonce: hex.EncodeToString(nonce[:]), ExpiresAt: now.Add(core.HiveLinkOfferLife).Unix(),
 	}
 	link := core.BoardLink{
 		ID: offer.ID(), Alias: in.Alias, Remote: in.Peer, PeerPin: advert.KeyPin, Issuer: true,
@@ -112,7 +115,7 @@ func (s linkService) retryHiveLink(ctx context.Context, id string) (core.Result,
 	if err == nil && receipt.ReceiptSerial != 0 {
 		return s.confirmHiveLink(ctx, link, receipt)
 	}
-	if time.Now().Unix() < link.Hive.Offer.ExpiresAt {
+	if now, known := s.eng.AccessTime(); known && now.Unix() < link.Hive.Offer.ExpiresAt {
 		// This is an explicit retry. The same tuple and proof can only recover
 		// the already admitted offer or reach a receiver that missed it.
 		return s.postHiveOffer(ctx, link)

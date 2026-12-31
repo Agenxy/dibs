@@ -74,6 +74,9 @@ type Manager struct {
 	stopping bool
 }
 
+// SetInviteStore shares the daemon's access clock and process-only leases.
+func (m *Manager) SetInviteStore(store invites.Store) { m.invites = store }
+
 type ticket struct {
 	mu                     sync.Mutex
 	id                     engine.TransferIdentity
