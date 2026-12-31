@@ -10,12 +10,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 // Keep every package test away from the person's real desktop lock while
 // retaining the production lock resolution, acquisition and fallback decisions.
 func TestMain(m *testing.M) {
-	cache, err := os.MkdirTemp("", "dibs-background-cache-test-")
+	// A re-executed helper is often killed before it can clean up, so it works
+	// inside the home its test gave it, which that test's process removes.
+	var cache string
+	var err error
+	if home := os.Getenv("HOME"); testexec.InScratch(home) {
+		cache, err = os.MkdirTemp(home, "helper-")
+	} else {
+		cache, err = testexec.ProcessTemp(testexec.ShortTempBase())
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -37,9 +47,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	code := m.Run()
-	_ = os.RemoveAll(cache)
-	os.Exit(code)
+	testexec.Exit(m.Run())
 }
 
 // pinGoCaches exports the caller's resolved Go caches unless already set.
