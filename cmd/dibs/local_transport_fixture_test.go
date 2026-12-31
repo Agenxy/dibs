@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -20,7 +19,7 @@ import (
 // timeout or a bypass of the production transport's ownership checks.
 func cliIPCProfile(t *testing.T) string {
 	t.Helper()
-	return testexec.ScratchDir(t, os.TempDir(), "i-")
+	return testexec.ScratchDir(t, testexec.ShortTempBase(), "i-")
 }
 
 type localTestServer struct {

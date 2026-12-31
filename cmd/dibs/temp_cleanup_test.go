@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,15 +13,14 @@ import (
 )
 
 func TestFinishedCLIHelperLeavesNoTemporaryHome(t *testing.T) {
-	base := t.TempDir()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCatalogDoctorProcess$")
-	cmd.Env = append(os.Environ(), "TMPDIR="+base, "TEMP="+base, "TMP="+base, "DIBS_TEST_CATALOG_DOCTOR_HELPER=1")
+	cmd.Env = append(os.Environ(), "DIBS_TEST_CATALOG_DOCTOR_HELPER=1", "DIBS_TEST_CATALOG_REPORT_SCRATCH=1")
 	out, err := cmd.CombinedOutput()
-	if err != nil || strings.TrimSpace(string(out)) != "READY" {
+	ready, dir, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if err != nil || ready != "READY" || !ok || !filepath.IsAbs(dir) || dir == serviceFixtureRoot {
 		t.Fatalf("fixture did not exit normally: %v, output %q", err, out)
 	}
-	homes, err := filepath.Glob(filepath.Join(base, "dibs-*"))
-	if err != nil || len(homes) != 0 {
-		t.Fatalf("finished CLI helper left temporary homes: %v (%v)", homes, err)
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("finished CLI helper left temporary home %s: %v", dir, err)
 	}
 }

@@ -47,9 +47,7 @@ func NewScratch(base string) (*Scratch, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := reapScratch(root, time.Now().Add(-24*time.Hour)); err != nil {
-		return nil, errors.Join(err, root.Close())
-	}
+	reapScratch(root, time.Now().Add(-24*time.Hour))
 	dir, err := os.MkdirTemp(base, scratchPrefix)
 	if err != nil {
 		return nil, errors.Join(err, root.Close())
@@ -57,10 +55,11 @@ func NewScratch(base string) (*Scratch, error) {
 	return &Scratch{Dir: dir, base: root, name: filepath.Base(dir)}, nil
 }
 
-func reapScratch(root *os.Root, cutoff time.Time) error {
+func reapScratch(root *os.Root, cutoff time.Time) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return err
+		_, _ = fmt.Fprintf(os.Stderr, "scan for old test directories in %s: %v\n", root.Name(), err)
+		return
 	}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -71,21 +70,24 @@ func reapScratch(root *os.Root, cutoff time.Time) error {
 		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
 			continue
 		}
+		path := filepath.Join(root.Name(), name)
 		info, err := root.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue // another test process has already reclaimed it
 		}
 		if err != nil {
-			return err
+			_, _ = fmt.Fprintf(os.Stderr, "inspect old test directory %s: %v\n", path, err)
+			continue
 		}
-		if !info.IsDir() || !info.ModTime().Before(cutoff) || !ownsScratch(filepath.Join(root.Name(), name), info) {
+		if !info.IsDir() || !info.ModTime().Before(cutoff) || !ownsScratch(path, info) {
 			continue
 		}
 		if err := removeScratch(root, name); err != nil {
-			return fmt.Errorf("reclaim old test directory %s: %w", name, err)
+			if _, statErr := root.Lstat(name); !errors.Is(statErr, os.ErrNotExist) {
+				_, _ = fmt.Fprintf(os.Stderr, "reclaim old test directory %s: %v\n", path, err)
+			}
 		}
 	}
-	return nil
 }
 
 // Close removes the parent and all fixtures belonging to that run.

@@ -120,7 +120,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	root, err := testexec.ProcessTemp(os.TempDir())
+	root, err := testexec.ProcessTemp(testexec.ShortTempBase())
 	if err != nil {
 		panic(err)
 	}

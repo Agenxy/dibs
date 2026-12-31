@@ -21,6 +21,7 @@ import (
 
 var (
 	operatorHomeForTest  = os.Getenv("HOME")
+	inheritedFixtureRoot = os.Getenv("DIBS_TEST_CLI_FIXTURE_ROOT")
 	defaultTestDaemon    string
 	serviceFixtureRoot   string
 	serviceFixtureSource string
@@ -37,6 +38,9 @@ func isolateCLIServiceHome(root string) {
 	readSystemServiceJob = func(string, time.Duration) ([]byte, error) { return nil, errAppServiceNotLoaded }
 	serviceFixtureRoot = root
 	serviceFixtureSource, _ = os.Getwd()
+	if err := os.Setenv("DIBS_TEST_CLI_FIXTURE_ROOT", root); err != nil {
+		panic(err)
+	}
 	executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte, error) {
 		if os.Getenv("DIBS_TEST_APP_SERVICE_HELPER") != "1" || !fixtureServicePath(cmd.Path) ||
 			!fixtureServicePath(os.Getenv("DIBS_TEST_APP_SERVICE_STATE")) {
@@ -92,16 +96,25 @@ func fixtureServicePath(path string) bool {
 	if !filepath.IsAbs(path) {
 		return false
 	}
-	root, err := filepath.EvalSymlinks(os.TempDir())
-	if err != nil {
-		return false
-	}
 	canonical, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return false
 	}
-	rel, err := filepath.Rel(root, canonical)
-	return err == nil && filepath.IsLocal(rel)
+	// A CLI test and a re-executed helper can each have a private scratch
+	// directory outside TMPDIR to fit the Unix socket address limit.
+	for _, base := range []string{serviceFixtureRoot, inheritedFixtureRoot, os.TempDir()} {
+		if !filepath.IsAbs(base) {
+			continue
+		}
+		root, err := filepath.EvalSymlinks(base)
+		if err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(root, canonical); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestServiceLookupsStayInsideTheTestHome(t *testing.T) {
