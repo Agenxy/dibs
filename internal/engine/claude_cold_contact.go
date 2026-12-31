@@ -133,6 +133,20 @@ func (e *Engine) scanColdClaude() {
 
 func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time) {
 	now := time.Now().UTC()
+	seats := e.observedColdClaudeRoster(observed, now)
+	if !e.recordColdClaudeRoster(seats, since, now) {
+		return
+	}
+	for _, seat := range seats {
+		l := e.state.Agents[seat.Agent]
+		if alert, ok := e.closedClaudeDelivery(l); ok {
+			e.relayPendingClaudeAsks(l, alert.appSession)
+		}
+	}
+	e.postColdClaudeContact()
+}
+
+func (e *Engine) observedColdClaudeRoster(observed []claudeColdCandidate, now time.Time) []core.ClaudeColdSeat {
 	byAgent := make(map[string]core.ClaudeColdSeat)
 	if group := e.state.ColdClaudeContact; group != nil {
 		for _, seat := range group.Seats {
@@ -161,16 +175,7 @@ func (e *Engine) applyColdClaude(observed []claudeColdCandidate, since time.Time
 	for _, seat := range byAgent {
 		seats = append(seats, seat)
 	}
-	if !e.recordColdClaudeRoster(seats, since, now) {
-		return
-	}
-	for _, seat := range seats {
-		l := e.state.Agents[seat.Agent]
-		if alert, ok := e.closedClaudeDelivery(l); ok {
-			e.relayPendingClaudeAsks(l, alert.appSession)
-		}
-	}
-	e.postColdClaudeContact()
+	return seats
 }
 
 func (e *Engine) recordColdClaudeRoster(seats []core.ClaudeColdSeat, since, now time.Time) bool {
@@ -182,7 +187,9 @@ func (e *Engine) recordColdClaudeRoster(seats []core.ClaudeColdSeat, since, now 
 	if slices.Equal(prior, seats) {
 		return true
 	}
-	op := &core.Op{Kind: core.OpClaudeColdObserved, ColdClaudeSince: since.UTC(), ColdClaudeSeats: seats, ContactOnce: true}
+	op := &core.Op{
+		Kind: core.OpClaudeColdObserved, ColdClaudeSince: since.UTC(), ColdClaudeSeats: seats, ContactOnce: true,
+	}
 	var res core.Result
 	err := e.state.Admit(op)
 	if err == nil {

@@ -112,7 +112,10 @@ func (s *State) admitClaudeRelayNotice(op *Op) error {
 			"Claude relay notices are daemon-authored")
 	}
 	if m := s.Messages[op.MsgSerial]; claudeRelaySource(op, m) && s.claudeRelayBindingsMatch(op, m) {
-		return nil
+		target := s.Agents[m.To]
+		if target.ClaudeRelay == nil || target.ClaudeRelay.SourceSerial != m.Serial {
+			return nil
+		}
 	}
 	return errf("E_BAD_CONTACT", "inspect the unread ask, its Claude Desktop binding and the relay seat",
 		"invalid Claude relay notice")
@@ -128,8 +131,7 @@ func (s *State) claudeRelayBindingsMatch(op *Op, m *Message) bool {
 	target, relay := s.Agents[m.To], s.Agents[op.To]
 	return !target.Retired() && target.Agent != nil && target.Agent.Surface == "claude-desktop" &&
 		LooksLikeThreadID(op.SessionAlias) && target.SessionIsCurrent(op.SessionAlias) &&
-		s.ActiveClaudeRelay(target) == nil && (target.ClaudeRelay == nil || target.ClaudeRelay.SourceSerial != m.Serial) &&
-		!relay.Retired() && relay.Agent != nil &&
+		s.ActiveClaudeRelay(target) == nil && !relay.Retired() && relay.Agent != nil &&
 		relay.Agent.Surface == "claude-desktop" && relay.Agent.ClaudeRelay == ClaudeRelayEnabled &&
 		(op.Agent == nil || op.Agent.HostID != "" &&
 			target.Agent.HostID == op.Agent.HostID && relay.Agent.HostID == op.Agent.HostID)
