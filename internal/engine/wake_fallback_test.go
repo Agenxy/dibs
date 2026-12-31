@@ -12,6 +12,8 @@ import (
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/wakeexec"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 // The fallback runs when the primary fails, and only then.
@@ -121,5 +123,5 @@ func TestHelperPrimaryFindsTheThreadOpen(t *testing.T) {
 		return
 	}
 	fmt.Fprintln(os.Stderr, "thread-store conflict: thread 019ffe52 already has an active writer")
-	os.Exit(1)
+	testexec.Exit(1)
 }

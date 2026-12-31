@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Agenxy
+
+package testexec
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const scratchPrefix = "dibs-test-run-"
+
+// Scratch is a private parent for one test process or runner.
+type Scratch struct {
+	Dir  string
+	base *os.Root
+	name string
+}
+
+var processScratch struct {
+	sync.Mutex
+	dir *Scratch
+}
+
+// ShortTempBase keeps Unix socket paths short even under macOS's default
+// TMPDIR. Windows has no Unix socket path budget for these fixtures.
+func ShortTempBase() string {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		return "/tmp"
+	}
+	return os.TempDir()
+}
+
+// NewScratch makes a parent and first reclaims same-user test parents that
+// have been untouched for more than a day. It never follows a symlink.
+func NewScratch(base string) (*Scratch, error) {
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, err
+	}
+	if err := reapScratch(root, time.Now().Add(-24*time.Hour)); err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	dir, err := os.MkdirTemp(base, scratchPrefix)
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return &Scratch{Dir: dir, base: root, name: filepath.Base(dir)}, nil
+}
+
+func reapScratch(root *os.Root, cutoff time.Time) error {
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		suffix, matches := strings.CutPrefix(name, scratchPrefix)
+		if !matches || !entry.IsDir() {
+			continue
+		}
+		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
+			continue
+		}
+		info, err := root.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // another test process has already reclaimed it
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || !info.ModTime().Before(cutoff) || !ownsScratch(filepath.Join(root.Name(), name), info) {
+			continue
+		}
+		if err := removeScratch(root, name); err != nil {
+			return fmt.Errorf("reclaim old test directory %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// Close removes the parent and all fixtures belonging to that run.
+func (s *Scratch) Close() error {
+	return errors.Join(removeScratch(s.base, s.name), s.base.Close())
+}
+
+// ProcessTemp returns the test process's shared parent, created on first use.
+func ProcessTemp(base string) (string, error) {
+	processScratch.Lock()
+	defer processScratch.Unlock()
+	if processScratch.dir == nil {
+		scratch, err := NewScratch(base)
+		if err != nil {
+			return "", err
+		}
+		processScratch.dir = scratch
+	}
+	return processScratch.dir.Dir, nil
+}
+
+// ScratchDir creates a short child of the process's parent for one test.
+func ScratchDir(t *testing.T, base, prefix string) string {
+	t.Helper()
+	root, err := ProcessTemp(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(root, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// #nosec G703 -- dir is the exact child allocated by MkdirTemp above.
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("clean test scratch: %v", err)
+		}
+	})
+	return dir
+}
+
+// CloseScratch removes the test process's parent and preserves a prior failure.
+func CloseScratch(code int) int {
+	processScratch.Lock()
+	scratch := processScratch.dir
+	processScratch.dir = nil
+	processScratch.Unlock()
+	if scratch != nil {
+		if err := scratch.Close(); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "clean test scratch: %v\n", err)
+			if code == 0 {
+				code = 1
+			}
+		}
+	}
+	return code
+}
+
+// Exit releases privately owned fixtures before a test helper exits.
+func Exit(code int) { os.Exit(CloseScratch(code)) }

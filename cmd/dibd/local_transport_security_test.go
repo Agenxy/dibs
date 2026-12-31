@@ -35,12 +35,7 @@ const qFixtureSecret = "q-private-fixture-secret-never-a-production-value"
 
 func qShortDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "dibs-q-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
+	return testexec.ScratchDir(t, "/tmp", "q-")
 }
 
 func qBuildCLI(t *testing.T) string {

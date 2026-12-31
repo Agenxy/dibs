@@ -268,7 +268,7 @@ func TestCLIUpgradeRecordProcess(t *testing.T) {
 			os.Args = append([]string{"dibs"}, os.Args[i+1:]...)
 			main()
 			releaseRegistry()
-			os.Exit(0)
+			exitCLI(0)
 		}
 	}
 	t.Fatal("missing CLI upgrade helper argument separator")

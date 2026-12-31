@@ -32,7 +32,7 @@ func TestCLIDebugMainHelper(_ *testing.T) {
 	}
 	os.Args = []string{"dibs", "mcp-stdio"}
 	main()
-	os.Exit(0) // the test runner's PASS line is not part of the stdio protocol
+	exitCLI(0) // the test runner's PASS line is not part of the stdio protocol
 }
 
 // Invoke the real CLI main, with the same stdio transport as a harness. A

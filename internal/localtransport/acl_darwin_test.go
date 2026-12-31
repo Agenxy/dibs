@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 func TestDirectoryModeCannotConcealAnEveryoneWriteACL(t *testing.T) {
@@ -74,10 +76,15 @@ func TestDenyOnlyACLRemainsAValidPrivateProfile(t *testing.T) {
 			_ = os.RemoveAll(dir)
 		}
 	})
-	dir = privateDir(t)
+	dir = testexec.ScratchDir(t, "/tmp", "deny-delete-")
 	if out, err := exec.Command("/bin/chmod", "+a", "everyone deny delete", dir).CombinedOutput(); err != nil {
 		t.Fatalf("setup: benign deny ACL: %v %s", err, out)
 	}
+	t.Cleanup(func() {
+		if out, err := exec.Command("/bin/chmod", "-a", "everyone deny delete", dir).CombinedOutput(); err != nil {
+			t.Errorf("restore deny-only fixture ACL: %v %s", err, out)
+		}
+	})
 	if err := CheckDir(dir, false); err != nil {
 		t.Fatalf("deny-only ACL was rejected: %v", err)
 	}

@@ -17,18 +17,17 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
+
+func TestMain(m *testing.M) { testexec.Exit(m.Run()) }
 
 func privateDir(t *testing.T) string {
 	t.Helper()
 	// macOS limits Unix socket names to 104 bytes. Testing.T.TempDir uses a
 	// descriptive name whose pathname alone can exceed that kernel limit.
-	dir, err := os.MkdirTemp("/tmp", "dibs-ipc-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
+	return testexec.ScratchDir(t, "/tmp", "i-")
 }
 
 func TestClientAuthenticatesIPCBeforeSendingAndKeepsLogicalAuthority(t *testing.T) {

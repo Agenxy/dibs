@@ -131,5 +131,5 @@ func TestCLIHelpProcess(t *testing.T) {
 	}
 	os.Args = append([]string{"dibs"}, os.Args[marker+1:]...)
 	main()
-	os.Exit(0)
+	exitCLI(0)
 }

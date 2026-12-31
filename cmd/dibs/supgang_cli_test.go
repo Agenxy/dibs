@@ -35,6 +35,7 @@ import (
 // one did on 2026-09-13, so the join-by-peer path is exercised against real
 // envelopes.
 func TestMain(m *testing.M) {
+	exitCLI = testexec.Exit
 	// A diagnostic test must never query the developer's real service registry.
 	readAppServiceJob = func() ([]byte, error) { return nil, errAppServiceNotLoaded }
 	appServiceDiagnostic = func(*exec.Cmd) ([]byte, error) {
@@ -119,23 +120,21 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	dir, err := os.MkdirTemp("", "dibs-cli-codex-")
+	root, err := testexec.ProcessTemp(os.TempDir())
 	if err != nil {
 		panic(err)
 	}
 	if err := os.Unsetenv("CODEX_THREAD_ID"); err != nil {
 		panic(err)
 	}
-	isolateCLIServiceHome(dir)
-	cliFixtureBuilds = newFixtureBuildCache(filepath.Join(dir, "compiled-fixtures"), serviceFixtureSource)
+	isolateCLIServiceHome(root)
+	cliFixtureBuilds = newFixtureBuildCache(filepath.Join(root, "compiled-fixtures"), serviceFixtureSource)
 	testexec.SetHarnessHome(os.Getenv("HOME"))
 	harnessenv.RealShower = harnessenv.Shower{
 		Holds: func(string) bool { panic("unfaked app access in dibs CLI test") },
 		Open:  func([]string) error { panic("unfaked app access in dibs CLI test") },
 	}
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
+	testexec.Exit(m.Run())
 }
 
 func fakeSupgang(args []string) int {

@@ -91,5 +91,5 @@ func TestMacCaskDaemonPathProcess(t *testing.T) {
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"daemon": daemon, "package": homebrewDaemon(daemon)}); err != nil {
 		t.Fatal(err)
 	}
-	os.Exit(0)
+	exitCLI(0)
 }

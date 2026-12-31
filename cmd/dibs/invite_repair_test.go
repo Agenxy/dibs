@@ -133,7 +133,7 @@ func TestCLIInviteRepairProcess(t *testing.T) {
 		if arg == "--" {
 			os.Args = append([]string{"dibs"}, os.Args[i+1:]...)
 			main()
-			os.Exit(0)
+			exitCLI(0)
 		}
 	}
 	t.Fatal("missing CLI repair argument separator")

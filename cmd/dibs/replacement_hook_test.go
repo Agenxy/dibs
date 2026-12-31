@@ -40,7 +40,7 @@ func TestReplacementHookProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_HOOK_TIMING") == "1" {
 		fmt.Fprintf(os.Stderr, "hook-duration-ns:%d\n", time.Since(started).Nanoseconds())
 	}
-	os.Exit(0)
+	exitCLI(0)
 }
 
 // The command is the installed SessionStart entry, invoked by the same native

@@ -71,7 +71,7 @@ func TestMain(m *testing.M) {
 	// already selected a private profile, which can hold the fixture records
 	// or the registry shared with its CLI. Keep that environment across exec.
 	if os.Getenv(daemonFixtureHomeEnv) == "1" {
-		os.Exit(m.Run())
+		testexec.Exit(m.Run())
 	}
 	os.Exit(testexec.WithHarnessHome(func() int {
 		if err := os.Setenv(daemonFixtureHomeEnv, "1"); err != nil {

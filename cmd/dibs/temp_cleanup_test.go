@@ -19,7 +19,7 @@ func TestFinishedCLIHelperLeavesNoTemporaryHome(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(out)) != "READY" {
 		t.Fatalf("fixture did not exit normally: %v, output %q", err, out)
 	}
-	homes, err := filepath.Glob(filepath.Join(base, "dibs-cli-codex-*"))
+	homes, err := filepath.Glob(filepath.Join(base, "dibs-*"))
 	if err != nil || len(homes) != 0 {
 		t.Fatalf("finished CLI helper left temporary homes: %v (%v)", homes, err)
 	}

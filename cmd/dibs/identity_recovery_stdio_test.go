@@ -35,7 +35,7 @@ import (
 func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_CREDENTIAL_HOOK") == "1" {
 		hookPrincipal()
-		os.Exit(0)
+		exitCLI(0)
 	}
 	if nonce := os.Getenv("DIBS_TEST_CACHE_WRITE_NONCE"); nonce != "" {
 		if err := recordNonce(os.Getenv("DIBS_TEST_CACHE_PROJECT"), "worker", nonce, ""); err != nil {

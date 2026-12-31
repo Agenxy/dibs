@@ -24,7 +24,7 @@ func TestCatalogDoctorProcess(_ *testing.T) {
 	}
 	_, _ = fmt.Fprintln(os.Stdout, "READY")
 	_, _ = io.Copy(io.Discard, os.Stdin)
-	os.Exit(0)
+	exitCLI(0)
 }
 
 func TestDoctorGroupsUnknownBridgeCatalogs(t *testing.T) {

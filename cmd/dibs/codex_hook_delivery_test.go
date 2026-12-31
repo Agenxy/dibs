@@ -149,7 +149,7 @@ func TestDoctorCodexTrustCommandProcess(t *testing.T) {
 	http.DefaultTransport = transport
 	os.Args = []string{"dibs", "doctor", "--json"}
 	main()
-	os.Exit(0)
+	exitCLI(0)
 }
 
 func TestActualCurrentDaemonUpgradeReportsHookTrust(t *testing.T) {
