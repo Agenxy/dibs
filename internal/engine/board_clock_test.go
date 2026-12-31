@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/ledger"
@@ -103,6 +104,66 @@ func TestBoardClockTrustGainSwitchesTimestampButPreservesResponseWindow(t *testi
 	if replayed.Serial != e.state.Serial || !reflect.DeepEqual(replayed.Messages, e.state.Messages) {
 		t.Fatal("clock correction did not replay to the same mailbox state")
 	}
+}
+
+func TestBoardClockForwardCorrectionUsesWallDuration(t *testing.T) {
+	e := &Engine{}
+	trusted := false
+	e.SetClockTrust(func() bool { return trusted })
+	boot := time.Now()
+	e.startBoardClock(boot)
+	trusted = true
+	corrected := steppedClockSample(t, boot, 8*24*time.Hour, time.Second)
+	e.clock.sample(corrected)
+	cutoff := e.clock.expiryAt(e.clock.at(corrected))
+	if cutoff.UTC().After(boot.UTC().Add(time.Minute)) {
+		t.Fatalf("monotonic representation hid an eight-day wall correction: cutoff %s, boot %s", cutoff, boot)
+	}
+}
+
+func TestBoardClockBackwardCorrectionKeepsLedgerFloorAndCredentialAge(t *testing.T) {
+	e := &Engine{}
+	e.SetClockTrust(func() bool { return true })
+	boot := time.Now()
+	e.startBoardClock(boot)
+	e.clock.noteAppend(e.clock.at(boot))
+	before, known := e.AccessTime()
+	if !known {
+		t.Fatal("trusted clock did not establish credential age")
+	}
+	corrected := steppedClockSample(t, boot, -42*time.Minute, time.Minute)
+	e.clock.sample(corrected)
+	if e.clock.canExpire {
+		t.Error("a monotonic advance hid a backward wall step below the ledger floor")
+	}
+	if got := e.clock.at(corrected); got.UTC().Before(boot.UTC()) {
+		t.Errorf("the next operation would regress the ledger date: %s before %s", got, boot)
+	}
+	after, known := e.AccessTime()
+	if !known || after.UTC().Before(before.UTC()) {
+		t.Errorf("a backward wall step extended credential lifetime: %s -> %s", before, after)
+	}
+}
+
+// time.Time has no public constructor for independent wall and monotonic
+// readings. Replace only its monotonic field in this fixture, and verify both
+// observed clocks before using the sample in a policy test.
+func steppedClockSample(t *testing.T, start time.Time, wall, elapsed time.Duration) time.Time {
+	t.Helper()
+	type timeFields struct {
+		wall uint64
+		mono int64
+		loc  *time.Location
+	}
+	sample, monotonic := start.Add(wall), start.Add(elapsed)
+	if unsafe.Sizeof(sample) != unsafe.Sizeof(timeFields{}) {
+		t.Fatal("time.Time layout changed; update the wall-step fixture")
+	}
+	(*timeFields)(unsafe.Pointer(&sample)).mono = (*timeFields)(unsafe.Pointer(&monotonic)).mono // #nosec G103 -- test fixture
+	if sample.Sub(start) != elapsed || sample.UTC().Sub(start.UTC()) != wall {
+		t.Fatal("fixture did not produce independent wall and monotonic readings")
+	}
+	return sample
 }
 
 func clockReplayFixture(t *testing.T) (*Engine, string, time.Time, uint64) {
