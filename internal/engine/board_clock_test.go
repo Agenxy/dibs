@@ -110,12 +110,14 @@ func TestBoardClockTrustGainSwitchesTimestampButPreservesResponseWindow(t *testi
 func TestBoardClockWithoutSyncExpiresOnlyAfterObservedUptime(t *testing.T) {
 	e, _, last, serial := clockReplayFixture(t)
 	e.SetClockTrust(func() bool { return false })
+	var up time.Duration
+	e.clock.readUptime = func() (time.Duration, bool) { return up, true }
 	e.boot(last.Add(-42 * time.Minute))
 	e.sweep(last.AddDate(0, 0, 7))
 	if msg := e.state.Messages[serial]; msg == nil || msg.State != core.MsgStatePending {
 		t.Fatal("an untrusted wall jump advanced mail expiry")
 	}
-	e.clock.observedAt = e.clock.observedAt.Add(-12 * time.Minute)
+	up = 12 * time.Minute
 	e.sweep(last.AddDate(0, 0, 7))
 	if msg := e.state.Messages[serial]; msg != nil && msg.State == core.MsgStatePending {
 		t.Fatal("the question did not expire after twelve minutes of observed uptime, including suspend")
@@ -126,9 +128,12 @@ func TestBoardClockKeepsTrustWhenKernelFlagDrops(t *testing.T) {
 	e, _, last, serial := clockReplayFixture(t)
 	trusted := true
 	e.SetClockTrust(func() bool { return trusted })
+	var up time.Duration
+	e.clock.readUptime = func() (time.Duration, bool) { return up, true }
 	e.boot(last)
 	trusted = false
 	offline := last.Add(10 * time.Hour)
+	up = 10 * time.Hour
 	e.sweep(offline)
 	if msg := e.state.Messages[serial]; msg != nil && msg.State == core.MsgStatePending {
 		t.Fatal("loss of the kernel flag stopped already trusted expiry")
@@ -154,7 +159,7 @@ func TestBoardClockUntrustedFutureBootDoesNotAdvanceDurableTime(t *testing.T) {
 	}
 	trusted = true
 	e.sweep(last.Add(time.Minute))
-	if !e.clock.canExpire {
+	if !e.clock.useUTC {
 		t.Error("expiry stayed paused after synchronization corrected the future wall clock")
 	}
 	e.sweep(last.Add(12 * time.Minute))
@@ -206,7 +211,7 @@ func TestBoardClockBackwardCorrectionKeepsLedgerFloorAndCredentialAge(t *testing
 	}
 	corrected := steppedClockSample(t, boot, -42*time.Minute, time.Minute)
 	e.clock.sample(corrected, e.clock.trusted())
-	if e.clock.canExpire {
+	if e.clock.useUTC {
 		t.Error("a monotonic advance hid a backward wall step below the ledger floor")
 	}
 	if got := e.clock.at(corrected); got.UTC().Before(boot.UTC()) {

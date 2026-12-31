@@ -66,8 +66,9 @@ type Ledger struct {
 	anchored bool
 	// keep is how much ledger history Replay keeps; older lines are folded
 	// into the snapshot. Zero keeps everything (KeepHistory).
-	keep  time.Duration
-	clock func() time.Time
+	keep      time.Duration
+	historyAt time.Time // conservative clock for compaction while UTC is unconfirmed
+	clock     func() time.Time
 
 	// Derived writer activity: background history yields; the writer never waits.
 	historyWriter historyWriterActivity
@@ -189,7 +190,7 @@ func (l *Ledger) replay(st *core.State, visit func(Line) error) (int, error) {
 	cutoff, compacting := l.compactionCutoff()
 	captured, sawOlder := false, false
 	capture := func(at int64) error {
-		h := SnapshotHeader{Serial: st.Serial, Head: prev, Node: st.NodeID, Created: l.now()}
+		h := SnapshotHeader{Serial: st.Serial, Head: prev, Node: st.NodeID, Created: l.compactionNow()}
 		h = snapshotHeaderForState(h, st)
 		if err := writeSnapshot(snapshotPath(l.path), h, st, l.box); err != nil {
 			return fmt.Errorf("snapshot at serial %d: %w", st.Serial, err)

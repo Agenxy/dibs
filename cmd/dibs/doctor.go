@@ -167,18 +167,19 @@ func (d *diagnosis) prose(line string) {
 }
 
 func (d *diagnosis) checkBoardClock(dir string) {
-	if clocktrust.Trusted() {
+	cfg, err := checkedBoardConfig(dir)
+	if clocktrust.Trusted() || (err == nil && cfg.Clock.TrustsSystem()) {
 		return
 	}
-	what := "local Linux clock synchronization is unconfirmed; the board defers timed expiry"
-	if cfg, err := checkedBoardConfig(dir); err == nil && cfg.Join.Addr != "" {
+	what := "if the board has not observed UTC synchronization since boot, timestamps advance from its last record and saved invites are refused"
+	if err == nil && cfg.Join.Addr != "" {
 		_, certErr := os.Lstat(filepath.Join(dir, boardconfig.JoinCertFile))
 		_, keyErr := os.Lstat(filepath.Join(dir, boardconfig.JoinKeyFile))
 		if errors.Is(certErr, os.ErrNotExist) && errors.Is(keyErr, os.ErrNotExist) {
-			what += " and starts without the unprovisioned joined listener"
+			what += "; an unprovisioned joined listener waits for trusted UTC"
 		}
 	}
-	d.warn(what, "inspect synchronization on this server with `timedatectl status`")
+	d.warn(what, "inspect with `timedatectl status`; set [clock] trust = \"system\" in dibs.toml and restart only if this host keeps accurate UTC")
 }
 
 func (d *diagnosis) runUserLocal(dir string, verbose bool) error {

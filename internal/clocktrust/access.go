@@ -19,9 +19,9 @@ type AccessClock struct {
 // Observe anchors age to a trusted wall reading while retaining monotonic progress.
 func (c *AccessClock) Observe(utc time.Time) {
 	// The UTC comparison must use wall readings. Elapsed access age comes
-	// from clockUptime alone, including when the wall clock steps backwards.
+	// from Uptime alone, including when the wall clock steps backwards.
 	utc = utc.UTC()
-	uptime, ok := clockUptime()
+	uptime, ok := Uptime()
 	if !ok {
 		return
 	}
@@ -38,7 +38,7 @@ func (c *AccessClock) Observe(utc time.Time) {
 
 // Now returns the estimated UTC time, or false before the first trusted sample.
 func (c *AccessClock) Now() (time.Time, bool) {
-	uptime, ok := clockUptime()
+	uptime, ok := Uptime()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !ok || c.utc.IsZero() || uptime < c.uptime {

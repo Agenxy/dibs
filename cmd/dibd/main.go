@@ -214,13 +214,38 @@ func prepareServingFiles(dir string, appService bool) error {
 	return nil
 }
 
-func replayStartupLedger(led *ledger.Ledger, st *core.State, history time.Duration) (int, error) {
-	// Compaction relies on UTC age. An offline host can replay without
-	// dropping history that its wall clock has not dated reliably.
-	if clocktrust.Trusted() {
+func replayStartupLedger(led *ledger.Ledger, st *core.State, cfg Config) (int, error) {
+	history := cfg.LedgerHistory()
+	switch {
+	case history <= 0:
+	case configuredClockTrust(cfg.Clock):
 		led.KeepHistory(history)
+	default:
+		if err := prepareConservativeHistory(led, st, history); err != nil {
+			return 0, err
+		}
 	}
 	return led.Replay(st)
+}
+
+func prepareConservativeHistory(led *ledger.Ledger, st *core.State, history time.Duration) error {
+	// Read an authenticated ledger before using its date to drop a prefix.
+	// The temporary fold emits no startup history and is never served.
+	start, timed := clocktrust.Uptime()
+	onEvents, onGap := led.OnEvents, led.OnSerialGap
+	led.OnEvents, led.OnSerialGap = nil, nil
+	_, err := led.Replay(core.NewState(st.NodeID, st.Limits))
+	led.OnEvents, led.OnSerialGap = onEvents, onGap
+	if err != nil {
+		return err
+	}
+	if latest := led.LatestOperationTime(); !latest.IsZero() {
+		if up, ok := clocktrust.Uptime(); ok && timed && up >= start {
+			latest = latest.Add(up - start)
+		}
+		led.KeepHistoryAt(history, latest)
+	}
+	return nil
 }
 
 func logStartupReplay(led *ledger.Ledger, st *core.State, n int, start time.Time, history time.Duration) {
@@ -240,9 +265,13 @@ func logStartupReplay(led *ledger.Ledger, st *core.State, n int, start time.Time
 	}
 }
 
-func setPlatformClockTrust(eng *engine.Engine) {
+func configuredClockTrust(cfg boardconfig.ClockConfig) bool {
+	return cfg.TrustsSystem() || clocktrust.Trusted()
+}
+
+func setPlatformClockTrust(eng *engine.Engine, cfg boardconfig.ClockConfig) {
 	if runtime.GOOS == "linux" {
-		eng.SetClockTrust(clocktrust.Trusted)
+		eng.SetClockTrust(func() bool { return configuredClockTrust(cfg) })
 	}
 }
 
@@ -406,7 +435,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	n, err := replayStartupLedger(led, st, cfg.LedgerHistory())
+	n, err := replayStartupLedger(led, st, cfg)
 	if err != nil {
 		// A record the fold refuses is the one failure this daemon cannot shrug
 		// off: state IS the ledger, so a line that will not apply means every
@@ -435,7 +464,7 @@ func run() error {
 	}
 	led.OnEvents = nil // replay is done; live events flow through the engine
 	eng := engine.New(st, led, liveness.New(), history)
-	setPlatformClockTrust(eng)
+	setPlatformClockTrust(eng, cfg.Clock)
 	eng.SetNativeNotificationProfile(*dir)
 	if err := eng.SetHumanPostingStore(*dir); err != nil {
 		slog.Warn("human notification recovery unavailable; outstanding asks remain on the board", "err", err)
@@ -796,7 +825,7 @@ func run() error {
 	}
 	up = append(up, "hint", "run `dibs web` for a board link, `dibs mcp-config` for the agent config")
 	slog.Info("dibd up", up...)
-	pruneStartupUpgradeCuts(*dir, nodeID, startupCut)
+	pruneStartupUpgradeCuts(*dir, nodeID, startupCut, cfg.Clock)
 	warnIfTheFirewallWillSwallowThis(listenAddr)
 	clientDriftBanners = clientDriftBannerAllowed(runtime.GOOS, *opts.appService)
 	go monitorClientDrift(ctx, eng, *dir)

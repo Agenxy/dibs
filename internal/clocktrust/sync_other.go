@@ -12,4 +12,5 @@ func Trusted() bool { return true }
 
 var started = time.Now()
 
-func clockUptime() (time.Duration, bool) { return time.Since(started), true }
+// Uptime measures elapsed time since the platform clock started.
+func Uptime() (time.Duration, bool) { return time.Since(started), true }

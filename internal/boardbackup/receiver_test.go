@@ -37,7 +37,7 @@ func TestBackupReceiverVerifiesBeforePublishingAndPruning(t *testing.T) {
 			t.Fatal(err)
 		}
 		in.WriteString(payload)
-		err := receive(t.Context(), dir, 2, storage, now, &in, &out)
+		err := receiveAt(t.Context(), dir, 2, storage, now, true, &in, &out)
 		var reply receiverReply
 		if err == nil {
 			if err := json.NewDecoder(&out).Decode(&reply); err != nil {
@@ -83,7 +83,6 @@ func TestBackupReceiverVerifiesBeforePublishingAndPruning(t *testing.T) {
 		request receiverRequest
 		body    string
 	}{
-		{"clock moved backwards", day.AddDate(0, 0, -1), backupAddRequest(storage, "old"), "old"},
 		{"changed ciphertext", thirdDay, backupAddRequest(storage, "yes"), "bad"},
 		{"truncated ciphertext", thirdDay, backupAddRequest(storage, "full"), "fu"},
 		{"appended ciphertext", thirdDay, backupAddRequest(storage, "full"), "full data"},
@@ -146,14 +145,14 @@ func TestBackupReceiverStoresAndSeparatesWrongDateArchives(t *testing.T) {
 	}
 	const storage = "test-storage"
 	day := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
-	add := func(at time.Time, payload string) StoredArchive {
+	add := func(at time.Time, trusted bool, payload string) StoredArchive {
 		t.Helper()
 		var in, out bytes.Buffer
 		if err := json.NewEncoder(&in).Encode(backupAddRequest(storage, payload)); err != nil {
 			t.Fatal(err)
 		}
 		in.WriteString(payload)
-		if err := receive(t.Context(), dir, 1, storage, at, &in, &out); err != nil {
+		if err := receiveAt(t.Context(), dir, 1, storage, at, trusted, &in, &out); err != nil {
 			t.Fatalf("backup was refused for its date: %v", err)
 		}
 		var reply receiverReply
@@ -162,14 +161,23 @@ func TestBackupReceiverStoresAndSeparatesWrongDateArchives(t *testing.T) {
 		}
 		return *reply.Stored
 	}
-	datestamped := add(day, "normal backup")
-	undated := add(day.AddDate(-12, 0, 0), "receiver time moved back")
+	datestamped := add(day, true, "normal backup")
+	undated := add(day.AddDate(-12, 0, 0), true, "receiver time moved back")
 	if undated.Day != "" {
 		t.Fatalf("unconfirmed date published as chronological: %+v", undated)
 	}
+	future := add(day.AddDate(12, 0, 0), false, "kernel clock age unconfirmed")
+	if future.Day != "" {
+		t.Fatalf("kernel-unconfirmed future date published as chronological: %+v", future)
+	}
 	archives, err := listArchives(dir)
-	if err != nil || len(archives) != 2 || archives[0] != undated || archives[1] != datestamped {
+	if err != nil || len(archives) != 3 || archives[2] != datestamped {
 		t.Fatalf("unconfirmed copy overwrote or outranked the dated copy: %+v, %v", archives, err)
+	}
+	next := add(day.AddDate(0, 0, 1), true, "trusted calendar next day")
+	archives, err = listArchives(dir)
+	if err != nil || len(archives) != 3 || archives[2] != next || archives[0].Day != "" || archives[1].Day != "" {
+		t.Fatalf("day-based retention deleted an undated copy: %+v, %v", archives, err)
 	}
 }
 
@@ -188,7 +196,7 @@ func TestBackupReceiverRejectsAChangedAlreadyPublishedArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 		in := io.MultiReader(bytes.NewReader(line), strings.NewReader("\n"+payload))
-		return receive(context.Background(), dir, DefaultKeep, request.Storage, now, in, out)
+		return receiveAt(context.Background(), dir, DefaultKeep, request.Storage, now, true, in, out)
 	}
 	var replyBytes bytes.Buffer
 	if err := call(&replyBytes); err != nil {

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardconfig"
-	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/mcp"
 	xport "github.com/agenxy/dibs/internal/transport"
@@ -35,7 +34,8 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 	issue := func() (string, string, error) {
 		return ensureBoardLeaf(dir, boardconfig.JoinCertFile, boardconfig.JoinKeyFile, []string{boardconfig.JoinTLSName})
 	}
-	cert, err := joinStartupCertificate(dir, issue, clocktrust.Trusted())
+	_, trusted := eng.AccessTime()
+	cert, err := joinStartupCertificate(dir, issue, trusted)
 	if err != nil {
 		return nil, nil, fmt.Errorf("prepare joined-host TLS: %w", err)
 	}
@@ -53,7 +53,9 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 	}
-	srv.TLSConfig.GetCertificate = newManagedRenewal(*cert, issue).get
+	renewer := newManagedRenewal(*cert, issue)
+	renewer.clock = eng.AccessTime
+	srv.TLSConfig.GetCertificate = renewer.get
 	failure := make(chan error, 1)
 	go func() {
 		if err := srv.ServeTLS(ln, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {

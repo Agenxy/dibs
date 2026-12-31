@@ -13,15 +13,17 @@ import (
 // All fields are owned by the writer after starting. The sampling callback
 // reads local clock health and does not set the clock or contact a server.
 type boardClock struct {
-	trusted    func() bool
-	access     clocktrust.AccessClock
-	durable    time.Time
-	observedAt time.Time
-	anchor     time.Time
-	canExpire  bool
-	warned     bool
-	expiryLag  time.Duration
-	lagSince   time.Time
+	trusted      func() bool
+	access       clocktrust.AccessClock
+	durable      time.Time
+	anchor       time.Time
+	observedAt   time.Duration
+	readUptime   func() (time.Duration, bool)
+	synchronized bool
+	useUTC       bool
+	warned       bool
+	expiryLag    time.Duration
+	lagSince     time.Duration
 }
 
 // SetClockTrust supplies a clock-health observation before Run.
@@ -36,79 +38,88 @@ func (e *Engine) AccessTime() (time.Time, bool) {
 }
 
 func (e *Engine) startBoardClock(wall time.Time) {
-	if e.clock.trusted == nil {
-		// Platforms without a synchronization observation retain their
-		// existing wall-clock policy, including the historical sweep format.
-		e.clock.canExpire = true
-		return
+	c := &e.clock
+	if c.trusted == nil {
+		return // platforms without a synchronization observation keep their historical policy
 	}
 	wall = wall.UTC()
 	if prior, ok := e.led.(interface{ LatestOperationTime() time.Time }); ok {
-		e.clock.durable = prior.LatestOperationTime().UTC()
+		c.durable = prior.LatestOperationTime().UTC()
 	}
-	e.clock.observedAt = time.Now()
-	trust := e.clock.trusted()
-	e.clock.canExpire = trust && !wall.Before(e.clock.durable)
-	e.clock.anchor = wall
-	if !e.clock.canExpire && !e.clock.durable.IsZero() {
-		e.clock.anchor = e.clock.durable
+	c.observedAt, c.anchor = c.uptime(), wall
+	trust := c.trusted()
+	c.synchronized, c.useUTC = trust, trust && !wall.Before(c.durable)
+	if !c.useUTC && !c.durable.IsZero() {
+		c.anchor = c.durable
 	}
-	e.clock.sample(wall, trust)
+	c.sample(wall, trust)
+}
+
+func (c *boardClock) uptime() time.Duration {
+	read := c.readUptime
+	if read == nil {
+		read = clocktrust.Uptime
+	}
+	up, ok := read()
+	if !ok {
+		return c.observedAt
+	}
+	return max(up, c.observedAt)
 }
 
 func (c *boardClock) sample(wall time.Time, trust bool) {
-	// UTC ordering and offsets use wall readings. Only observedAt and
-	// lagSince measure elapsed time using Go's monotonic clock.
-	wall = wall.UTC()
-	if trust {
-		c.access.Observe(wall)
-	}
-	wasTrusted := c.canExpire
-	c.canExpire = trust && !wall.Before(c.durable)
-	if c.canExpire {
-		if !wasTrusted {
-			estimated := laterTime(c.anchor.Add(time.Since(c.observedAt)), c.durable)
-			if lag := wall.Sub(c.expiryAt(estimated)); lag > 0 {
-				c.expiryLag, c.lagSince = lag, time.Now()
-			}
+	if !trust {
+		if !c.synchronized && !c.warned {
+			c.warned = true
+			slog.Warn("board UTC is unconfirmed; expiry advances from the ledger date by observed uptime",
+				"hint", "run dibs doctor on the server for clock settings")
 		}
-		c.anchor, c.observedAt = wall, time.Now()
+		// Keep the last proven UTC anchor if the kernel stops reporting
+		// synchronization. BOOTTIME continues through Linux suspend.
+		return
 	}
-	if !c.canExpire && !c.warned {
-		c.warned = true
-		slog.Warn("board clock is untrusted; time-based expiry is paused",
-			"hint", "run dibs doctor on the server and check its system time synchronization")
+
+	wall = wall.UTC()
+	c.synchronized = true
+	c.access.Observe(wall)
+	wasUTC := c.useUTC
+	c.useUTC = !wall.Before(c.durable)
+	if !c.useUTC {
+		return
 	}
+	up := c.uptime()
+	if !wasUTC {
+		estimated := c.at(wall)
+		if lag := wall.Sub(c.expiryAt(estimated)); lag > 0 {
+			c.expiryLag, c.lagSince = lag, up
+		}
+	}
+	c.anchor, c.observedAt = wall, up
 }
 
 func (c *boardClock) expiryAt(now time.Time) time.Time {
 	const maxResponseWindow = 7 * 24 * time.Hour
-	if c.expiryLag > 0 && time.Since(c.lagSince) < maxResponseWindow {
+	if c.expiryLag > 0 && c.uptime()-c.lagSince < maxResponseWindow {
 		return now.Add(-c.expiryLag)
 	}
 	return now
 }
 
-// deadlineTime also protects UI decisions that inspect mail deadlines before
-// the sweep changes the message state.
 func (c *boardClock) deadlineTime(wall time.Time) time.Time {
-	if !c.observedAt.IsZero() && !c.canExpire {
-		return time.Time{}
-	}
 	return c.expiryAt(c.at(wall))
 }
 
 func (c *boardClock) noteAppend(now time.Time) {
-	if !c.observedAt.IsZero() {
+	if c.trusted != nil && !c.anchor.IsZero() {
 		c.durable = now.UTC()
 	}
 }
 
 func (c *boardClock) at(wall time.Time) time.Time {
-	if c.observedAt.IsZero() {
+	if c.trusted == nil || c.anchor.IsZero() {
 		return wall
 	}
-	return laterTime(c.anchor.Add(time.Since(c.observedAt)), c.durable)
+	return laterTime(c.anchor.Add(c.uptime()-c.observedAt), c.durable)
 }
 
 func laterTime(a, b time.Time) time.Time {

@@ -31,6 +31,7 @@ var leafLifetime = certLifetime
 // happen. Found by the pre-release review, round ten.
 type renewingLeaf struct {
 	mu       sync.Mutex
+	clock    func() (time.Time, bool)
 	issue    func() (certFile, keyFile string, err error)
 	cert     *tls.Certificate
 	notAfter time.Time
@@ -70,8 +71,11 @@ func newManagedRenewal(cert tls.Certificate, issue func() (string, string, error
 func (r *renewingLeaf) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	now := time.Now()
-	if !clocktrust.Trusted() || now.Before(r.notAfter.Add(-certRenewBefore)) || now.Sub(r.tried) < renewRetryEvery {
+	now, trusted := time.Now(), clocktrust.Trusted()
+	if r.clock != nil {
+		now, trusted = r.clock()
+	}
+	if !trusted || now.Before(r.notAfter.Add(-certRenewBefore)) || now.Sub(r.tried) < renewRetryEvery {
 		return r.cert, nil
 	}
 	r.tried = now

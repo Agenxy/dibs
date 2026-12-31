@@ -17,7 +17,8 @@ func Trusted() bool {
 	return err == nil && reading.Status&unix.STA_UNSYNC == 0
 }
 
-func clockUptime() (time.Duration, bool) {
+// Uptime measures elapsed time since the platform clock started.
+func Uptime() (time.Duration, bool) {
 	var reading unix.Timespec
 	err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &reading)
 	return time.Duration(reading.Nano()), err == nil

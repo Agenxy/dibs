@@ -421,7 +421,7 @@ func (e *Engine) boot(now time.Time) {
 		}
 		op.StaleAgents = append(op.StaleAgents, id)
 	}
-	if e.clock.canExpire && len(op.StaleAgents) > 0 {
+	if len(op.StaleAgents) > 0 {
 		_, _ = e.applyAndLedger(op, now)
 	}
 	e.dropNoticesWithoutMail()
@@ -1177,13 +1177,11 @@ func (e *Engine) touchDurable(l *core.Agent, now time.Time) {
 }
 
 func (e *Engine) sweep(now time.Time) {
-	if !e.clock.observedAt.IsZero() {
+	if e.clock.trusted != nil {
 		e.clock.sample(now, e.clock.trusted())
 		now = e.clock.at(now)
 	}
-	if e.clock.observedAt.IsZero() || e.clock.canExpire {
-		e.sweepExpiring(now)
-	}
+	e.sweepExpiring(now)
 	e.dropNoticesWithoutMail()
 	e.deliverProjectNotices("", now)
 	e.reconsiderNativeTurns(now)
