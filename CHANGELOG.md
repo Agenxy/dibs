@@ -7,16 +7,22 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Send one delivery-unconfirmed alert to the person and coordinator per seat
-  binding and reason. Reading the mail or restarting the board does not re-arm
-  the alert. Senders still see when delivery is unconfirmed and can read the
-  contact receipt on their message without another wake.
-
-- New asks and newly affected Claude Desktop seats join an open grouped alert.
-  The same outage does not post another alert. An unchanged Antigravity
+- Dibs alerts the person and the coordinator once about a seat it can't wake,
+  not once per message. Reading the mail or restarting the board doesn't
+  repeat the alert; a new session binding or a different reason can raise one.
+  Senders still see that delivery is unconfirmed, and can read the alert's
+  state on their own message without being woken.
+- New asks and newly affected Claude Desktop seats join the open grouped
+  alert, and the same outage doesn't post another. An unchanged Antigravity
   approval step no longer posts a daily reminder.
-- An opted-in Claude relay gets at most one notice for each new source
-  message, including when the target starts a turn and leaves it unread.
+- An opted-in Claude relay gets at most one notice for each source message,
+  including when the target starts a turn and leaves it unread.
+- The test suites remove their temporary folders, also after a killed run.
+
+### Upgrade notes
+
+- Once 0.0.61 has recorded one of these alerts, 0.0.60 and older refuse the
+  board. To go back, use the copy made before the upgrade.
 
 ## [0.0.60] - 2026-12-30
 
