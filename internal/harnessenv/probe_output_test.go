@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 // Cancellation must bound Output's pipe drain as well as the direct process.
@@ -122,9 +124,9 @@ func TestAppProbeHeldPipeHelper(t *testing.T) {
 		_ = os.Stderr.Close()
 		_ = os.WriteFile(os.Getenv("DIBS_TEST_PROBE_PIPE_DONE"), []byte("closed"), 0o600)
 		if t.Failed() {
-			os.Exit(1)
+			testexec.Exit(1)
 		}
-		os.Exit(0)
+		testexec.Exit(0)
 	}()
 	if _, err := fmt.Fprintln(os.Stdout, "inherited-output-held"); err != nil {
 		t.Fatal("fixture output:", err)

@@ -23,8 +23,11 @@ func TestCatalogDoctorProcess(_ *testing.T) {
 		return
 	}
 	_, _ = fmt.Fprintln(os.Stdout, "READY")
+	if os.Getenv("DIBS_TEST_CATALOG_REPORT_SCRATCH") == "1" {
+		_, _ = fmt.Fprintln(os.Stdout, serviceFixtureRoot)
+	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
-	os.Exit(0)
+	exitCLI(0)
 }
 
 func TestDoctorGroupsUnknownBridgeCatalogs(t *testing.T) {

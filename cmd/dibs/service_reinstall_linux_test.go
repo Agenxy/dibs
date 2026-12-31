@@ -346,7 +346,7 @@ func TestSystemdConfigureProcess(t *testing.T) {
 	}
 	os.Args = append([]string{"dibs"}, os.Args[separator+1:]...)
 	main()
-	os.Exit(0)
+	exitCLI(0)
 }
 
 // Frozen published v0.0.16 bytes. Shared by the configure and upgrade fixtures;

@@ -198,11 +198,14 @@ func styledUsage() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// TestMain installs its fixture cleanup for CLI paths that exit directly.
+var exitCLI = os.Exit
+
 func main() {
 	configureCLILogging()
 	if err := paths.CatchServiceConfig(cliMain); err != nil {
 		fmt.Fprintln(os.Stderr, "dibs:", err)
-		os.Exit(1)
+		exitCLI(1)
 	}
 }
 
@@ -344,7 +347,7 @@ func cliMain() {
 			fmt.Fprintf(os.Stderr, "  did you mean: dibs %s\n", near)
 		}
 		fmt.Fprintln(os.Stderr, "  dibs help   lists every command")
-		os.Exit(2)
+		exitCLI(2)
 	}
 	if err != nil {
 		// A help request reaches here through flag.ContinueOnError. It is not an
@@ -355,16 +358,16 @@ func cliMain() {
 		}
 		var exitOnly interface{ exitOnly() }
 		if errors.As(err, &exitOnly) {
-			os.Exit(1)
+			exitCLI(1)
 		}
 		fmt.Fprintln(os.Stderr, "dibs:", err)
 		// A command that needs an outcome distinguishable from "failed" says so:
 		// `dibs await` exits 75 for an unreachable daemon, apart from a timeout.
 		var status interface{ exitStatus() int }
 		if errors.As(err, &status) {
-			os.Exit(status.exitStatus())
+			exitCLI(status.exitStatus())
 		}
-		os.Exit(1)
+		exitCLI(1)
 	}
 }
 
@@ -396,7 +399,7 @@ func parseFlagsUsage(fs *flag.FlagSet, args []string, synopsis string) error {
 		}
 		fmt.Fprintf(os.Stderr, "dibs %s: %v\n", fs.Name(), err)
 		fmt.Fprintf(os.Stderr, "  dibs %s --help   lists the flags it takes\n", fs.Name())
-		os.Exit(2)
+		exitCLI(2)
 	}
 	return nil
 }

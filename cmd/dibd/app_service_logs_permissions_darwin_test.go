@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 func TestAppServiceLogTightensExistingPublicLog(t *testing.T) {
@@ -112,14 +114,14 @@ func TestAppServiceLogPermissionChild(_ *testing.T) {
 		if os.Getenv("DIBS_TEST_LOG_PANIC") == "1" {
 			f, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0o600)
 			if err != nil {
-				os.Exit(52)
+				testexec.Exit(52)
 			}
 			if err := syscall.Dup2(int(f.Fd()), 2); err != nil {
-				os.Exit(53)
+				testexec.Exit(53)
 			}
 			panic("scratch independent panic")
 		}
 		_, _ = fmt.Fprintln(os.Stderr, "fixture log continuation")
-		os.Exit(0)
+		testexec.Exit(0)
 	}
 }

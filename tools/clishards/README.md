@@ -43,7 +43,8 @@ failure all fail the tool. The runner uses the pinned Go toolchain's
   process/footprint probes are grouped in worker zero, never spread across
   workers. No installed Dibs app, live profile or bridge is used by the tool.
 
-JSON logs and the compiled test binary live in a newly created private run
-root. Failures retain it and report its path. `-keep` retains successful runs
-for measurement too; otherwise only that created root is removed after all
-workers have exited. No source tree, installed app or service is modified.
+JSON logs and the compiled test binary live in a private run directory.
+The runner prints test output and failure excerpts before removing that
+directory, on success and failure. Capture the console output to retain a
+failure receipt. A later run reclaims real directories with the test-run prefix that belong to the same
+user and have been untouched for more than 24 hours.

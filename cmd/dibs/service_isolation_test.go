@@ -19,6 +19,8 @@ import (
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
+const cliScratchBaseEnv = "DIBS_TEST_CLI_SCRATCH_BASE"
+
 var (
 	operatorHomeForTest  = os.Getenv("HOME")
 	defaultTestDaemon    string
@@ -92,16 +94,28 @@ func fixtureServicePath(path string) bool {
 	if !filepath.IsAbs(path) {
 		return false
 	}
-	root, err := filepath.EvalSymlinks(os.TempDir())
-	if err != nil {
-		return false
-	}
 	canonical, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return false
 	}
-	rel, err := filepath.Rel(root, canonical)
-	return err == nil && filepath.IsLocal(rel)
+	// A CLI test and a re-executed helper can each have a private scratch
+	// directory outside TMPDIR to fit the Unix socket address limit.
+	if testexec.InScratch(canonical) {
+		return true
+	}
+	for _, base := range []string{serviceFixtureRoot, os.TempDir()} {
+		if !filepath.IsAbs(base) {
+			continue
+		}
+		root, err := filepath.EvalSymlinks(base)
+		if err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(root, canonical); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestServiceLookupsStayInsideTheTestHome(t *testing.T) {

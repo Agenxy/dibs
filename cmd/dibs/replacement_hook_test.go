@@ -40,7 +40,7 @@ func TestReplacementHookProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_HOOK_TIMING") == "1" {
 		fmt.Fprintf(os.Stderr, "hook-duration-ns:%d\n", time.Since(started).Nanoseconds())
 	}
-	os.Exit(0)
+	exitCLI(0)
 }
 
 // The command is the installed SessionStart entry, invoked by the same native
@@ -81,7 +81,7 @@ func replacementFixtureHookCommand(
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
 	if opts.elapsed != nil {
-		cmd.Env = append(cmd.Env, "DIBS_TEST_HOOK_TIMING=1")
+		cmd.Env = append(cmd.Env, "DIBS_TEST_HOOK_TIMING=1", cliScratchBaseEnv+"="+t.TempDir())
 	}
 	input := map[string]any{
 		"session_id": session, "hook_event_name": event, "stop_hook_active": true,

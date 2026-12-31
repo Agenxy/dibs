@@ -1120,7 +1120,7 @@ func endSessionWhenTheHarnessGoes(ctx context.Context, sigs <-chan os.Signal, en
 	}
 	endSession() // stop the streams before the process goes
 	out.flush()
-	os.Exit(0)
+	exitCLI(0)
 }
 
 // setPinnedIdentity forwards an identity the operator pinned in the harness's

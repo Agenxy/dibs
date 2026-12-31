@@ -7,24 +7,19 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/agenxy/dibs/internal/localtransport"
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 // A short, private profile is a kernel requirement on macOS, not a shortened
 // timeout or a bypass of the production transport's ownership checks.
 func cliIPCProfile(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "dibs-ipc-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
+	return testexec.ScratchDir(t, testexec.ShortTempBase(), "i-")
 }
 
 type localTestServer struct {

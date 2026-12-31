@@ -118,6 +118,17 @@ func TestLocalIPCKernelRejectsOtherUID(t *testing.T) {
 		t.Fatal("setup: foreign account has the client's UID")
 	} // #nosec G115 -- euid is nonnegative.
 	dir := qShortDir(t)
+	// The separate-UID child needs to traverse the process's test parent.
+	// It cannot list or modify the parent or read its private sibling fixtures.
+	parent := filepath.Dir(dir)
+	if err := os.Chmod(parent, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(parent, 0o700); err != nil {
+			t.Errorf("restore private test parent: %v", err)
+		}
+	})
 	if err := os.Chmod(dir, 0o777); err != nil {
 		t.Fatal(err)
 	}

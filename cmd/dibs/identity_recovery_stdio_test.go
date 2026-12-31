@@ -35,7 +35,7 @@ import (
 func TestIdentityRecoveryBridgeProcess(t *testing.T) {
 	if os.Getenv("DIBS_TEST_CREDENTIAL_HOOK") == "1" {
 		hookPrincipal()
-		os.Exit(0)
+		exitCLI(0)
 	}
 	if nonce := os.Getenv("DIBS_TEST_CACHE_WRITE_NONCE"); nonce != "" {
 		if err := recordNonce(os.Getenv("DIBS_TEST_CACHE_PROJECT"), "worker", nonce, ""); err != nil {
@@ -380,7 +380,12 @@ func (f *recoveryStdio) startBridge(t *testing.T, pin, bridgeBuild string, manag
 	}
 	cmd := procexec.Command(childCtx, binary, "-test.run=^TestIdentityRecoveryBridgeProcess$")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir,
+		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
+		"DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir,
+		"DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off",
+	}
 	if managed {
 		writeCustodySessionWithSocket(t, dir, recoveryFixtureThread, f.wakeSocket)
 		f.thread = ""

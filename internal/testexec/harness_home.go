@@ -35,7 +35,7 @@ func SetHarnessHome(home string) {
 
 // WithHarnessHome gives a package's engines private profiles before they
 // start. Use at TestMain, so it also covers tests that run in parallel.
-func WithHarnessHome(run func() int) int {
+func WithHarnessHome(run func() int) (code int) {
 	// Preserve the caller's Go cache defaults for child builds after HOME
 	// moves. CLI fixtures that resolve go env themselves keep their setup.
 	home, homeErr := os.UserHomeDir()
@@ -47,11 +47,15 @@ func WithHarnessHome(run func() int) int {
 		setDefaultEnv("GOCACHE", filepath.Join(cache, "go-build"))
 	}
 
-	root, err := os.MkdirTemp("", "dibs-harness-home-")
+	parent, err := ProcessTemp(HelperBase())
 	if err != nil {
 		panic(err)
 	}
-	defer func() { _ = os.RemoveAll(root) }()
+	defer func() { code = CloseScratch(code) }()
+	root, err := os.MkdirTemp(parent, "h-")
+	if err != nil {
+		panic(err)
+	}
 	SetHarnessHome(root)
 	return run()
 }

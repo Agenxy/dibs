@@ -71,6 +71,7 @@ func TestEveryDispatchedVerbAnswersHelpWithoutAuthority(t *testing.T) {
 				cmd.Env = []string{
 					"DIBS_TEST_CLI_HELP=1", "DIBS_ADDR=" + strings.TrimPrefix(board.URL, "http://"),
 					"DIBS_DIR=" + cmd.Dir,
+					cliScratchBaseEnv + "=" + cmd.Dir,
 				}
 				for _, key := range []string{"PATH", "TMPDIR", "TEMP", "SystemRoot", "SYSTEMROOT"} {
 					if value, ok := os.LookupEnv(key); ok {
@@ -131,5 +132,5 @@ func TestCLIHelpProcess(t *testing.T) {
 	}
 	os.Args = append([]string{"dibs"}, os.Args[marker+1:]...)
 	main()
-	os.Exit(0)
+	exitCLI(0)
 }

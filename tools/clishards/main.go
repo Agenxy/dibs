@@ -13,8 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"runtime"
 	"time"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 const shardDeadline = 15 * time.Minute
@@ -38,7 +39,6 @@ func run(ctx context.Context, args []string, output, diagnostics io.Writer) erro
 	flags.SetOutput(diagnostics)
 	stamp := flags.String("stamp", "", "CLI fixture linker version (release gate uses 0.0.10)")
 	others := flags.Bool("others", false, "run every other package under the ordinary race gate")
-	keep := flags.Bool("keep", false, "retain private binary and JSON logs on success (failures always retain them)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -57,20 +57,22 @@ func run(ctx context.Context, args []string, output, diagnostics io.Writer) erro
 		return err
 	}
 	if *others {
-		if *stamp != "" || *keep {
-			return fmt.Errorf("-others cannot be combined with CLI stamp/log options")
+		if *stamp != "" {
+			return fmt.Errorf("-others cannot be combined with a CLI version stamp")
 		}
 		return runOtherPackages(ctx, goTool, dir, output)
 	}
-	return runCLIShards(ctx, goTool, dir, *stamp, *keep, output)
+	return runCLIShards(ctx, goTool, dir, *stamp, output)
 }
 
-func runCLIShards(ctx context.Context, goTool, dir, stamp string, keep bool, writer io.Writer) error {
+func runCLIShards(ctx context.Context, goTool, dir, stamp string, writer io.Writer) (err error) {
 	output := &lockedOutput{w: writer}
-	root, err := shortRunRoot()
+	scratch, err := testexec.NewScratch(testexec.ShortTempBase())
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, scratch.Close()) }()
+	root := scratch.Dir
 	started := time.Now()
 	target, err := prepareSuite(ctx, goTool, dir, "./cmd/dibs", root, stamp)
 	if err == nil {
@@ -84,22 +86,7 @@ func runCLIShards(ctx context.Context, goTool, dir, stamp string, keep bool, wri
 		}
 	}
 	output.printf("CLI shards wall time including one compile: %.3fs\n", time.Since(started).Seconds())
-	if err != nil || keep || output.failure() != nil {
-		output.printf("CLI shard artifacts retained: %s\n", root)
-	} else {
-		err = os.RemoveAll(root) // exact private root created by shortRunRoot
-	}
 	return errors.Join(err, output.failure())
-}
-
-func shortRunRoot() (string, error) {
-	base := os.TempDir()
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-		// A nested default macOS TMPDIR can exceed the 104-byte Unix socket
-		// limit before a fixture adds its own random profile/socket name.
-		base = "/tmp"
-	}
-	return os.MkdirTemp(base, "dibs-cli-shards-")
 }
 
 func exitCode(err error) int {

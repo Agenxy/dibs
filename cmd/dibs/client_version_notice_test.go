@@ -158,7 +158,7 @@ func TestClientDriftHookProcess(t *testing.T) {
 	if err := hookPoll([]string{"--claude-plugin"}); err != nil {
 		t.Fatal(err)
 	}
-	os.Exit(0)
+	exitCLI(0)
 }
 
 func TestClaudeSessionStartAddsVersionContextBeforeRegister(t *testing.T) {

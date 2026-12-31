@@ -20,7 +20,8 @@ func TestALinuxChildKeepsItsProfilesOutOfTheReceiptMount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	private := home // home is reused below, and the cleanup must not follow it
+	t.Cleanup(func() { _ = os.RemoveAll(private) })
 	if strings.HasPrefix(home, root) {
 		t.Fatalf("child home %s is under the receipts %s", home, root)
 	}

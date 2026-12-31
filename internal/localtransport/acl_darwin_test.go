@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/testexec"
 )
 
 func TestDirectoryModeCannotConcealAnEveryoneWriteACL(t *testing.T) {
@@ -65,10 +67,24 @@ func TestInheritedWriteACLDoesNotBecomePrivateByModeAlone(t *testing.T) {
 }
 
 func TestDenyOnlyACLRemainsAValidPrivateProfile(t *testing.T) {
-	dir := privateDir(t)
+	var dir string
+	t.Cleanup(func() {
+		if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+			t.Errorf("temporary profile still exists after cleanup: %v", err)
+			// Preserve the RED assertion without leaving its fixture behind.
+			_ = exec.Command("/bin/chmod", "-N", dir).Run()
+			_ = os.RemoveAll(dir)
+		}
+	})
+	dir = testexec.ScratchDir(t, "/tmp", "deny-delete-")
 	if out, err := exec.Command("/bin/chmod", "+a", "everyone deny delete", dir).CombinedOutput(); err != nil {
 		t.Fatalf("setup: benign deny ACL: %v %s", err, out)
 	}
+	t.Cleanup(func() {
+		if out, err := exec.Command("/bin/chmod", "-a", "everyone deny delete", dir).CombinedOutput(); err != nil {
+			t.Errorf("restore deny-only fixture ACL: %v %s", err, out)
+		}
+	})
 	if err := CheckDir(dir, false); err != nil {
 		t.Fatalf("deny-only ACL was rejected: %v", err)
 	}
