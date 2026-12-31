@@ -5,14 +5,19 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/agenxy/dibs/internal/boardconfig"
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/mcp"
 	xport "github.com/agenxy/dibs/internal/transport"
@@ -28,15 +33,16 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 		return nil, nil, err
 	}
 	issue := func() (string, string, error) {
-		return ensureBoardLeaf(dir, boardconfig.JoinCertFile, "tls-join-key.pem", []string{boardconfig.JoinTLSName})
+		return ensureBoardLeaf(dir, boardconfig.JoinCertFile, boardconfig.JoinKeyFile, []string{boardconfig.JoinTLSName})
 	}
-	certFile, keyFile, err := issue()
+	cert, err := joinStartupCertificate(dir, issue, clocktrust.Trusted())
 	if err != nil {
 		return nil, nil, fmt.Errorf("prepare joined-host TLS: %w", err)
 	}
-	cert, err := loadPrivateTLSKeyPair(certFile, keyFile)
-	if err != nil {
-		return nil, nil, fmt.Errorf("load joined-host TLS: %w", err)
+	if cert == nil {
+		slog.Warn("joined listener waiting for a provisioned certificate",
+			"hint", "synchronize the server clock and restart dibd to provision the joined listener")
+		return nil, func() {}, nil
 	}
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
@@ -47,7 +53,7 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 	}
-	srv.TLSConfig.GetCertificate = newManagedRenewal(cert, issue).get
+	srv.TLSConfig.GetCertificate = newManagedRenewal(*cert, issue).get
 	failure := make(chan error, 1)
 	go func() {
 		if err := srv.ServeTLS(ln, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -57,6 +63,52 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 	}()
 	slog.Info("joined-host TLS listener up", "addr", cfg.Addr, "service_name", boardconfig.JoinTLSName)
 	return failure, func() { _ = srv.Close(); _ = ln.Close() }, nil
+}
+
+func joinStartupCertificate(
+	dir string, issue func() (string, string, error), trusted bool,
+) (*tls.Certificate, error) {
+	if trusted {
+		certFile, keyFile, err := issue()
+		if err != nil {
+			return nil, err
+		}
+		pair, err := loadPrivateTLSKeyPair(certFile, keyFile)
+		return &pair, err
+	}
+	certFile, keyFile := filepath.Join(dir, boardconfig.JoinCertFile), filepath.Join(dir, boardconfig.JoinKeyFile)
+	_, certErr := os.Lstat(certFile)
+	_, keyErr := os.Lstat(keyFile)
+	if errors.Is(certErr, os.ErrNotExist) && errors.Is(keyErr, os.ErrNotExist) {
+		return nil, nil
+	}
+	pair, err := loadPrivateTLSKeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	caPair, err := loadPrivateTLSKeyPair(filepath.Join(dir, "tls-ca.pem"), filepath.Join(dir, "tls-ca-key.pem"))
+	if err != nil {
+		return nil, err
+	}
+	return checkedStoredJoinPair(pair, caPair)
+}
+
+// Serve only the existing matching leaf of the stored CA. Certificate date
+// checks at the TLS client are unchanged; the unsynchronized server's clock
+// cannot date, renew or replace a certificate.
+func checkedStoredJoinPair(pair, caPair tls.Certificate) (*tls.Certificate, error) {
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return nil, err
+	}
+	ca, err := x509.ParseCertificate(caPair.Certificate[0])
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(leaf.VerifyHostname(boardconfig.JoinTLSName), leaf.CheckSignatureFrom(ca)); err != nil {
+		return nil, err
+	}
+	return &pair, nil
 }
 
 func joinedOnlyHandler(eng *engine.Engine, taskKey string, human *humanAPI) http.Handler {

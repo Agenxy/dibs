@@ -50,14 +50,15 @@ type ledgerFile interface {
 // Ledger is a single-writer append log. Not safe for concurrent use: the
 // engine's single goroutine is the only writer, by design.
 type Ledger struct {
-	path     string
-	f        ledgerFile
-	headHash string
-	headSum  [32]byte
-	box      *Box
-	nodeID   string
-	mail     *mailhistory.Index
-	lastMail mailhistory.Record
+	path            string
+	f               ledgerFile
+	headHash        string
+	headSum         [32]byte
+	latestOperation time.Time
+	box             *Box
+	nodeID          string
+	mail            *mailhistory.Index
+	lastMail        mailhistory.Record
 	// readOnly means this handle may not repair what it reads. See OpenReadOnly.
 	readOnly bool
 	// anchor is the snapshot this ledger continues from, if any.
@@ -184,7 +185,7 @@ func (l *Ledger) replay(st *core.State, visit func(Line) error) (int, error) {
 	}
 	skipping := false // a full ledger beside a newer snapshot: an interrupted compaction
 	n, fileLines := 0, uint64(0)
-	var lastT time.Time
+	var lastT, latestOperation time.Time
 	cutoff, compacting := l.compactionCutoff()
 	captured, sawOlder := false, false
 	capture := func(at int64) error {
@@ -311,6 +312,9 @@ func (l *Ledger) replay(st *core.State, visit func(Line) error) (int, error) {
 			off += int64(len(raw))
 			validOff = off
 			lastT = rec.T
+			if latestOperation.Before(rec.T) {
+				latestOperation = rec.T
+			}
 			n++
 			fileLines++
 			continue
@@ -352,6 +356,12 @@ func (l *Ledger) replay(st *core.State, visit func(Line) error) (int, error) {
 	l.headHash = prev
 	l.headSum = prevSum
 	l.anchor, l.anchored = anchor, anchored
+	if latestOperation.IsZero() && anchored {
+		// A legacy fully folded snapshot has no operation timestamps
+		// left to read. Its creation time is the surviving boot floor.
+		latestOperation = anchor.Created
+	}
+	l.latestOperation = latestOperation
 	if prefixEnd > 0 && !l.readOnly {
 		// Finish the compaction that was interrupted after its snapshot was
 		// written: drop the prefix the snapshot already holds.
@@ -436,8 +446,14 @@ func (l *Ledger) Append(serial uint64, ts time.Time, op *core.Op) error {
 	}
 	l.headHash = hex.EncodeToString(sum[:])
 	l.headSum = sum
+	if l.latestOperation.Before(ts) {
+		l.latestOperation = ts
+	}
 	return nil
 }
+
+// LatestOperationTime is a writer-side observation, populated by Replay.
+func (l *Ledger) LatestOperationTime() time.Time { return l.latestOperation }
 
 // HeadHash returns the current chain head (anchor this externally).
 func (l *Ledger) HeadHash() string { return l.headHash }

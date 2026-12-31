@@ -260,6 +260,16 @@ filesystem writes (§9). It is a **coordination generation**, not a fencing toke
   requirements, and snapshots declare both them and `ledger-requirements/v1`.
   Ledger decoding refuses an unknown required feature before folding its
   marker, with upgrade guidance, just as snapshot decoding checks its header.
+  A Linux server with unconfirmed kernel clock synchronization pauses timed
+  expiry and history compaction. On synchronization, new operation timestamps
+  use UTC, bounded below by the recovered ledger time. A forward correction can
+  leave part of a response window unelapsed. The maintenance operation records
+  `expiry_cutoff` while this delay applies, and old operations without the
+  field use their recorded operation time. The writer fences the first cutoff
+  with `sweep-expiry-cutoff/v1`; older binaries must refuse the ledger or
+  snapshot. The delay lasts up to seven days in memory and ends on a trusted
+  restart. A second restart can therefore shorten the remaining window. This
+  cutoff never extends a credential.
   V3 recovery consent additionally requires `mailbox-recovery-consent/v3`,
   including when its pending records were historical and unfenced. The
   requirement survives their collection. Builds such as 48773abc refuse a

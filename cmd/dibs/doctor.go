@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/appfirewall"
 	"github.com/agenxy/dibs/internal/boardconfig"
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/humanauth"
 	"github.com/agenxy/dibs/internal/liveness"
@@ -164,7 +166,23 @@ func (d *diagnosis) prose(line string) {
 	}
 }
 
+func (d *diagnosis) checkBoardClock(dir string) {
+	if clocktrust.Trusted() {
+		return
+	}
+	what := "local Linux clock synchronization is unconfirmed; the board defers timed expiry"
+	if cfg, err := checkedBoardConfig(dir); err == nil && cfg.Join.Addr != "" {
+		_, certErr := os.Lstat(filepath.Join(dir, boardconfig.JoinCertFile))
+		_, keyErr := os.Lstat(filepath.Join(dir, boardconfig.JoinKeyFile))
+		if errors.Is(certErr, os.ErrNotExist) && errors.Is(keyErr, os.ErrNotExist) {
+			what += " and starts without the unprovisioned joined listener"
+		}
+	}
+	d.warn(what, "inspect synchronization on this server with `timedatectl status`")
+}
+
 func (d *diagnosis) runUserLocal(dir string, verbose bool) error {
+	d.checkBoardClock(dir)
 	d.checkBackup(dir, time.Now())
 	d.checkHostAuthority(dir)
 	ok, bad, warn := d.ok, d.bad, d.warn

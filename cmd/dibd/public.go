@@ -206,7 +206,7 @@ func (g *publicGate) wrap(next http.Handler) http.Handler {
 			return
 		}
 		ctx := engine.WithInvitation(r.Context(), engine.Invitation{
-			Name: e.Name, AgentID: e.AgentID,
+			Name: e.Name, AgentID: e.AgentID, Expires: e.Expires,
 			IssuedBy: e.IssuedBy, IssuerCreated: e.IssuerCreated, IssuerClosed: e.IssuerClosed,
 		})
 		ctx = mcp.WithInviteBinding(ctx, func(id string) error { return g.store.Bind(e, id) })
@@ -247,7 +247,7 @@ func startPublic(ctx context.Context, c publicConfig, dir string, eng *engine.En
 	}
 	s.SetTransfers(publicFiles, c.URL)
 	g := &publicGate{
-		store: invites.Store{Dir: dir}, origin: c.URL, rates: map[string]*inviteBucket{},
+		store: invites.Store{Dir: dir, Clock: eng.AccessTime}, origin: c.URL, rates: map[string]*inviteBucket{},
 		transfers: publicFiles, proxy: c.Host == "" && !c.IP.IsValid(),
 	}
 	g.service = &invites.Service{Store: g.store, Engine: eng}

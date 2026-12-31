@@ -36,6 +36,7 @@ import (
 	"github.com/agenxy/dibs/internal/appfirewall"
 	"github.com/agenxy/dibs/internal/blobstore"
 	"github.com/agenxy/dibs/internal/build"
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/engine"
 	"github.com/agenxy/dibs/internal/hostidentity"
@@ -213,6 +214,38 @@ func prepareServingFiles(dir string, appService bool) error {
 	return nil
 }
 
+func replayStartupLedger(led *ledger.Ledger, st *core.State, history time.Duration) (int, error) {
+	// Compaction relies on UTC age. An offline host can replay without
+	// dropping history that its wall clock has not dated reliably.
+	if clocktrust.Trusted() {
+		led.KeepHistory(history)
+	}
+	return led.Replay(st)
+}
+
+func logStartupReplay(led *ledger.Ledger, st *core.State, n int, start time.Time, history time.Duration) {
+	head := led.HeadHash()
+	if len(head) > 12 {
+		head = head[:12] + "…"
+	} else if head == "" {
+		head = "(genesis)"
+	}
+	slog.Info(
+		"ledger replayed", "ops", n, "serial", st.Serial, "took", time.Since(start).Round(time.Millisecond), "head",
+		head,
+	)
+	if snap, ok := led.Anchor(); ok {
+		slog.Info("ledger continues from a snapshot; older history is folded into it",
+			"snapshot_serial", snap.Serial, "kept", history)
+	}
+}
+
+func setPlatformClockTrust(eng *engine.Engine) {
+	if runtime.GOOS == "linux" {
+		eng.SetClockTrust(clocktrust.Trusted)
+	}
+}
+
 func run() error {
 	startedAt := time.Now()
 	// `-man` before anything else: it must work with no data directory, no
@@ -373,11 +406,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// History older than [ledger] history is folded into the snapshot during
-	// this replay and dropped from the file, so the next start replays only
-	// what is kept.
-	led.KeepHistory(cfg.LedgerHistory())
-	n, err := led.Replay(st)
+	n, err := replayStartupLedger(led, st, cfg.LedgerHistory())
 	if err != nil {
 		// A record the fold refuses is the one failure this daemon cannot shrug
 		// off: state IS the ledger, so a line that will not apply means every
@@ -398,20 +427,7 @@ func run() error {
 	if err := boardbackup.CheckRestoreCut(*dir, nodeID, st.Serial, led.HeadHash()); err != nil {
 		return err
 	}
-	head := led.HeadHash()
-	if len(head) > 12 {
-		head = head[:12] + "…"
-	} else if head == "" {
-		head = "(genesis)"
-	}
-	slog.Info(
-		"ledger replayed", "ops", n, "serial", st.Serial, "took", time.Since(start).Round(time.Millisecond), "head",
-		head,
-	)
-	if snap, ok := led.Anchor(); ok {
-		slog.Info("ledger continues from a snapshot; older history is folded into it",
-			"snapshot_serial", snap.Serial, "kept", cfg.LedgerHistory())
-	}
+	logStartupReplay(led, st, n, start, cfg.LedgerHistory())
 
 	bs, err := blobstore.New(*dir, box)
 	if err != nil {
@@ -419,6 +435,7 @@ func run() error {
 	}
 	led.OnEvents = nil // replay is done; live events flow through the engine
 	eng := engine.New(st, led, liveness.New(), history)
+	setPlatformClockTrust(eng)
 	eng.SetNativeNotificationProfile(*dir)
 	if err := eng.SetHumanPostingStore(*dir); err != nil {
 		slog.Warn("human notification recovery unavailable; outstanding asks remain on the board", "err", err)
@@ -617,10 +634,15 @@ func run() error {
 	}
 	mcpSrv := mcp.New(eng)
 	files := transfer.New(ctx, eng, bs, *dir)
+	files.SetInviteClock(eng.AccessTime)
 	mcpSrv.SetTransfers(files, "")
 	mcpSrv.SetTaskKey(secret) // task ids survive a restart; see mcp/tasks.go
 	inviteService := &invites.Service{
-		Engine: eng, Store: invites.Store{Dir: *dir}, Policy: cfg.Invites, URL: publicCfg.URL, Mode: publicCfg.Mode,
+		Engine:        eng,
+		Store:         invites.Store{Dir: *dir, Clock: eng.AccessTime},
+		Policy:        cfg.Invites,
+		URL:           publicCfg.URL,
+		Mode:          publicCfg.Mode,
 		Endpoint:      publicCfg.Endpoint,
 		RecoveryNonce: box.GuestRecoveryNonce,
 	}

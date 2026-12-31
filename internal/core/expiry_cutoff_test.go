@@ -23,10 +23,9 @@ func TestSweepRecordedExpiryCutoffPreservesAnUnelapsedDeadline(t *testing.T) {
 	}
 	serial := state.Serial
 	var sweep Op
-	if err := json.Unmarshal([]byte(`{"op":"sweep","expiry_cutoff":"2026-12-30T18:09:42Z"}`), &sweep); err != nil {
+	if err := json.Unmarshal([]byte(`{"kind":"sweep","expiry_cutoff":"2026-12-30T18:09:42Z"}`), &sweep); err != nil {
 		t.Fatal(err)
 	}
-	sweep.Kind = OpSweep
 	utc := opened.Add(42 * time.Minute)
 	if _, _, err := state.Apply(&sweep, utc); err != nil {
 		t.Fatal(err)

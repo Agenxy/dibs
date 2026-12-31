@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,7 @@ func TestBoardClockDoesNotAppendBeforeLastRecordedOperation(t *testing.T) {
 
 func TestBoardClockDefersExpiryWhileBootClockIsUntrusted(t *testing.T) {
 	e, _, last, serial := clockReplayFixture(t)
+	e.SetClockTrust(func() bool { return false })
 	e.boot(last.Add(-42 * time.Minute))
 	e.sweep(last.Add(8 * 24 * time.Hour))
 	got := e.state.Messages[serial]
@@ -50,6 +52,56 @@ func TestBoardClockDefersExpiryWhileBootClockIsUntrusted(t *testing.T) {
 	}
 	if e.state.Agents["recipient"].Status != core.StatusActive {
 		t.Fatal("the forward jump advanced the recipient's lifecycle")
+	}
+}
+
+func TestBoardClockTrustGainSwitchesTimestampButPreservesResponseWindow(t *testing.T) {
+	e, path, last, serial := clockReplayFixture(t)
+	trusted := false
+	e.SetClockTrust(func() bool { return trusted })
+	e.boot(last.Add(-42 * time.Minute))
+	trusted = true
+	corrected := last.Add(42 * time.Minute)
+	e.sweep(corrected)
+	if e.state.Messages[serial].State != core.MsgStatePending {
+		t.Fatal("switching to trusted UTC expired a question before its window elapsed")
+	}
+	if _, err := e.applyAndLedger(&core.Op{
+		Kind: core.OpSendMessage, Token: "clock-sender-token", To: "recipient",
+		MsgType: core.MsgQuestion, Body: "sent after synchronization",
+	}, corrected); err != nil {
+		t.Fatal(err)
+	}
+	if sent := e.state.Messages[e.state.Serial].SentAt; sent.Before(corrected) {
+		t.Fatalf("UTC synchronization did not date new operations: %s", sent)
+	}
+	e.sweep(corrected.Add(11 * time.Minute))
+	if e.state.Messages[serial].State == core.MsgStatePending {
+		t.Fatal("the protected response window never elapsed")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"required_features":["sweep-expiry-cutoff/v1"]`) ||
+		!strings.Contains(string(data), `"expiry_cutoff":`) {
+		t.Fatal("the cutoff or its rollback reader fence was not recorded")
+	}
+	box, err := ledger.LoadOrCreateKey(filepath.Join(filepath.Dir(path), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := ledger.OpenReadOnly(path, e.state.NodeID, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	replayed := core.NewState(e.state.NodeID, e.state.Limits)
+	if _, err := reader.Replay(replayed); err != nil {
+		t.Fatal(err)
+	}
+	if replayed.Serial != e.state.Serial || !reflect.DeepEqual(replayed.Messages, e.state.Messages) {
+		t.Fatal("clock correction did not replay to the same mailbox state")
 	}
 }
 

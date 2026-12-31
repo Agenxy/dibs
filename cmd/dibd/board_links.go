@@ -219,9 +219,13 @@ func (s linkService) invite(ctx context.Context, in linkAdminInput) (core.Result
 		}
 	}
 	code := boardlink.NewInvitation(s.cfg.Authority(), s.identity.Pin)
+	now, known := s.eng.AccessTime()
+	if !known {
+		return nil, core.BoardLinkError()
+	}
 	res, err := s.eng.WriteBoardLink(ctx, core.OpLinkInvite, core.BoardLink{
 		ID: code.ID, Alias: in.Alias, Remote: in.Peer, Issuer: true,
-		InviteVerifier: boardlink.ProofVerifier(code.Proof), InviteUntil: time.Now().Add(15 * time.Minute).UTC(),
+		InviteVerifier: boardlink.ProofVerifier(code.Proof), InviteUntil: now.Add(15 * time.Minute).UTC(),
 	})
 	if err != nil {
 		return nil, err

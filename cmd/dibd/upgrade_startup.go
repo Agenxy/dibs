@@ -14,6 +14,7 @@ import (
 
 	"github.com/agenxy/dibs/internal/boardbackup"
 	"github.com/agenxy/dibs/internal/build"
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/core"
 	"github.com/agenxy/dibs/internal/ledger"
 	"github.com/agenxy/dibs/internal/localtransport"
@@ -98,7 +99,7 @@ func protectStartupCut(dir, previous string, check boardbackup.UpgradeCheck) (st
 }
 
 func pruneStartupUpgradeCuts(dir, node, latest string) {
-	if latest == "" {
+	if latest == "" || !clocktrust.Trusted() {
 		return
 	}
 	if err := boardbackup.PruneUpgradeCuts(boardbackup.UpgradeStore(dir), node, latest); err != nil {

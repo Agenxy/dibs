@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/procexec"
 )
@@ -152,6 +153,9 @@ func writeAtomicJSON(dir, name string, value any) error {
 // RunBackup captures a fresh archive for an explicit run. Calendar jobs may
 // reuse their pending upload and skip after a verified copy for the UTC day.
 func RunBackup(ctx context.Context, dir string, scheduled bool) (Status, error) {
+	if scheduled && !clocktrust.Trusted() {
+		return Status{SkipReason: "UTC synchronization is unconfirmed; the scheduled backup was deferred"}, nil
+	}
 	return runBackupAt(ctx, dir, scheduled, time.Now().UTC())
 }
 

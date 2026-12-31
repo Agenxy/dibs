@@ -72,7 +72,8 @@ func (e *Engine) Run(ctx context.Context) {
 			e.scanJoinedCodexEpochs()
 		case req := <-e.ops:
 			e.serveRequest(req)
-		case now := <-tick.C:
+		case <-tick.C:
+			now := time.Now()
 			e.sweep(now)
 			e.expireWaiters(now)
 			e.pruneSocketState()

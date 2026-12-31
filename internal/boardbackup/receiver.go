@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/machineid"
 	"github.com/agenxy/dibs/internal/paths"
@@ -85,6 +86,9 @@ func receive(
 	enc := json.NewEncoder(dst)
 	if request.Action == "list" {
 		return enc.Encode(receiverReply{Archives: archives})
+	}
+	if !clocktrust.Trusted() {
+		return errors.New("backup receiver UTC synchronization is unconfirmed; retry after its clock synchronizes")
 	}
 	stored, err := storeArchive(ctx, dir, r, now.UTC(), request)
 	if err != nil {

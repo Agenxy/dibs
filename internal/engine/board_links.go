@@ -18,6 +18,13 @@ import (
 func (e *Engine) WriteBoardLink(ctx context.Context, kind string, link core.BoardLink) (core.Result, error) {
 	return e.query(ctx, func() core.Result {
 		now := time.Now()
+		if kind != core.OpLinkRevoke {
+			var known bool
+			now, known = e.AccessTime()
+			if !known {
+				return core.Result{"error": core.BoardLinkError()}
+			}
+		}
 		op, err := e.prepareBoardLink(kind, link, now)
 		if err != nil {
 			return core.Result{"error": err}

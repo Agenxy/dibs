@@ -66,7 +66,8 @@ func (e *Engine) serveRequest(req request) {
 		return
 	}
 	first := e.firstCheckInFor(req)
-	res, err := e.execWithReceipt(req.op, time.Now(), req.receipt, req.attempt, req.prepaid, req.capacity, req.process)
+	now := e.clock.at(time.Now())
+	res, err := e.execWithReceipt(req.op, now, req.receipt, req.attempt, req.prepaid, req.capacity, req.process)
 	if err == nil {
 		if first {
 			req.firstCheckIn.Store(true)

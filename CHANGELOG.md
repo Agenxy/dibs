@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux servers can start offline with a clock behind their ledger. Timed expiry and history compaction wait for synchronization, while persisted invitations need independent evidence that they are still live.
+
 ## [0.0.59] - 2026-12-29
 
 ### Fixed

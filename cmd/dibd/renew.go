@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenxy/dibs/internal/clocktrust"
+
 	xport "github.com/agenxy/dibs/internal/transport"
 )
 
@@ -69,7 +71,7 @@ func (r *renewingLeaf) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now()
-	if now.Before(r.notAfter.Add(-certRenewBefore)) || now.Sub(r.tried) < renewRetryEvery {
+	if !clocktrust.Trusted() || now.Before(r.notAfter.Add(-certRenewBefore)) || now.Sub(r.tried) < renewRetryEvery {
 		return r.cert, nil
 	}
 	r.tried = now

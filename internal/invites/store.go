@@ -59,7 +59,21 @@ type Issuance struct {
 }
 
 // Store is the addressed board's access configuration, not its ledger.
-type Store struct{ Dir string }
+type Store struct {
+	Dir   string
+	Clock func() (time.Time, bool)
+}
+
+func (s Store) accessTime(fallback time.Time) (time.Time, error) {
+	if s.Clock == nil {
+		return fallback, nil
+	}
+	at, known := s.Clock()
+	if !known {
+		return time.Time{}, errors.New("invitation expiry is unconfirmed; synchronize the board's clock and retry")
+	}
+	return at, nil
+}
 
 // ValidName admits an unambiguous ASCII name and stable address.
 func ValidName(name string) bool {
@@ -178,6 +192,10 @@ func (s Store) MintIssued(name string, ttl time.Duration, now time.Time, issuer 
 	}
 	token := Prefix + hex.EncodeToString(raw)
 	err := s.transaction(true, func(m map[string]Entry) error {
+		now, err := s.accessTime(now)
+		if err != nil {
+			return err
+		}
 		old, exists := m[name]
 		if err := admitMint(m, old, exists, issuer, now); err != nil {
 			return err
@@ -283,6 +301,10 @@ func (s Store) entries() ([]Entry, error) {
 // proves its bound mailbox is gone; a concurrently reissued key is preserved.
 func (s Store) forget(e Entry, now time.Time) error {
 	return s.transaction(true, func(m map[string]Entry) error {
+		now, err := s.accessTime(now)
+		if err != nil {
+			return err
+		}
 		current, ok := m[e.Name]
 		if ok && current.Digest == e.Digest && (current.Revoked || !now.Before(current.Expires)) {
 			delete(m, e.Name)
@@ -312,6 +334,10 @@ func (s Store) Authenticate(token string, now time.Time) (Entry, error) {
 	}
 	digest := verifier(token)
 	err := s.transaction(false, func(m map[string]Entry) error {
+		now, err := s.accessTime(now)
+		if err != nil {
+			return err
+		}
 		for _, e := range m {
 			if subtle.ConstantTimeCompare([]byte(e.Digest), []byte(digest)) == 1 && !e.Revoked && now.Before(e.Expires) {
 				out = e
@@ -327,6 +353,10 @@ func (s Store) Authenticate(token string, now time.Time) (Entry, error) {
 // its original invitation key. Revoke/reissue and expiry invalidate old tickets.
 func (s Store) CheckGeneration(entry Entry, now time.Time) error {
 	return s.transaction(false, func(m map[string]Entry) error {
+		now, err := s.accessTime(now)
+		if err != nil {
+			return err
+		}
 		current, ok := m[entry.Name]
 		if !ok || current.Digest != entry.Digest || current.Revoked || !now.Before(current.Expires) ||
 			current.AgentID != entry.AgentID || current.IssuedBy != entry.IssuedBy ||
@@ -341,8 +371,12 @@ func (s Store) CheckGeneration(entry Entry, now time.Time) error {
 // request, so a concurrent revoke/reissue cannot be undone by an old request.
 func (s Store) Bind(e Entry, id string) error {
 	return s.transaction(true, func(m map[string]Entry) error {
+		now, err := s.accessTime(time.Now())
+		if err != nil {
+			return err
+		}
 		current, ok := m[e.Name]
-		if !ok || current.Digest != e.Digest || current.Revoked || !time.Now().Before(current.Expires) {
+		if !ok || current.Digest != e.Digest || current.Revoked || !now.Before(current.Expires) {
 			return errors.New("invitation changed while registering; request a current invitation")
 		}
 		if current.AgentID != "" && current.AgentID != id {
