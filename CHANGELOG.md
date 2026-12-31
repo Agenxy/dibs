@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.61] - 2026-12-31
+
 ### Fixed
 
 - Dibs alerts the person and the coordinator once about a seat it can't wake,
