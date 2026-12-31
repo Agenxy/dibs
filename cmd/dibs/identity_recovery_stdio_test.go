@@ -380,7 +380,13 @@ func (f *recoveryStdio) startBridge(t *testing.T, pin, bridgeBuild string, manag
 	}
 	cmd := procexec.Command(childCtx, binary, "-test.run=^TestIdentityRecoveryBridgeProcess$")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir, "TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir, "DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off"}
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir,
+		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
+		cliFixtureRootEnv + "=" + serviceFixtureRoot,
+		"DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1", "DIBS_DIR=" + dir,
+		"DIBS_HOST_ID=recovery-host", "DIBS_NOTIFY=off",
+	}
 	if managed {
 		writeCustodySessionWithSocket(t, dir, recoveryFixtureThread, f.wakeSocket)
 		f.thread = ""

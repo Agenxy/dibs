@@ -78,6 +78,7 @@ func replacementFixtureHookCommand(
 		"DIBS_DIR=" + f.dir, "DIBS_ADDR=" + strings.TrimPrefix(f.srv.URL, "http://"),
 		"DIBS_HOST_ID=recovery-host", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
 		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(),
+		cliFixtureRootEnv + "=" + serviceFixtureRoot,
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
 	if opts.elapsed != nil {

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -21,13 +22,15 @@ func checkFinishedCLIHelperScratch(t *testing.T, base string) string {
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCatalogDoctorProcess$")
 	cmd.Env = append(os.Environ(), "TMPDIR="+base, "TEMP="+base, "TMP="+base,
 		"DIBS_TEST_CATALOG_DOCTOR_HELPER=1", "DIBS_TEST_CATALOG_REPORT_SCRATCH=1")
-	out, err := cmd.CombinedOutput()
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
+	out, err := cmd.Output()
 	ready, dir, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	if err != nil || ready != "READY" || !ok || filepath.Dir(dir) != base {
-		t.Fatalf("fixture did not exit normally: %v, output %q", err, out)
+		t.Fatalf("fixture did not exit normally: %v, stdout %q, stderr %q", err, out, diagnostic.String())
 	}
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("finished CLI helper left temporary home %s: %v", dir, err)
 	}
-	return string(out)
+	return diagnostic.String()
 }

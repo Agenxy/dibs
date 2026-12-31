@@ -19,9 +19,11 @@ import (
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
+const cliFixtureRootEnv = "DIBS_TEST_CLI_FIXTURE_ROOT"
+
 var (
 	operatorHomeForTest  = os.Getenv("HOME")
-	inheritedFixtureRoot = os.Getenv("DIBS_TEST_CLI_FIXTURE_ROOT")
+	inheritedFixtureRoot = os.Getenv(cliFixtureRootEnv)
 	defaultTestDaemon    string
 	serviceFixtureRoot   string
 	serviceFixtureSource string
@@ -38,7 +40,7 @@ func isolateCLIServiceHome(root string) {
 	readSystemServiceJob = func(string, time.Duration) ([]byte, error) { return nil, errAppServiceNotLoaded }
 	serviceFixtureRoot = root
 	serviceFixtureSource, _ = os.Getwd()
-	if err := os.Setenv("DIBS_TEST_CLI_FIXTURE_ROOT", root); err != nil {
+	if err := os.Setenv(cliFixtureRootEnv, root); err != nil {
 		panic(err)
 	}
 	executeAppServiceCommand = func(cmd *exec.Cmd) ([]byte, error) {
