@@ -65,7 +65,16 @@ func TestInheritedWriteACLDoesNotBecomePrivateByModeAlone(t *testing.T) {
 }
 
 func TestDenyOnlyACLRemainsAValidPrivateProfile(t *testing.T) {
-	dir := privateDir(t)
+	var dir string
+	t.Cleanup(func() {
+		if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+			t.Errorf("temporary profile still exists after cleanup: %v", err)
+			// Preserve the RED assertion without leaving its fixture behind.
+			_ = exec.Command("/bin/chmod", "-N", dir).Run()
+			_ = os.RemoveAll(dir)
+		}
+	})
+	dir = privateDir(t)
 	if out, err := exec.Command("/bin/chmod", "+a", "everyone deny delete", dir).CombinedOutput(); err != nil {
 		t.Fatalf("setup: benign deny ACL: %v %s", err, out)
 	}
