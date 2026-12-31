@@ -61,3 +61,40 @@ func TestUntrustedJoinStartupKeepsTheProvisionedCertificate(t *testing.T) {
 		t.Fatal("a half-installed certificate did not fail loudly")
 	}
 }
+
+func TestJoinedRenewalUsesItsProvenTimeForTheNewLeaf(t *testing.T) {
+	dir := t.TempDir()
+	issue := func() (string, string, error) {
+		return ensureBoardLeaf(dir, boardconfig.JoinCertFile, boardconfig.JoinKeyFile, []string{boardconfig.JoinTLSName})
+	}
+	file, key, err := issue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := loadPrivateTLSKeyPair(file, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := parseCert(t, file)
+	proven := old.NotAfter.Add(-time.Hour)
+	r := newManagedRenewal(pair, issue)
+	r.clock = func() (time.Time, bool) { return proven, true }
+	renewed, err := r.get(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(renewed.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !leaf.NotAfter.Equal(proven.Add(leafLifetime)) || !leaf.NotBefore.Equal(proven.Add(-time.Hour)) {
+		t.Fatalf("renewal issued from the raw clock: validity %s to %s, proven time %s", leaf.NotBefore, leaf.NotAfter, proven)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(parseCert(t, filepath.Join(dir, "tls-ca.pem")))
+	if _, err := leaf.Verify(x509.VerifyOptions{
+		Roots: roots, DNSName: boardconfig.JoinTLSName, CurrentTime: proven,
+	}); err != nil {
+		t.Fatalf("the synchronized client cannot verify the renewed leaf: %v", err)
+	}
+}
