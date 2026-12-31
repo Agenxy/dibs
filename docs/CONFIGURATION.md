@@ -859,6 +859,30 @@ keeps a week until it next restarts.
 An older `dibd` cannot read a compacted ledger and refuses to start rather
 than open a partial board.
 
+## `[clock]`: whether a Linux server may trust its own date
+
+```toml
+[clock]
+trust = "kernel"   # the default; or "system"
+```
+
+| Key | Default | What it decides |
+|---|---|---|
+| `trust` | `"kernel"` | Whose word counts for the date: the kernel's synchronization flag, or `"system"` for yours. |
+
+A small server without a battery-backed clock can start with a date from
+weeks ago. On Linux, `dibd` therefore uses the system date only once the
+kernel reports it as synchronized. Until then, timestamps and expiry count
+from the newest record on the board, and invitations saved by an earlier
+start are refused. Mail still expires, only later, and backups still run.
+
+Some machines keep the right time without ever reporting it: chrony without
+`rtcsync`, WSL, and guests that take their time from the host. There, set
+`trust = "system"` and restart. Setting it on a machine whose date can be
+wrong lets a wrong date expire mail or revive an expired invitation.
+
+`dibs doctor` says when this limit applies. macOS ignores the setting.
+
 ## `[limits]`: coordination timings
 
 | Key | Default | What it decides |
