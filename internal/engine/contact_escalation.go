@@ -263,7 +263,7 @@ func (e *Engine) deliverContactNotice(n HumanNotice) {
 	e.setContactIssued(n.Serial, true)
 	d, ask := e.routeHumanNotice(n)
 	if d.Route == "relay" {
-		e.remindColdClaudeOnContact()
+		e.offerColdClaudeOnContact()
 		return
 	}
 	if d.Route == "none" {
@@ -272,16 +272,16 @@ func (e *Engine) deliverContactNotice(n HumanNotice) {
 		slog.Warn("contact alert remains outstanding: no human notification route", "contact", n.Serial)
 		return
 	}
-	e.remindColdClaudeOnContact()
+	e.offerColdClaudeOnContact()
 	e.askHumanDesktop(n, ask)
 }
 
 // Ordinary contacts can also be the person's next delivery. They run off the
-// writer, while recording the grouped reminder must run on it.
-func (e *Engine) remindColdClaudeOnContact() {
+// writer, while offering a pending grouped alert must run on it.
+func (e *Engine) offerColdClaudeOnContact() {
 	if e.wakeContext != nil {
 		_, _ = e.query(e.deliveryContext(), func() core.Result {
-			e.postColdClaudeContact(true)
+			e.postColdClaudeContact()
 			return nil
 		})
 	}

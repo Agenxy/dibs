@@ -118,6 +118,13 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 			Outcome: core.CodexTurnError, Failures: 1,
 		},
 	}, t0.Add(11*time.Second))
+	apply(t, st, led, &core.Op{
+		Kind: core.OpClaudeColdObserved, ColdClaudeSince: t0, ContactOnce: true,
+		ColdClaudeSeats: []core.ClaudeColdSeat{{
+			Agent: "terminal-worker", CreatedSerial: st.Agents["terminal-worker"].CreatedSerial,
+			Session: codexThread, AppSession: "local_wire-fixture",
+		}},
+	}, t0.Add(12*time.Second))
 	_ = led.Close()
 
 	raw, err := os.ReadFile(path)
@@ -131,6 +138,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
+		"contact_once": true,
 		// Future puts record capacity/eviction; absent retains the legacy fold.
 		"blob_admission":   true,
 		"retention_inputs": true,
@@ -531,7 +539,12 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preSharedRecoveryOp := map[string]bool{}
 	preExpiryCutoffOp := map[string]bool{}
 	preContactBindingOp := map[string]bool{}
+	preContactOnceOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "contact_once" {
+			continue
+		}
+		preContactOnceOp[key] = true
 		if key == "contact_binding" {
 			continue
 		}
@@ -613,6 +626,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	if got := fingerprint(legacyOp); got != "sha256:845743f6f7577be1" {
 		t.Fatalf("non-service op tags changed: %s", got)
 	}
+	if got := fingerprint(preContactOnceOp); got != "sha256:e18bdebb1bb730c0" {
+		t.Fatalf("existing op tags changed with once-only contacts: %s", got)
+	}
 	if got := fingerprint(wantOp); got != frozenOpFingerprint {
 		t.Errorf("the frozen op-field list changed.\n"+
 			"  got  %s\n  want %s\n\n"+
@@ -665,7 +681,7 @@ const (
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
 	// Fold inputs add one more; the complete #908 vocabulary stays independent.
-	frozenOpFingerprint                = "sha256:e18bdebb1bb730c0"
+	frozenOpFingerprint                = "sha256:e93aff19f912837b"
 	frozenPreHumanBindingOpFingerprint = "sha256:9485ed0a6816ec3c"
 	frozenEnvelopeFingerprint          = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the

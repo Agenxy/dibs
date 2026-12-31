@@ -11,8 +11,7 @@ const OpAntigravityApprovalContact = "antigravity_approval_contact"
 // OpAntigravityApprovalCleared records a positive observation of changed work.
 const OpAntigravityApprovalCleared = "antigravity_approval_cleared"
 
-// AntigravityApprovalReminder lets a days-old blocker surface once per day
-// when new evidence confirms it is still waiting.
+// AntigravityApprovalReminder belongs to the historical approval-contact fold.
 const AntigravityApprovalReminder = 24 * time.Hour
 
 // AntigravityApproval identifies the step for this contact episode. The
@@ -22,6 +21,14 @@ type AntigravityApproval struct {
 	Conversation string    `json:"conversation"`
 	Step         uint64    `json:"step"`
 	ClearedAt    time.Time `json:"cleared_at,omitzero"`
+}
+
+// AntigravityApprovalAlert retains the last observed step for this binding
+// after the contact's independently retained details have been pruned.
+type AntigravityApprovalAlert struct {
+	BindingSerial uint64
+	Step          uint64
+	ContactSerial uint64
 }
 
 // LatestAntigravityApproval returns the latest approval episode for this
@@ -66,17 +73,27 @@ func (s *State) applyAntigravityApprovalContact(op *Op, now time.Time) (Result, 
 		return nil, nil, errf("E_NO_MESSAGE", "inspect the original unread mail", "message %d is gone", op.MsgSerial)
 	}
 	c := s.LatestAntigravityApproval(m.To, op.SessionID)
-	if sameApprovalWindow(c, op.AntigravityStep, now) {
+	if op.ContactOnce {
+		l := s.Agents[m.To]
+		previous := l.AntigravityApprovalAlert
+		if previous == nil && c != nil && c.Serial > l.AntigravityBindingSerial && c.Approval.Step == op.AntigravityStep {
+			// Carry forward the existing step when the older receipt survives.
+			previous = &AntigravityApprovalAlert{l.AntigravityBindingSerial, c.Approval.Step, c.Serial}
+		}
+		if previous != nil && previous.BindingSerial == l.AntigravityBindingSerial && previous.Step == op.AntigravityStep {
+			c = s.Contacts[previous.ContactSerial]
+			if c == nil || m.ContactEscalatedAt == c.Serial || !c.ResolvedAt.IsZero() && c.NotifiedAt.IsZero() {
+				return Result{"ok": true, "contact_serial": previous.ContactSerial, "deduplicated": true}, nil, nil
+			}
+			l.AntigravityApprovalAlert = previous
+			return s.joinAntigravityApproval(c, m, now)
+		}
+		l.AntigravityApprovalAlert = &AntigravityApprovalAlert{l.AntigravityBindingSerial, op.AntigravityStep, s.Serial + 1}
+	} else if sameApprovalWindow(c, op.AntigravityStep, now) {
 		if m.ContactEscalatedAt == c.Serial {
 			return Result{"ok": true, "contact_serial": c.Serial, "deduplicated": true}, nil, nil
 		}
-		if !c.ResolvedAt.IsZero() {
-			// Previous sources were read. Keep the posting receipt but show
-			// the new unread cohort beginning with this message.
-			c.ResolvedAt = time.Time{}
-			c.Count, c.OldestSerial, c.HighWater = 0, m.Serial, m.Serial
-		}
-		return s.extendContact(c, m, now)
+		return s.joinAntigravityApproval(c, m, now)
 	}
 	newContact := &ContactEscalation{
 		Reason: ContactAntigravityApproval, Serial: s.Serial + 1, Recipient: m.To,
@@ -84,6 +101,15 @@ func (s *State) applyAntigravityApprovalContact(op *Op, now time.Time) (Result, 
 		Approval: &AntigravityApproval{Conversation: op.SessionID, Step: op.AntigravityStep},
 	}
 	return s.recordNewContact(newContact, m, c, now)
+}
+
+func (s *State) joinAntigravityApproval(c *ContactEscalation, m *Message, now time.Time) (Result, []Event, error) {
+	if !c.ResolvedAt.IsZero() {
+		// The earlier cohort was read. Keep the posting receipt.
+		c.ResolvedAt = time.Time{}
+		c.Count, c.OldestSerial, c.HighWater = 0, m.Serial, m.Serial
+	}
+	return s.extendContact(c, m, now)
 }
 
 func sameApprovalWindow(c *ContactEscalation, step uint64, now time.Time) bool {

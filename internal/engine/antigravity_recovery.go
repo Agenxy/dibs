@@ -212,6 +212,7 @@ func (e *Engine) escalateAntigravityContact(
 	switch {
 	case observed.State == antigravity.ConversationApproval:
 		op.Kind, op.SessionID, op.AntigravityStep = core.OpAntigravityApprovalContact, session, observed.ApprovalStep
+		op.ContactOnce = true
 	case m.ContactEscalatedAt != 0:
 		return
 	case observed.State == antigravity.ConversationUnavailable:

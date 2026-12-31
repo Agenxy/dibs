@@ -167,6 +167,14 @@ func (s *State) admit(op *Op, capacityPending bool) error {
 }
 
 func (s *State) admitContact(op *Op) error {
+	if op.ContactOnce {
+		switch op.Kind {
+		case OpClaudeColdObserved, OpClaudeColdNotified, OpAntigravityApprovalContact, OpClaudeRelayNotified:
+		default:
+			return errf("E_BAD_CONTACT", "use the once-only policy on a specialized contact",
+				"invalid once-only contact carrier")
+		}
+	}
 	if op.ContactBinding != nil &&
 		(op.ContactMailboxFull || op.Kind != OpContactEscalate && op.Kind != OpContactDiagnosed) {
 		return errf("E_BAD_CONTACT", "record a binding only for a delivery-unconfirmed contact",

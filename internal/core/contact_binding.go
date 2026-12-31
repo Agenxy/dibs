@@ -34,7 +34,12 @@ func (h *ContactAlertHistory) AlertFor(binding ContactBinding, reason ContactRea
 // HasContactAlertData reports whether a snapshot needs the binding alert fence.
 func (s *State) HasContactAlertData() bool {
 	for _, agent := range s.Agents {
-		if agent != nil && agent.ContactAlerts != nil {
+		if agent != nil && (agent.ContactAlerts != nil || agent.AntigravityApprovalAlert != nil) {
+			return true
+		}
+	}
+	for _, message := range s.Messages {
+		if message.ClaudeRelayOffered {
 			return true
 		}
 	}

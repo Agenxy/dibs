@@ -119,7 +119,7 @@ func (s *State) admitClaudeRelayNotice(op *Op) error {
 }
 
 func claudeRelaySource(op *Op, m *Message) bool {
-	return m.RelayableClaudeAsk() && m.From != op.To && m.To != op.To && m.From != m.To &&
+	return m.RelayableClaudeAsk() && !m.ClaudeRelayOffered && m.From != op.To && m.To != op.To && m.From != m.To &&
 		strings.HasPrefix(op.SessionID, "local_") && len(op.SessionID) <= 70 &&
 		op.MsgType == MsgNotify && op.Body == ClaudeRelayNotice(m)
 }
@@ -128,7 +128,8 @@ func (s *State) claudeRelayBindingsMatch(op *Op, m *Message) bool {
 	target, relay := s.Agents[m.To], s.Agents[op.To]
 	return !target.Retired() && target.Agent != nil && target.Agent.Surface == "claude-desktop" &&
 		LooksLikeThreadID(op.SessionAlias) && target.SessionIsCurrent(op.SessionAlias) &&
-		s.ActiveClaudeRelay(target) == nil && !relay.Retired() && relay.Agent != nil &&
+		s.ActiveClaudeRelay(target) == nil && (target.ClaudeRelay == nil || target.ClaudeRelay.SourceSerial != m.Serial) &&
+		!relay.Retired() && relay.Agent != nil &&
 		relay.Agent.Surface == "claude-desktop" && relay.Agent.ClaudeRelay == ClaudeRelayEnabled &&
 		(op.Agent == nil || op.Agent.HostID != "" &&
 			target.Agent.HostID == op.Agent.HostID && relay.Agent.HostID == op.Agent.HostID)
@@ -150,6 +151,9 @@ func (s *State) applyClaudeRelayNotified(actor *Agent, op *Op, now time.Time) (R
 	}
 	serial := res["msg_serial"].(uint64)
 	s.Messages[serial].ClaudeRelaySession = op.SessionID
+	if op.ContactOnce {
+		source.ClaudeRelayOffered = true
+	}
 	target := s.Agents[source.To]
 	target.ClaudeRelay = &ClaudeRelayEpisode{
 		SourceSerial: source.Serial, NoticeSerial: serial, RelayAgent: op.To,

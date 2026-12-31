@@ -37,6 +37,7 @@ func (e *Engine) noteAuthenticatedContact(l *core.Agent, process harnessenv.Sess
 		return err
 	}
 	e.seen[l.ID] = now
+	e.closeColdClaudeSeat(l, now)
 	delete(e.acceptedContacts, l.ID)
 	delete(e.nativeTurnWatches, l.ID)
 	if e.contact == nil {

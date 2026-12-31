@@ -158,6 +158,7 @@ func (e *Engine) deliverToObservedClaude(
 		if !e.claudeRouteStillCurrent(l, attempt) {
 			return nil
 		}
+		e.closeColdClaudeSeat(l, time.Now())
 		e.rebindClaudeDesktop(desktop, l)
 		delete(e.appBindings, agent)
 		return core.Result{"thread": threadIDOf(l)}

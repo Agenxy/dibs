@@ -143,7 +143,7 @@ func (e *Engine) PendingForHuman(ctx context.Context) ([]HumanNotice, error) {
 			out = append(out, n)
 			plans[n.Serial] = plan
 		}
-		e.postColdClaudeContact(len(out) != 0)
+		e.postColdClaudeContact()
 		return nil
 	})
 	for i := range out {

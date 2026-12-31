@@ -12,6 +12,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the alert. Senders still see when delivery is unconfirmed and can read the
   contact receipt on their message without another wake.
 
+- New asks and newly affected Claude Desktop seats join an open grouped alert.
+  The same outage does not post another alert. An unchanged Antigravity
+  approval step no longer posts a daily reminder.
+- An opted-in Claude relay gets at most one notice for each new source
+  message, including when the target starts a turn and leaves it unread.
+
 ## [0.0.60] - 2026-12-30
 
 ### Fixed

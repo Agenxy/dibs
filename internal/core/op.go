@@ -311,6 +311,8 @@ type Op struct {
 	// The writer records the binding and the choice to open an alert
 	// (ContactSerial zero) or extend this binding's existing open alert.
 	ContactBinding *ContactBinding `json:"contact_binding,omitempty"`
+	// ContactOnce selects the binding-scoped fold for a grouped or specialized contact.
+	ContactOnce bool `json:"contact_once,omitempty"`
 	// A rendered contact-notice prefix on activity_checkpoint. Absent on old
 	// checkpoints; old folds ignore it and retain their ordinary activity effect.
 	ContactNoticeThroughSerial uint64 `json:"contact_notice_through_serial,omitempty"`

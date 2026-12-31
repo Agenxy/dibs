@@ -1781,6 +1781,20 @@ published in the board queue view, no private harness database is read, and boar
 reads add no probes. Session
 rebinding or loss of this rebuildable cache returns the view to unknown.
 
+A grouped Claude Desktop contact alerts the person and coordinator once while
+the outage is open. New asks stay in their original mailboxes and new affected
+seats can join the group. A probe returning no evidence or a group having no
+current work does not end an outage. Positive evidence that a seat was reached
+or came back closes its episode. A group opens again after the earlier outage
+ends. An opted-in relay can take a different source when the earlier episode
+closes. For new notices the source message records that it has already been
+offered to a relay, even if the relay notice has expired.
+
+An Antigravity approval alerts once for a verified binding and unchanged step.
+It retains its last step when resolved contact details age out. A different
+step or binding can alert. The writer records the new semantics under
+`contact-binding-notices/v1`; historical operations retain their original fold.
+
 A contact alert for a dated notice on the local ChatGPT queue normally requires
 a fresh queue observation of that item and a quiet thread. A bounded read-only
 app-server query rechecks both off the writer. An explicit active status or an

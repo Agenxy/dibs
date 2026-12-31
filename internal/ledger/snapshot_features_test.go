@@ -106,6 +106,14 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"scoped contact receipt after the seat is removed", func(s *core.State) {
 			s.Contacts[2] = &core.ContactEscalation{Serial: 2, Recipient: "old-seat", BindingScoped: true}
 		}, []string{core.FeatureContactBindingNotices}},
+		{"approval history after pruning the contact", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{AntigravityApprovalAlert: &core.AntigravityApprovalAlert{
+				BindingSerial: 1, Step: 12, ContactSerial: 3,
+			}}
+		}, []string{core.FeatureContactBindingNotices}},
+		{"the relay notice was pruned but the original mail remains", func(s *core.State) {
+			s.Messages[1] = &core.Message{Serial: 1, ClaudeRelayOffered: true}
+		}, []string{core.FeatureContactBindingNotices}},
 		{"hive link consent", func(s *core.State) {
 			s.BoardLinks = map[string]core.BoardLink{
 				"generation": {ID: "generation", Hive: &core.HiveBoardLink{AcceptedBy: core.HiveLinkLocalAdmin}},

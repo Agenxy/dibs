@@ -190,6 +190,7 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 		if got := readContactUpdates(t, e, ctx, "coordinator", "inbox"); strings.Contains(got, alert) {
 			t.Errorf("unchanged outage re-alerted the coordinator: %s", got)
 		}
+		assertColdContactRearmsAfterReach(t, e, ctx, feed)
 		return
 	}
 
@@ -299,5 +300,61 @@ func assertColdAskNotices(t *testing.T, e *Engine, ctx context.Context, feed <-c
 	}
 	if len(feed) != 0 {
 		t.Error("another ask repeated the grouped alert")
+	}
+}
+
+func assertColdContactRearmsAfterReach(t *testing.T, e *Engine, ctx context.Context, feed <-chan HumanNotice) {
+	t.Helper()
+	var oldSerial uint64
+	var worker core.ClaudeColdSeat
+	onLoop(t, ctx, e, func(st *core.State) {
+		c := st.ColdClaudeContact
+		oldSerial = c.Serial
+		for _, seat := range c.Seats {
+			if seat.Agent == "worker" {
+				worker = seat
+			}
+		}
+		e.applyColdClaude(nil, time.Now())
+		if st.ColdClaudeContact == nil || st.ColdClaudeContact.Serial != oldSerial {
+			t.Error("an empty probe ended the outage without observing recovery")
+		}
+	})
+	if worker.Agent == "" {
+		t.Fatal("setup: original worker binding is missing")
+	}
+	for _, token := range []string{"lead", "worker"} {
+		if _, err := e.Inbox(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onLoop(t, ctx, e, func(st *core.State) {
+		if st.ColdClaudeContact != nil {
+			t.Error("positive contact did not end both outages")
+		}
+		// Keep the latest work in the worker's mailbox and record a later
+		// cold observation of the same binding.
+		if _, err := e.applyAndLedger(&core.Op{
+			Kind: core.OpSendMessage, Token: "sender", To: "worker", MsgType: core.MsgRequest,
+			Body: "new work after confirmed recovery",
+		}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		e.applyColdClaude([]claudeColdCandidate{{ClaudeColdSeat: worker, checkedAt: now}}, now)
+		if c := st.ColdClaudeContact; c == nil || c.Serial == oldSerial {
+			t.Errorf("new outage did not get its own alert: %+v", c)
+		}
+	})
+	select {
+	case n := <-feed:
+		if !strings.Contains(n.Body, "1 Claude Desktop seats cold") {
+			t.Errorf("wrong new outage alert: %q", n.Body)
+		}
+	default:
+		t.Error("new outage did not alert the person")
+	}
+	if got := readContactUpdates(t, e, ctx, "coordinator", "inbox"); !strings.Contains(got, "Claude Desktop contact alert") {
+		t.Errorf("new outage did not alert the coordinator: %s", got)
 	}
 }
