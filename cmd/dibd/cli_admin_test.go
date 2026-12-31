@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -99,14 +100,14 @@ func (f cliAdminTCPFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f.rt.RoundTrip(copy)
 }
 
-func cliAdminRequest(t *testing.T, client *http.Client, method, route, secret, token string, want int) *http.Response {
+func cliAdminRequest(t *testing.T, client *http.Client, method, route, secret, token string, want int) {
 	t.Helper()
-	return cliAdminFixtureRequest(t, client, method, route, secret, token, `{"action":"list"}`, false, want)
+	cliAdminFixtureRequest(t, client, method, route, secret, token, `{"action":"list"}`, false, want)
 }
 
 func cliAdminFixtureRequest(
 	t *testing.T, client *http.Client, method, route, secret, token, body string, stepUp bool, want int,
-) *http.Response {
+) []byte {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, "http://127.0.0.1:4777"+route, strings.NewReader(body))
 	if err != nil {
@@ -123,18 +124,22 @@ func cliAdminFixtureRequest(
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != want {
 		t.Fatalf("%s %s returned %s, want %d", method, route, resp.Status, want)
 	}
-	return resp
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("%s %s response body: %v", method, route, err)
+	}
+	return raw
 }
 
 func openFixtureCLIAdmin(t *testing.T, client *http.Client) string {
 	t.Helper()
-	resp := cliAdminRequest(t, client, "POST", cliadmin.Path, "fixture-secret", "", http.StatusOK) //nolint:bodyclose // closed by helper
+	raw := cliAdminFixtureRequest(t, client, "POST", cliadmin.Path, "fixture-secret", "", `{"action":"list"}`, false, http.StatusOK)
 	var grant cliadmin.Grant
-	if err := json.NewDecoder(resp.Body).Decode(&grant); err != nil || !grant.Mocked || !cliadmin.ValidToken(grant.Token) {
+	if err := json.Unmarshal(raw, &grant); err != nil || !grant.Mocked || !cliadmin.ValidToken(grant.Token) {
 		t.Fatalf("could not open a valid mocked CLI session: %v", err)
 	}
 	return grant.Token
