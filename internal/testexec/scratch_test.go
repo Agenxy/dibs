@@ -48,3 +48,26 @@ func TestScratchReclaimsOnlyOldRealTestParents(t *testing.T) {
 		}
 	}
 }
+
+func TestInScratchRecognizesOnlyTestParents(t *testing.T) {
+	handed := ScratchDir(t, ShortTempBase(), "in-")
+	if filepath.Dir(filepath.Dir(handed)) == filepath.Clean(ShortTempBase()) && !InScratch(handed) {
+		t.Fatalf("a fixture handed to a helper was not recognized: %s", handed)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{ShortTempBase(), home, filepath.Join(handed, "missing"), ""} {
+		if InScratch(path) {
+			t.Errorf("%q was taken for a test fixture", path)
+		}
+	}
+	for name, want := range map[string]bool{
+		scratchPrefix + "123": true, scratchPrefix: false, scratchPrefix + "12x": false, "123": false, ".": false,
+	} {
+		if got := isScratchName(name); got != want {
+			t.Errorf("isScratchName(%q) = %t, want %t", name, got, want)
+		}
+	}
+}

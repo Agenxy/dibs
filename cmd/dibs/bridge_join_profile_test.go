@@ -66,7 +66,6 @@ func TestRunningStdioBridgeFollowsJoinedProfileInPlace(t *testing.T) {
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "USERPROFILE=" + dir,
 		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"),
-		cliFixtureRootEnv + "=" + serviceFixtureRoot,
 		"DIBS_DIR=" + dir, "DIBS_NOTIFY=off", "DIBS_TEST_IDENTITY_RECOVERY_BRIDGE=1",
 		"DIBS_ADDR=" + local.URL, clientTransportEnv + "=local",
 	}

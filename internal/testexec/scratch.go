@@ -40,6 +40,35 @@ func ShortTempBase() string {
 	return os.TempDir()
 }
 
+// InScratch reports whether path is inside a test process's parent under the
+// short base. A re-executed helper is a separate process with its own parent,
+// so this recognizes the fixtures it was handed by where they are.
+func InScratch(path string) bool {
+	base, err := filepath.EvalSymlinks(ShortTempBase())
+	if err != nil {
+		return false
+	}
+	canonical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(base, canonical)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	parent, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	return isScratchName(parent)
+}
+
+func isScratchName(name string) bool {
+	suffix, matches := strings.CutPrefix(name, scratchPrefix)
+	if !matches {
+		return false
+	}
+	_, err := strconv.ParseUint(suffix, 10, 32)
+	return err == nil
+}
+
 // NewScratch makes a parent and first reclaims same-user test parents that
 // have been untouched for more than a day. It never follows a symlink.
 func NewScratch(base string) (*Scratch, error) {
@@ -63,11 +92,7 @@ func reapScratch(root *os.Root, cutoff time.Time) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		suffix, matches := strings.CutPrefix(name, scratchPrefix)
-		if !matches || !entry.IsDir() {
-			continue
-		}
-		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
+		if !isScratchName(name) || !entry.IsDir() {
 			continue
 		}
 		path := filepath.Join(root.Name(), name)
