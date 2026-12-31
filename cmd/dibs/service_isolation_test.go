@@ -19,8 +19,10 @@ import (
 	"github.com/agenxy/dibs/internal/testexec"
 )
 
-const cliFixtureRootEnv = "DIBS_TEST_CLI_FIXTURE_ROOT"
-const cliScratchBaseEnv = "DIBS_TEST_CLI_SCRATCH_BASE"
+const (
+	cliFixtureRootEnv = "DIBS_TEST_CLI_FIXTURE_ROOT"
+	cliScratchBaseEnv = "DIBS_TEST_CLI_SCRATCH_BASE"
+)
 
 var (
 	operatorHomeForTest  = os.Getenv("HOME")
