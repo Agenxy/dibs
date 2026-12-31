@@ -107,6 +107,34 @@ func TestBoardClockTrustGainSwitchesTimestampButPreservesResponseWindow(t *testi
 	}
 }
 
+func TestBoardClockWithoutSyncExpiresOnlyAfterObservedUptime(t *testing.T) {
+	e, _, last, serial := clockReplayFixture(t)
+	e.SetClockTrust(func() bool { return false })
+	e.boot(last.Add(-42 * time.Minute))
+	e.sweep(last.AddDate(0, 0, 7))
+	if msg := e.state.Messages[serial]; msg == nil || msg.State != core.MsgStatePending {
+		t.Fatal("an untrusted wall jump advanced mail expiry")
+	}
+	e.clock.observedAt = e.clock.observedAt.Add(-12 * time.Minute)
+	e.sweep(last.AddDate(0, 0, 7))
+	if msg := e.state.Messages[serial]; msg != nil && msg.State == core.MsgStatePending {
+		t.Fatal("the question did not expire after twelve minutes of observed uptime, including suspend")
+	}
+}
+
+func TestBoardClockKeepsTrustWhenKernelFlagDrops(t *testing.T) {
+	e, _, last, serial := clockReplayFixture(t)
+	trusted := true
+	e.SetClockTrust(func() bool { return trusted })
+	e.boot(last)
+	trusted = false
+	offline := last.Add(10 * time.Hour)
+	e.sweep(offline)
+	if msg := e.state.Messages[serial]; msg != nil && msg.State == core.MsgStatePending {
+		t.Fatal("loss of the kernel flag stopped already trusted expiry")
+	}
+}
+
 func TestBoardClockUntrustedFutureBootDoesNotAdvanceDurableTime(t *testing.T) {
 	e, _, last, serial := clockReplayFixture(t)
 	trusted := false

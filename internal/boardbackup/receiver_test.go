@@ -139,6 +139,40 @@ func backupAddRequest(storage, payload string) receiverRequest {
 	return receiverRequest{Action: "add", Storage: storage, Receipt: &receipt}
 }
 
+func TestBackupReceiverStoresAndSeparatesWrongDateArchives(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "receiver")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const storage = "test-storage"
+	day := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+	add := func(at time.Time, payload string) StoredArchive {
+		t.Helper()
+		var in, out bytes.Buffer
+		if err := json.NewEncoder(&in).Encode(backupAddRequest(storage, payload)); err != nil {
+			t.Fatal(err)
+		}
+		in.WriteString(payload)
+		if err := receive(t.Context(), dir, 1, storage, at, &in, &out); err != nil {
+			t.Fatalf("backup was refused for its date: %v", err)
+		}
+		var reply receiverReply
+		if err := json.NewDecoder(&out).Decode(&reply); err != nil || reply.Stored == nil {
+			t.Fatalf("backup was not stored: %+v, %v", reply, err)
+		}
+		return *reply.Stored
+	}
+	datestamped := add(day, "normal backup")
+	undated := add(day.AddDate(-12, 0, 0), "receiver time moved back")
+	if undated.Day != "" {
+		t.Fatalf("unconfirmed date published as chronological: %+v", undated)
+	}
+	archives, err := listArchives(dir)
+	if err != nil || len(archives) != 2 || archives[0] != undated || archives[1] != datestamped {
+		t.Fatalf("unconfirmed copy overwrote or outranked the dated copy: %+v, %v", archives, err)
+	}
+}
+
 func TestBackupReceiverRejectsAChangedAlreadyPublishedArchive(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "receiver")
