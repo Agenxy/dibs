@@ -451,6 +451,7 @@ var snapshotFeatures = []snapshotFeature{
 			"core.Agent.ContactAlerts", "core.ContactAlertHistory.Binding", "core.ContactAlertHistory.Alerts",
 			"core.ContactBinding.HostID", "core.ContactBinding.Session", "core.ContactBinding.Thread",
 			"core.ContactBinding.Harness", "core.ContactBinding.Surface",
+			"core.ContactEscalation.BindingScoped",
 		},
 		present: (*core.State).HasContactAlertData,
 	},

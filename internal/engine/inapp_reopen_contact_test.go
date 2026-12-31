@@ -133,10 +133,10 @@ func TestClosedClaudeHighPriorityPostsContactWithoutOpening(t *testing.T) {
 			contact["state"] != "posted" || contact["msg_serial"] != serial {
 			t.Errorf("wake diagnosis omitted the contact receipt: %v / %v", diag, err)
 		}
-		inbox, err := f.e.Inbox(f.ctx, f.sender)
-		raw, _ := json.Marshal(inbox)
-		if err != nil || !strings.Contains(string(raw), "was posted for the person") || !strings.Contains(string(raw), link) {
-			t.Errorf("sender never received the posted contact alert and link: %v / %v", inbox, err)
+		read, err := f.e.ReadMail(f.ctx, f.sender, serial, true)
+		receipt, _ := read["contact_receipt"].(core.Result)
+		if err != nil || receipt["state"] != "posted" || !strings.Contains(fmt.Sprint(receipt["open_hint"]), link) {
+			t.Errorf("sender's message lacked the posted contact receipt and link: %v / %v", receipt, err)
 		}
 	})
 }
@@ -406,11 +406,10 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 		default:
 			t.Error("new ask discovered cold got no new contact for the person")
 		}
-		inbox, err := f.e.Inbox(f.ctx, f.sender)
-		raw, _ := json.Marshal(inbox)
-		if err != nil || !strings.Contains(string(raw), fmt.Sprintf("Message #%d to lead.", next)) ||
-			!strings.Contains(string(raw), "was posted for the person") {
-			t.Errorf("missing new sender contact evidence: %v", err)
+		read, err := f.e.ReadMail(f.ctx, f.sender, next, true)
+		receipt, _ := read["contact_receipt"].(core.Result)
+		if err != nil || receipt["state"] != "posted" {
+			t.Errorf("missing new sender contact receipt on the message: %v (%v)", receipt, err)
 		}
 		later := send("lead")
 		synctest.Sleep(time.Second)

@@ -379,6 +379,9 @@ func (e *Engine) contactPostingState(c *core.ContactEscalation) string {
 }
 
 func (e *Engine) notifyClaudeContactSenders(c *core.ContactEscalation, now time.Time) {
+	if c.BindingScoped {
+		return // read_mail projects posting evidence for scoped contact receipts
+	}
 	l := e.state.Agents[c.Recipient]
 	if l == nil || surfaceOf(l) != harnessenv.ClaudeDesktop || c.Reason != core.ContactClaudeUnavailable {
 		return

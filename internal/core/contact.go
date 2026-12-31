@@ -65,6 +65,8 @@ type ContactEscalation struct {
 	// Approval metadata stays in the fold and snapshot.
 	Approval *AntigravityApproval `json:"-"`
 	Quota    *AntigravityQuota    `json:"-"`
+
+	BindingScoped bool `json:"-"` // sender receipts are projected from the source message
 }
 
 // OpenVouchedParent resolves the parent that proved this child's lineage.

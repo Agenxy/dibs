@@ -9,7 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Send one delivery-unconfirmed alert to the person and coordinator per seat
   binding and reason. Reading the mail or restarting the board does not re-arm
-  the alert. Senders still see when delivery is unconfirmed.
+  the alert. Senders still see when delivery is unconfirmed and can read the
+  contact receipt on their message without another wake.
 
 ## [0.0.60] - 2026-12-30
 

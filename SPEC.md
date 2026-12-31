@@ -1276,6 +1276,8 @@ binding and reason. New unread mail can join the open alert. If the alert has
 closed, the same binding and reason stay quiet across reads and restarts.
 The recorded binding decision survives ordinary alert pruning. Historic
 contact operations still replay with their original time-window rules.
+The sender can inspect a scoped alert's posting receipt with `read_mail` on
+their message. Posting the alert does not wake the sender or block Stop.
 Ordinary FYI `notify` never escalates; high/urgent notify does when unread and
 unreachable, without becoming a response obligation. The coordinator receives a metadata-only notice,
 and a human relay or local desktop gets a contact alert with a validated app

@@ -444,7 +444,7 @@ func (e *Engine) rebuildAppContactSenders() {
 
 func (e *Engine) senderContactWarningDue(l *core.Agent, m *core.Message, c *core.ContactEscalation) bool {
 	sender := e.state.Agents[m.From]
-	return c != nil && c.ResolvedAt.IsZero() && m.From != "" && m.From != l.ID && !sender.Retired() &&
+	return c != nil && !c.BindingScoped && c.ResolvedAt.IsZero() && m.From != "" && m.From != l.ID && !sender.Retired() &&
 		c.Serial > sender.ContactNoticeReadAt && e.contactSenderPending(m.From, c.Serial) &&
 		!e.senderContactWithdrawn(m.From, c.Serial)
 }

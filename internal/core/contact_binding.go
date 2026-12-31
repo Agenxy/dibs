@@ -38,6 +38,11 @@ func (s *State) HasContactAlertData() bool {
 			return true
 		}
 	}
+	for _, contact := range s.Contacts {
+		if contact.BindingScoped {
+			return true
+		}
+	}
 	return false
 }
 
@@ -72,6 +77,7 @@ func (s *State) applyBindingContact(op *Op, m *Message, reason ContactReason, no
 	c := &ContactEscalation{
 		Reason: reason, Serial: serial, Recipient: m.To, OldestSerial: m.Serial,
 		HighWater: m.Serial, Count: 1, WindowStart: now,
+		BindingScoped: true,
 	}
 	return s.recordNewContact(c, m, nil, now)
 }
