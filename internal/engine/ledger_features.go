@@ -150,9 +150,6 @@ func (e *Engine) checkSeatHoldFence(op *core.Op) {
 
 func v24Requirements(op *core.Op) []string {
 	features := agentCredentialRequirements(op)
-	if op.ContactBinding != nil {
-		features = append(features, core.FeatureContactBindingNotices)
-	}
 	if op.Recovery.UsesSharedRecoveryFence() || op.SharedRecoveryWindow != nil {
 		features = append(features, core.FeatureSharedProcessRecovery)
 	}
@@ -189,6 +186,9 @@ func v24Requirements(op *core.Op) []string {
 
 func recordedInputRequirements(op *core.Op) []string {
 	var features []string
+	if op.ContactBinding != nil {
+		features = append(features, core.FeatureContactBindingNotices)
+	}
 	if op.Retention != nil {
 		features = append(features, core.FeatureRetentionInputs)
 	}
