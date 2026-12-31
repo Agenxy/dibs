@@ -1271,8 +1271,11 @@ Sending to a dormant agent succeeds and warns about expected wake latency;
 high/urgent notify is
 still unread and Dibs has no usable wake/open route to its recipient, Dibs
 ledgers a `contact_escalated` record with recipient, oldest message serial,
-high-water serial, count, and window start. Unposted messages coalesce into one
-outstanding contact; a posted alert permits a new contact after ten minutes.
+high-water serial, count, and window start. A seat gets one alert per session
+binding and reason. New unread mail can join the open alert. If the alert has
+closed, the same binding and reason stay quiet across reads and restarts.
+The recorded binding decision survives ordinary alert pruning. Historic
+contact operations still replay with their original time-window rules.
 Ordinary FYI `notify` never escalates; high/urgent notify does when unread and
 unreachable, without becoming a response obligation. The coordinator receives a metadata-only notice,
 and a human relay or local desktop gets a contact alert with a validated app

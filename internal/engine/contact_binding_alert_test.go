@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ func TestUnwakeableBindingAlertsOnceAcrossReadAndRestart(t *testing.T) {
 	if alert == 0 {
 		t.Fatal("setup: first send must create a contact")
 	}
+	assertContactBindingReaderFence(t, e, ctx, led)
 	if err := e.ReportHumanDelivery(ctx, alert, "relay-fixture", "posted", ""); err != nil {
 		t.Fatal("setup: record first alert delivery:", err)
 	}
@@ -54,6 +56,25 @@ func TestUnwakeableBindingAlertsOnceAcrossReadAndRestart(t *testing.T) {
 	fourth := sendToCloudContactFixture(t, restarted, restartCtx, sender)
 	assertCloudContactAlerts(t, restarted, restartCtx, lead, fourth, true)
 	checkChangedContactReason(t, restarted, restartCtx, lead, sender, recipient)
+}
+
+func assertContactBindingReaderFence(t *testing.T, e *Engine, ctx context.Context, led *memLedger) {
+	t.Helper()
+	r, err := e.query(ctx, func() core.Result {
+		for _, op := range led.ops {
+			if op.ContactBinding != nil {
+				break
+			}
+			if op.Kind == core.OpRequireV24Features &&
+				slices.Contains(op.RequiredFeatures, core.FeatureContactBindingNotices) {
+				return core.Result{"fenced": true}
+			}
+		}
+		return nil
+	})
+	if err != nil || r["fenced"] != true {
+		t.Fatalf("binding-aware contact was written without its older-reader fence: %v (%v)", r, err)
+	}
 }
 
 func checkChangedContactReason(t *testing.T, e *Engine, ctx context.Context, lead, sender, recipient string) {

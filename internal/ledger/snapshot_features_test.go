@@ -97,6 +97,12 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"mailbox credential rotation", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{CredentialGeneration: 1, BridgeCredentialCustody: true}
 		}, []string{core.FeatureAgentCredentialPair}},
+		{"contact binding after historical alert pruning", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{ContactAlerts: &core.ContactAlertHistory{
+				Binding: core.ContactBinding{Session: "fixture-thread", HostID: "fixture-host"},
+				Alerts:  map[core.ContactReason]uint64{"": 2, core.ContactTurnsEnded: 3},
+			}}
+		}, []string{core.FeatureContactBindingNotices}},
 		{"hive link consent", func(s *core.State) {
 			s.BoardLinks = map[string]core.BoardLink{
 				"generation": {ID: "generation", Hive: &core.HiveBoardLink{AcceptedBy: core.HiveLinkLocalAdmin}},

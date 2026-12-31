@@ -43,17 +43,7 @@ func newReopenContactFixture(t *testing.T) reopenContactFixture {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir := filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "a", "o")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	record, err := json.Marshal(map[string]any{"sessionId": local, "cliSessionId": cli, "isArchived": false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, local+".json"), record, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeReopenContactSession(t, home, cli, local)
 	app := &fakeApp{}
 	app.install(t)
 	opened := make(chan []string, 4)
@@ -151,7 +141,7 @@ func TestClosedClaudeHighPriorityPostsContactWithoutOpening(t *testing.T) {
 	})
 }
 
-func TestClosedClaudePostsOnceWhileContactRemainsUnresolved(t *testing.T) {
+func TestClosedClaudePostsOnceForTheBindingEvenAfterRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newReopenContactFixture(t)
 		posted := make(chan humanask.Message, 4)
@@ -201,13 +191,30 @@ func TestClosedClaudePostsOnceWhileContactRemainsUnresolved(t *testing.T) {
 		third := send()
 		select {
 		case next := <-posted:
-			if next.Contact == nil || next.Contact.Message != third {
-				t.Fatalf("next outage did not identify its own request: %+v", next)
-			}
+			t.Fatalf("reading the old mail renewed the alert for the same binding: %+v", next)
 		default:
-			t.Error("a new outage after reading the old mail did not post a contact alert")
 		}
+		onLoop(t, f.ctx, f.e, func(st *core.State) {
+			if m := st.Messages[third]; !unreadContactAsk(m) || m.ContactEscalatedAt != 0 {
+				t.Errorf("quiet contact changed recipient mail: %+v", m)
+			}
+		})
 	})
+}
+
+func writeReopenContactSession(t *testing.T, home, cli, local string) {
+	t.Helper()
+	dir := filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "a", "o")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record, err := json.Marshal(map[string]any{"sessionId": local, "cliSessionId": cli, "isArchived": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, local+".json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f reopenContactFixture) do(t *testing.T, op *core.Op) core.Result {
@@ -367,6 +374,13 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 			t.Fatal("setup: existing group did not notify the person")
 		}
 		detach()
+
+		const newCLI = "6336088d-1111-4222-8333-444455558888"
+		const newApp = "local_08697f65-6786-4c61-96f8-9af1aa07b250"
+		writeReopenContactSession(t, os.Getenv("HOME"), newCLI, newApp)
+		f.do(t, &core.Op{Kind: core.OpBindSession, Token: f.recipient, SessionID: newCLI})
+		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
+		synctest.Sleep(contactActivityGrace + time.Second)
 
 		next := send("lead")
 		synctest.Sleep(time.Second)

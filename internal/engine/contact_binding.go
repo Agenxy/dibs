@@ -23,7 +23,10 @@ func contactBindingOf(l *core.Agent) core.ContactBinding {
 // opened again, even after the contact row itself ages out of the audit view.
 // A suppressed alert makes no change to its source mail.
 func (e *Engine) recordBindingContact(l *core.Agent, op *core.Op, now time.Time) (core.Result, error) {
-	if op.Kind != core.OpContactJoin || l.ContactAlerts != nil {
+	legacy := e.state.Contacts[op.ContactSerial]
+	joiningLegacy := op.Kind == core.OpContactJoin && l.ContactAlerts == nil &&
+		legacy != nil && legacy.Reason == op.ContactReason
+	if !joiningLegacy {
 		binding := contactBindingOf(l)
 		serial := l.ContactAlerts.AlertFor(binding, op.ContactReason)
 		if serial != 0 {

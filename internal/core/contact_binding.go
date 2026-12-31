@@ -23,6 +23,7 @@ type ContactAlertHistory struct {
 	Alerts  map[ContactReason]uint64
 }
 
+// AlertFor returns the recorded alert serial for this binding and reason.
 func (h *ContactAlertHistory) AlertFor(binding ContactBinding, reason ContactReason) uint64 {
 	if h == nil || h.Binding != binding {
 		return 0
@@ -46,7 +47,8 @@ func (s *State) admitBindingContact(op *Op, m *Message, recipient *Agent) error 
 		if serial == 0 {
 			return nil
 		}
-		if c := s.Contacts[serial]; c != nil && c.Recipient == m.To && c.ResolvedAt.IsZero() {
+		c := s.Contacts[serial]
+		if c != nil && c.Recipient == m.To && c.Reason == op.ContactReason && c.ResolvedAt.IsZero() {
 			return nil
 		}
 	}

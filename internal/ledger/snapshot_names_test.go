@@ -106,7 +106,9 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing just those four names restores e1a205c4585a05a8.
 	// Seat observations add Agent.SeatHold and its three fields.
 	// Removing just those four names restores 7615fe6a5bb74e19.
-	const want = "sha256:b9cf7d9ac47d7405"
+	// Binding alerts add the seat's private history and the binding fields.
+	// Removing exactly these additions restores b9cf7d9ac47d7405.
+	const want = "sha256:4dbfe51b1f98fc98"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
