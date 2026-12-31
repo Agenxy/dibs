@@ -146,6 +146,8 @@ func TestClosedClaudePostsOnceForTheBindingEvenAfterRead(t *testing.T) {
 		f := newReopenContactFixture(t)
 		posted := make(chan humanask.Message, 4)
 		f.e.SetHumanNotifier(firstContactDesktop{detailed: true, posted: posted})
+		const senderSession = "fixture-contact-sender"
+		f.do(t, &core.Op{Kind: core.OpBindSession, Token: f.sender, SessionID: senderSession})
 		send := func() uint64 {
 			r := f.do(t, &core.Op{
 				Kind: core.OpSendMessage, Token: f.sender, To: "lead",
@@ -183,6 +185,11 @@ func TestClosedClaudePostsOnceForTheBindingEvenAfterRead(t *testing.T) {
 		if err != nil || snapshot["first"] != snapshot["second"] || snapshot["count"] != 2 || snapshot["posted"] != true {
 			t.Errorf("later mail did not join the posted outage alert: %v / %v", snapshot, err)
 		}
+		stop, err := f.e.HookPoll(f.ctx, senderSession, "Stop", "", false, false)
+		if err != nil || stop["decision"] == "block" || strings.Contains(fmt.Sprint(stop), "contact alert") {
+			t.Errorf("the sender's contact receipt interrupted Stop: %v (%v)", stop, err)
+		}
+		assertSenderContactReceipt(t, f.e, f.ctx, f.sender, second, snapshot["first"].(uint64))
 		if _, err := f.e.Inbox(f.ctx, f.recipient); err != nil {
 			t.Fatal(err)
 		}

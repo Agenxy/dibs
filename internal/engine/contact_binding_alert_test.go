@@ -39,6 +39,9 @@ func TestUnwakeableBindingAlertsOnceAcrossReadAndRestart(t *testing.T) {
 	if err := e.ReportHumanDelivery(ctx, alert, "relay-fixture", "posted", ""); err != nil {
 		t.Fatal("setup: record first alert delivery:", err)
 	}
+	joined := sendToCloudContactFixture(t, e, ctx, sender)
+	assertCloudContactAlerts(t, e, ctx, lead, joined, false)
+	assertSenderContactReceipt(t, e, ctx, sender, joined, alert)
 	readCloudContactFixture(t, e, ctx, recipient, alert)
 
 	second := sendToCloudContactFixture(t, e, ctx, sender)
@@ -56,6 +59,15 @@ func TestUnwakeableBindingAlertsOnceAcrossReadAndRestart(t *testing.T) {
 	fourth := sendToCloudContactFixture(t, restarted, restartCtx, sender)
 	assertCloudContactAlerts(t, restarted, restartCtx, lead, fourth, true)
 	checkChangedContactReason(t, restarted, restartCtx, lead, sender, recipient)
+}
+
+func assertSenderContactReceipt(t *testing.T, e *Engine, ctx context.Context, sender string, mail, contact uint64) {
+	t.Helper()
+	read, err := e.ReadMail(ctx, sender, mail, true)
+	receipt, _ := read["contact_receipt"].(core.Result)
+	if err != nil || receipt["contact_serial"] != contact || receipt["state"] != "posted" {
+		t.Fatalf("sender's own mail did not have its single posting receipt: %v (%v)", receipt, err)
+	}
 }
 
 func assertContactBindingReaderFence(t *testing.T, e *Engine, ctx context.Context, led *memLedger) {
