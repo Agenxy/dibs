@@ -171,7 +171,8 @@ func readEntries(file string) (map[string]Entry, error) {
 			return nil, errors.New("invites.json must be an object, not null; restore its backup")
 		}
 		for name, e := range entries {
-			if !ValidName(name) || e.Name != name || len(e.Digest) != 64 || e.Expires.IsZero() || e.IssuedBy == "" || (e.ProcessOnly && !e.Revoked) {
+			if !ValidName(name) || e.Name != name || len(e.Digest) != 64 ||
+				e.Expires.IsZero() || e.IssuedBy == "" || (e.ProcessOnly && !e.Revoked) {
 				return nil, errors.New("invites.json contains an invalid entry; restore its backup")
 			}
 		}
@@ -248,7 +249,9 @@ func ownsEntry(e Entry, issuer Issuance) bool {
 	return issuer.Human || (e.IssuedBy == issuer.By && e.IssuerCreated == issuer.Created)
 }
 
-func (s Store) admitMint(entries map[string]Entry, old Entry, exists bool, issuer Issuance, now time.Time, known bool) error {
+func (s Store) admitMint(
+	entries map[string]Entry, old Entry, exists bool, issuer Issuance, now time.Time, known bool,
+) error {
 	if exists && !ownsEntry(old, issuer) {
 		return policyError("that invite belongs to another issuer; the human may revoke or replace it")
 	}

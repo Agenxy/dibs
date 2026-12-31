@@ -188,8 +188,14 @@ func (s *Service) mint(ctx context.Context, issuer Issuance, coordinator bool,
 	if provisioning != nil {
 		config["bridge_provisioning"] = *provisioning
 	}
+	return inviteMintResult(entry, key, nonce, ttl, info, config), nil
+}
+
+func inviteMintResult(
+	entry Entry, key, nonce string, ttl time.Duration, info EndpointInfo, config map[string]any,
+) core.Result {
 	result := core.Result{
-		"name": name, "key": key, "url": info.URL, "issued_by": issuer.By,
+		"name": entry.Name, "key": key, "url": info.URL, "issued_by": entry.IssuedBy,
 		"config": config,
 	}
 	if entry.ProcessOnly {
@@ -201,7 +207,7 @@ func (s *Service) mint(ctx context.Context, issuer Issuance, coordinator bool,
 	if nonce != "" {
 		result["recovery_nonce"] = nonce
 	}
-	return result, nil
+	return result
 }
 
 func (s *Service) exportRecoveryNonce(name string, export bool) (string, error) {

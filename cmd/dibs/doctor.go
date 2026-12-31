@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -27,7 +26,6 @@ import (
 
 	"github.com/agenxy/dibs/internal/appfirewall"
 	"github.com/agenxy/dibs/internal/boardconfig"
-	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/harnessenv"
 	"github.com/agenxy/dibs/internal/humanauth"
 	"github.com/agenxy/dibs/internal/liveness"
@@ -164,22 +162,6 @@ func (d *diagnosis) prose(line string) {
 	if !d.json {
 		fmt.Println(line)
 	}
-}
-
-func (d *diagnosis) checkBoardClock(dir string) {
-	cfg, err := checkedBoardConfig(dir)
-	if clocktrust.Trusted() || (err == nil && cfg.Clock.TrustsSystem()) {
-		return
-	}
-	what := "if the board has not observed UTC synchronization since boot, timestamps advance from its last record and saved invites are refused"
-	if err == nil && cfg.Join.Addr != "" {
-		_, certErr := os.Lstat(filepath.Join(dir, boardconfig.JoinCertFile))
-		_, keyErr := os.Lstat(filepath.Join(dir, boardconfig.JoinKeyFile))
-		if errors.Is(certErr, os.ErrNotExist) && errors.Is(keyErr, os.ErrNotExist) {
-			what += "; an unprovisioned joined listener waits for trusted UTC"
-		}
-	}
-	d.warn(what, "inspect with `timedatectl status`; set [clock] trust = \"system\" in dibs.toml and restart only if this host keeps accurate UTC")
 }
 
 func (d *diagnosis) runUserLocal(dir string, verbose bool) error {
