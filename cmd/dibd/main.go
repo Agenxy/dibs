@@ -663,7 +663,8 @@ func run() error {
 	}
 	mcpSrv := mcp.New(eng)
 	files := transfer.New(ctx, eng, bs, *dir)
-	files.SetInviteClock(eng.AccessTime)
+	inviteStore := invites.NewDaemonStore(*dir, eng.AccessTime)
+	files.SetInviteStore(inviteStore)
 	mcpSrv.SetTransfers(files, "")
 	mcpSrv.SetTaskKey(secret) // task ids survive a restart; see mcp/tasks.go
 	inviteService := &invites.Service{
@@ -779,7 +780,7 @@ func run() error {
 		}
 		tlsPair = []tls.Certificate{cert}
 	}
-	publicFailure, closePublic, err := startPublic(ctx, publicCfg, *dir, eng, secret, stop, files)
+	publicFailure, closePublic, err := startPublic(ctx, publicCfg, *dir, eng, secret, stop, files, inviteStore)
 	if err != nil {
 		_ = ln.Close()
 		return err

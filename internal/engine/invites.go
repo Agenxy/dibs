@@ -15,6 +15,7 @@ import (
 // ingress checks restrict NEW calls, not the fold of accepted history.
 type Invitation struct {
 	Expires              time.Time
+	CheckProcessLease    func() error
 	Name, AgentID, Token string
 	IssuedBy             string
 	IssuerCreated        uint64
@@ -75,7 +76,7 @@ func (e *Engine) admitInvitation(i *Invitation, op *core.Op) error {
 	if i == nil {
 		return nil
 	}
-	if !e.invitationAgeAllows(i.Expires) {
+	if !e.invitationAgeAllows(i) {
 		return inviteRefusal("the invitation expired or its age is unconfirmed")
 	}
 	if !e.inviteIssuerCurrent(i.IssuedBy, i.IssuerCreated, i.IssuerClosed) {
@@ -102,12 +103,15 @@ func (e *Engine) admitInvitation(i *Invitation, op *core.Op) error {
 	return nil
 }
 
-func (e *Engine) invitationAgeAllows(expires time.Time) bool {
-	if expires.IsZero() {
+func (e *Engine) invitationAgeAllows(i *Invitation) bool {
+	if i.CheckProcessLease != nil {
+		return i.CheckProcessLease() == nil
+	}
+	if i.Expires.IsZero() {
 		return true
 	}
 	now, known := e.AccessTime()
-	return known && now.Before(expires)
+	return known && now.Before(i.Expires)
 }
 
 // InviteIssuer is the authenticated issuer's current, ledger-derived identity.

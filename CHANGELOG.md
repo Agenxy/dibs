@@ -7,7 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Linux servers can start offline with a clock behind their ledger. Timed expiry and history compaction wait for synchronization, while persisted invitations need independent evidence that they are still live.
+- Linux servers can start offline with a clock behind their ledger. Mail expiry
+  and history retention advance by proven elapsed time, including suspend.
+  Existing UTC-dated invites require proven time, and a new unsynchronized
+  invite can expire within its issuing process. Operators can vouch for an
+  independently managed host clock in `dibs.toml`.
+- Scheduled backups run when UTC is unconfirmed. Receivers preserve undated
+  copies without replacing dated copies or pruning by an unconfirmed date.
 
 ## [0.0.59] - 2026-12-29
 

@@ -84,9 +84,38 @@ func TestCloudInvitationExpiryAndLegacyHandshakeUseTheSameGate(t *testing.T) {
 	}
 }
 
+func TestCloudProcessInviteUsesNormalPublicRegistrationAndRevocation(t *testing.T) {
+	f := newCloudFixtureWithClock(t, func() bool { return false })
+	headers := map[string]string{"Authorization": "Bearer " + f.key, "MCP-Protocol-Version": "2025-11-25"}
+	code, response := f.post(f.public, "/mcp", headers, map[string]any{
+		"jsonrpc": "2.0", "id": 1,
+		"method": "tools/call", "params": map[string]any{"name": "register", "arguments": map[string]any{
+			"name": "cloud-worker", "nonce": "retained-elapsed-cloud", "kind": "persistent",
+		}},
+	})
+	result, _ := response["result"].(map[string]any)
+	if code != http.StatusOK || response["error"] != nil || result == nil || result["isError"] == true {
+		t.Fatalf("the elapsed invite did not register through the writer: %d %v", code, response)
+	}
+	if code, _ := f.admin("revoke", "cloud-worker"); code != http.StatusOK {
+		t.Fatalf("private revoke: HTTP %d", code)
+	}
+	code, response = f.post(f.public, "/mcp", headers, map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "ping",
+	})
+	if code != http.StatusUnauthorized || response["code"] != "E_INVITE_AUTH" {
+		t.Fatalf("revoked elapsed invite passed the public gate: %d %v", code, response)
+	}
+}
+
 // Enter at the production flags, listener, proxy and credential gate. The
 // client trusts the fixture's CA: no InsecureSkipVerify and no forged context.
 func newCloudFixture(t *testing.T) *cloudFixture {
+	t.Helper()
+	return newCloudFixtureWithClock(t, nil)
+}
+
+func newCloudFixtureWithClock(t *testing.T, trust func() bool) *cloudFixture {
 	t.Helper()
 	useFastRequestPasswordHash(t)
 	dir := t.TempDir()
@@ -107,6 +136,7 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 		t.Fatal(err)
 	}
 	eng := engine.New(st, led, nil)
+	eng.SetClockTrust(trust)
 	eng.SetHostID("real-hub")
 	eng.SetBlobs(bs)
 	eng.SetPrivilegedNames([]string{"local-staff"})
@@ -116,6 +146,8 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 	proxy := httptest.NewUnstartedServer(nil)
 	publicURL := "https://" + proxy.Listener.Addr().String()
 	files := transfer.New(ctx, eng, bs, dir)
+	inviteStore := invites.NewDaemonStore(dir, eng.AccessTime)
+	files.SetInviteStore(inviteStore)
 	var cfg publicConfig
 	var fail <-chan error
 	var closePublic func()
@@ -132,7 +164,7 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 		}
 	}, func() error {
 		var err error
-		fail, closePublic, err = startPublic(ctx, cfg, dir, eng, "board-secret", stop, files)
+		fail, closePublic, err = startPublic(ctx, cfg, dir, eng, "board-secret", stop, files, inviteStore)
 		return err
 	})
 	t.Cleanup(func() {
@@ -160,7 +192,7 @@ func newCloudFixture(t *testing.T) *cloudFixture {
 	mux := http.NewServeMux()
 	privateMCP := mcp.New(eng)
 	privateMCP.SetTaskKey("board-secret")
-	service := &invites.Service{Engine: eng, Store: invites.Store{Dir: dir}, URL: publicURL}
+	service := &invites.Service{Engine: eng, Store: inviteStore, URL: publicURL}
 	privateMCP.SetInvites(service)
 	mux.Handle("/mcp", privateMCP)
 	board, err := web.New(eng)

@@ -167,7 +167,7 @@ func (s *Service) mint(ctx context.Context, issuer Issuance, coordinator bool,
 		return nil, err
 	}
 	now := time.Now()
-	key, err := s.Store.MintIssued(name, ttl, now, issuer)
+	key, entry, err := s.Store.mintIssued(name, ttl, now, issuer)
 	if err != nil {
 		return nil, issuanceError(err)
 	}
@@ -190,8 +190,13 @@ func (s *Service) mint(ctx context.Context, issuer Issuance, coordinator bool,
 	}
 	result := core.Result{
 		"name": name, "key": key, "url": info.URL, "issued_by": issuer.By,
-		"config":     config,
-		"expires_at": now.Add(ttl),
+		"config": config,
+	}
+	if entry.ProcessOnly {
+		result["expires_with_process"] = true
+		result["ttl_s"] = int64(ttl / time.Second)
+	} else {
+		result["expires_at"] = entry.Expires
 	}
 	if nonce != "" {
 		result["recovery_nonce"] = nonce
@@ -273,9 +278,9 @@ func (s *Service) reap(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now, known := s.Store.accessTime(time.Now())
 	for _, e := range entries {
-		if !e.Revoked && now.Before(e.Expires) {
+		if s.Store.reserves(e, now, known) {
 			continue
 		}
 		present, err := s.Engine.InvitationHasAgent(ctx, e.Name, e.AgentID)

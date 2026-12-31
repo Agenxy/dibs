@@ -74,9 +74,8 @@ type Manager struct {
 	stopping bool
 }
 
-// SetInviteClock binds persisted guest expiry to the daemon's access clock.
-// The daemon installs it before opening either listener.
-func (m *Manager) SetInviteClock(now func() (time.Time, bool)) { m.invites.Clock = now }
+// SetInviteStore shares the daemon's access clock and process-only leases.
+func (m *Manager) SetInviteStore(store invites.Store) { m.invites = store }
 
 type ticket struct {
 	mu                     sync.Mutex

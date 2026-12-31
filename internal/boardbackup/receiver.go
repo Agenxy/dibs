@@ -95,7 +95,7 @@ func receiveAt(
 	if err != nil {
 		return err
 	}
-	if trusted && stored.Day != "" {
+	if trusted && stored.Day != "" && !archivePublicationTime(now, archives).IsZero() {
 		if err := trimArchives(dir, keep); err != nil {
 			return err
 		}

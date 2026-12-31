@@ -207,7 +207,8 @@ func (g *publicGate) wrap(next http.Handler) http.Handler {
 		}
 		ctx := engine.WithInvitation(r.Context(), engine.Invitation{
 			Name: e.Name, AgentID: e.AgentID, Expires: e.Expires,
-			IssuedBy: e.IssuedBy, IssuerCreated: e.IssuerCreated, IssuerClosed: e.IssuerClosed,
+			CheckProcessLease: g.store.AdmissionRecheck(e),
+			IssuedBy:          e.IssuedBy, IssuerCreated: e.IssuerCreated, IssuerClosed: e.IssuerClosed,
 		})
 		ctx = mcp.WithInviteBinding(ctx, func(id string) error { return g.store.Bind(e, id) })
 		ctx = transfer.WithInvitationEntry(ctx, e)
@@ -223,7 +224,7 @@ func (g *publicGate) wrap(next http.Handler) http.Handler {
 // startPublic binds a second listener; no private mux is ever handed to it.
 // The private/local/pinned endpoint and its credential remain unchanged.
 func startPublic(ctx context.Context, c publicConfig, dir string, eng *engine.Engine,
-	secret string, stop context.CancelFunc, files *transfer.Manager,
+	secret string, stop context.CancelFunc, files *transfer.Manager, inviteStore invites.Store,
 ) (<-chan error, func(), error) {
 	failure := make(chan error, 1)
 	if c.URL == "" {
@@ -247,7 +248,7 @@ func startPublic(ctx context.Context, c publicConfig, dir string, eng *engine.En
 	}
 	s.SetTransfers(publicFiles, c.URL)
 	g := &publicGate{
-		store: invites.Store{Dir: dir, Clock: eng.AccessTime}, origin: c.URL, rates: map[string]*inviteBucket{},
+		store: inviteStore, origin: c.URL, rates: map[string]*inviteBucket{},
 		transfers: publicFiles, proxy: c.Host == "" && !c.IP.IsValid(),
 	}
 	g.service = &invites.Service{Store: g.store, Engine: eng}
