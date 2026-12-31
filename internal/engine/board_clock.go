@@ -47,9 +47,12 @@ func (e *Engine) startBoardClock(wall time.Time) {
 		e.clock.durable = prior.LatestOperationTime().UTC()
 	}
 	e.clock.observedAt = time.Now()
-	e.clock.anchor = laterTime(wall, e.clock.durable)
 	trust := e.clock.trusted()
 	e.clock.canExpire = trust && !wall.Before(e.clock.durable)
+	e.clock.anchor = wall
+	if !e.clock.canExpire && !e.clock.durable.IsZero() {
+		e.clock.anchor = e.clock.durable
+	}
 	e.clock.sample(wall, trust)
 }
 
