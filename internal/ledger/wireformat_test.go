@@ -81,9 +81,16 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}, t0.Add(3*time.Second))
 	apply(t, st, led, &core.Op{Kind: core.OpRegister, Name: "beta", NewToken: "tb"}, t0.Add(4*time.Second))
 	apply(t, st, led, &core.Op{Kind: core.OpAckBoard, Token: "tb"}, t0.Add(5*time.Second))
-	apply(t, st, led, &core.Op{
+	mail := apply(t, st, led, &core.Op{
 		Kind: core.OpSendMessage, Token: "ta", To: "beta",
 		MsgType: core.MsgQuestion, Body: "?", OpID: "op-1", DeadlineSec: 60, MailTrafficV1: true,
+	}, t0.Add(6*time.Second))["msg_serial"].(uint64)
+	apply(t, st, led, &core.Op{
+		Kind: core.OpContactEscalate, MsgSerial: mail,
+		ContactBinding: &core.ContactBinding{
+			HostID: "joined-fixture", Session: "fixture-session",
+			Thread: "fixture-thread", Harness: "codex", Surface: "chatgpt-app",
+		},
 	}, t0.Add(6*time.Second))
 	apply(t, st, led, &core.Op{
 		Kind: core.OpSpaceOpen, Token: "ta", Space: "work",
@@ -111,6 +118,13 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 			Outcome: core.CodexTurnError, Failures: 1,
 		},
 	}, t0.Add(11*time.Second))
+	apply(t, st, led, &core.Op{
+		Kind: core.OpClaudeColdObserved, ColdClaudeSince: t0, ContactOnce: true,
+		ColdClaudeSeats: []core.ClaudeColdSeat{{
+			Agent: "terminal-worker", CreatedSerial: st.Agents["terminal-worker"].CreatedSerial,
+			Session: codexThread, AppSession: "local_wire-fixture",
+		}},
+	}, t0.Add(12*time.Second))
 	_ = led.Close()
 
 	raw, err := os.ReadFile(path)
@@ -124,6 +138,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	// The op payload: the union of every tag that reached disk above.
 	wantOp := map[string]bool{
+		"contact_once": true,
 		// Future puts record capacity/eviction; absent retains the legacy fold.
 		"blob_admission":   true,
 		"retention_inputs": true,
@@ -148,6 +163,7 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 		"mailbox_capacity": true, "mailbox_unread_only": true, "supersedes": true, "notify_through_serial": true, "contact_mailbox_full": true,
 		// The contact_diagnosed op adds its evidence class. Old contacts omit it.
 		"contact_reason": true, "antigravity_step": true, "quota_reset_at": true, "quota_failed_at": true,
+		"contact_binding":   true,
 		"codex_turn_report": true,
 		"notify_announced":  true, "notify_consumption": true,
 		// Atomic daemon stall notice and its request watermark, additive only.
@@ -486,7 +502,10 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 
 	// The other direction: a tag that VANISHES is just as bad, and a test that
 	// only checks for unexpected keys would not notice.
-	for _, k := range []string{"kind", "agent", "name", "token", "space", "score", "predicted", "host_credential", "expiry_cutoff"} {
+	for _, k := range []string{
+		"kind", "agent", "name", "token", "space", "score", "predicted", "host_credential",
+		"expiry_cutoff", "contact_binding",
+	} {
 		if !seenOp[k] {
 			t.Errorf("op field %q is no longer written: an existing ledger's %q "+
 				"would be silently ignored on replay", k, k)
@@ -519,7 +538,17 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	preSeatHoldOp := map[string]bool{}
 	preSharedRecoveryOp := map[string]bool{}
 	preExpiryCutoffOp := map[string]bool{}
+	preContactBindingOp := map[string]bool{}
+	preContactOnceOp := map[string]bool{}
 	for key := range wantOp {
+		if key == "contact_once" {
+			continue
+		}
+		preContactOnceOp[key] = true
+		if key == "contact_binding" {
+			continue
+		}
+		preContactBindingOp[key] = true
 		if key == "expiry_cutoff" {
 			continue
 		}
@@ -563,6 +592,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 			legacyOp[key] = true
 		}
 	}
+	if got := fingerprint(preContactBindingOp); got != "sha256:34e26b719182fb05" {
+		t.Fatalf("existing op tags changed with contact binding: %s", got)
+	}
 	if got := fingerprint(preExpiryCutoffOp); got != "sha256:391268b92c0f2b4f" {
 		t.Fatalf("existing op tags changed with the sweep expiry cutoff: %s", got)
 	}
@@ -593,6 +625,9 @@ func TestLedgerFieldNamesAreFrozen(t *testing.T) {
 	}
 	if got := fingerprint(legacyOp); got != "sha256:845743f6f7577be1" {
 		t.Fatalf("non-service op tags changed: %s", got)
+	}
+	if got := fingerprint(preContactOnceOp); got != "sha256:e18bdebb1bb730c0" {
+		t.Fatalf("existing op tags changed with once-only contacts: %s", got)
 	}
 	if got := fingerprint(wantOp); got != frozenOpFingerprint {
 		t.Errorf("the frozen op-field list changed.\n"+
@@ -646,7 +681,7 @@ const (
 	// common vocabulary are asserted independently above; no tag was renamed.
 	// Retention adds one carrier; its predecessor is asserted separately above.
 	// Fold inputs add one more; the complete #908 vocabulary stays independent.
-	frozenOpFingerprint                = "sha256:34e26b719182fb05"
+	frozenOpFingerprint                = "sha256:e93aff19f912837b"
 	frozenPreHumanBindingOpFingerprint = "sha256:9485ed0a6816ec3c"
 	frozenEnvelopeFingerprint          = "sha256:fa4924db73ff6cd9"
 	// The Message list had no fingerprint, and the list it guards sits in the

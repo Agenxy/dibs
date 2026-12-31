@@ -186,6 +186,9 @@ func v24Requirements(op *core.Op) []string {
 
 func recordedInputRequirements(op *core.Op) []string {
 	var features []string
+	if op.ContactBinding != nil || op.ContactOnce {
+		features = append(features, core.FeatureContactBindingNotices)
+	}
 	if op.Retention != nil {
 		features = append(features, core.FeatureRetentionInputs)
 	}

@@ -20,7 +20,11 @@ const (
 	contactActivityGrace = 2 * time.Minute
 )
 
-func daemonContactIngressError(kind string) error {
+func daemonContactIngressError(op *core.Op) error {
+	kind := op.Kind
+	if op.ContactBinding != nil {
+		kind = core.OpContactDiagnosed // scoped observations are daemon-authored as well
+	}
 	switch kind {
 	case core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin, core.OpMailboxFullEpisode,
 		core.OpClaudeColdObserved, core.OpClaudeColdNotified, core.OpClaudeRelayNotified, core.OpClaudeRelayResolved,
@@ -259,7 +263,7 @@ func (e *Engine) deliverContactNotice(n HumanNotice) {
 	e.setContactIssued(n.Serial, true)
 	d, ask := e.routeHumanNotice(n)
 	if d.Route == "relay" {
-		e.remindColdClaudeOnContact()
+		e.offerColdClaudeOnContact()
 		return
 	}
 	if d.Route == "none" {
@@ -268,16 +272,16 @@ func (e *Engine) deliverContactNotice(n HumanNotice) {
 		slog.Warn("contact alert remains outstanding: no human notification route", "contact", n.Serial)
 		return
 	}
-	e.remindColdClaudeOnContact()
+	e.offerColdClaudeOnContact()
 	e.askHumanDesktop(n, ask)
 }
 
 // Ordinary contacts can also be the person's next delivery. They run off the
-// writer, while recording the grouped reminder must run on it.
-func (e *Engine) remindColdClaudeOnContact() {
+// writer, while offering a pending grouped alert must run on it.
+func (e *Engine) offerColdClaudeOnContact() {
 	if e.wakeContext != nil {
 		_, _ = e.query(e.deliveryContext(), func() core.Result {
-			e.postColdClaudeContact(true)
+			e.postColdClaudeContact()
 			return nil
 		})
 	}
@@ -375,6 +379,9 @@ func (e *Engine) contactPostingState(c *core.ContactEscalation) string {
 }
 
 func (e *Engine) notifyClaudeContactSenders(c *core.ContactEscalation, now time.Time) {
+	if c.BindingScoped {
+		return // read_mail projects posting evidence for scoped contact receipts
+	}
 	l := e.state.Agents[c.Recipient]
 	if l == nil || surfaceOf(l) != harnessenv.ClaudeDesktop || c.Reason != core.ContactClaudeUnavailable {
 		return
@@ -494,17 +501,17 @@ func (e *Engine) recordContactEscalation(
 	if episode != 0 {
 		op.Kind, op.ContactSerial = core.OpContactJoin, episode
 	}
-	if err := e.state.Admit(op); err != nil {
-		slog.Debug("contact escalation is no longer eligible", "agent", l.ID, "msg", m.Serial, "err", err)
-		return
-	}
 	now := time.Now()
 	e.markWakeStage(l.ID, "contact ledger append")
-	if _, err := e.applyAndLedger(op, now); err != nil {
+	res, err := e.recordBindingContact(l, op, now)
+	if err != nil {
 		slog.Error("could not record contact escalation", "agent", l.ID, "msg", m.Serial, "err", err)
 		return
 	}
 	e.markWakeStage(l.ID, "contact ledger appended")
+	if res["deduplicated"] == true {
+		return
+	}
 	if rec := e.contactAttempts[m.ContactEscalatedAt]; rec.urgent != nil && highPriorityContact(m) {
 		close(rec.urgent)
 		rec.urgent = nil

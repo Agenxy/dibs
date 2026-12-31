@@ -97,6 +97,23 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 		{"mailbox credential rotation", func(s *core.State) {
 			s.Agents["worker"] = &core.Agent{CredentialGeneration: 1, BridgeCredentialCustody: true}
 		}, []string{core.FeatureAgentCredentialPair}},
+		{"contact binding after historical alert pruning", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{ContactAlerts: &core.ContactAlertHistory{
+				Binding: core.ContactBinding{Session: "fixture-thread", HostID: "fixture-host"},
+				Alerts:  map[core.ContactReason]uint64{"": 2, core.ContactTurnsEnded: 3},
+			}}
+		}, []string{core.FeatureContactBindingNotices}},
+		{"scoped contact receipt after the seat is removed", func(s *core.State) {
+			s.Contacts[2] = &core.ContactEscalation{Serial: 2, Recipient: "old-seat", BindingScoped: true}
+		}, []string{core.FeatureContactBindingNotices}},
+		{"approval history after pruning the contact", func(s *core.State) {
+			s.Agents["worker"] = &core.Agent{AntigravityApprovalAlert: &core.AntigravityApprovalAlert{
+				BindingSerial: 1, Step: 12, ContactSerial: 3,
+			}}
+		}, []string{core.FeatureContactBindingNotices}},
+		{"the relay notice was pruned but the original mail remains", func(s *core.State) {
+			s.Messages[1] = &core.Message{Serial: 1, ClaudeRelayOffered: true}
+		}, []string{core.FeatureContactBindingNotices}},
 		{"hive link consent", func(s *core.State) {
 			s.BoardLinks = map[string]core.BoardLink{
 				"generation": {ID: "generation", Hive: &core.HiveBoardLink{AcceptedBy: core.HiveLinkLocalAdmin}},

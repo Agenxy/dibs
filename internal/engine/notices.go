@@ -303,6 +303,13 @@ func specialSituationalNotice(ev core.Event) (who, text string, blocking, handle
 			"Use diagnose_wake for the latest outcome.", ev.Agent)
 		return ev.To, text, true, true
 	}
+	if ev.Type == core.EventClaudeColdOffered {
+		if ev.To == "" {
+			return "", "", false, true
+		}
+		return ev.To, fmt.Sprintf("Claude Desktop contact alert %d. The affected seats are on the Dibs board.",
+			ev.Data["contact_serial"]), true, true
+	}
 	if ev.Type == "mailbox.full" {
 		return ev.To, mailboxFullNoticeText(ev), true, true
 	}
@@ -379,7 +386,7 @@ func (e *Engine) rebuildSituationalNotices() {
 			if l.Retired() {
 				return false // includes a pruned recipient absent from the state
 			}
-			if ev.Type == "contact.escalated" && serial <= l.ContactNoticeReadAt {
+			if durableContactNotice(ev.Type) && serial <= l.ContactNoticeReadAt {
 				return false
 			}
 			return serial > l.AckedSerial && serial > l.CreatedSerial

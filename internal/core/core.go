@@ -438,6 +438,9 @@ type AgentInfo struct {
 // Agent is a participant on the board: an identity, a mailbox and a heartbeat.
 // (SPEC-CHANNELS.md §1 renames this to `agent`; the rename is a separate pass.)
 type Agent struct {
+	ContactAlerts            *ContactAlertHistory      `json:"-"`
+	AntigravityApprovalAlert *AntigravityApprovalAlert `json:"-"`
+
 	ClaudeRelay           *ClaudeRelayEpisode             `json:"claude_relay,omitempty"`
 	InheritedDeclarations map[string]InheritedDeclaration `json:"inherited_declarations,omitempty"`
 
@@ -717,6 +720,7 @@ func (l *Agent) CanHoldExclusive() bool {
 // at rest.
 type Message struct {
 	ClaudeRelaySession  string           `json:"claude_relay_session,omitempty"`
+	ClaudeRelayOffered  bool             `json:"-"`
 	LinkMail            *LinkedMail      `json:"link_mail,omitempty"`
 	ProjectAssignment   string           `json:"project_assignment,omitempty"`
 	ProjectAssignmentTo string           `json:"project_assignment_to,omitempty"`

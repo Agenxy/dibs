@@ -4,6 +4,7 @@
 package core
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -11,8 +12,9 @@ import (
 
 // Cold Claude Desktop observations and grouped notices are daemon-authored.
 const (
-	OpClaudeColdObserved = "claude_cold_observed"
-	OpClaudeColdNotified = "claude_cold_notified"
+	OpClaudeColdObserved   = "claude_cold_observed"
+	OpClaudeColdNotified   = "claude_cold_notified"
+	EventClaudeColdOffered = "contact.claude_desktop_offered"
 )
 
 const claudeColdReceiptLimit = 64
@@ -28,7 +30,7 @@ type ClaudeColdSeat struct {
 }
 
 // ClaudeColdContact groups one uninterrupted outage, independent of mail
-// retention. Notices records the initial offer and at most one reminder.
+// retention. Notices includes the original offer and any historical reminder.
 type ClaudeColdContact struct {
 	Serial  uint64
 	Since   time.Time
@@ -37,6 +39,11 @@ type ClaudeColdContact struct {
 	// Keep the source watermark after older posting receipts age out.
 	LastAskSerial uint64   `json:",omitempty"`
 	AskNotices    []uint64 `json:",omitempty"`
+}
+
+// Offered reports whether this outage already has a recorded posting offer.
+func (c *ClaudeColdContact) Offered() bool {
+	return c != nil && (len(c.Notices) != 0 || len(c.AskNotices) != 0)
 }
 
 // IncludesNotice recognizes a posting receipt without claiming human visibility.
@@ -73,7 +80,11 @@ func (s *State) admitClaudeCold(op *Op) error {
 func (s *State) admitClaudeColdNotice(op *Op) error {
 	c := s.ColdClaudeContact
 	if c != nil && c.Serial == op.ContactSerial {
-		if op.MsgSerial == 0 && len(c.Notices) < 2 || s.claudeColdAsk(c, op.MsgSerial) {
+		if op.ContactOnce {
+			if !c.Offered() && (op.MsgSerial == 0 || s.claudeColdAsk(c, op.MsgSerial)) {
+				return nil
+			}
+		} else if op.MsgSerial == 0 && len(c.Notices) < 2 || s.claudeColdAsk(c, op.MsgSerial) {
 			return nil
 		}
 	}
@@ -124,7 +135,7 @@ func (s *State) applyClaudeColdObserved(op *Op, now time.Time) (Result, []Event,
 	switch {
 	case len(op.ColdClaudeSeats) == 0:
 		s.ColdClaudeContact = nil
-	case c == nil:
+	case c == nil || op.ContactOnce && !sharesColdClaudeSeat(c.Seats, op.ColdClaudeSeats):
 		s.ColdClaudeContact = &ClaudeColdContact{
 			Serial: s.Serial + 1, Since: op.ColdClaudeSince, Seats: slices.Clone(op.ColdClaudeSeats),
 		}
@@ -134,6 +145,19 @@ func (s *State) applyClaudeColdObserved(op *Op, now time.Time) (Result, []Event,
 	evs := []Event{{Type: "contact.claude_desktop_changed", Data: map[string]any{"count": len(op.ColdClaudeSeats)}}}
 	s.finish(&evs, now)
 	return Result{"changed": true}, evs, nil
+}
+
+// Roster replacement can end one outage and begin another in the same scan.
+func sharesColdClaudeSeat(prior, current []ClaudeColdSeat) bool {
+	for _, seat := range current {
+		i, found := slices.BinarySearchFunc(prior, seat.Agent, func(a ClaudeColdSeat, id string) int {
+			return cmp.Compare(a.Agent, id)
+		})
+		if found && prior[i] == seat {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *State) applyClaudeColdNotified(op *Op, now time.Time) (Result, []Event, error) {
@@ -150,7 +174,17 @@ func (s *State) applyClaudeColdNotified(op *Op, now time.Time) (Result, []Event,
 		}
 		c.AskNotices = append(c.AskNotices, s.Serial+1)
 	}
-	evs := []Event{{Type: "contact.claude_desktop_offered", Data: map[string]any{"contact_serial": c.Serial}}}
+	ev := Event{Type: EventClaudeColdOffered, Data: map[string]any{"contact_serial": c.Serial}}
+	if op.ContactOnce {
+		for _, id := range sortedKeys(s.Agents) {
+			a := s.Agents[id]
+			if !a.Retired() && a.IsCoordinator() {
+				ev.To = id
+				break
+			}
+		}
+	}
+	evs := []Event{ev}
 	serial := s.finish(&evs, now)
 	return Result{"notice_serial": serial}, evs, nil
 }

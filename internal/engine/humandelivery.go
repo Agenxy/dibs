@@ -205,7 +205,7 @@ func (e *Engine) dispatchHuman(res core.Result) {
 	if d.Route == "desktop" {
 		go e.askHumanDesktop(n, ask)
 	}
-	e.postColdClaudeContact(true)
+	e.postColdClaudeContact()
 }
 
 func (e *Engine) askHumanDesktop(n HumanNotice, ask func(humanask.Message) (humanask.Answer, error)) {

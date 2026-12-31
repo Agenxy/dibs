@@ -106,7 +106,10 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 	// Removing just those four names restores e1a205c4585a05a8.
 	// Seat observations add Agent.SeatHold and its three fields.
 	// Removing just those four names restores 7615fe6a5bb74e19.
-	const want = "sha256:b9cf7d9ac47d7405"
+	// Binding alerts add the seat's private history, binding and receipt mode.
+	// Once-only Antigravity approvals and Claude relays add their posting history.
+	// Removing the once-only additions restores 4d3cc9f3b06bd062.
+	const want = "sha256:ec82a179f9123b33"
 	if got := fingerprint(names); got != want {
 		sorted := make([]string, 0, len(names))
 		for n := range names {
@@ -118,6 +121,22 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 			"Keep the old Go name, or make the daemon refuse old snapshots on purpose. "+
 			"An ADDED field is safe: update the fingerprint.\n%s",
 			got, want, strings.Join(sorted, "\n"))
+	}
+	for _, field := range []string{
+		"core.Agent.AntigravityApprovalAlert",
+		"core.AntigravityApprovalAlert.BindingSerial",
+		"core.AntigravityApprovalAlert.Step",
+		"core.AntigravityApprovalAlert.ContactSerial",
+		"core.Message.ClaudeRelayOffered",
+	} {
+		delete(names, field)
+	}
+	if got := fingerprint(names); got != "sha256:4d3cc9f3b06bd062" {
+		t.Fatalf("existing snapshot fields changed with specialized contact alerts: %s", got)
+	}
+	removeContactAlertSnapshotFields(names)
+	if got := fingerprint(names); got != "sha256:b9cf7d9ac47d7405" {
+		t.Fatalf("existing snapshot fields changed with binding contact alerts: %s", got)
 	}
 	removeSeatHoldSnapshotFields(names)
 	if got := fingerprint(names); got != "sha256:7615fe6a5bb74e19" {
@@ -141,6 +160,7 @@ func TestSnapshotGoFieldNamesAreFrozen(t *testing.T) {
 func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	names := map[string]bool{}
 	gobFieldNames(reflect.TypeFor[core.State](), map[reflect.Type]bool{}, names)
+	removeContactAlertSnapshotFields(names)
 	removeSeatHoldSnapshotFields(names)
 	removeHumanBindingSnapshotFields(names)
 	removeIncidentSnapshotFields(names)
@@ -159,6 +179,17 @@ func TestServiceSnapshotAddsOnlyItsOwnFields(t *testing.T) {
 	}
 	if got := fingerprint(names); got != "sha256:e7d01893e10ca61d" {
 		t.Fatalf("non-service snapshot fields changed: %s", got)
+	}
+}
+
+func removeContactAlertSnapshotFields(names map[string]bool) {
+	for _, feature := range snapshotFeatures {
+		if feature.name == core.FeatureContactBindingNotices {
+			for _, name := range feature.fields {
+				delete(names, name)
+			}
+			return
+		}
 	}
 }
 

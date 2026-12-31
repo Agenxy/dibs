@@ -65,6 +65,8 @@ type ContactEscalation struct {
 	// Approval metadata stays in the fold and snapshot.
 	Approval *AntigravityApproval `json:"-"`
 	Quota    *AntigravityQuota    `json:"-"`
+
+	BindingScoped bool `json:"-"` // sender receipts are projected from the source message
 }
 
 // OpenVouchedParent resolves the parent that proved this child's lineage.
@@ -121,11 +123,14 @@ func (s *State) applyContactEscalate(op *Op, now time.Time) (Result, []Event, er
 	if id := s.existingContactFor(m, op.ContactMailboxFull); id != 0 {
 		return Result{"ok": true, "deduplicated": true, "contact_serial": id}, nil, nil
 	}
-	c := s.latestContact(m.To)
 	var reason ContactReason
 	if op.Kind == OpContactDiagnosed {
 		reason = op.ContactReason
 	}
+	if op.ContactBinding != nil {
+		return s.applyBindingContact(op, m, reason, now)
+	}
+	c := s.latestContact(m.To)
 	host := ""
 	if op.Kind == OpContactHosted {
 		reason = ContactHeadlessHosted

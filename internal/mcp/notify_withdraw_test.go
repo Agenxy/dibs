@@ -135,8 +135,12 @@ func TestUnreadInformationalWithdrawalClearsContactAndSenderStop(t *testing.T) {
 				before := questionWithdrawalOK(t, srv, version, "hook_poll", map[string]any{
 					"session_id": "notify-withdraw-lead", "event": "UserPromptSubmit",
 				})
-				if !strings.Contains(fmt.Sprint(before), "outstanding update units") {
-					t.Fatalf("setup: sender was not warned: %v", before)
+				if strings.Contains(fmt.Sprint(before), "outstanding update units") {
+					t.Fatalf("a delivery alert interrupted the sender: %v", before)
+				}
+				sent := questionWithdrawalOK(t, srv, version, "read_mail", map[string]any{"token": lead, "msg_serial": n})
+				if sent["contact_receipt"] == nil {
+					t.Fatalf("setup: the sender cannot see the contact alert: %v", sent)
 				}
 				r := questionWithdrawalCall(t, srv, version, "respond", map[string]any{
 					"token": lead, "msg_serial": n, "disposition": "withdraw",

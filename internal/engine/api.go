@@ -802,6 +802,7 @@ func (e *Engine) ReadMail(ctx context.Context, token string, serial uint64, incl
 		}
 		out := e.projectMailRead(m, res, updates, now)
 		e.decorateFailedWakeRead(out, l, m, now)
+		e.decorateContactReceipt(out, l, m)
 		return out
 	})
 }

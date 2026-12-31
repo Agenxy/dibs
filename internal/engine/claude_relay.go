@@ -63,7 +63,7 @@ func (e *Engine) offerClaudeRelay(l *core.Agent, m *core.Message, app string) *c
 }
 
 func (e *Engine) claudeRelayableAsk(l *core.Agent, m *core.Message, app string) bool {
-	return m.RelayableClaudeAsk() && harnessenv.IsClaudeAppSession(app) &&
+	return m.RelayableClaudeAsk() && !m.ClaudeRelayOffered && harnessenv.IsClaudeAppSession(app) &&
 		m.To == l.ID && m.From != m.To && e.socketActionableMessage(m)
 }
 
@@ -121,7 +121,7 @@ func (e *Engine) sendClaudeRelayNotice(m *core.Message, relay, app string) bool 
 		Kind: core.OpClaudeRelayNotified, Token: reporter.Token, AgentID: reporter.ID,
 		MsgSerial: m.Serial, To: relay, SessionID: app, MsgType: core.MsgNotify,
 		SessionAlias: threadIDOf(e.state.Agents[m.To]),
-		Body:         core.ClaudeRelayNotice(m), MailboxCapacity: true, MailboxUnreadOnly: true,
+		Body:         core.ClaudeRelayNotice(m), MailboxCapacity: true, MailboxUnreadOnly: true, ContactOnce: true,
 	}
 	if host := e.remoteHostOf(e.state.Agents[m.To]); host != "" {
 		op.Agent = &core.AgentInfo{HostID: host}

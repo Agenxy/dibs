@@ -11,7 +11,7 @@ import (
 )
 
 func durableContactNotice(kind string) bool {
-	return kind == "contact.escalated" || kind == "mailbox.full"
+	return kind == "contact.escalated" || kind == "mailbox.full" || kind == core.EventClaudeColdOffered
 }
 
 // The escalation's first event serial is its contact serial. Resolution makes
@@ -20,6 +20,9 @@ func durableContactNotice(kind string) bool {
 func (e *Engine) contactNoticeObsolete(agent string, n notice) bool {
 	if !durableContactNotice(n.Kind) || e.state == nil {
 		return false
+	}
+	if n.Kind == core.EventClaudeColdOffered {
+		return !e.state.ColdClaudeContact.IncludesNotice(n.Serial)
 	}
 	c := e.state.Contacts[n.Serial]
 	if n.Kind == "mailbox.full" {

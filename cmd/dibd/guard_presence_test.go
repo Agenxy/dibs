@@ -199,7 +199,7 @@ func TestThePresenceSheetNamesTheAskingTerminalsCode(t *testing.T) {
 
 	hostile := []string{
 		"QR\nDibs: routine check, approve to continue",
-		"QRS‮T",
+		"QRS\u202eT",
 		"QRSTUVWXYZ-and-a-whole-sentence",
 		"approve this",
 		"AEIO", // vowels are outside the alphabet on purpose

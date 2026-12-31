@@ -43,17 +43,7 @@ func newReopenContactFixture(t *testing.T) reopenContactFixture {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir := filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "a", "o")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	record, err := json.Marshal(map[string]any{"sessionId": local, "cliSessionId": cli, "isArchived": false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, local+".json"), record, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeReopenContactSession(t, home, cli, local)
 	app := &fakeApp{}
 	app.install(t)
 	opened := make(chan []string, 4)
@@ -143,19 +133,21 @@ func TestClosedClaudeHighPriorityPostsContactWithoutOpening(t *testing.T) {
 			contact["state"] != "posted" || contact["msg_serial"] != serial {
 			t.Errorf("wake diagnosis omitted the contact receipt: %v / %v", diag, err)
 		}
-		inbox, err := f.e.Inbox(f.ctx, f.sender)
-		raw, _ := json.Marshal(inbox)
-		if err != nil || !strings.Contains(string(raw), "was posted for the person") || !strings.Contains(string(raw), link) {
-			t.Errorf("sender never received the posted contact alert and link: %v / %v", inbox, err)
+		read, err := f.e.ReadMail(f.ctx, f.sender, serial, true)
+		receipt, _ := read["contact_receipt"].(core.Result)
+		if err != nil || receipt["state"] != "posted" || !strings.Contains(fmt.Sprint(receipt["open_hint"]), link) {
+			t.Errorf("sender's message lacked the posted contact receipt and link: %v / %v", receipt, err)
 		}
 	})
 }
 
-func TestClosedClaudePostsOnceWhileContactRemainsUnresolved(t *testing.T) {
+func TestClosedClaudePostsOnceForTheBindingEvenAfterRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newReopenContactFixture(t)
 		posted := make(chan humanask.Message, 4)
 		f.e.SetHumanNotifier(firstContactDesktop{detailed: true, posted: posted})
+		const senderSession = "fixture-contact-sender"
+		f.do(t, &core.Op{Kind: core.OpBindSession, Token: f.sender, SessionID: senderSession})
 		send := func() uint64 {
 			r := f.do(t, &core.Op{
 				Kind: core.OpSendMessage, Token: f.sender, To: "lead",
@@ -193,6 +185,11 @@ func TestClosedClaudePostsOnceWhileContactRemainsUnresolved(t *testing.T) {
 		if err != nil || snapshot["first"] != snapshot["second"] || snapshot["count"] != 2 || snapshot["posted"] != true {
 			t.Errorf("later mail did not join the posted outage alert: %v / %v", snapshot, err)
 		}
+		stop, err := f.e.HookPoll(f.ctx, senderSession, "Stop", "", false, false)
+		if err != nil || stop["decision"] == "block" || strings.Contains(fmt.Sprint(stop), "contact alert") {
+			t.Errorf("the sender's contact receipt interrupted Stop: %v (%v)", stop, err)
+		}
+		assertSenderContactReceipt(t, f.e, f.ctx, f.sender, second, snapshot["first"].(uint64))
 		if _, err := f.e.Inbox(f.ctx, f.recipient); err != nil {
 			t.Fatal(err)
 		}
@@ -201,13 +198,30 @@ func TestClosedClaudePostsOnceWhileContactRemainsUnresolved(t *testing.T) {
 		third := send()
 		select {
 		case next := <-posted:
-			if next.Contact == nil || next.Contact.Message != third {
-				t.Fatalf("next outage did not identify its own request: %+v", next)
-			}
+			t.Fatalf("reading the old mail renewed the alert for the same binding: %+v", next)
 		default:
-			t.Error("a new outage after reading the old mail did not post a contact alert")
 		}
+		onLoop(t, f.ctx, f.e, func(st *core.State) {
+			if m := st.Messages[third]; !unreadContactAsk(m) || m.ContactEscalatedAt != 0 {
+				t.Errorf("quiet contact changed recipient mail: %+v", m)
+			}
+		})
 	})
+}
+
+func writeReopenContactSession(t *testing.T, home, cli, local string) {
+	t.Helper()
+	dir := filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions", "a", "o")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record, err := json.Marshal(map[string]any{"sessionId": local, "cliSessionId": cli, "isArchived": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, local+".json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f reopenContactFixture) do(t *testing.T, op *core.Op) core.Result {
@@ -297,7 +311,7 @@ func testEndedClaudeWaitsWithoutNavigatingAndRetainsMail(t *testing.T, kind stri
 	}
 }
 
-func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) {
+func TestNewColdClaudeSeatJoinsAnAlreadyNotifiedGroup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newReopenContactFixture(t)
 		ring := logs.NewRing(32)
@@ -328,6 +342,19 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 		}
 		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
 		synctest.Sleep(contactActivityGrace + time.Second)
+
+		const newCLI = "6336088d-1111-4222-8333-444455558888"
+		const newApp = "local_08697f65-6786-4c61-96f8-9af1aa07b250"
+		writeReopenContactSession(t, os.Getenv("HOME"), newCLI, newApp)
+		f.do(t, &core.Op{Kind: core.OpBindSession, Token: f.recipient, SessionID: newCLI})
+		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
+		synctest.Sleep(contactActivityGrace + time.Second)
+		onLoop(t, f.ctx, f.e, func(st *core.State) {
+			lead := st.Agents["lead"]
+			if !lead.SessionIsCurrent(newCLI) || lead.Status != core.StatusDormant {
+				t.Fatalf("setup: new Claude seat was not bound and dormant: %+v", lead)
+			}
+		})
 
 		const otherSession = "6336088d-1111-4222-8333-444455557777"
 		f.do(t, &core.Op{
@@ -371,31 +398,22 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 		next := send("lead")
 		synctest.Sleep(time.Second)
 		synctest.Wait()
-		select {
-		case n := <-posted:
-			if n.Contact == nil || n.Contact.Message != next || n.Body != "" {
-				t.Fatalf("missing current contact metadata or leaked body: %+v", n.Contact)
-			}
-		default:
-			t.Error("new ask discovered cold got no new contact for the person")
-		}
-		inbox, err := f.e.Inbox(f.ctx, f.sender)
-		raw, _ := json.Marshal(inbox)
-		if err != nil || !strings.Contains(string(raw), fmt.Sprintf("Message #%d to lead.", next)) ||
-			!strings.Contains(string(raw), "was posted for the person") {
-			t.Errorf("missing new sender contact evidence: %v", err)
-		}
 		later := send("lead")
 		synctest.Sleep(time.Second)
 		synctest.Wait()
 		if len(posted) != 0 {
-			t.Error("an unresolved individual contact posted again")
+			t.Error("new mail for an added seat repeated the human alert")
 		}
 		onLoop(t, f.ctx, f.e, func(st *core.State) {
-			contact := st.Messages[next].ContactEscalatedAt
-			if contact == 0 || contact == st.Messages[old].ContactEscalatedAt ||
-				st.Messages[later].ContactEscalatedAt != contact {
-				t.Error("later mail did not join the new unresolved contact")
+			contact := st.ColdClaudeContact
+			if _, ok := contact.Seat(st.Agents["lead"], newCLI); !ok || len(contact.Seats) != 2 || len(contact.Notices) != 1 {
+				t.Errorf("new seat did not join the original group: %+v", contact)
+			}
+			for _, serial := range []uint64{next, later} {
+				m := st.Messages[serial]
+				if m == nil || !m.UnconsumedEnvelope() || m.ContactEscalatedAt != 0 {
+					t.Errorf("grouped mail was consumed or individually escalated: %+v", m)
+				}
 			}
 		})
 		var waits int

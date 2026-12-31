@@ -33,7 +33,7 @@ func ClassifyWake(event string, m *Message, requiresAction bool) WakeCause {
 		// sender, not a new obligation. Passive-only policy still defers it.
 		return WakeNormal
 	case "announcement.pending", "message.review", "contact.escalated", "mailbox.full",
-		"wake.turn_stuck", "wake.turn_refused", "agent.accepted_debt_warning":
+		"wake.turn_stuck", "wake.turn_refused", "agent.accepted_debt_warning", EventClaudeColdOffered:
 		if requiresAction {
 			return WakeActionRequired
 		}

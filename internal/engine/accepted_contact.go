@@ -170,10 +170,7 @@ func (e *Engine) deferAcceptedContactForTurn(
 
 func (e *Engine) recordAcceptedContactAlert(agent string, id uint64, now time.Time) bool {
 	op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: id}
-	if e.state.Admit(op) != nil {
-		return false
-	}
-	if _, err := e.applyAndLedger(op, now); err != nil {
+	if _, err := e.recordBindingContact(e.state.Agents[agent], op, now); err != nil {
 		slog.Error("could not record delivery-unconfirmed contact", "agent", agent, "msg", id, "err", err)
 		return false
 	}

@@ -29,7 +29,10 @@ func TestRecoveryV3PreservesEveryOtherMessageField(t *testing.T) {
 					t.Fatal(err)
 				}
 				after := s.RecoveryFence(r, proposer, 0)
-				unchanged := field.Name == "ContactEscalatedAt" || field.Name == "StallNotifiedDeclaration"
+				// Delivery bookkeeping, not custody or content: offering a relay
+				// must not invalidate a recovery the person is looking at.
+				unchanged := field.Name == "ContactEscalatedAt" || field.Name == "StallNotifiedDeclaration" ||
+					field.Name == "ClaudeRelayOffered"
 				if (before == after) != unchanged {
 					t.Fatalf("field %s: equal=%v want %v", field.Name, before == after, unchanged)
 				}

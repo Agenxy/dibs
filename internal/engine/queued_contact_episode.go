@@ -22,15 +22,12 @@ func (e *Engine) queuedContactEpisode(
 	if !queuedContactDiagnosis(reason) {
 		return 0, nil
 	}
-	var latest *core.ContactEscalation
-	for _, c := range e.state.Contacts {
-		if c.Recipient == l.ID && c.Serial >= l.CreatedSerial && queuedContactDiagnosis(c.Reason) &&
-			(latest == nil || c.Serial > latest.Serial) {
-			latest = c
-		}
-	}
+	latest := e.latestQueueContact(l)
 	if latest == nil || !latest.ResolvedAt.IsZero() {
 		return 0, nil
+	}
+	if l.ContactAlerts.AlertFor(contactBindingOf(l), reason) == latest.Serial {
+		return latest.Serial, nil
 	}
 	// A time ahead of this observation cannot establish a later turn.
 	if latest.Reason == reason && (lastStart.After(now) || !lastStart.After(latest.WindowStart)) {
@@ -47,4 +44,15 @@ func (e *Engine) queuedContactEpisode(
 		return 0, err
 	}
 	return 0, nil
+}
+
+func (e *Engine) latestQueueContact(l *core.Agent) *core.ContactEscalation {
+	var latest *core.ContactEscalation
+	for _, c := range e.state.Contacts {
+		if c.Recipient == l.ID && c.Serial >= l.CreatedSerial && queuedContactDiagnosis(c.Reason) &&
+			(latest == nil || c.Serial > latest.Serial) {
+			latest = c
+		}
+	}
+	return latest
 }

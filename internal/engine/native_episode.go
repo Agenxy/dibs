@@ -98,10 +98,17 @@ func (e *Engine) resolveChangedDiagnosedBindings(before map[uint64]diagnosedBind
 	}
 }
 
-func (e *Engine) nativeEpisode(l *core.Agent) uint64 {
+func (e *Engine) nativeEpisode(l *core.Agent, reason core.ContactReason) uint64 {
+	if l.ContactAlerts != nil {
+		serial := l.ContactAlerts.AlertFor(contactBindingOf(l), reason)
+		if c := e.state.Contacts[serial]; c != nil && c.ResolvedAt.IsZero() {
+			return serial
+		}
+		return 0
+	}
 	var serial uint64
 	for id, c := range e.state.Contacts {
-		if c.Recipient == l.ID && c.Reason != "" && c.ResolvedAt.IsZero() && id >= l.CreatedSerial {
+		if c.Recipient == l.ID && c.Reason == reason && c.ResolvedAt.IsZero() && id >= l.CreatedSerial {
 			serial = max(serial, id)
 		}
 	}
@@ -110,7 +117,7 @@ func (e *Engine) nativeEpisode(l *core.Agent) uint64 {
 
 func (e *Engine) joinNativeEpisode(l *core.Agent, w nativeTurnWatch, now time.Time) {
 	c := e.state.Contacts[w.contact]
-	if c == nil || !c.ResolvedAt.IsZero() {
+	if c == nil || c.Reason != w.reason || !c.ResolvedAt.IsZero() {
 		return
 	}
 	for _, m := range e.state.Inbox(l.ID) {

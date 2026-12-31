@@ -35,7 +35,7 @@ func TestClaudeDesktopColdAtBootWithFullHumanMailbox(t *testing.T) {
 	testClaudeDesktopColdAtBoot(t, true, false)
 }
 
-func TestClaudeDesktopColdSendRenewsContactAfterReminder(t *testing.T) {
+func TestClaudeDesktopColdSendKeepsOneContactPerOutage(t *testing.T) {
 	testClaudeDesktopColdAtBoot(t, false, true)
 }
 
@@ -73,6 +73,8 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 	}
 	apply(sender)
 	apply(&core.Op{Kind: core.OpAckBoard, Token: "sender"})
+	apply(&core.Op{Kind: core.OpRegister, Name: "coordinator", NewToken: "coordinator"})
+	apply(&core.Op{Kind: core.OpGrantRole, To: "coordinator", Mode: core.RoleCoordinator})
 	if fullHuman {
 		apply(&core.Op{Kind: core.OpSendMessage, Token: "sender", To: "person", MsgType: core.MsgQuestion, Body: "private owner question"})
 	}
@@ -160,8 +162,7 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 		return
 	}
 
-	// Merely reopening the relay must not replay a posted FYI, or use up
-	// the reminder without an ordinary human delivery to accompany it.
+	// Neither reconnect nor a separate human delivery repeats the contact.
 	pending, err := e.PendingForHuman(ctx)
 	if err != nil || len(pending) != 0 || len(feed) != 0 {
 		t.Fatalf("relay reconnect repeated the contact: %v %v", pending, err)
@@ -173,16 +174,23 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 		}
 	}
 	sendHuman("first ordinary human delivery")
-	if len(feed) != 2 || (<-feed).Body != "first ordinary human delivery" ||
-		!strings.Contains((<-feed).Body, "2 Claude Desktop seats cold") {
-		t.Fatal("the next human delivery did not carry a single reminder")
+	if len(feed) != 1 || (<-feed).Body != "first ordinary human delivery" {
+		t.Fatal("ordinary human delivery repeated the grouped contact")
 	}
 	sendHuman("second ordinary human delivery")
 	if len(feed) != 1 || (<-feed).Body != "second ordinary human delivery" {
 		t.Fatal("the unresolved contact sent a second reminder")
 	}
 	if newAsks {
+		const alert = "Claude Desktop contact alert"
+		if got := readContactUpdates(t, e, ctx, "coordinator", "inbox"); !strings.Contains(got, alert) {
+			t.Errorf("coordinator missed the grouped alert: %s", got)
+		}
 		assertColdAskNotices(t, e, ctx, feed)
+		if got := readContactUpdates(t, e, ctx, "coordinator", "inbox"); strings.Contains(got, alert) {
+			t.Errorf("unchanged outage re-alerted the coordinator: %s", got)
+		}
+		assertColdContactRearmsAfterReach(t, e, ctx, feed)
 		return
 	}
 
@@ -211,8 +219,8 @@ func testClaudeDesktopColdAtBoot(t *testing.T, fullHuman, newAsks bool) {
 		}
 	}
 	if replayed.Serial != st.Serial || replayed.ColdClaudeContact == nil ||
-		len(replayed.ColdClaudeContact.Notices) != 2 {
-		t.Fatal("the ledger lost the unresolved group or its reminder budget")
+		len(replayed.ColdClaudeContact.Notices) != 1 {
+		t.Fatal("the ledger lost the unresolved group or its posting receipt")
 	}
 	restarted := New(replayed, &memLedger{}, prober)
 	restarted.SetHumanNotifier(noContactDesktop{})
@@ -261,14 +269,9 @@ func assertColdAskNotices(t *testing.T, e *Engine, ctx context.Context, feed <-c
 		if relay["session"] != "local_08697f65-6786-4c61-96f8-9af1aa07b24f" || relay["notice"] != want || len(relay) != 2 {
 			t.Errorf("%s relay should contain only the app session and factual notice: %v", kind, relay)
 		}
-		select {
-		case notice := <-feed:
-			if !strings.Contains(notice.Body, "Fixture project") || !strings.Contains(notice.Body, "2 Claude Desktop seats cold") ||
-				strings.Contains(notice.Body, "PRIVATE-COLD-ASK") {
-				t.Errorf("grouped notice omitted the project or leaked mail: %q", notice.Body)
-			}
-		default:
-			t.Errorf("%s did not re-post the grouped alert after its reminder", kind)
+		if len(feed) != 0 {
+			t.Errorf("%s repeated the grouped alert during the same outage", kind)
+			<-feed
 		}
 		retry := send(kind, kind)
 		retryDelivery, _ := retry["delivery"].(core.Result)
@@ -295,12 +298,64 @@ func assertColdAskNotices(t *testing.T, e *Engine, ctx context.Context, feed <-c
 	if delivery["unreachable_projects"] != nil {
 		t.Errorf("project reported unreachable with a running seat: %v", delivery)
 	}
+	if len(feed) != 0 {
+		t.Error("another ask repeated the grouped alert")
+	}
+}
+
+func assertColdContactRearmsAfterReach(t *testing.T, e *Engine, ctx context.Context, feed <-chan HumanNotice) {
+	t.Helper()
+	var oldSerial uint64
+	var worker core.ClaudeColdSeat
+	onLoop(t, ctx, e, func(st *core.State) {
+		c := st.ColdClaudeContact
+		oldSerial = c.Serial
+		for _, seat := range c.Seats {
+			if seat.Agent == "worker" {
+				worker = seat
+			}
+		}
+		e.applyColdClaude(nil, time.Now())
+		if st.ColdClaudeContact == nil || st.ColdClaudeContact.Serial != oldSerial {
+			t.Error("an empty probe ended the outage without observing recovery")
+		}
+	})
+	if worker.Agent == "" {
+		t.Fatal("setup: original worker binding is missing")
+	}
+	for _, token := range []string{"lead", "worker"} {
+		if _, err := e.Inbox(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onLoop(t, ctx, e, func(st *core.State) {
+		if st.ColdClaudeContact != nil {
+			t.Error("positive contact did not end both outages")
+		}
+		// Keep the latest work in the worker's mailbox and record a later
+		// cold observation of the same binding.
+		if _, err := e.applyAndLedger(&core.Op{
+			Kind: core.OpSendMessage, Token: "sender", To: "worker", MsgType: core.MsgRequest,
+			Body: "new work after confirmed recovery",
+		}, time.Now()); err != nil {
+			t.Error(err)
+			return
+		}
+		now := time.Now()
+		e.applyColdClaude([]claudeColdCandidate{{ClaudeColdSeat: worker, checkedAt: now}}, now)
+		if c := st.ColdClaudeContact; c == nil || c.Serial == oldSerial {
+			t.Errorf("new outage did not get its own alert: %+v", c)
+		}
+	})
 	select {
-	case notice := <-feed:
-		if strings.Contains(notice.Body, "Fixture project") {
-			t.Errorf("notice reported a project with a running seat as unreachable: %q", notice.Body)
+	case n := <-feed:
+		if !strings.Contains(n.Body, "1 Claude Desktop seats cold") {
+			t.Errorf("wrong new outage alert: %q", n.Body)
 		}
 	default:
-		t.Error("a reachable project member suppressed the individual grouped alert")
+		t.Error("new outage did not alert the person")
+	}
+	if got := readContactUpdates(t, e, ctx, "coordinator", "inbox"); !strings.Contains(got, "Claude Desktop contact alert") {
+		t.Errorf("new outage did not alert the coordinator: %s", got)
 	}
 }

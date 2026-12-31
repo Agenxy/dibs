@@ -351,11 +351,8 @@ func (e *Engine) escalateAppOpenMessage(
 	if episode != 0 {
 		op.Kind, op.ContactSerial = core.OpContactJoin, episode
 	}
-	if err := e.state.Admit(op); err != nil {
-		return
-	}
 	e.markWakeStage(l.ID, "contact ledger append")
-	res, err := e.applyAndLedger(op, now)
+	res, err := e.recordBindingContact(l, op, now)
 	if err != nil {
 		slog.Error("could not record failed app-open contact", "agent", l.ID, "msg", m.Serial, "err", err)
 		return
@@ -447,7 +444,7 @@ func (e *Engine) rebuildAppContactSenders() {
 
 func (e *Engine) senderContactWarningDue(l *core.Agent, m *core.Message, c *core.ContactEscalation) bool {
 	sender := e.state.Agents[m.From]
-	return c != nil && c.ResolvedAt.IsZero() && m.From != "" && m.From != l.ID && !sender.Retired() &&
+	return c != nil && !c.BindingScoped && c.ResolvedAt.IsZero() && m.From != "" && m.From != l.ID && !sender.Retired() &&
 		c.Serial > sender.ContactNoticeReadAt && e.contactSenderPending(m.From, c.Serial) &&
 		!e.senderContactWithdrawn(m.From, c.Serial)
 }

@@ -112,14 +112,17 @@ func (s *State) admitClaudeRelayNotice(op *Op) error {
 			"Claude relay notices are daemon-authored")
 	}
 	if m := s.Messages[op.MsgSerial]; claudeRelaySource(op, m) && s.claudeRelayBindingsMatch(op, m) {
-		return nil
+		target := s.Agents[m.To]
+		if target.ClaudeRelay == nil || target.ClaudeRelay.SourceSerial != m.Serial {
+			return nil
+		}
 	}
 	return errf("E_BAD_CONTACT", "inspect the unread ask, its Claude Desktop binding and the relay seat",
 		"invalid Claude relay notice")
 }
 
 func claudeRelaySource(op *Op, m *Message) bool {
-	return m.RelayableClaudeAsk() && m.From != op.To && m.To != op.To && m.From != m.To &&
+	return m.RelayableClaudeAsk() && !m.ClaudeRelayOffered && m.From != op.To && m.To != op.To && m.From != m.To &&
 		strings.HasPrefix(op.SessionID, "local_") && len(op.SessionID) <= 70 &&
 		op.MsgType == MsgNotify && op.Body == ClaudeRelayNotice(m)
 }
@@ -150,6 +153,9 @@ func (s *State) applyClaudeRelayNotified(actor *Agent, op *Op, now time.Time) (R
 	}
 	serial := res["msg_serial"].(uint64)
 	s.Messages[serial].ClaudeRelaySession = op.SessionID
+	if op.ContactOnce {
+		source.ClaudeRelayOffered = true
+	}
 	target := s.Agents[source.To]
 	target.ClaudeRelay = &ClaudeRelayEpisode{
 		SourceSerial: source.Serial, NoticeSerial: serial, RelayAgent: op.To,

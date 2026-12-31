@@ -75,9 +75,13 @@ func TestContactNoticeReadStopsCoordinatorNag(t *testing.T) {
 				t.Fatalf("second authenticated read repeated contact: %s", got)
 			}
 			contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpContactResolved, ContactSerial: contact})
+			contactReplayDo(t, e, ctx, &core.Op{
+				Kind: core.OpBindSession, Token: tokens["unreachable"], SessionID: "unreachable-moved-session",
+			})
+			contactReplayDo(t, e, ctx, &core.Op{Kind: core.OpSweep, StaleAgents: []string{"unreachable"}})
 			laterMail := contactReplayDo(t, e, ctx, &core.Op{
 				Kind: core.OpSendMessage, Token: tokens["sender"], To: "unreachable",
-				MsgType: core.MsgRequest, Body: "later source for the same unreachable agent",
+				MsgType: core.MsgRequest, Body: "later source for the agent's new unreachable binding",
 			})["msg_serial"].(uint64)
 			laterContact := waitResolvedContactEscalation(t, events).Serial
 			if laterContact <= contact {

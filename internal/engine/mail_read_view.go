@@ -10,6 +10,34 @@ import (
 	"github.com/agenxy/dibs/internal/core"
 )
 
+// One contact receipt per source message. It follows the retained alert and
+// does not become a separate notice, wake, or Stop obligation.
+func (e *Engine) decorateContactReceipt(out core.Result, reader *core.Agent, m *core.Message) {
+	if m.From != reader.ID || m.To == reader.ID {
+		return
+	}
+	c := e.state.Contacts[m.ContactEscalatedAt]
+	if c == nil || !c.BindingScoped {
+		return
+	}
+	receipt := core.Result{"contact_serial": c.Serial, "state": e.contactPostingState(c)}
+	if !c.NotifiedAt.IsZero() {
+		receipt["posted_at"] = c.NotifiedAt
+	}
+	recipient := e.state.Agents[c.Recipient]
+	if !recipient.Retired() && c.ResolvedAt.IsZero() &&
+		recipient.ContactAlerts.AlertFor(contactBindingOf(recipient), c.Reason) == c.Serial {
+		hint := e.contactOpenHint(e.agentName(recipient.ID), recipient)
+		if c.Reason == core.ContactClaudeUnavailable {
+			if alert, known := e.closedClaudeBinding(recipient); known {
+				hint = e.closedClaudeSendNote(recipient, m, alert)
+			}
+		}
+		receipt["open_hint"] = hint
+	}
+	out["contact_receipt"] = receipt
+}
+
 func (e *Engine) mailReadUpdates(m *core.Message, reader *core.Agent, includeBody bool) []core.Result {
 	if includeBody || m.From != reader.ID || m.To == reader.ID || !m.Terminal() {
 		return nil
