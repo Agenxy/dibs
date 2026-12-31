@@ -41,7 +41,7 @@ func ensureGuestCA(dir string, ip netip.Addr) (*x509.Certificate, *ecdsa.Private
 	if loadErr == nil {
 		ca, parseErr := x509.ParseCertificate(pair.Certificate[0])
 		key, ok := pair.PrivateKey.(*ecdsa.PrivateKey)
-		if err := validSigningIdentity(ca, parseErr, ok, certPath, keyPath); err != nil {
+		if err := validSigningIdentity(ca, parseErr, ok, certPath, keyPath, time.Now()); err != nil {
 			// Reuse the fleet's validation, not its recovery ceremony: this root
 			// belongs only to invited guests, never `dibs trust` fleet members.
 			return nil, nil, errors.New("guest signing identity failed certificate/key validation " +

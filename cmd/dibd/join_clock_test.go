@@ -64,10 +64,8 @@ func TestUntrustedJoinStartupKeepsTheProvisionedCertificate(t *testing.T) {
 
 func TestJoinedRenewalUsesItsProvenTimeForTheNewLeaf(t *testing.T) {
 	dir := t.TempDir()
-	issue := func() (string, string, error) {
-		return ensureBoardLeaf(dir, boardconfig.JoinCertFile, boardconfig.JoinKeyFile, []string{boardconfig.JoinTLSName})
-	}
-	file, key, err := issue()
+	issue := joinedLeafIssuer(dir)
+	file, key, err := issue(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

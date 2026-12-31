@@ -32,7 +32,7 @@ var leafLifetime = certLifetime
 type renewingLeaf struct {
 	mu       sync.Mutex
 	clock    func() (time.Time, bool)
-	issue    func() (certFile, keyFile string, err error)
+	issue    func(time.Time) (certFile, keyFile string, err error)
 	cert     *tls.Certificate
 	notAfter time.Time
 	tried    time.Time // the last re-issue attempt, so a failing one is not retried on every handshake
@@ -55,10 +55,12 @@ func tlsConfigFor(tr transport, dir, addr string, pair tls.Certificate) *tls.Con
 }
 
 func newRenewingLeaf(dir, addr string, cert tls.Certificate) *renewingLeaf {
-	return newManagedRenewal(cert, func() (string, string, error) { return ensureSelfSignedCert(dir, addr) })
+	return newManagedRenewal(cert, func(now time.Time) (string, string, error) {
+		return ensureBoardLeafAt(dir, "tls-cert.pem", "tls-key.pem", certNames(addr), now)
+	})
 }
 
-func newManagedRenewal(cert tls.Certificate, issue func() (string, string, error)) *renewingLeaf {
+func newManagedRenewal(cert tls.Certificate, issue func(time.Time) (string, string, error)) *renewingLeaf {
 	r := &renewingLeaf{issue: issue, cert: &cert}
 	if leaf, err := x509.ParseCertificate(cert.Certificate[0]); err == nil {
 		r.notAfter = leaf.NotAfter
@@ -79,7 +81,7 @@ func (r *renewingLeaf) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return r.cert, nil
 	}
 	r.tried = now
-	certFile, keyFile, err := r.issue() // re-issues a leaf the window has reached
+	certFile, keyFile, err := r.issue(now) // re-issues a leaf the window has reached
 	if err != nil {
 		slog.Warn("tls: could not renew the board's certificate; serving the current one",
 			"err", err, "not_after", r.notAfter.Format(time.RFC3339))

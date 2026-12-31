@@ -31,11 +31,9 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 	if err := cfg.Validate(); err != nil {
 		return nil, nil, err
 	}
-	issue := func() (string, string, error) {
-		return ensureBoardLeaf(dir, boardconfig.JoinCertFile, boardconfig.JoinKeyFile, []string{boardconfig.JoinTLSName})
-	}
-	_, trusted := eng.AccessTime()
-	cert, err := joinStartupCertificate(dir, issue, trusted)
+	issue := joinedLeafIssuer(dir)
+	now, trusted := eng.AccessTime()
+	cert, err := joinStartupCertificate(dir, func() (string, string, error) { return issue(now) }, trusted)
 	if err != nil {
 		return nil, nil, fmt.Errorf("prepare joined-host TLS: %w", err)
 	}
@@ -65,6 +63,13 @@ func startJoin(ctx context.Context, cfg boardconfig.JoinConfig, dir string, eng 
 	}()
 	slog.Info("joined-host TLS listener up", "addr", cfg.Addr, "service_name", boardconfig.JoinTLSName)
 	return failure, func() { _ = srv.Close(); _ = ln.Close() }, nil
+}
+
+func joinedLeafIssuer(dir string) func(time.Time) (string, string, error) {
+	return func(now time.Time) (string, string, error) {
+		return ensureBoardLeafAt(dir, boardconfig.JoinCertFile, boardconfig.JoinKeyFile,
+			[]string{boardconfig.JoinTLSName}, now)
+	}
 }
 
 func joinStartupCertificate(
