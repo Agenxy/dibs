@@ -43,21 +43,38 @@ func ShortTempBase() string {
 // InScratch reports whether path is inside a test process's parent under the
 // short base. A re-executed helper is a separate process with its own parent,
 // so this recognizes the fixtures it was handed by where they are.
-func InScratch(path string) bool {
+func InScratch(path string) bool { return scratchParent(path) != "" }
+
+// HelperBase is where a package's process keeps its parent. A helper is often
+// killed before it can clean up, so one that was handed a home or a board in
+// its test's parent works inside that parent, which the test's process removes.
+func HelperBase() string {
+	for _, key := range []string{"HOME", "DIBS_DIR"} {
+		if parent := scratchParent(os.Getenv(key)); parent != "" {
+			return parent
+		}
+	}
+	return ShortTempBase()
+}
+
+func scratchParent(path string) string {
 	base, err := filepath.EvalSymlinks(ShortTempBase())
 	if err != nil {
-		return false
+		return ""
 	}
 	canonical, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return false
+		return ""
 	}
 	rel, err := filepath.Rel(base, canonical)
 	if err != nil || !filepath.IsLocal(rel) {
-		return false
+		return ""
 	}
-	parent, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-	return isScratchName(parent)
+	name, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	if !isScratchName(name) {
+		return ""
+	}
+	return filepath.Join(ShortTempBase(), name)
 }
 
 func isScratchName(name string) bool {

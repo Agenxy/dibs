@@ -17,15 +17,7 @@ import (
 // Keep every package test away from the person's real desktop lock while
 // retaining the production lock resolution, acquisition and fallback decisions.
 func TestMain(m *testing.M) {
-	// A re-executed helper is often killed before it can clean up, so it works
-	// inside the home its test gave it, which that test's process removes.
-	var cache string
-	var err error
-	if home := os.Getenv("HOME"); testexec.InScratch(home) {
-		cache, err = os.MkdirTemp(home, "helper-")
-	} else {
-		cache, err = testexec.ProcessTemp(testexec.ShortTempBase())
-	}
+	cache, err := testexec.ProcessTemp(testexec.HelperBase())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

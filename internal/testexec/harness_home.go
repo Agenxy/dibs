@@ -47,7 +47,7 @@ func WithHarnessHome(run func() int) (code int) {
 		setDefaultEnv("GOCACHE", filepath.Join(cache, "go-build"))
 	}
 
-	parent, err := ProcessTemp(ShortTempBase())
+	parent, err := ProcessTemp(HelperBase())
 	if err != nil {
 		panic(err)
 	}

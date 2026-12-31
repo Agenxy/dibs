@@ -71,3 +71,23 @@ func TestInScratchRecognizesOnlyTestParents(t *testing.T) {
 		}
 	}
 }
+
+func TestKilledHelperLeavesNothingOutsideItsTestsParent(t *testing.T) {
+	handed := ScratchDir(t, ShortTempBase(), "home-")
+	parent := scratchParent(handed)
+	if parent == "" {
+		t.Skip("this process keeps its parent outside the short base")
+	}
+	outside := t.TempDir()
+	for _, tc := range []struct{ home, board, want string }{
+		{handed, "", parent},
+		{outside, handed, parent},
+		{outside, outside, ShortTempBase()},
+	} {
+		t.Setenv("HOME", tc.home)
+		t.Setenv("DIBS_DIR", tc.board)
+		if got := HelperBase(); got != tc.want {
+			t.Errorf("home %q, board %q: helper works in %q, want %q", tc.home, tc.board, got, tc.want)
+		}
+	}
+}

@@ -124,7 +124,7 @@ func TestMain(m *testing.M) {
 	// private base so unrelated stale directories cannot affect its probe.
 	base := os.Getenv(cliScratchBaseEnv)
 	if base == "" {
-		base = testexec.ShortTempBase()
+		base = testexec.HelperBase()
 	}
 	root, err := testexec.ProcessTemp(base)
 	if err != nil {
