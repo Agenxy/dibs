@@ -76,22 +76,13 @@ func (s *State) applyAntigravityApprovalContact(op *Op, now time.Time) (Result, 
 	if op.ContactOnce {
 		l := s.Agents[m.To]
 		previous := l.AntigravityApprovalAlert
+		if previous != nil && previous.BindingSerial == l.AntigravityBindingSerial && previous.Step == op.AntigravityStep {
+			return s.joinKnownAntigravityApproval(l, previous, m, now)
+		}
 		if previous == nil && c != nil && c.Serial > l.AntigravityBindingSerial && c.Approval.Step == op.AntigravityStep {
 			// Carry forward the existing step when the older receipt survives.
 			previous = &AntigravityApprovalAlert{l.AntigravityBindingSerial, c.Approval.Step, c.Serial}
-		}
-		if previous != nil && previous.BindingSerial == l.AntigravityBindingSerial && previous.Step == op.AntigravityStep {
-			c = s.Contacts[previous.ContactSerial]
-			if c != nil && m.ContactEscalatedAt != c.Serial && (c.ResolvedAt.IsZero() || !c.NotifiedAt.IsZero()) {
-				l.AntigravityApprovalAlert = previous
-				return s.joinAntigravityApproval(c, m, now)
-			}
-			var events []Event
-			if l.AntigravityApprovalAlert == nil {
-				l.AntigravityApprovalAlert = previous
-				s.finish(&events, now)
-			}
-			return Result{"ok": true, "contact_serial": previous.ContactSerial, "deduplicated": true}, events, nil
+			return s.joinKnownAntigravityApproval(l, previous, m, now)
 		}
 		l.AntigravityApprovalAlert = &AntigravityApprovalAlert{l.AntigravityBindingSerial, op.AntigravityStep, s.Serial + 1}
 	} else if sameApprovalWindow(c, op.AntigravityStep, now) {
@@ -106,6 +97,22 @@ func (s *State) applyAntigravityApprovalContact(op *Op, now time.Time) (Result, 
 		Approval: &AntigravityApproval{Conversation: op.SessionID, Step: op.AntigravityStep},
 	}
 	return s.recordNewContact(newContact, m, c, now)
+}
+
+func (s *State) joinKnownAntigravityApproval(
+	l *Agent, previous *AntigravityApprovalAlert, m *Message, now time.Time,
+) (Result, []Event, error) {
+	c := s.Contacts[previous.ContactSerial]
+	if c != nil && m.ContactEscalatedAt != c.Serial && (c.ResolvedAt.IsZero() || !c.NotifiedAt.IsZero()) {
+		l.AntigravityApprovalAlert = previous
+		return s.joinAntigravityApproval(c, m, now)
+	}
+	var events []Event
+	if l.AntigravityApprovalAlert == nil {
+		l.AntigravityApprovalAlert = previous
+		s.finish(&events, now)
+	}
+	return Result{"ok": true, "contact_serial": previous.ContactSerial, "deduplicated": true}, events, nil
 }
 
 func (s *State) joinAntigravityApproval(c *ContactEscalation, m *Message, now time.Time) (Result, []Event, error) {
