@@ -107,6 +107,34 @@ func TestBoardClockTrustGainSwitchesTimestampButPreservesResponseWindow(t *testi
 	}
 }
 
+func TestBoardClockUntrustedFutureBootDoesNotAdvanceDurableTime(t *testing.T) {
+	e, _, last, serial := clockReplayFixture(t)
+	trusted := false
+	e.SetClockTrust(func() bool { return trusted })
+	future := last.AddDate(12, 0, 0)
+	e.boot(future)
+	_, err := e.applyAndLedger(&core.Op{
+		Kind: core.OpSendMessage, Token: "clock-sender-token", To: "recipient",
+		MsgType: core.MsgNotify, Body: "sent while the wall clock was too far ahead",
+	}, future)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.state.Messages[e.state.Serial].SentAt
+	if got.Before(last) || got.After(last.Add(time.Minute)) {
+		t.Errorf("untrusted boot changed the durable epoch: latest %s, prior %s", got, last)
+	}
+	trusted = true
+	e.sweep(last.Add(time.Minute))
+	if !e.clock.canExpire {
+		t.Error("expiry stayed paused after synchronization corrected the future wall clock")
+	}
+	e.sweep(last.Add(12 * time.Minute))
+	if message := e.state.Messages[serial]; message != nil && message.State == core.MsgStatePending {
+		t.Error("the original question never expired after its response window elapsed")
+	}
+}
+
 func TestBoardClockLeavesPlatformsWithoutClockTrustUnchanged(t *testing.T) {
 	e, path, last, serial := clockReplayFixture(t)
 	e.boot(last.Add(-42 * time.Minute))
