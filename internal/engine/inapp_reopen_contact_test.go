@@ -347,9 +347,6 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 			if !lead.SessionIsCurrent(newCLI) || lead.Status != core.StatusDormant {
 				t.Fatalf("setup: new Claude seat was not bound and dormant: %+v", lead)
 			}
-			// Observe this fresh session as cold, just as the initial
-			// fixture's app observation did for the former binding.
-			f.e.noteClosedClaudeBinding(lead, newApp)
 		})
 
 		const otherSession = "6336088d-1111-4222-8333-444455557777"
