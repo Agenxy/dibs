@@ -445,6 +445,15 @@ var snapshotFeatures = []snapshotFeature{
 		fields:  []string{"core.Agent.SeatHold", "core.SeatHold.Method", "core.SeatHold.Serial", "core.SeatHold.Generation"},
 		present: (*core.State).HasSeatHoldData,
 	},
+	{
+		name: core.FeatureContactBindingNotices,
+		fields: []string{
+			"core.Agent.ContactAlerts", "core.ContactAlertHistory.Binding", "core.ContactAlertHistory.Alerts",
+			"core.ContactBinding.HostID", "core.ContactBinding.Session", "core.ContactBinding.Thread",
+			"core.ContactBinding.Harness", "core.ContactBinding.Surface",
+		},
+		present: (*core.State).HasContactAlertData,
+	},
 }
 
 // configuredSnapshotFields are written into a snapshot and never read back

@@ -276,10 +276,7 @@ func (e *Engine) escalateNativeTurnMail(l *core.Agent, reason core.ContactReason
 		if episode != 0 {
 			op.Kind, op.ContactSerial = core.OpContactJoin, episode
 		}
-		if err := e.state.Admit(op); err != nil {
-			continue
-		}
-		if _, err := e.applyAndLedger(op, now); err != nil {
+		if _, err := e.recordBindingContact(l, op, now); err != nil {
 			slog.Error("could not record native turn contact", "agent", l.ID, "msg", m.Serial, "err", err)
 		} else {
 			alerted = true

@@ -53,6 +53,34 @@ func TestUnwakeableBindingAlertsOnceAcrossReadAndRestart(t *testing.T) {
 	})
 	fourth := sendToCloudContactFixture(t, restarted, restartCtx, sender)
 	assertCloudContactAlerts(t, restarted, restartCtx, lead, fourth, true)
+	checkChangedContactReason(t, restarted, restartCtx, lead, sender, recipient)
+}
+
+func checkChangedContactReason(t *testing.T, e *Engine, ctx context.Context, lead, sender, recipient string) {
+	t.Helper()
+	var mail uint64
+	_, err := e.query(ctx, func() core.Result {
+		now := time.Now()
+		r, err := e.applyAndLedger(&core.Op{
+			Kind: core.OpSendMessage, Token: sender, To: "worker", MsgType: core.MsgRequest, Body: "diagnosed fixture",
+		}, now)
+		if err != nil {
+			return core.Result{"error": err}
+		}
+		mail = r["msg_serial"].(uint64)
+		e.escalateNativeTurnMail(e.state.Agents["worker"], core.ContactTurnsEnded, now)
+		return nil
+	})
+	if err != nil || mail == 0 {
+		t.Fatalf("could not record a new diagnosed source: %v", err)
+	}
+	alert := assertCloudContactAlerts(t, e, ctx, lead, mail, true)
+	readCloudContactFixture(t, e, ctx, recipient, alert)
+
+	// A different diagnosis opens its own alert without re-arming the
+	// original cause on the same binding.
+	later := sendToCloudContactFixture(t, e, ctx, sender)
+	assertCloudContactAlerts(t, e, ctx, lead, later, false)
 }
 
 func sendToCloudContactFixture(t *testing.T, e *Engine, ctx context.Context, sender string) uint64 {

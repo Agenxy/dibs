@@ -438,6 +438,8 @@ type AgentInfo struct {
 // Agent is a participant on the board: an identity, a mailbox and a heartbeat.
 // (SPEC-CHANNELS.md §1 renames this to `agent`; the rename is a separate pass.)
 type Agent struct {
+	ContactAlerts *ContactAlertHistory `json:"-"`
+
 	ClaudeRelay           *ClaudeRelayEpisode             `json:"claude_relay,omitempty"`
 	InheritedDeclarations map[string]InheritedDeclaration `json:"inherited_declarations,omitempty"`
 

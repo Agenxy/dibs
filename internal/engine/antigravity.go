@@ -262,10 +262,8 @@ func (e *Engine) contactAntigravityRefusal(plan wakePlan, agent string) {
 				continue
 			}
 			op := &core.Op{Kind: core.OpContactEscalate, MsgSerial: m.Serial}
-			if e.state.Admit(op) == nil {
-				if _, err := e.applyAndLedger(op, now); err != nil {
-					slog.Error("could not record Antigravity refusal contact", "agent", agent, "err", err)
-				}
+			if _, err := e.recordBindingContact(l, op, now); err != nil {
+				slog.Error("could not record Antigravity refusal contact", "agent", agent, "err", err)
 			}
 		}
 		return nil

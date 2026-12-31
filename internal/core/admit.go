@@ -167,6 +167,11 @@ func (s *State) admit(op *Op, capacityPending bool) error {
 }
 
 func (s *State) admitContact(op *Op) error {
+	if op.ContactBinding != nil &&
+		(op.ContactMailboxFull || op.Kind != OpContactEscalate && op.Kind != OpContactDiagnosed) {
+		return errf("E_BAD_CONTACT", "record a binding only for a delivery-unconfirmed contact",
+			"invalid contact binding carrier")
+	}
 	switch op.Kind {
 	case OpAntigravityApprovalContact, OpAntigravityApprovalCleared:
 		return s.admitAntigravityApprovalContact(op)
@@ -198,6 +203,9 @@ func (s *State) admitContact(op *Op) error {
 		l := s.Agents[m.To]
 		if l.Retired() {
 			return errf("E_BAD_CONTACT", "the recipient must still be recoverable", "recipient of %d is retired", op.MsgSerial)
+		}
+		if op.ContactBinding != nil {
+			return s.admitBindingContact(op, m, l)
 		}
 		if op.Kind == OpContactHosted {
 			host := s.Agents[op.To]

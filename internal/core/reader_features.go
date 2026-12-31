@@ -48,6 +48,7 @@ const (
 	FeatureRetentionInputs       = "recorded-retention-inputs/v1"
 	FeatureSweepExpiryCutoff     = "sweep-expiry-cutoff/v1"
 	FeatureFoldInputs            = "recorded-fold-inputs/v1"
+	FeatureContactBindingNotices = "contact-binding-notices/v1"
 )
 
 func admitReaderFeatures(op *Op) error {
@@ -88,7 +89,7 @@ var readerRequirements = map[string][]string{
 		FeatureServiceSenders, FeatureBlobAdmissionInputs, FeatureRetentionInputs, FeatureFoldInputs,
 		FeatureClaudeColdContact, FeatureClaudeColdAskNotices, FeatureClaudeRelaySeats, FeatureClaudeHostContact,
 		FeatureAgentCredentialPair, FeatureCanonicalPreviewCollections, FeatureSeatHold, FeatureSharedProcessRecovery,
-		FeatureSweepExpiryCutoff,
+		FeatureSweepExpiryCutoff, FeatureContactBindingNotices,
 	},
 }
 
@@ -155,6 +156,9 @@ func (s *State) FeatureData() []string {
 	}
 	if s.HasMailboxRecoveryData() {
 		features = append(features, FeatureMailboxRecovery)
+	}
+	if s.HasContactAlertData() {
+		features = append(features, FeatureContactBindingNotices)
 	}
 	for _, message := range s.Messages {
 		if message != nil && message.Recovery.UsesV3Fence() {

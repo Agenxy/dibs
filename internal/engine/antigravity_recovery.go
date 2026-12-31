@@ -240,6 +240,13 @@ func (e *Engine) clearAntigravityApproval(
 }
 
 func (e *Engine) recordAntigravityContact(op *core.Op, agent string, now time.Time) {
+	switch op.Kind {
+	case core.OpContactEscalate, core.OpContactDiagnosed:
+		if _, err := e.recordBindingContact(e.state.Agents[agent], op, now); err != nil {
+			slog.Error("could not record Antigravity conversation contact", "agent", agent, "err", err)
+		}
+		return
+	}
 	if e.state.Admit(op) == nil {
 		if _, err := e.applyAndLedger(op, now); err != nil {
 			slog.Error("could not record Antigravity conversation contact", "agent", agent, "err", err)

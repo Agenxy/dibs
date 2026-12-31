@@ -20,7 +20,11 @@ const (
 	contactActivityGrace = 2 * time.Minute
 )
 
-func daemonContactIngressError(kind string) error {
+func daemonContactIngressError(op *core.Op) error {
+	kind := op.Kind
+	if op.ContactBinding != nil {
+		kind = core.OpContactDiagnosed // scoped observations are daemon-authored as well
+	}
 	switch kind {
 	case core.OpContactDiagnosed, core.OpContactHosted, core.OpContactJoin, core.OpMailboxFullEpisode,
 		core.OpClaudeColdObserved, core.OpClaudeColdNotified, core.OpClaudeRelayNotified, core.OpClaudeRelayResolved,
@@ -494,17 +498,17 @@ func (e *Engine) recordContactEscalation(
 	if episode != 0 {
 		op.Kind, op.ContactSerial = core.OpContactJoin, episode
 	}
-	if err := e.state.Admit(op); err != nil {
-		slog.Debug("contact escalation is no longer eligible", "agent", l.ID, "msg", m.Serial, "err", err)
-		return
-	}
 	now := time.Now()
 	e.markWakeStage(l.ID, "contact ledger append")
-	if _, err := e.applyAndLedger(op, now); err != nil {
+	res, err := e.recordBindingContact(l, op, now)
+	if err != nil {
 		slog.Error("could not record contact escalation", "agent", l.ID, "msg", m.Serial, "err", err)
 		return
 	}
 	e.markWakeStage(l.ID, "contact ledger appended")
+	if res["deduplicated"] == true {
+		return
+	}
 	if rec := e.contactAttempts[m.ContactEscalatedAt]; rec.urgent != nil && highPriorityContact(m) {
 		close(rec.urgent)
 		rec.urgent = nil

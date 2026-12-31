@@ -32,6 +32,9 @@ func (e *Engine) queuedContactEpisode(
 	if latest == nil || !latest.ResolvedAt.IsZero() {
 		return 0, nil
 	}
+	if l.ContactAlerts.AlertFor(contactBindingOf(l), reason) == latest.Serial {
+		return latest.Serial, nil
+	}
 	// A time ahead of this observation cannot establish a later turn.
 	if latest.Reason == reason && (lastStart.After(now) || !lastStart.After(latest.WindowStart)) {
 		return latest.Serial, nil

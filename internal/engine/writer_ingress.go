@@ -33,5 +33,5 @@ func (e *Engine) admitWriterOpLocked(op *core.Op) error {
 			Hint: "use check_in to see the board's current work",
 		}
 	}
-	return daemonContactIngressError(op.Kind)
+	return daemonContactIngressError(op)
 }
