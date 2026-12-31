@@ -58,7 +58,7 @@ func NewScratch(base string) (*Scratch, error) {
 func reapScratch(root *os.Root, cutoff time.Time) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "scan for old test directories in %s: %v\n", root.Name(), err)
+		_, _ = fmt.Fprintf(os.Stderr, "scan for old test directories in %q: %q\n", root.Name(), err)
 		return
 	}
 	for _, entry := range entries {
@@ -76,7 +76,7 @@ func reapScratch(root *os.Root, cutoff time.Time) {
 			continue // another test process has already reclaimed it
 		}
 		if err != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "inspect old test directory %s: %v\n", path, err)
+			_, _ = fmt.Fprintf(os.Stderr, "inspect old test directory %q: %q\n", path, err)
 			continue
 		}
 		if !info.IsDir() || !info.ModTime().Before(cutoff) || !ownsScratch(path, info) {
@@ -84,7 +84,7 @@ func reapScratch(root *os.Root, cutoff time.Time) {
 		}
 		if err := removeScratch(root, name); err != nil {
 			if _, statErr := root.Lstat(name); !errors.Is(statErr, os.ErrNotExist) {
-				_, _ = fmt.Fprintf(os.Stderr, "reclaim old test directory %s: %v\n", path, err)
+				_, _ = fmt.Fprintf(os.Stderr, "reclaim old test directory %q: %q\n", path, err)
 			}
 		}
 	}
