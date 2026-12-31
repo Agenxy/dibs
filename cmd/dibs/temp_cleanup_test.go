@@ -7,10 +7,11 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func TestFinishedCLIHelperLeavesNoTemporaryHome(t *testing.T) {
@@ -19,7 +20,7 @@ func TestFinishedCLIHelperLeavesNoTemporaryHome(t *testing.T) {
 
 func checkFinishedCLIHelperScratch(t *testing.T, base string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCatalogDoctorProcess$")
+	cmd := procexec.Command(t.Context(), os.Args[0], "-test.run=^TestCatalogDoctorProcess$")
 	cmd.Env = append(os.Environ(), cliScratchBaseEnv+"="+base,
 		"DIBS_TEST_CATALOG_DOCTOR_HELPER=1", "DIBS_TEST_CATALOG_REPORT_SCRATCH=1")
 	var diagnostic bytes.Buffer

@@ -6,15 +6,18 @@
 package testexec
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
+
+	"github.com/agenxy/dibs/internal/procexec"
 )
 
 func ownsScratch(_ string, info os.FileInfo) bool {
@@ -48,8 +51,11 @@ func removeScratch(base *os.Root, name string) error {
 			continue
 		}
 		fixture := filepath.Join(dir.Name(), entry.Name())
-		// #nosec G204 -- only the exact owner-checked deny-delete fixture, with a literal utility and ACL.
-		if out, aclErr := exec.Command("/bin/chmod", "-a", "everyone deny delete", fixture).CombinedOutput(); aclErr != nil {
+		// Only the exact owner-checked deny-delete fixture, with a literal utility and ACL.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		out, aclErr := procexec.Command(ctx, "/bin/chmod", "-a", "everyone deny delete", fixture).CombinedOutput()
+		cancel()
+		if aclErr != nil {
 			return errors.Join(err, fmt.Errorf("restore killed test's ACL: %w: %s", aclErr, out))
 		}
 	}
