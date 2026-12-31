@@ -170,7 +170,7 @@ func TestContactLabelsThroughRegisterSendAndRestart(t *testing.T) {
 			message, err := restarted.ReadMail(restartCtx, asker["token"].(string), sent["msg_serial"].(uint64), true)
 			receipt, _ := message["contact_receipt"].(core.Result)
 			news, _ := receipt["open_hint"].(string)
-			if err != nil || receipt["state"] != "pending" {
+			if err != nil || receipt["contact_serial"] == nil || receipt["posted_at"] != nil {
 				t.Fatalf("the sender's message lost its contact receipt after replay: %v (%v)", receipt, err)
 			}
 			if tc.session == "" {

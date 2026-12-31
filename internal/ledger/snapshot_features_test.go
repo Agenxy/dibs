@@ -103,6 +103,9 @@ func TestSnapshotFeatureMarkersThroughRealWriter(t *testing.T) {
 				Alerts:  map[core.ContactReason]uint64{"": 2, core.ContactTurnsEnded: 3},
 			}}
 		}, []string{core.FeatureContactBindingNotices}},
+		{"scoped contact receipt after the seat is removed", func(s *core.State) {
+			s.Contacts[2] = &core.ContactEscalation{Serial: 2, Recipient: "old-seat", BindingScoped: true}
+		}, []string{core.FeatureContactBindingNotices}},
 		{"hive link consent", func(s *core.State) {
 			s.BoardLinks = map[string]core.BoardLink{
 				"generation": {ID: "generation", Hive: &core.HiveBoardLink{AcceptedBy: core.HiveLinkLocalAdmin}},
