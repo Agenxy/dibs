@@ -20,6 +20,7 @@ import (
 )
 
 const cliFixtureRootEnv = "DIBS_TEST_CLI_FIXTURE_ROOT"
+const cliScratchBaseEnv = "DIBS_TEST_CLI_SCRATCH_BASE"
 
 var (
 	operatorHomeForTest  = os.Getenv("HOME")

@@ -71,6 +71,7 @@ func TestEveryDispatchedVerbAnswersHelpWithoutAuthority(t *testing.T) {
 				cmd.Env = []string{
 					"DIBS_TEST_CLI_HELP=1", "DIBS_ADDR=" + strings.TrimPrefix(board.URL, "http://"),
 					"DIBS_DIR=" + cmd.Dir,
+					cliScratchBaseEnv + "=" + cmd.Dir,
 				}
 				for _, key := range []string{"PATH", "TMPDIR", "TEMP", "SystemRoot", "SYSTEMROOT"} {
 					if value, ok := os.LookupEnv(key); ok {

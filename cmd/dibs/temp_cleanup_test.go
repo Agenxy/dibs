@@ -20,7 +20,7 @@ func TestFinishedCLIHelperLeavesNoTemporaryHome(t *testing.T) {
 func checkFinishedCLIHelperScratch(t *testing.T, base string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCatalogDoctorProcess$")
-	cmd.Env = append(os.Environ(), "TMPDIR="+base, "TEMP="+base, "TMP="+base,
+	cmd.Env = append(os.Environ(), cliScratchBaseEnv+"="+base,
 		"DIBS_TEST_CATALOG_DOCTOR_HELPER=1", "DIBS_TEST_CATALOG_REPORT_SCRATCH=1")
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic

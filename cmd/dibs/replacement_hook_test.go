@@ -82,7 +82,7 @@ func replacementFixtureHookCommand(
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
 	if opts.elapsed != nil {
-		cmd.Env = append(cmd.Env, "DIBS_TEST_HOOK_TIMING=1")
+		cmd.Env = append(cmd.Env, "DIBS_TEST_HOOK_TIMING=1", cliScratchBaseEnv+"="+t.TempDir())
 	}
 	input := map[string]any{
 		"session_id": session, "hook_event_name": event, "stop_hook_active": true,
