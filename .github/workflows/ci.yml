@@ -56,7 +56,7 @@ jobs:
       # everything else here, and it handles trust + install itself.
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: 2026.12.21
+          version: 2026.12.22
           experimental: true
       - name: Playwright browser
         run: task e2e:deps
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: 2026.12.21
+          version: 2026.12.22
           experimental: true
       - name: build
         run: mise exec -- go build ./...
@@ -119,7 +119,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: 2026.12.21
+          version: 2026.12.22
           experimental: true
       - name: Playwright browser
         run: mise exec -- task e2e:deps
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: 2026.12.21
+          version: 2026.12.22
           experimental: true
       - name: refresh package index for user-mode emulation
         run: sudo -n apt-get update
@@ -166,7 +166,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: 2026.12.21
+          version: 2026.12.22
           experimental: true
       - name: compile before privilege change
         run: mise exec -- go test -race -c -o "$RUNNER_TEMP/dibs-system-service.test" ./cmd/dibs
@@ -191,7 +191,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: 2026.12.21
+          version: 2026.12.22
           experimental: true
       - name: build
         run: mise exec -- go build ./...
