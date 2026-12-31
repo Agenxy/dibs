@@ -446,8 +446,8 @@ func (l *Ledger) Append(serial uint64, ts time.Time, op *core.Op) error {
 	}
 	l.headHash = hex.EncodeToString(sum[:])
 	l.headSum = sum
-	if l.latestOperation.Before(ts) {
-		l.latestOperation = ts
+	if wall := ts.UTC(); l.latestOperation.Before(wall) {
+		l.latestOperation = wall
 	}
 	return nil
 }

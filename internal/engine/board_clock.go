@@ -36,8 +36,9 @@ func (e *Engine) AccessTime() (time.Time, bool) {
 }
 
 func (e *Engine) startBoardClock(wall time.Time) {
+	wall = wall.UTC()
 	if prior, ok := e.led.(interface{ LatestOperationTime() time.Time }); ok {
-		e.clock.durable = prior.LatestOperationTime()
+		e.clock.durable = prior.LatestOperationTime().UTC()
 	}
 	e.clock.observedAt = time.Now()
 	e.clock.canExpire = e.clock.utcTrusted(wall)
@@ -53,6 +54,9 @@ func (c *boardClock) utcTrusted(wall time.Time) bool {
 }
 
 func (c *boardClock) sample(wall time.Time) {
+	// UTC ordering and offsets use wall readings. Only observedAt and
+	// lagSince measure elapsed time using Go's monotonic clock.
+	wall = wall.UTC()
 	trust := c.trusted == nil || c.trusted()
 	if c.trusted != nil && trust {
 		c.access.Observe(wall)
@@ -94,7 +98,7 @@ func (c *boardClock) deadlineTime(wall time.Time) time.Time {
 
 func (c *boardClock) noteAppend(now time.Time) {
 	if !c.observedAt.IsZero() {
-		c.durable = now
+		c.durable = now.UTC()
 	}
 }
 
@@ -102,7 +106,7 @@ func (c *boardClock) at(wall time.Time) time.Time {
 	if !c.observedAt.IsZero() && (c.trusted != nil || !c.canExpire) {
 		return laterTime(c.anchor.Add(time.Since(c.observedAt)), c.durable)
 	}
-	return laterTime(wall, c.durable)
+	return laterTime(wall.UTC(), c.durable)
 }
 
 func laterTime(a, b time.Time) time.Time {
