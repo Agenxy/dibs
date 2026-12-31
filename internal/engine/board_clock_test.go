@@ -106,6 +106,22 @@ func TestBoardClockTrustGainSwitchesTimestampButPreservesResponseWindow(t *testi
 	}
 }
 
+func TestBoardClockLeavesPlatformsWithoutClockTrustUnchanged(t *testing.T) {
+	e, path, last, serial := clockReplayFixture(t)
+	e.boot(last.Add(-42 * time.Minute))
+	e.sweep(last.Add(42 * time.Minute))
+	if e.state.Messages[serial] != nil && e.state.Messages[serial].State == core.MsgStatePending {
+		t.Error("a platform without clock trust delayed its normal expiry")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "sweep-expiry-cutoff/v1") {
+		t.Error("a platform without clock trust wrote the Linux cutoff feature")
+	}
+}
+
 func TestBoardClockForwardCorrectionUsesWallDuration(t *testing.T) {
 	e := &Engine{}
 	trusted := false
