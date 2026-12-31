@@ -1178,7 +1178,7 @@ func (e *Engine) touchDurable(l *core.Agent, now time.Time) {
 
 func (e *Engine) sweep(now time.Time) {
 	if !e.clock.observedAt.IsZero() {
-		e.clock.sample(now)
+		e.clock.sample(now, e.clock.trusted())
 		now = e.clock.at(now)
 	}
 	if e.clock.observedAt.IsZero() || e.clock.canExpire {

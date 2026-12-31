@@ -36,29 +36,28 @@ func (e *Engine) AccessTime() (time.Time, bool) {
 }
 
 func (e *Engine) startBoardClock(wall time.Time) {
+	if e.clock.trusted == nil {
+		// Platforms without a synchronization observation retain their
+		// existing wall-clock policy, including the historical sweep format.
+		e.clock.canExpire = true
+		return
+	}
 	wall = wall.UTC()
 	if prior, ok := e.led.(interface{ LatestOperationTime() time.Time }); ok {
 		e.clock.durable = prior.LatestOperationTime().UTC()
 	}
 	e.clock.observedAt = time.Now()
-	e.clock.canExpire = e.clock.utcTrusted(wall)
-	e.clock.anchor = wall
-	if !e.clock.canExpire && !e.clock.durable.IsZero() {
-		e.clock.anchor = e.clock.durable
-	}
-	e.clock.sample(wall)
+	e.clock.anchor = laterTime(wall, e.clock.durable)
+	trust := e.clock.trusted()
+	e.clock.canExpire = trust && !wall.Before(e.clock.durable)
+	e.clock.sample(wall, trust)
 }
 
-func (c *boardClock) utcTrusted(wall time.Time) bool {
-	return !wall.Before(c.durable) && (c.trusted == nil || c.trusted())
-}
-
-func (c *boardClock) sample(wall time.Time) {
+func (c *boardClock) sample(wall time.Time, trust bool) {
 	// UTC ordering and offsets use wall readings. Only observedAt and
 	// lagSince measure elapsed time using Go's monotonic clock.
 	wall = wall.UTC()
-	trust := c.trusted == nil || c.trusted()
-	if c.trusted != nil && trust {
+	if trust {
 		c.access.Observe(wall)
 	}
 	wasTrusted := c.canExpire
@@ -103,10 +102,10 @@ func (c *boardClock) noteAppend(now time.Time) {
 }
 
 func (c *boardClock) at(wall time.Time) time.Time {
-	if !c.observedAt.IsZero() && (c.trusted != nil || !c.canExpire) {
-		return laterTime(c.anchor.Add(time.Since(c.observedAt)), c.durable)
+	if c.observedAt.IsZero() {
+		return wall
 	}
-	return laterTime(wall.UTC(), c.durable)
+	return laterTime(c.anchor.Add(time.Since(c.observedAt)), c.durable)
 }
 
 func laterTime(a, b time.Time) time.Time {

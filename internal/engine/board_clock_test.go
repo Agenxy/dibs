@@ -19,6 +19,7 @@ import (
 
 func TestBoardClockDoesNotAppendBeforeLastRecordedOperation(t *testing.T) {
 	e, path, last, _ := clockReplayFixture(t)
+	e.SetClockTrust(func() bool { return true })
 	e.boot(last.Add(-42 * time.Minute))
 	_, err := e.applyAndLedger(&core.Op{
 		Kind: core.OpSendMessage, Token: "clock-sender-token", To: "recipient",
@@ -130,7 +131,7 @@ func TestBoardClockForwardCorrectionUsesWallDuration(t *testing.T) {
 	e.startBoardClock(boot)
 	trusted = true
 	corrected := steppedClockSample(t, boot, 8*24*time.Hour, time.Second)
-	e.clock.sample(corrected)
+	e.clock.sample(corrected, e.clock.trusted())
 	cutoff := e.clock.expiryAt(e.clock.at(corrected))
 	if cutoff.UTC().After(boot.UTC().Add(time.Minute)) {
 		t.Fatalf("monotonic representation hid an eight-day wall correction: cutoff %s, boot %s", cutoff, boot)
@@ -148,7 +149,7 @@ func TestBoardClockBackwardCorrectionKeepsLedgerFloorAndCredentialAge(t *testing
 		t.Fatal("trusted clock did not establish credential age")
 	}
 	corrected := steppedClockSample(t, boot, -42*time.Minute, time.Minute)
-	e.clock.sample(corrected)
+	e.clock.sample(corrected, e.clock.trusted())
 	if e.clock.canExpire {
 		t.Error("a monotonic advance hid a backward wall step below the ledger floor")
 	}
