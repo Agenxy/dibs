@@ -336,6 +336,22 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
 		synctest.Sleep(contactActivityGrace + time.Second)
 
+		const newCLI = "6336088d-1111-4222-8333-444455558888"
+		const newApp = "local_08697f65-6786-4c61-96f8-9af1aa07b250"
+		writeReopenContactSession(t, os.Getenv("HOME"), newCLI, newApp)
+		f.do(t, &core.Op{Kind: core.OpBindSession, Token: f.recipient, SessionID: newCLI})
+		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
+		synctest.Sleep(contactActivityGrace + time.Second)
+		onLoop(t, f.ctx, f.e, func(st *core.State) {
+			lead := st.Agents["lead"]
+			if !lead.SessionIsCurrent(newCLI) || lead.Status != core.StatusDormant {
+				t.Fatalf("setup: new Claude seat was not bound and dormant: %+v", lead)
+			}
+			// Observe this fresh session as cold, just as the initial
+			// fixture's app observation did for the former binding.
+			f.e.noteClosedClaudeBinding(lead, newApp)
+		})
+
 		const otherSession = "6336088d-1111-4222-8333-444455557777"
 		f.do(t, &core.Op{
 			Kind: core.OpRegister, Name: "other", Nonce: "cold-contact-other", SessionID: otherSession,
@@ -374,22 +390,6 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 			t.Fatal("setup: existing group did not notify the person")
 		}
 		detach()
-
-		const newCLI = "6336088d-1111-4222-8333-444455558888"
-		const newApp = "local_08697f65-6786-4c61-96f8-9af1aa07b250"
-		writeReopenContactSession(t, os.Getenv("HOME"), newCLI, newApp)
-		f.do(t, &core.Op{Kind: core.OpBindSession, Token: f.recipient, SessionID: newCLI})
-		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
-		synctest.Sleep(contactActivityGrace + time.Second)
-		onLoop(t, f.ctx, f.e, func(st *core.State) {
-			lead := st.Agents["lead"]
-			if !lead.SessionIsCurrent(newCLI) || lead.Status != core.StatusDormant {
-				t.Fatalf("setup: new Claude seat was not bound and dormant: %+v", lead)
-			}
-			// Observe this fresh session as cold, just as the initial
-			// fixture's app observation did for the former binding.
-			f.e.noteClosedClaudeBinding(lead, newApp)
-		})
 
 		next := send("lead")
 		synctest.Sleep(time.Second)
