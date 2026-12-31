@@ -381,6 +381,15 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 		f.do(t, &core.Op{Kind: core.OpBindSession, Token: f.recipient, SessionID: newCLI})
 		f.do(t, &core.Op{Kind: core.OpSweep, DeadAgents: []string{"lead"}})
 		synctest.Sleep(contactActivityGrace + time.Second)
+		onLoop(t, f.ctx, f.e, func(st *core.State) {
+			lead := st.Agents["lead"]
+			if !lead.SessionIsCurrent(newCLI) || lead.Status != core.StatusDormant {
+				t.Fatalf("setup: new Claude seat was not bound and dormant: %+v", lead)
+			}
+			// Observe this fresh session as cold, just as the initial
+			// fixture's app observation did for the former binding.
+			f.e.noteClosedClaudeBinding(lead, newApp)
+		})
 
 		next := send("lead")
 		synctest.Sleep(time.Second)

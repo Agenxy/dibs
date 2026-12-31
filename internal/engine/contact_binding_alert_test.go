@@ -102,6 +102,28 @@ func checkChangedContactReason(t *testing.T, e *Engine, ctx context.Context, lea
 	// original cause on the same binding.
 	later := sendToCloudContactFixture(t, e, ctx, sender)
 	assertCloudContactAlerts(t, e, ctx, lead, later, false)
+
+	_, err = e.query(ctx, func() core.Result {
+		e.escalateNativeTurnMail(e.state.Agents["worker"], core.ContactContextFull, time.Now())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCloudContactAlerts(t, e, ctx, lead, later, true)
+	next := sendToCloudContactFixture(t, e, ctx, sender)
+	r, err := e.query(ctx, func() core.Result {
+		worker := e.state.Agents["worker"]
+		watch := nativeTurnWatch{reason: core.ContactTurnsEnded}
+		e.finishHeldTurnContact(worker, &watch, watch.reason, time.Now())
+		e.joinNativeEpisode(worker, watch, time.Now())
+		return core.Result{
+			"contact": watch.contact, "source": e.state.Messages[next].ContactEscalatedAt,
+		}
+	})
+	if err != nil || r["contact"] != uint64(0) || r["source"] != uint64(0) {
+		t.Fatalf("a quiet diagnosis joined the different open alert: %v (%v)", r, err)
+	}
 }
 
 func sendToCloudContactFixture(t *testing.T, e *Engine, ctx context.Context, sender string) uint64 {

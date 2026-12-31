@@ -256,12 +256,12 @@ func (e *Engine) evaluateHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reas
 func (e *Engine) finishHeldTurnContact(l *core.Agent, w *nativeTurnWatch, reason core.ContactReason, now time.Time) {
 	w.contactDeferred = ""
 	w.alerted = e.escalateNativeTurnMail(l, reason, now)
-	w.contact = e.nativeEpisode(l)
+	w.contact = e.nativeEpisode(l, reason)
 }
 
 func (e *Engine) escalateNativeTurnMail(l *core.Agent, reason core.ContactReason, now time.Time) bool {
 	alerted := false
-	episode := e.nativeEpisode(l)
+	episode := e.nativeEpisode(l, reason)
 	for _, m := range e.state.Inbox(l.ID) {
 		if m.State != core.MsgStatePending || m.Consumed || !m.ContactEligible() {
 			continue
@@ -280,7 +280,7 @@ func (e *Engine) escalateNativeTurnMail(l *core.Agent, reason core.ContactReason
 			slog.Error("could not record native turn contact", "agent", l.ID, "msg", m.Serial, "err", err)
 		} else {
 			alerted = true
-			episode = e.nativeEpisode(l)
+			episode = e.nativeEpisode(l, reason)
 			if e.notifyAppOpenSender(l, m, "", now) {
 				e.wakeAppContactSender(m, now)
 			}
