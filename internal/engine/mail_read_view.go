@@ -27,7 +27,13 @@ func (e *Engine) decorateContactReceipt(out core.Result, reader *core.Agent, m *
 	recipient := e.state.Agents[c.Recipient]
 	if !recipient.Retired() && c.ResolvedAt.IsZero() &&
 		recipient.ContactAlerts.AlertFor(contactBindingOf(recipient), c.Reason) == c.Serial {
-		receipt["open_hint"] = e.contactOpenHint(e.agentName(recipient.ID), recipient)
+		hint := e.contactOpenHint(e.agentName(recipient.ID), recipient)
+		if c.Reason == core.ContactClaudeUnavailable {
+			if alert, known := e.closedClaudeBinding(recipient); known {
+				hint = e.closedClaudeSendNote(recipient, m, alert)
+			}
+		}
+		receipt["open_hint"] = hint
 	}
 	out["contact_receipt"] = receipt
 }
