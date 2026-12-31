@@ -75,7 +75,9 @@ func (c *boardClock) sample(wall time.Time, trust bool) {
 				"hint", "run dibs doctor on the server for clock settings")
 		}
 		// Keep the last proven UTC anchor if the kernel stops reporting
-		// synchronization. BOOTTIME continues through Linux suspend.
+		// synchronization. BOOTTIME continues through Linux suspend. On the
+		// next UTC observation protect deadlines from any forward correction.
+		c.useUTC = false
 		return
 	}
 
