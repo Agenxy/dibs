@@ -77,7 +77,7 @@ func TestDirectIPListenerActuallyServesTLSAndOnlyInvitations(t *testing.T) {
 		cfg.guestPoll = 20 * time.Millisecond
 	}, func() error {
 		var err error
-		fail, closePublic, err = startPublic(ctx, cfg, dir, eng, "never-public-secret", stop, nil)
+		fail, closePublic, err = startPublic(ctx, cfg, dir, eng, "never-public-secret", stop, nil, invites.NewDaemonStore(dir, eng.AccessTime))
 		return err
 	})
 	t.Cleanup(func() {

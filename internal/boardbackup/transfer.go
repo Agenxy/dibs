@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenxy/dibs/internal/boardconfig"
+	"github.com/agenxy/dibs/internal/clocktrust"
 	"github.com/agenxy/dibs/internal/localtransport"
 	"github.com/agenxy/dibs/internal/procexec"
 )
@@ -152,10 +154,12 @@ func writeAtomicJSON(dir, name string, value any) error {
 // RunBackup captures a fresh archive for an explicit run. Calendar jobs may
 // reuse their pending upload and skip after a verified copy for the UTC day.
 func RunBackup(ctx context.Context, dir string, scheduled bool) (Status, error) {
-	return runBackupAt(ctx, dir, scheduled, time.Now().UTC())
+	cfg, err := boardconfig.Load(dir)
+	trusted := clocktrust.Trusted() || (err == nil && cfg.Clock.TrustsSystem())
+	return runBackupAt(ctx, dir, scheduled, time.Now().UTC(), trusted)
 }
 
-func runBackupAt(ctx context.Context, dir string, scheduled bool, now time.Time) (Status, error) {
+func runBackupAt(ctx context.Context, dir string, scheduled bool, now time.Time, trusted bool) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
 	if err := localtransport.CheckDir(dir, false); err != nil {
@@ -172,7 +176,7 @@ func runBackupAt(ctx context.Context, dir string, scheduled bool, now time.Time)
 	}
 	work := filepath.Join(dir, ".backup-work")
 	config, runErr := ReadConfig(dir)
-	if runErr == nil && scheduled && alreadyStoredToday(status, config.Enrollment, now) {
+	if runErr == nil && scheduled && trusted && alreadyStoredToday(status, config.Enrollment, now) {
 		status.SkipReason = "a verified archive is already stored for this UTC day"
 		return status, nil
 	}
@@ -181,7 +185,11 @@ func runBackupAt(ctx context.Context, dir string, scheduled bool, now time.Time)
 	if runErr == nil {
 		var receipt Receipt
 		var stored StoredArchive
-		receipt, stored, runErr = runBackup(ctx, dir, work, now.Format(time.DateOnly), config, scheduled)
+		day := ""
+		if trusted {
+			day = now.Format(time.DateOnly)
+		}
+		receipt, stored, runErr = runBackup(ctx, dir, work, day, config, scheduled)
 		if runErr == nil {
 			status.Error = ""
 			status.LastGood = receipt.Cut.At

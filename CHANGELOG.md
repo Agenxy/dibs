@@ -5,6 +5,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.0.60] - 2026-12-30
+
+### Fixed
+
+- A server without the macOS ChatGPT app no longer scans its process table twice every two seconds for local app restarts.
+- Linux servers can start offline with a clock behind their ledger. Mail expiry
+  and history retention advance by proven elapsed time, including suspend.
+  Existing UTC-dated invites require proven time, and a new unsynchronized
+  invite can expire within its issuing process. Operators can vouch for an
+  independently managed host clock in `dibs.toml`.
+- Scheduled backups run when UTC is unconfirmed. Receivers preserve undated
+  copies without replacing dated copies or pruning by an unconfirmed date.
+
 ## [0.0.59] - 2026-12-29
 
 ### Fixed

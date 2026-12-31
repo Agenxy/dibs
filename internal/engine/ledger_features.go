@@ -189,6 +189,9 @@ func recordedInputRequirements(op *core.Op) []string {
 	if op.Retention != nil {
 		features = append(features, core.FeatureRetentionInputs)
 	}
+	if op.ExpiryCutoff != nil {
+		features = append(features, core.FeatureSweepExpiryCutoff)
+	}
 	if op.Fold != nil {
 		features = append(features, core.FeatureFoldInputs)
 	}

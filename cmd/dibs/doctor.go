@@ -165,6 +165,7 @@ func (d *diagnosis) prose(line string) {
 }
 
 func (d *diagnosis) runUserLocal(dir string, verbose bool) error {
+	d.checkBoardClock(dir)
 	d.checkBackup(dir, time.Now())
 	d.checkHostAuthority(dir)
 	ok, bad, warn := d.ok, d.bad, d.warn

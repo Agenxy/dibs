@@ -39,14 +39,17 @@ func policyError(why string) error { return &PolicyError{Why: why} }
 // Entry contains only the credential's verifier. AgentID survives revocation
 // and reissue: issuing a new key does not issue a new mailbox.
 type Entry struct {
-	Name          string    `json:"name"`
-	Digest        string    `json:"digest,omitempty"`
-	Expires       time.Time `json:"expires"`
-	AgentID       string    `json:"agent_id,omitempty"`
-	Revoked       bool      `json:"revoked,omitempty"`
-	IssuedBy      string    `json:"issued_by"`
-	IssuerCreated uint64    `json:"issuer_created,omitempty"`
-	IssuerClosed  uint64    `json:"issuer_closed,omitempty"`
+	Name    string    `json:"name"`
+	Digest  string    `json:"digest,omitempty"`
+	Expires time.Time `json:"expires"`
+	AgentID string    `json:"agent_id,omitempty"`
+	Revoked bool      `json:"revoked,omitempty"`
+	// ProcessOnly entries are stored as revoked for older readers. Only
+	// the minting process can honor them, with matching elapsed evidence.
+	ProcessOnly   bool   `json:"process_only,omitempty"`
+	IssuedBy      string `json:"issued_by"`
+	IssuerCreated uint64 `json:"issuer_created,omitempty"`
+	IssuerClosed  uint64 `json:"issuer_closed,omitempty"`
 }
 
 // Issuance is authenticated off the store lock, then enforced atomically for
@@ -59,7 +62,36 @@ type Issuance struct {
 }
 
 // Store is the addressed board's access configuration, not its ledger.
-type Store struct{ Dir string }
+type Store struct {
+	Dir    string
+	Clock  func() (time.Time, bool)
+	leases *elapsedLeases
+}
+
+func (s Store) accessTime(fallback time.Time) (time.Time, bool) {
+	if s.Clock == nil {
+		return fallback, true
+	}
+	return s.Clock()
+}
+
+func (s Store) liveAt(e Entry, now time.Time, known bool) bool {
+	if e.ProcessOnly {
+		return s.leases.alive(e)
+	}
+	return !e.Revoked && known && now.Before(e.Expires)
+}
+
+// A saved generation of uncertain age keeps its name and issuer capacity
+// until the clock is proven or an operator explicitly revokes it.
+func (s Store) reserves(e Entry, now time.Time, known bool) bool {
+	return s.liveAt(e, now, known) || (!e.ProcessOnly && !e.Revoked && !known)
+}
+
+func (e Entry) revoke() Entry {
+	e.ProcessOnly, e.Revoked = false, true
+	return e
+}
 
 // ValidName admits an unambiguous ASCII name and stable address.
 func ValidName(name string) bool {
@@ -74,6 +106,10 @@ func verifier(token string) string {
 // transaction serializes CLI writers and daemon bindings across processes.
 // Every request reads the file anew, so revocation is not a daemon restart.
 func (s Store) transaction(write bool, f func(map[string]Entry) error) error {
+	return s.withLock(write, true, f)
+}
+
+func (s Store) withLock(write, wait bool, f func(map[string]Entry) error) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
@@ -86,7 +122,7 @@ func (s Store) transaction(write bool, f func(map[string]Entry) error) error {
 	if write {
 		acquire = paths.LockExclusive
 	}
-	if err = acquire(lock, true); err != nil {
+	if err = acquire(lock, wait); err != nil {
 		return err
 	}
 	defer paths.Unlock(lock)
@@ -135,7 +171,8 @@ func readEntries(file string) (map[string]Entry, error) {
 			return nil, errors.New("invites.json must be an object, not null; restore its backup")
 		}
 		for name, e := range entries {
-			if !ValidName(name) || e.Name != name || len(e.Digest) != 64 || e.Expires.IsZero() || e.IssuedBy == "" {
+			if !ValidName(name) || e.Name != name || len(e.Digest) != 64 ||
+				e.Expires.IsZero() || e.IssuedBy == "" || (e.ProcessOnly && !e.Revoked) {
 				return nil, errors.New("invites.json contains an invalid entry; restore its backup")
 			}
 		}
@@ -154,8 +191,7 @@ func (s Store) RevokeGeneration(by string, created, closed uint64) error {
 	return s.transaction(true, func(m map[string]Entry) error {
 		for name, e := range m {
 			if e.IssuedBy == by && e.IssuerCreated == created && e.IssuerClosed == closed {
-				e.Revoked = true
-				m[name] = e
+				m[name] = e.revoke()
 			}
 		}
 		return nil
@@ -165,60 +201,77 @@ func (s Store) RevokeGeneration(by string, created, closed uint64) error {
 // MintIssued enforces ownership and the per-issuer live cap inside the same
 // cross-process transaction that installs the new credential verifier.
 func (s Store) MintIssued(name string, ttl time.Duration, now time.Time, issuer Issuance) (string, error) {
+	token, _, err := s.mintIssued(name, ttl, now, issuer)
+	return token, err
+}
+
+func (s Store) mintIssued(name string, ttl time.Duration, now time.Time, issuer Issuance) (string, Entry, error) {
 	if !ValidName(name) {
-		return "", errors.New("invite names must start with a letter and contain lowercase ASCII letters, " +
+		return "", Entry{}, errors.New("invite names must start with a letter and contain lowercase ASCII letters, " +
 			"digits or hyphens; name and invite host must fit the core name limit")
 	}
 	if ttl <= 0 || ttl > 365*24*time.Hour {
-		return "", errors.New("invite ttl must be positive and no greater than 365d")
+		return "", Entry{}, errors.New("invite ttl must be positive and no greater than 365d")
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", Entry{}, err
 	}
 	token := Prefix + hex.EncodeToString(raw)
+	var issued Entry
 	err := s.transaction(true, func(m map[string]Entry) error {
+		now, known := s.accessTime(now)
 		old, exists := m[name]
-		if err := admitMint(m, old, exists, issuer, now); err != nil {
+		if err := s.admitMint(m, old, exists, issuer, now, known); err != nil {
 			return err
 		}
-		m[name] = Entry{
+		issued = Entry{
 			Name: name, Digest: verifier(token), Expires: now.Add(ttl), AgentID: old.AgentID,
 			IssuedBy: issuer.By, IssuerCreated: issuer.Created, IssuerClosed: issuer.Closed,
 		}
+		if !known {
+			issued.Expires = time.Unix(0, 0).UTC()
+			issued.Revoked, issued.ProcessOnly = true, true
+			if err := s.leases.put(issued, ttl); err != nil {
+				return err
+			}
+		}
+		m[name] = issued
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", Entry{}, err
 	}
-	return token, nil
+	return token, issued, nil
 }
 
 func ownsEntry(e Entry, issuer Issuance) bool {
 	return issuer.Human || (e.IssuedBy == issuer.By && e.IssuerCreated == issuer.Created)
 }
 
-func admitMint(entries map[string]Entry, old Entry, exists bool, issuer Issuance, now time.Time) error {
+func (s Store) admitMint(
+	entries map[string]Entry, old Entry, exists bool, issuer Issuance, now time.Time, known bool,
+) error {
 	if exists && !ownsEntry(old, issuer) {
 		return policyError("that invite belongs to another issuer; the human may revoke or replace it")
 	}
-	if exists && !old.Revoked && now.Before(old.Expires) {
+	if exists && s.reserves(old, now, known) {
 		return policyError("invite is still live: revoke it first; its credential cannot be shown again")
 	}
 	if !exists && len(entries) >= 1024 {
 		return policyError("invite store is at its 1024-name limit; retained mailboxes still need their bindings")
 	}
-	if !issuer.Human && liveInvites(entries, issuer, now) >= issuer.MaxLive {
+	if !issuer.Human && s.liveInvites(entries, issuer, now, known) >= issuer.MaxLive {
 		return policyError("issuer's live-invitation cap reached; revoke a finished child's invitation first")
 	}
 	return nil
 }
 
-func liveInvites(entries map[string]Entry, issuer Issuance, now time.Time) int {
+func (s Store) liveInvites(entries map[string]Entry, issuer Issuance, now time.Time, known bool) int {
 	n := 0
 	for _, e := range entries {
 		if e.IssuedBy == issuer.By && e.IssuerCreated == issuer.Created && e.IssuerClosed == issuer.Closed &&
-			!e.Revoked && now.Before(e.Expires) {
+			s.reserves(e, now, known) {
 			n++
 		}
 	}
@@ -239,8 +292,7 @@ func (s Store) RevokeOwned(name, issuedBy string, issuer Issuance) error {
 		if !ownsEntry(e, issuer) {
 			return policyError("only the issuer or human may revoke that invitation")
 		}
-		e.Revoked = true
-		m[name] = e
+		m[name] = e.revoke()
 		return nil
 	})
 }
@@ -251,8 +303,7 @@ func revokeIssuer(entries map[string]Entry, issuedBy string, issuer Issuance) er
 	}
 	for key, e := range entries {
 		if e.IssuedBy == issuedBy && ownsEntry(e, issuer) {
-			e.Revoked = true
-			entries[key] = e
+			entries[key] = e.revoke()
 		}
 	}
 	return nil
@@ -262,6 +313,9 @@ func revokeIssuer(entries map[string]Entry, issuedBy string, issuer Issuance) er
 func (s Store) List() ([]Entry, error) {
 	out, err := s.entries()
 	for i := range out {
+		if out[i].ProcessOnly {
+			out[i].Revoked = !s.leases.alive(out[i])
+		}
 		out[i].Digest = ""
 	}
 	return out, err
@@ -283,8 +337,9 @@ func (s Store) entries() ([]Entry, error) {
 // proves its bound mailbox is gone; a concurrently reissued key is preserved.
 func (s Store) forget(e Entry, now time.Time) error {
 	return s.transaction(true, func(m map[string]Entry) error {
+		now, known := s.accessTime(now)
 		current, ok := m[e.Name]
-		if ok && current.Digest == e.Digest && (current.Revoked || !now.Before(current.Expires)) {
+		if ok && current.Digest == e.Digest && !s.reserves(current, now, known) {
 			delete(m, e.Name)
 		}
 		return nil
@@ -298,8 +353,7 @@ func (s Store) Revoke(name string) error {
 		if !ok {
 			return fmt.Errorf("no invite %q: run dibs invite list", name)
 		}
-		e.Revoked = true
-		m[name] = e
+		m[name] = e.revoke()
 		return nil
 	})
 }
@@ -312,8 +366,9 @@ func (s Store) Authenticate(token string, now time.Time) (Entry, error) {
 	}
 	digest := verifier(token)
 	err := s.transaction(false, func(m map[string]Entry) error {
+		now, known := s.accessTime(now)
 		for _, e := range m {
-			if subtle.ConstantTimeCompare([]byte(e.Digest), []byte(digest)) == 1 && !e.Revoked && now.Before(e.Expires) {
+			if subtle.ConstantTimeCompare([]byte(e.Digest), []byte(digest)) == 1 && s.liveAt(e, now, known) {
 				out = e
 				return nil
 			}
@@ -327,8 +382,9 @@ func (s Store) Authenticate(token string, now time.Time) (Entry, error) {
 // its original invitation key. Revoke/reissue and expiry invalidate old tickets.
 func (s Store) CheckGeneration(entry Entry, now time.Time) error {
 	return s.transaction(false, func(m map[string]Entry) error {
+		now, known := s.accessTime(now)
 		current, ok := m[entry.Name]
-		if !ok || current.Digest != entry.Digest || current.Revoked || !now.Before(current.Expires) ||
+		if !ok || current.Digest != entry.Digest || !s.liveAt(current, now, known) ||
 			current.AgentID != entry.AgentID || current.IssuedBy != entry.IssuedBy ||
 			current.IssuerCreated != entry.IssuerCreated || current.IssuerClosed != entry.IssuerClosed {
 			return errors.New("invitation generation expired or changed; authorize a new transfer with a live invitation")
@@ -341,8 +397,9 @@ func (s Store) CheckGeneration(entry Entry, now time.Time) error {
 // request, so a concurrent revoke/reissue cannot be undone by an old request.
 func (s Store) Bind(e Entry, id string) error {
 	return s.transaction(true, func(m map[string]Entry) error {
+		now, known := s.accessTime(time.Now())
 		current, ok := m[e.Name]
-		if !ok || current.Digest != e.Digest || current.Revoked || !time.Now().Before(current.Expires) {
+		if !ok || current.Digest != e.Digest || !s.liveAt(current, now, known) {
 			return errors.New("invitation changed while registering; request a current invitation")
 		}
 		if current.AgentID != "" && current.AgentID != id {

@@ -16,13 +16,25 @@ import (
 // at boot, before anything is served: compacting a live ledger would move
 // the byte offsets the mail-history index already handed out. Zero, the
 // default, keeps everything; dibd sets [ledger] history (24h by default).
-func (l *Ledger) KeepHistory(d time.Duration) { l.keep = d }
+func (l *Ledger) KeepHistory(d time.Duration) { l.KeepHistoryAt(d, time.Time{}) }
+
+// KeepHistoryAt uses a caller-proven date for this cold compaction.
+func (l *Ledger) KeepHistoryAt(d time.Duration, at time.Time) {
+	l.keep, l.historyAt = d, at
+}
+
+func (l *Ledger) compactionNow() time.Time {
+	if !l.historyAt.IsZero() {
+		return l.historyAt
+	}
+	return l.now()
+}
 
 func (l *Ledger) compactionCutoff() (time.Time, bool) {
 	if l.keep <= 0 || l.readOnly || l.path == "" {
 		return time.Time{}, false
 	}
-	return l.now().Add(-l.keep), true
+	return l.compactionNow().Add(-l.keep), true
 }
 
 func (l *Ledger) now() time.Time {
