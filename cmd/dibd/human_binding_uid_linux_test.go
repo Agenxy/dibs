@@ -23,12 +23,18 @@ import (
 // executing dibd's normal startup as the actual serving UID.
 func qHumanBindingAcrossUIDs(t *testing.T, uid, gid uint32, account, image string) {
 	t.Helper()
-	home, dir := qShortDir(t), qShortDir(t)
+	home, profile := qShortDir(t), qShortDir(t)
+	// The daemon keeps its upgrade copies beside the board, so the serving
+	// account must own the folder around the board as well as the board.
+	dir := filepath.Join(profile, "board")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	selected, _, original := seedHumanBindingJournal(t, dir, engine.LegacyServingHumanNonce(), "human:"+account)
 	writeQBoardConfig(t, dir)
 	originalUID, originalGID := os.Geteuid(), os.Getegid()
-	transferHumanFixture(t, home, int(uid), int(gid)) // #nosec G115 -- Linux test targets have 64-bit int.
-	transferHumanFixture(t, dir, int(uid), int(gid))  // #nosec G115 -- Linux test targets have 64-bit int.
+	transferHumanFixture(t, home, int(uid), int(gid))    // #nosec G115 -- Linux test targets have 64-bit int.
+	transferHumanFixture(t, profile, int(uid), int(gid)) // #nosec G115 -- Linux test targets have 64-bit int.
 	credentials := &syscall.SysProcAttr{
 		Credential: &syscall.Credential{Uid: uid, Gid: gid, Groups: []uint32{gid}},
 	}
@@ -41,7 +47,7 @@ func qHumanBindingAcrossUIDs(t *testing.T, uid, gid uint32, account, image strin
 	onDestination := sendBindingFixtureRequest(t, addr)
 	stop()
 
-	transferHumanFixture(t, dir, originalUID, originalGID)
+	transferHumanFixture(t, profile, originalUID, originalGID)
 	addr, stop, _ = qStartBoardCaptured(t, dir, "DIBS_NOTIFY=off", "DIBS_MACHINE_ID=binding-move-fixture")
 	onReturn := sendBindingFixtureRequest(t, addr)
 	stop()
