@@ -131,6 +131,33 @@ func TestClaudeDesktopRelayThroughSend(t *testing.T) {
 	}
 }
 
+func TestClaudeRelayDoesNotRepeatUnreadSourceAfterTurn(t *testing.T) {
+	e, ctx, sender, _, _ := claudeRelayFixture(t)
+	sent := contactReplayDo(t, e, ctx, &core.Op{
+		Kind: core.OpSendMessage, Token: sender, To: "target", MsgType: core.MsgQuestion,
+		Body: "the original source needs a relay",
+	})
+	source := sent["msg_serial"].(uint64)
+	if got := sent["delivery"].(core.Result)["relay_source_serial"]; got != source {
+		t.Fatalf("setup: initial source was not relayed: %v", sent)
+	}
+	if _, err := e.HookPoll(ctx, relayFixtureThread, "UserPromptSubmit", "", false, false); err != nil {
+		t.Fatal(err)
+	}
+	markClaudeRelayTargetClosed(t, e, ctx)
+	onLoop(t, ctx, e, func(st *core.State) {
+		target := st.Agents["target"]
+		if !st.Messages[source].RelayableClaudeAsk() || st.ActiveClaudeRelay(target) != nil {
+			t.Fatal("setup: expected a closed relay episode and a still unread source")
+		}
+		before := target.ClaudeRelay.NoticeSerial
+		e.relayPendingClaudeAsks(target, relayFixtureApp)
+		if target.ClaudeRelay.NoticeSerial != before {
+			t.Fatalf("the same source %d produced a second relay notice", source)
+		}
+	})
+}
+
 // Mail that would alert the person for an unreachable seat goes to an opted-in
 // relay first. A handoff once skipped the relay and alerted the person.
 func TestClaudeRelayCoversEveryContactEligibleMail(t *testing.T) {

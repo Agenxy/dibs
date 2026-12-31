@@ -21,7 +21,7 @@ func TestAntigravityApprovalPostsOncePerWaitingStep(t *testing.T) {
 	first := f.send(t, "first request behind the approval")
 	second := f.send(t, "second request behind the approval")
 	posted := f.requireApprovalPost(t, first)
-	f.ageApprovalPost(t, posted, 11*time.Minute)
+	f.ageApprovalPost(t, posted, 25*time.Hour)
 
 	// The existing route reconsiders previously accepted mail on a later
 	// delivery. The third request drives that route for the second source.
@@ -51,7 +51,7 @@ func TestAntigravityApprovalPostsOncePerWaitingStep(t *testing.T) {
 	}
 }
 
-func TestAntigravityApprovalRearmsForChangedOrLongWaitingStep(t *testing.T) {
+func TestAntigravityApprovalRearmsForChangedStep(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/sqlite3"); os.IsNotExist(err) {
 		t.Skip("system sqlite3 is unavailable")
 	}
@@ -62,7 +62,6 @@ func TestAntigravityApprovalRearmsForChangedOrLongWaitingStep(t *testing.T) {
 		step uint64
 	}{
 		{"new step", "INSERT INTO steps(idx, step_type, status) VALUES (749,132,9)", time.Minute, 749},
-		{"daily reminder", "", 25 * time.Hour, 747},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := writeAntigravityApprovalConversation(t, "(747,132,9),(748,132,1)", false)
@@ -101,7 +100,7 @@ func TestAntigravityApprovalClearingRearmsAndPreservesOtherCauses(t *testing.T) 
 	third := f.send(t, "next delivery after completion")
 	f.recheck(t, f.requireContactDeferral(t, 0))
 	other := f.requireApprovalPost(t, second)
-	updateApprovalFixture(t, f, db, "UPDATE steps SET status=9 WHERE idx=747")
+	updateApprovalFixture(t, f, db, "INSERT INTO steps(idx, step_type, status) VALUES (748,132,9)")
 	f.send(t, "next delivery after approval returns")
 	f.recheck(t, f.requireContactDeferral(t, other))
 	rearmed := f.requireApprovalPost(t, third)
@@ -114,7 +113,7 @@ func TestAntigravityApprovalClearingRearmsAndPreservesOtherCauses(t *testing.T) 
 		}
 	})
 	if err != nil || result["cleared"] != true || result["other"] != core.ContactReason("") ||
-		result["rearmed"] != uint64(747) || approval == other || approval == rearmed || other == rearmed {
+		result["rearmed"] != uint64(748) || approval == other || approval == rearmed || other == rearmed {
 		t.Fatalf("approval clearing did not preserve independent alerts: %v / %v", result, err)
 	}
 }

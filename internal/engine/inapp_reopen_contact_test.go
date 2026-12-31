@@ -311,7 +311,7 @@ func testEndedClaudeWaitsWithoutNavigatingAndRetainsMail(t *testing.T, kind stri
 	}
 }
 
-func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) {
+func TestNewColdClaudeSeatJoinsAnAlreadyNotifiedGroup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newReopenContactFixture(t)
 		ring := logs.NewRing(32)
@@ -398,30 +398,22 @@ func TestNewColdClaudeAskGetsContactDespiteAnAlreadyNotifiedGroup(t *testing.T) 
 		next := send("lead")
 		synctest.Sleep(time.Second)
 		synctest.Wait()
-		select {
-		case n := <-posted:
-			if n.Contact == nil || n.Contact.Message != next || n.Body != "" {
-				t.Fatalf("missing current contact metadata or leaked body: %+v", n.Contact)
-			}
-		default:
-			t.Error("new ask discovered cold got no new contact for the person")
-		}
-		read, err := f.e.ReadMail(f.ctx, f.sender, next, true)
-		receipt, _ := read["contact_receipt"].(core.Result)
-		if err != nil || receipt["state"] != "posted" {
-			t.Errorf("missing new sender contact receipt on the message: %v (%v)", receipt, err)
-		}
 		later := send("lead")
 		synctest.Sleep(time.Second)
 		synctest.Wait()
 		if len(posted) != 0 {
-			t.Error("an unresolved individual contact posted again")
+			t.Error("new mail for an added seat repeated the human alert")
 		}
 		onLoop(t, f.ctx, f.e, func(st *core.State) {
-			contact := st.Messages[next].ContactEscalatedAt
-			if contact == 0 || contact == st.Messages[old].ContactEscalatedAt ||
-				st.Messages[later].ContactEscalatedAt != contact {
-				t.Error("later mail did not join the new unresolved contact")
+			contact := st.ColdClaudeContact
+			if _, ok := contact.Seat(st.Agents["lead"], newCLI); !ok || len(contact.Seats) != 2 || len(contact.Notices) != 1 {
+				t.Errorf("new seat did not join the original group: %+v", contact)
+			}
+			for _, serial := range []uint64{next, later} {
+				m := st.Messages[serial]
+				if m == nil || !m.UnconsumedEnvelope() || m.ContactEscalatedAt != 0 {
+					t.Errorf("grouped mail was consumed or individually escalated: %+v", m)
+				}
 			}
 		})
 		var waits int
