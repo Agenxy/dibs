@@ -41,3 +41,36 @@ func TestPersistedInvitationRequiresAProvenRemainingLifetime(t *testing.T) {
 		t.Fatal("an expired invite was bound")
 	}
 }
+
+func TestUnsyncedInviteExpiresWithItsIssuingProcess(t *testing.T) {
+	raw := time.Date(2038, 12, 30, 18, 50, 42, 0, time.UTC)
+	now := time.Date(2026, 12, 30, 18, 50, 42, 0, time.UTC)
+	trusted := false
+	s := Store{Dir: t.TempDir(), Clock: func() (time.Time, bool) { return now, trusted }}
+	issuer := Issuance{By: "issuer", Created: 5, MaxLive: 1}
+	old, err := s.MintIssued("process-guest", time.Minute, raw, issuer)
+	if err != nil {
+		t.Fatalf("same-process invite did not mint before sync: %v", err)
+	}
+	entry, err := s.Authenticate(old, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MintIssued("second-guest", time.Minute, raw, issuer); err == nil {
+		t.Fatal("unconfirmed UTC bypassed the issuer's live cap")
+	}
+	restart := Store{Dir: s.Dir, Clock: func() (time.Time, bool) { return now, true }}
+	if _, err := restart.Authenticate(old, now); err == nil {
+		t.Fatal("restart accepted an invite whose UTC expiry was never known")
+	}
+	trusted = true
+	if err := s.CheckGeneration(entry, now); err != nil {
+		t.Fatalf("the issuing process lost the unelapsed lease on synchronization: %v", err)
+	}
+	if err := s.Revoke("process-guest"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CheckGeneration(entry, now); err == nil {
+		t.Fatal("an in-flight generation survived revocation")
+	}
+}
