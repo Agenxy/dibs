@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"runtime"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -54,15 +55,29 @@ type appEpochWatch struct {
 // keeps test teardown safe while the watcher goroutine is winding down.
 var appRestartEpoch = func() *atomic.Value {
 	v := new(atomic.Value)
-	v.Store(harnessenv.ChatGPTAppEpoch)
+	var probe func() (string, bool)
+	if runtime.GOOS == "darwin" {
+		probe = harnessenv.ChatGPTAppEpoch
+	}
+	v.Store(probe)
 	return v
 }()
 
 func currentAppRestartEpoch() (string, bool) {
-	return appRestartEpoch.Load().(func() (string, bool))()
+	probe := appRestartEpoch.Load().(func() (string, bool))
+	if probe == nil {
+		return "absent", true
+	}
+	return probe()
 }
 
 func (e *Engine) watchAppRestarts(ctx context.Context) {
+	// Both observations look for the macOS ChatGPT executable. A Linux
+	// hub learns joined Macs' app epochs from their host bridges.
+	if appRestartEpoch.Load().(func() (string, bool)) == nil &&
+		wakeAppLifetimeProbe.Load().(func() harnessenv.WakeAppLifetime) == nil {
+		return
+	}
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	var watch appEpochWatch

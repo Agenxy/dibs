@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -13,13 +14,19 @@ import (
 // Tests replace the process edge, not a flag on the turn or contact decision.
 var wakeAppLifetimeProbe = func() *atomic.Value {
 	v := new(atomic.Value)
-	v.Store(harnessenv.ObserveWakeAppLifetime)
+	var probe func() harnessenv.WakeAppLifetime
+	if runtime.GOOS == "darwin" {
+		probe = harnessenv.ObserveWakeAppLifetime
+	}
+	v.Store(probe)
 	return v
 }()
 
 func (e *Engine) observeWakeAppLifetime() {
-	app := wakeAppLifetimeProbe.Load().(func() harnessenv.WakeAppLifetime)()
-	e.wakeAppLifetime.Store(&app)
+	if probe := wakeAppLifetimeProbe.Load().(func() harnessenv.WakeAppLifetime); probe != nil {
+		app := probe()
+		e.wakeAppLifetime.Store(&app)
+	}
 }
 
 func (e *Engine) currentWakeAppLifetime() harnessenv.WakeAppLifetime {

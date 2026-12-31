@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A server without the macOS ChatGPT app no longer scans its process table twice every two seconds for local app restarts.
+
 ## [0.0.59] - 2026-12-29
 
 ### Fixed
