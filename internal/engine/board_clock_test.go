@@ -140,6 +140,24 @@ func TestBoardClockKeepsTrustWhenKernelFlagDrops(t *testing.T) {
 	}
 }
 
+func TestBoardClockPreservesWindowsWhenSynchronizationReturnsWithAJump(t *testing.T) {
+	e, _, last, serial := clockReplayFixture(t)
+	trusted := true
+	e.SetClockTrust(func() bool { return trusted })
+	var up time.Duration
+	e.clock.readUptime = func() (time.Duration, bool) { return up, true }
+	e.boot(last)
+	trusted = false
+	up = time.Minute
+	e.sweep(last.Add(up))
+	trusted = true
+	up += time.Minute
+	e.sweep(last.AddDate(0, 0, 7))
+	if msg := e.state.Messages[serial]; msg == nil || msg.State != core.MsgStatePending {
+		t.Fatal("restoring kernel synchronization spent the response window on a wall jump")
+	}
+}
+
 func TestBoardClockUntrustedFutureBootDoesNotAdvanceDurableTime(t *testing.T) {
 	e, _, last, serial := clockReplayFixture(t)
 	trusted := false
