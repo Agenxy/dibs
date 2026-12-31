@@ -120,7 +120,13 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	root, err := testexec.ProcessTemp(testexec.ShortTempBase())
+	base := testexec.ShortTempBase()
+	// The catalog cleanup probe puts a stale parent in its own TMPDIR. It
+	// exits before opening any socket and can use that isolated directory.
+	if os.Getenv("DIBS_TEST_CATALOG_REPORT_SCRATCH") == "1" {
+		base = os.TempDir()
+	}
+	root, err := testexec.ProcessTemp(base)
 	if err != nil {
 		panic(err)
 	}
